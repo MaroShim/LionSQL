@@ -91,7 +91,7 @@
 | `DONE` | **`AUDIT-ROUND11-REMEDY`** | `1.0-GA` | Engine | P1 | Live Audit Round 11 Sequences, Limits & Isolation (ENG-011~017) Remediation | [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND11.ko.md`](notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND11.ko.md) |  |
 | `DONE` | **`AUDIT-ROUND12-REMEDY`** | `1.0-GA` | Engine | P1 | Live Audit Round 12 JSON strict, CONVERT style & Cultural Parse (ENG-018~022) Remediation | [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND12.ko.md`](notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND12.ko.md) |  |
 | `DONE` | **`AUDIT-ROUND9-REMEDY`** | `1.0-GA` | Engine | P1 | Live Audit Round 9 Security/RBAC (SEC-001~009) & ACID (ACID-001~008) Remediation | [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND9.ko.md`](notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND9.ko.md) |  |
-| `PENDING` | **`AUDIT-SQLUTIL-TOKENIZER-UTF8-BOUNDS-1`** | `1.0-GA` | Parser | P1 | SQLUtil 토크나이저 UTF-8 멀티바이트 룬 경계 및 식별자 슬라이싱 바운드 감사 | [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `DONE` | **`AUDIT-SQLUTIL-TOKENIZER-UTF8-BOUNDS-1`** | `1.0-GA` | Parser | P1 | SQLUtil 토크나이저 UTF-8 멀티바이트 룬 경계 및 식별자 슬라이싱 바운드 감사 | [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-STABILIZATION-ROUND3-1`** | `v0.95.0` | Integrity | P1 | Resolve Round 3 deep audit findings across validator, binder, and execution engine | [`notes/plans/GATEKEEPER_AND_EXECUTION_STABILIZATION_PLAN.ko.md`](notes/plans/GATEKEEPER_AND_EXECUTION_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-STORAGE-INDEX-MULTIPLEXING-BOUNDARY-1`** | `v1.0-GA` | Storage | P1 | 보조 인덱스 멀티플렉싱 커서 경계 이탈 방어 및 V2 코덱 확장성 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-STRINGS-CATALOG`** | `1.0-GA` | Catalog | P1 | 코드베이스 전수 조사 Phase 2: pkg/catalog 가상 뷰 인터셉터 strings.* 안티패턴 전수 제거 및 sqlutil 전환 | [`GEMINI.md`](GEMINI.md) |  |
@@ -1431,8 +1431,8 @@
 
 ---
 
-### [PENDING] SQLUtil 토크나이저 UTF-8 멀티바이트 룬 경계 및 식별자 슬라이싱 바운드 감사 `AUDIT-SQLUTIL-TOKENIZER-UTF8-BOUNDS-1`
-- **Domain**: Parser | **Priority**: P1 | **Updated**: 2026-11-27 10:11:04
+### [DONE] SQLUtil 토크나이저 UTF-8 멀티바이트 룬 경계 및 식별자 슬라이싱 바운드 감사 `AUDIT-SQLUTIL-TOKENIZER-UTF8-BOUNDS-1`
+- **Domain**: Parser | **Priority**: P1 | **Updated**: 2026-11-27 10:15:20
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // OrderByItem represents a single sorted column or expression.
@@ -2338,7 +2339,8 @@ func ReplaceCorrelatedTokens(s string, replacements map[string]string) string {
 		}
 
 		// Match identifier or qualified identifier (e.g. u.id, [u].[id], id, [id], "u"."id")
-		if ch == '[' || ch == '"' || ch == '`' || unicode.IsLetter(rune(ch)) || ch == '_' {
+		r, rSize := utf8.DecodeRuneInString(s[i:])
+		if ch == '[' || ch == '"' || ch == '`' || r == '_' || unicode.IsLetter(r) {
 			start := i
 			for i < n {
 				c := s[i]
@@ -2364,10 +2366,13 @@ func ReplaceCorrelatedTokens(s string, replacements map[string]string) string {
 					if i < n {
 						i++
 					}
-				} else if unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c)) || c == '_' || c == '.' {
-					i++
 				} else {
-					break
+					cr, crSize := utf8.DecodeRuneInString(s[i:])
+					if unicode.IsLetter(cr) || unicode.IsDigit(cr) || cr == '_' || cr == '.' {
+						i += crSize
+					} else {
+						break
+					}
 				}
 			}
 			ident := s[start:i]
@@ -2382,8 +2387,8 @@ func ReplaceCorrelatedTokens(s string, replacements map[string]string) string {
 			continue
 		}
 
-		sb.WriteByte(ch)
-		i++
+		sb.WriteString(s[i : i+rSize])
+		i += rSize
 	}
 
 	return sb.String()
@@ -2485,16 +2490,22 @@ func IsCorrelatedSubquery(innerSQL string, outerNames []string) bool {
 			continue
 		}
 
-		if ch == '[' || ch == '"' || ch == '`' || unicode.IsLetter(rune(ch)) || ch == '_' {
+		r, rSize := utf8.DecodeRuneInString(innerSQL[i:])
+		if ch == '[' || ch == '"' || ch == '`' || r == '_' || unicode.IsLetter(r) {
 			start := i
 			for i < n {
 				c := innerSQL[i]
 				if c == '[' {
 					i++
-					for i < n && innerSQL[i] != ']' {
-						i++
-					}
-					if i < n {
+					for i < n {
+						if innerSQL[i] == ']' {
+							if i+1 < n && innerSQL[i+1] == ']' {
+								i += 2
+								continue
+							}
+							i++
+							break
+						}
 						i++
 					}
 				} else if c == '"' || c == '`' {
@@ -2506,10 +2517,13 @@ func IsCorrelatedSubquery(innerSQL string, outerNames []string) bool {
 					if i < n {
 						i++
 					}
-				} else if unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c)) || c == '_' || c == '.' {
-					i++
 				} else {
-					break
+					cr, crSize := utf8.DecodeRuneInString(innerSQL[i:])
+					if unicode.IsLetter(cr) || unicode.IsDigit(cr) || cr == '_' || cr == '.' {
+						i += crSize
+					} else {
+						break
+					}
 				}
 			}
 			token := innerSQL[start:i]
@@ -2521,7 +2535,7 @@ func IsCorrelatedSubquery(innerSQL string, outerNames []string) bool {
 			}
 			continue
 		}
-		i++
+		i += rSize
 	}
 	return false
 }
@@ -2609,7 +2623,8 @@ func IsVolatileSubquery(sql string) bool {
 			continue
 		}
 
-		if ch == '[' || ch == '"' || ch == '`' || unicode.IsLetter(rune(ch)) || ch == '_' {
+		r, rSize := utf8.DecodeRuneInString(sql[i:])
+		if ch == '[' || ch == '"' || ch == '`' || r == '_' || unicode.IsLetter(r) {
 			start := i
 			for i < n {
 				c := sql[i]
@@ -2635,10 +2650,13 @@ func IsVolatileSubquery(sql string) bool {
 					if i < n {
 						i++
 					}
-				} else if unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c)) || c == '_' {
-					i++
 				} else {
-					break
+					cr, crSize := utf8.DecodeRuneInString(sql[i:])
+					if unicode.IsLetter(cr) || unicode.IsDigit(cr) || cr == '_' {
+						i += crSize
+					} else {
+						break
+					}
 				}
 			}
 			token := sql[start:i]
@@ -2648,7 +2666,7 @@ func IsVolatileSubquery(sql string) bool {
 			}
 			continue
 		}
-		i++
+		i += rSize
 	}
 	return false
 }
