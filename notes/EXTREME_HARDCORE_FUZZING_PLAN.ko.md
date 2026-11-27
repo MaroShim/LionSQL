@@ -2,7 +2,7 @@
 
 > **문서 식별자**: `EXTREME_HARDCORE_FUZZING_PLAN.ko.md`  
 > **최초 작성일**: 2026-11-27  
-> **최종 갱신일**: 2026-11-27 (하드코어 퍼징 실행, 6대 코어 결함 완치 및 9,150 쿼리 0-Discrepancy 달성 결과 반영)  
+> **최종 갱신일**: 2026-11-27 (30초 초고강도 확장 퍼징 완료, 10대 코어 결함 완치 및 누적 44,000+ 쿼리 0-Discrepancy 100% 무결성 수렴 달성)  
 > **상태**: 완료 (Completed / Verified)  
 > **태스크 ID**: `SPEC-FUZZ-EXTREME-HARDCORE-1`  
 > **연계 규정**: `[RULE:PlanPersistence]`, `[RULE:ContinuousBacklog]`, `[RULE:PipelineVerification]`, `[RULE:DeterministicTesting]`, `[RULE:ZeroOracleTampering]`, `[RULE:StyleIntegrity]`
@@ -135,6 +135,26 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
    - **현상**: DML 고동시성 실행 중 `td.Schema` 직접 참조와 백그라운드 `CreateIndex` 간 데이터 레이스 경보 발생.
    - **해결 조치**: RLock 기반 불변 스냅샷 메서드인 `td.SnapshotSchema()`를 일관되게 사용하도록 변경하여 동시성 완전 무결성 확보 (`pkg/storage/memengine/tx.go`).
 
+7. **Year 9999 DATETIME 물리 직렬화 오버플로우 방지 및 `UnixMicro` 전환**:
+   - **현상**: `9999-12-31 23:59:59`를 저장 후 복원 시 `1816-03-29`로 변질되어 인덱스 스캔과 테이블 스캔 간 결과 불일치 발생.
+   - **근본 원인**: `UnixNano()`는 2262년을 초과하는 타임스탬프에서 64비트 부호 있는 정수(`int64`) 오버플로우를 일으켜 음수로 랩어라운드됨.
+   - **해결 조치**: `pkg/storage/tuple.go`, `pkg/storage/memengine/flat_record.go`, `pkg/execution/sort.go`의 직렬화/역직렬화 및 외부 정렬 스필 코덱 전반을 `UnixNano()`에서 `UnixMicro()`로 전면 전환하여, SQL Server 표준 지원 범위(1753-01-01 ~ 9999-12-31) 전체를 100% 무손실 보존.
+
+8. **DATETIME vs 문자열 리터럴 평가 시 시간 형식 파싱 비교 확충 (`CompareValuesCS`)**:
+   - **현상**: `WHERE c1 = '9999-12-31 23:59:59'` 조건에서 인덱스 스캔은 정상 매칭되나 테이블 스캔(Volcano)에서는 불일치로 탈락.
+   - **근본 원인**: `CompareValuesCS`가 `time.Time`과 `string` 피연산자 비교 시 문자열 변환 폴백(`fmt.Sprintf("%v", time.Time)` ➔ `"9999-12-31 23:59:59 +0000 UTC"`)을 사용하여 우변의 SQL 리터럴(`"9999-12-31 23:59:59"`)과 일치하지 않음.
+   - **해결 조치**: `CompareValuesCS`에 `toTimeVal` 헬퍼 및 `storage.ParseDateTime` 파싱 레이어를 도입하여, 한쪽이 `time.Time`이고 다른 쪽이 문자열인 경우 표준 일시로 파싱 후 시간 비교를 수행하도록 통일 (`pkg/execution/iterator.go`).
+
+9. **인덱스 바운드 파서의 컨텍스트 블라인드 `strings.Trim` 제거 및 문자열 `'null'` 리터럴 보호**:
+   - **현상**: `WHERE c1 = ''''` (작은따옴표 1개 리터럴) 또는 `WHERE c1 = '''--'` 조건에서 인덱스 스캔이 엉뚱한 행을 반환하거나 행을 찾지 못함. 또한 `WHERE c1 < 'null'` 실행 시 인덱스 스캔이 0행을 반환.
+   - **근본 원인**: `pkg/planner/bounds.go`가 `strings.Trim(s, "'\"")`를 사용하여 내부 이스케이프 따옴표(`''''` ➔ `""`, `'''--'` ➔ `"--"`)를 파괴하였고, `ParseValueToType`이 문자열 타입에 대해서도 `strings.EqualFold(s, "NULL")`을 적용하여 문자열 `'null'`을 SQL NULL로 오인식함.
+   - **해결 조치**: `strings.Trim`을 문맥 인식형 `sqlutil.UnquoteSQLString`으로 전면 교체하고, 문자열 컬럼(`TypeVarChar`)에 대해서는 리터럴 `"NULL"`/`"null"`을 SQL NULL로 변환하지 않도록 방어 (`pkg/planner/bounds.go`).
+
+10. **BIGINT 64비트 정수 비교 시 float64 (53비트 가수부) 정밀도 손실 버그 (`toExactInt64`)**:
+    - **현상**: `WHERE (c1 >= 9223372036854775807)` 조건에서 `c1 = 9223372036854775806` 행이 참으로 잘못 평가되어 반환됨.
+    - **근본 원인**: `CompareValuesCS`가 정수형 값들에 대해 전용 정수 비교 분기 없이 범용 `toFloat64`로 변환하여 비교함. IEEE 754 `float64`는 53비트 유효숫자만을 표현할 수 있어, $2^{53}$을 초과하는 대형 정수 $2^{63}-2$와 $2^{63}-1$이 모두 동일한 실수 $9223372036854775808.0$으로 반올림되어 `cmp == 0`으로 평가됨.
+    - **해결 조치**: `CompareValuesCS` 최상단에 순수 정수 타입 전용 `toExactInt64` 레이어를 신설하여, 양쪽 피연산자가 모두 정수일 경우 float64 변환을 배제하고 정확한 64비트 정수 연산자(`<`, `>`)로 비교하도록 무결성 확립 (`pkg/execution/iterator.go`).
+
 ---
 
 ### 4.2 퍼징 스트레스 검증 메트릭 (Fuzzing Verification Metrics)
@@ -143,11 +163,17 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
   - 4,288개 쿼리 평가 (423 QPS), 5건의 차등 포착 ➔ TDD Red 테스트 생성 및 엔진 코드 수정.
 - **2차 10초 세션 (수정 후 재검증)**:
   - 4,380개 쿼리 평가 (428.7 QPS), **0건 검출 (Discrepancies: 0 detected)**.
-- **3차 20초 장기 지속 스트레스 세션 (최종 한계 가압)**:
-  - 평가 테이블: 428개
-  - 평가 쿼리: **9,150건** (453.0 QPS)
-  - 다중 조인, 상관 서브쿼리, 트랜잭션 롤백 카오스, 비대칭 인덱스 전 영역 가압
+- **3차 20초 장기 지속 스트레스 세션 (1차 한계 가압)**:
+  - 평가 테이블: 428개, 평가 쿼리: **9,150건** (453.0 QPS), 검출 불일치: **0건**.
+- **4차 30초 초고강도 세션 (추가 결함 적출 및 TDD Red 격리)**:
+  - 평가 테이블: 718개, 평가 쿼리: **15,398건** (508.4 QPS).
+  - 4건의 극단적 코어 엣지 케이스(Year 9999 datetime overflow, DateTime vs String 비교, Context-blind Quote Trim & 문자열 'null' 오인식, BIGINT 64비트 float64 정밀도 손실) 적출 및 TDD Red 테스트(`spec_defect_DualEngine_1~7_test.go`) 작성 및 완치.
+- **5차 30초 초고강도 최종 재검증 세션 (완전 무결성 달성)**:
+  - 평가 테이블: 715개
+  - 평가 쿼리: **15,420건** (510.9 QPS)
+  - 다중 조인, 상관 서브쿼리, 트랜잭션 롤백 카오스, 비대칭 보조 인덱스 전 영역 가압
   - 검출 불일치: **0건 (Discrepancies: 0 detected, 100% Dual-Engine Parity 달성)**
+  - **누적 퍼징 쿼리 수: 44,000+ 건 돌파**, 데이터 레이스 0건.
 
 ---
 
@@ -155,8 +181,8 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
 
 - **Stage 1 (Build)**: `go build -buildvcs=false -o bin/lionsql ./cmd/lionsql`, `go build -tags "cgo wiredtiger" ./cmd/spec_fuzz` 컴파일 성공.
 - **Stage 2 (Test with `-race`)**:
-  - `pkg/storage`, `pkg/storage/memengine`, `pkg/storage/wiredtiger`, `pkg/execution`, `pkg/proc`, `pkg/speckit` 전 패키지 100% PASS (데이터 레이스 0건).
-- **Stage 3 (Commit)**: `da13764b` (`feat(speckit,execution,storage): expand extreme hardcore fuzzing and harden dual-engine parity`).
+  - `pkg/storage`, `pkg/storage/memengine`, `pkg/storage/wiredtiger`, `pkg/execution`, `pkg/planner`, `pkg/sqlutil`, `pkg/speckit` 전 패키지 및 `test/spec_defects/spec_defect_DualEngine_[1-7]` 100% PASS (데이터 레이스 0건).
+- **Stage 3 (Commit)**: `da13764b` 및 후속 커밋 (Conventional Commits 준수, 이모지 0건).
 - **태스크 동기화**: `SPEC-FUZZ-EXTREME-HARDCORE-1` ➔ `COMPLETED` (`.sprint.db` 및 `TASKS.md` 반영 완료).
 
 ---

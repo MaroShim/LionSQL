@@ -59,6 +59,20 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 	}
 
 	res := &Result{}
+	switch strings.ToLower(cfg.OracleType) {
+	case "dualengine":
+		res.OracleExecuted = oracle.DiscrepancyDualEngine
+	case "tlp":
+		res.OracleExecuted = oracle.DiscrepancyTLP
+	case "pqs":
+		res.OracleExecuted = oracle.DiscrepancyPQS
+	case "norec":
+		res.OracleExecuted = oracle.DiscrepancyNoREC
+	case "all":
+		res.OracleExecuted = "All"
+	default:
+		res.OracleExecuted = oracle.DiscrepancyNoREC
+	}
 	var queryCount atomic.Int64
 	var tableCount atomic.Int64
 	var discMu sync.Mutex
@@ -179,10 +193,12 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 				}
 
 				// Asymmetric Secondary Indexing on Engine 2 (stresses index scan vs table scan)
+				var eng2IndexDDL string
 				if (cfg.Hardcore || cfg.AsymmetricIndex) && coord2 != nil && len(table.Columns) > 1 {
 					idxCol := table.Columns[1].Name
 					idxSQL := fmt.Sprintf("CREATE INDEX idx_%s_%s ON %s(%s);", table.Name, idxCol, table.Name, idxCol)
 					_, _ = coord2.ExecuteSessionSQL(sessID2, idxSQL)
+					eng2IndexDDL = idxSQL
 				}
 
 				// 2. Generate and Evaluate Queries
@@ -274,7 +290,6 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 						switch mode {
 						case "dualengine":
-							res.OracleExecuted = oracle.DiscrepancyDualEngine
 							var q grammar.SelectQuery
 							if isMultiTable {
 								if rng.Float64() < 0.6 {
@@ -290,15 +305,13 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 							queryCount.Add(2)
 							if coord2 != nil {
-								disc, err = oracle.CheckDualEngine(coord, sessID, engine1Name, coord2, sessID2, engine2Name, q, strings.Join(allDDLs, "\n"), allDMLs)
+								disc, err = oracle.CheckDualEngine(coord, sessID, engine1Name, coord2, sessID2, engine2Name, q, strings.Join(allDDLs, "\n"), allDMLs, eng2IndexDDL)
 							}
 						case "tlp":
-							res.OracleExecuted = oracle.DiscrepancyTLP
 							pair := grammar.GenerateTLPPair(rng, table, cfg.MaxDepth)
 							queryCount.Add(4)
 							disc, err = oracle.CheckTLP(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
 						case "pqs":
-							res.OracleExecuted = oracle.DiscrepancyPQS
 							pivotID := int64(rng.Intn(len(allDMLs)) + 1)
 							pair := grammar.GeneratePQSPair(rng, table, pivotID)
 							queryCount.Add(1)
@@ -306,7 +319,6 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 						case "norec":
 							fallthrough
 						default:
-							res.OracleExecuted = oracle.DiscrepancyNoREC
 							pair := grammar.GenerateNoRECPair(rng, table, cfg.MaxDepth)
 							queryCount.Add(2)
 							disc, err = oracle.CheckNoREC(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)

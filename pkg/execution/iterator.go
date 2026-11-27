@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -724,6 +725,18 @@ func toRawString(v any) (string, bool) {
 	return "", false
 }
 
+func toTimeVal(v any) (time.Time, bool) {
+	switch t := v.(type) {
+	case time.Time:
+		return t, true
+	case storage.Value:
+		if t.Type == storage.TypeDateTime {
+			return t.TVal, true
+		}
+	}
+	return time.Time{}, false
+}
+
 // CompareValues compares two generic values (scalars, strings, floats, times).
 // Returns -1 if a < b, 0 if a == b, 1 if a > b.
 // NULL is ordered smaller than non-NULL.
@@ -758,7 +771,19 @@ func CompareValuesCS(a, b any, cs bool) int {
 		return strings.Compare(cA, cB)
 	}
 
-	// 2. Exact Decimal comparison if either value is storage.Decimal (unless either is Float)
+	// 2. Exact Integer comparison if both values are exact integers (prevents float64 53-bit mantissa precision loss on BIGINT!)
+	if iA, okA := toExactInt64(a); okA {
+		if iB, okB := toExactInt64(b); okB {
+			if iA < iB {
+				return -1
+			} else if iA > iB {
+				return 1
+			}
+			return 0
+		}
+	}
+
+	// 3. Exact Decimal comparison if either value is storage.Decimal (unless either is Float)
 	if (isDecValue(a) || isDecValue(b)) && !isFloatValue(a) && !isFloatValue(b) {
 		if decA, okA := tryDecimal(a); okA {
 			if decB, okB := tryDecimal(b); okB {
@@ -776,6 +801,42 @@ func CompareValuesCS(a, b any, cs bool) int {
 				return 1
 			}
 			return 0
+		}
+	}
+
+	// 4. DateTime comparison (Time vs Time, or Time vs ISO/SQL string)
+	tA, isTimeA := toTimeVal(a)
+	tB, isTimeB := toTimeVal(b)
+	if isTimeA && isTimeB {
+		if tA.Before(tB) {
+			return -1
+		} else if tA.After(tB) {
+			return 1
+		}
+		return 0
+	}
+	if isTimeA && !isTimeB {
+		if sB, ok := toRawString(b); ok {
+			if parsedB, err := storage.ParseDateTime(sB); err == nil {
+				if tA.Before(parsedB) {
+					return -1
+				} else if tA.After(parsedB) {
+					return 1
+				}
+				return 0
+			}
+		}
+	}
+	if !isTimeA && isTimeB {
+		if sA, ok := toRawString(a); ok {
+			if parsedA, err := storage.ParseDateTime(sA); err == nil {
+				if parsedA.Before(tB) {
+					return -1
+				} else if parsedA.After(tB) {
+					return 1
+				}
+				return 0
+			}
 		}
 	}
 
@@ -837,6 +898,43 @@ func CompareValuesCS(a, b any, cs bool) int {
 	default:
 		return strings.Compare(fmt.Sprintf("%v", a), fmt.Sprintf("%v", b))
 	}
+}
+
+func toExactInt64(v any) (int64, bool) {
+	if v == nil {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	case int32:
+		return int64(n), true
+	case int16:
+		return int64(n), true
+	case int8:
+		return int64(n), true
+	case uint:
+		if uint64(n) <= math.MaxInt64 {
+			return int64(n), true
+		}
+	case uint64:
+		if n <= math.MaxInt64 {
+			return int64(n), true
+		}
+	case uint32:
+		return int64(n), true
+	case uint16:
+		return int64(n), true
+	case uint8:
+		return int64(n), true
+	case storage.Value:
+		if n.Type == storage.TypeInt && !n.IsNull {
+			return n.IVal, true
+		}
+	}
+	return 0, false
 }
 
 func toInt64(v any) (int64, bool) {

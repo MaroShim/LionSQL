@@ -217,7 +217,7 @@ func (l *FlatRecordLayout) EncodeRowToFlat(schema *storage.TableSchema, row stor
 				}
 				tVal = parsed
 			}
-			binary.LittleEndian.PutUint64(slot, uint64(tVal.UnixNano()))
+			binary.LittleEndian.PutUint64(slot, uint64(tVal.UnixMicro()))
 
 		case storage.TypeDate:
 			secs := val.IVal
@@ -340,10 +340,10 @@ func (l *FlatRecordLayout) DecodeFlatToRowWithArena(schema *storage.TableSchema,
 			vals[i] = storage.BoolValue(slot[0] != 0)
 
 		case storage.TypeDateTime:
-			nanos := int64(binary.LittleEndian.Uint64(slot))
+			micros := int64(binary.LittleEndian.Uint64(slot))
 			vals[i] = storage.Value{
 				Type: storage.TypeDateTime,
-				TVal: time.Unix(0, nanos).UTC(),
+				TVal: time.UnixMicro(micros).UTC(),
 			}
 
 		case storage.TypeDate:

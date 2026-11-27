@@ -1329,42 +1329,49 @@ func EncodeIndexKeyPart(v Value) string {
 		b[7] = hexDigits[bits&0xf]
 		return string(b[:])
 	case TypeFloat:
-		f := v.FVal
-		if f == 0.0 {
-			f = 0.0
-		}
-		bits := math.Float64bits(f)
-		if (bits & 0x8000000000000000) != 0 {
-			bits = ^bits
-		} else {
-			bits ^= 0x8000000000000000
-		}
-		var b [16]byte
-		const hexDigits = "0123456789abcdef"
-		b[0] = hexDigits[bits>>60&0xf]
-		b[1] = hexDigits[bits>>56&0xf]
-		b[2] = hexDigits[bits>>52&0xf]
-		b[3] = hexDigits[bits>>48&0xf]
-		b[4] = hexDigits[bits>>44&0xf]
-		b[5] = hexDigits[bits>>40&0xf]
-		b[6] = hexDigits[bits>>36&0xf]
-		b[7] = hexDigits[bits>>32&0xf]
-		b[8] = hexDigits[bits>>28&0xf]
-		b[9] = hexDigits[bits>>24&0xf]
-		b[10] = hexDigits[bits>>20&0xf]
-		b[11] = hexDigits[bits>>16&0xf]
-		b[12] = hexDigits[bits>>12&0xf]
-		b[13] = hexDigits[bits>>8&0xf]
-		b[14] = hexDigits[bits>>4&0xf]
-		b[15] = hexDigits[bits&0xf]
-		return string(b[:])
+		return encodeFloat64Bits(v.FVal)
+	case TypeDecimal:
+		return encodeFloat64Bits(v.Decimal().Float64())
 	case TypeDateTime:
 		return v.TVal.UTC().Format("2006-01-02T15:04:05.000000000Z")
 	case TypeDate, TypeTime:
 		return v.SVal
+	case TypeVarChar:
+		return "\x01" + strings.ToLower(strings.TrimRight(v.SVal, " "))
 	default:
 		return v.String()
 	}
+}
+
+func encodeFloat64Bits(f float64) string {
+	if f == 0.0 {
+		f = 0.0
+	}
+	bits := math.Float64bits(f)
+	if (bits & 0x8000000000000000) != 0 {
+		bits = ^bits
+	} else {
+		bits ^= 0x8000000000000000
+	}
+	var b [16]byte
+	const hexDigits = "0123456789abcdef"
+	b[0] = hexDigits[bits>>60&0xf]
+	b[1] = hexDigits[bits>>56&0xf]
+	b[2] = hexDigits[bits>>52&0xf]
+	b[3] = hexDigits[bits>>48&0xf]
+	b[4] = hexDigits[bits>>44&0xf]
+	b[5] = hexDigits[bits>>40&0xf]
+	b[6] = hexDigits[bits>>36&0xf]
+	b[7] = hexDigits[bits>>32&0xf]
+	b[8] = hexDigits[bits>>28&0xf]
+	b[9] = hexDigits[bits>>24&0xf]
+	b[10] = hexDigits[bits>>20&0xf]
+	b[11] = hexDigits[bits>>16&0xf]
+	b[12] = hexDigits[bits>>12&0xf]
+	b[13] = hexDigits[bits>>8&0xf]
+	b[14] = hexDigits[bits>>4&0xf]
+	b[15] = hexDigits[bits&0xf]
+	return string(b[:])
 }
 
 func (v Value) Decimal() Decimal {
@@ -1549,8 +1556,8 @@ func (v Value) Compare(other Value) int {
 		}
 		return 0
 	case TypeVarChar:
-		s1 := strings.TrimRight(v.SVal, " ")
-		s2 := strings.TrimRight(other.SVal, " ")
+		s1 := strings.TrimRight(strings.ToLower(v.SVal), " ")
+		s2 := strings.TrimRight(strings.ToLower(other.SVal), " ")
 		if s1 < s2 {
 			return -1
 		} else if s1 > s2 {

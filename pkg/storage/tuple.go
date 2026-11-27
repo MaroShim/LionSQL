@@ -296,7 +296,7 @@ func EncodeRowToBuffer(schema *TableSchema, row Row, buf []byte) ([]byte, error)
 					tVal = t
 				}
 			}
-			binary.LittleEndian.PutUint64(scratch[:8], uint64(tVal.UnixNano()))
+			binary.LittleEndian.PutUint64(scratch[:8], uint64(tVal.UnixMicro()))
 			buf = append(buf, scratch[:8]...)
 
 		case TypeDate:
@@ -483,8 +483,8 @@ func DecodeTupleValue(colType DataType, data []byte, offset int) (Value, int, er
 		if offset+8 > len(data) {
 			return Value{}, offset, ErrTupleBufferTooShort
 		}
-		nano := int64(binary.LittleEndian.Uint64(data[offset : offset+8]))
-		return DateTimeValue(time.Unix(0, nano).UTC()), offset + 8, nil
+		micro := int64(binary.LittleEndian.Uint64(data[offset : offset+8]))
+		return DateTimeValue(time.UnixMicro(micro).UTC()), offset + 8, nil
 
 	case TypeDate:
 		if offset+8 > len(data) {

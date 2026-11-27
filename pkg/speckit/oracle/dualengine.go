@@ -12,7 +12,13 @@ func CheckDualEngine(
 	coord1 *engine.Coordinator, sess1 string, name1 string,
 	coord2 *engine.Coordinator, sess2 string, name2 string,
 	query grammar.SelectQuery, tableDDL string, insertDMLs []string,
+	engine2DDL ...string,
 ) (*Discrepancy, error) {
+	var extraDDL2 string
+	if len(engine2DDL) > 0 {
+		extraDDL2 = engine2DDL[0]
+	}
+
 	// Execute on Engine 1
 	res1, err1 := coord1.ExecuteSessionSQL(sess1, query.SQL)
 
@@ -35,6 +41,7 @@ func CheckDualEngine(
 			Query:      query.SQL,
 			Engine1:    name1,
 			Engine2:    name2,
+			Engine2DDL: extraDDL2,
 			Expected:   fmt.Sprintf("[%s] Error parity", name1),
 			Actual:     fmt.Sprintf("[%s] err=%v vs [%s] err=%v", name1, err1, name2, err2),
 			Details:    "One engine produced an execution error while the other succeeded",
@@ -55,6 +62,7 @@ func CheckDualEngine(
 			Query:      query.SQL,
 			Engine1:    name1,
 			Engine2:    name2,
+			Engine2DDL: extraDDL2,
 			Expected:   fmt.Sprintf("[%s] %d rows", name1, len(res1.Rows)),
 			Actual:     fmt.Sprintf("[%s] %d rows", name2, len(res2.Rows)),
 			Details:    fmt.Sprintf("Row count divergence across engines: %s vs %s", name1, name2),
@@ -89,6 +97,7 @@ func CheckDualEngine(
 					Query:      query.SQL,
 					Engine1:    name1,
 					Engine2:    name2,
+					Engine2DDL: extraDDL2,
 					Expected:   fmt.Sprintf("[%s Row %d Col %s] %s", name1, rIdx, col, val1),
 					Actual:     fmt.Sprintf("[%s Row %d Col %s] %s", name2, rIdx, col, val2),
 					Details:    fmt.Sprintf("NULL state divergence on column %q at row %d: isNull1=%v vs isNull2=%v", col, rIdx, isNull1, isNull2),
@@ -103,6 +112,7 @@ func CheckDualEngine(
 					Query:      query.SQL,
 					Engine1:    name1,
 					Engine2:    name2,
+					Engine2DDL: extraDDL2,
 					Expected:   fmt.Sprintf("[%s Row %d Col %s] %s", name1, rIdx, col, val1),
 					Actual:     fmt.Sprintf("[%s Row %d Col %s] %s", name2, rIdx, col, val2),
 					Details:    fmt.Sprintf("Value divergence on column %q at row %d", col, rIdx),

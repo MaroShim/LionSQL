@@ -233,6 +233,10 @@ func %s(t *testing.T) {
 	}
 
 	if d.Type == oracle.DiscrepancyDualEngine {
+		var extraDDL2 string
+		if d.Engine2DDL != "" {
+			extraDDL2 = fmt.Sprintf("\t_, _ = coord2.ExecuteSessionSQL(sessID, %q)\n", d.Engine2DDL)
+		}
 		if d.Engine2 == "WiredTiger" {
 			return fmt.Sprintf(`package %s
 
@@ -286,7 +290,7 @@ func %s(t *testing.T) {
 	if err1 != nil || err2 != nil {
 		t.Fatalf("setup DDL failed: eng1=%%v, eng2=%%v", err1, err2)
 	}
-
+%s
 	inserts := []string{
 %s
 	}
@@ -311,7 +315,7 @@ func %s(t *testing.T) {
 		t.Fatalf("TDD RED DualEngine Result Discrepancy: eng1=%%v vs eng2=%%v", res1.Rows, res2.Rows)
 	}
 }
-`, pkgName, testName, d.Type, d.Details, testName, defectID, testName, d.TableDDL, d.TableDDL, formatInserts(d.InsertDMLs), d.Query, d.Query)
+`, pkgName, testName, d.Type, d.Details, testName, defectID, testName, d.TableDDL, d.TableDDL, extraDDL2, formatInserts(d.InsertDMLs), d.Query, d.Query)
 		}
 
 		return fmt.Sprintf(`package %s
@@ -356,7 +360,7 @@ func %s(t *testing.T) {
 	if err1 != nil || err2 != nil {
 		t.Fatalf("setup DDL failed: eng1=%%v, eng2=%%v", err1, err2)
 	}
-
+%s
 	inserts := []string{
 %s
 	}
@@ -381,7 +385,7 @@ func %s(t *testing.T) {
 		t.Fatalf("TDD RED DualEngine Result Discrepancy: eng1=%%v vs eng2=%%v", res1.Rows, res2.Rows)
 	}
 }
-`, pkgName, testName, d.Type, d.Details, testName, defectID, testName, d.TableDDL, d.TableDDL, formatInserts(d.InsertDMLs), d.Query, d.Query)
+`, pkgName, testName, d.Type, d.Details, testName, defectID, testName, d.TableDDL, d.TableDDL, extraDDL2, formatInserts(d.InsertDMLs), d.Query, d.Query)
 	}
 
 	return fmt.Sprintf(`package %s

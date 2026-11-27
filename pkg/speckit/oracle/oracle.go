@@ -31,6 +31,7 @@ type Discrepancy struct {
 	PivotID         int64    // For PQS
 	Engine1         string   // For DualEngine: Name of engine 1 (e.g. "MemEngine")
 	Engine2         string   // For DualEngine: Name of engine 2 (e.g. "WiredTiger")
+	Engine2DDL      string   // For DualEngine: Asymmetric DDL executed only on engine 2
 	Expected        string
 	Actual          string
 	Details         string

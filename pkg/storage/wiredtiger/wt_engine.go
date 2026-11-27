@@ -4736,6 +4736,15 @@ func (tx *WTTx) indexScanBTreeLocked(tableName string, indexName string, low, hi
 }
 
 func compareCompositePrefix(curKey, boundKey string) int {
+	if curKey == boundKey {
+		return 0
+	}
+	if curKey == "\x00NULL" {
+		return -1
+	}
+	if boundKey == "\x00NULL" {
+		return 1
+	}
 	curParts := strings.Split(curKey, "\x00")
 	boundParts := strings.Split(boundKey, "\x00")
 	for i := 0; i < len(boundParts) && i < len(curParts); i++ {
@@ -4928,6 +4937,9 @@ func (c *wtIndexBTreeCursor) Next() bool {
 
 		// Boundary checks
 		if !c.desc {
+			if curIndexKey == "\x00NULL" && !c.hasLow && c.hasHigh && c.highKey != "\x00NULL" {
+				continue
+			}
 			if c.hasHigh && compareCompositePrefix(curIndexKey, c.highKey) > 0 {
 				c.eof = true
 				return false

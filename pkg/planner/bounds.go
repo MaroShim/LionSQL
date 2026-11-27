@@ -4,7 +4,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
@@ -39,9 +38,12 @@ func extractExprRawVal(expr proc.Expr) string {
 		if lit.Val.IsNull {
 			return "NULL"
 		}
+		if lit.Val.Type == storage.TypeVarChar {
+			return lit.Val.SVal
+		}
 		return lit.Val.String()
 	}
-	return strings.Trim(strings.TrimSpace(expr.String()), "'\"")
+	return sqlutil.UnquoteSQLString(expr.String())
 }
 
 func hasColRef(expr proc.Expr) bool {
@@ -307,7 +309,7 @@ func ParseWhereConditions(where string) (map[string]string, map[string]*IndexRan
 	parts := SplitOnAnd(where)
 
 	cleanVal := func(s string) string {
-		return strings.Trim(strings.TrimSpace(s), "'\"")
+		return sqlutil.UnquoteSQLString(s)
 	}
 
 	setMinBound := func(col, val string) {
@@ -425,10 +427,10 @@ func BuildCompositePrefixKey(cols []string, eqColVals map[string]string, schema 
 // ParseValueToType converts a string literal representation into a typed storage.Value.
 func ParseValueToType(s string, t storage.DataType) storage.Value {
 	s = strings.TrimSpace(s)
-	if strings.EqualFold(s, "NULL") {
+	if strings.EqualFold(s, "NULL") && t != storage.TypeVarChar {
 		return storage.NullValue(t)
 	}
-	s = strings.Trim(s, "'\"")
+	s = sqlutil.UnquoteSQLString(s)
 	switch t {
 	case storage.TypeInt:
 		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
@@ -445,7 +447,7 @@ func ParseValueToType(s string, t storage.DataType) storage.Value {
 			return storage.BoolValue(b)
 		}
 	case storage.TypeDateTime:
-		if tVal, err := time.Parse(time.RFC3339, s); err == nil {
+		if tVal, err := storage.ParseDateTime(s); err == nil {
 			return storage.DateTimeValue(tVal)
 		}
 	case storage.TypeDate:
@@ -575,7 +577,7 @@ func FindIndexAndBounds(schema *storage.TableSchema, whereClause string) (*stora
 								val := lit.Val
 								return candIdx, &val, &val, true
 							}
-							valStr := strings.Trim(strings.TrimSpace(bin.Right.String()), "'\"")
+							valStr := sqlutil.UnquoteSQLString(bin.Right.String())
 							val := storage.StringValue(valStr)
 							return candIdx, &val, &val, true
 						}
@@ -606,7 +608,7 @@ func ParseIndexCond(cond string, schema *storage.TableSchema, targetIndexName ..
 					v := lit.Val
 					return &v, &v
 				}
-				valStr := strings.Trim(strings.TrimSpace(bin.Right.String()), "'\"")
+				valStr := sqlutil.UnquoteSQLString(bin.Right.String())
 				v := storage.StringValue(valStr)
 				return &v, &v
 			}
@@ -732,7 +734,7 @@ func ParseIndexCond(cond string, schema *storage.TableSchema, targetIndexName ..
 
 	// 3. Simple fallback for "col = val" if regex or parser missed it
 	if eqIdx := strings.LastIndex(cond, "="); eqIdx != -1 {
-		valStr := strings.Trim(strings.TrimSpace(cond[eqIdx+1:]), "'\"")
+		valStr := sqlutil.UnquoteSQLString(cond[eqIdx+1:])
 		v := storage.StringValue(valStr)
 		return &v, &v
 	}

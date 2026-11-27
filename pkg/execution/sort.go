@@ -631,7 +631,7 @@ func encodeSpillTuple(w *bufio.Writer, t Tuple, buf []byte) error {
 			}
 		case time.Time:
 			buf[0] = 0x06
-			binary.LittleEndian.PutUint64(buf[1:9], uint64(val.UnixNano()))
+			binary.LittleEndian.PutUint64(buf[1:9], uint64(val.UnixMicro()))
 			if _, err := w.Write(buf[:9]); err != nil {
 				return err
 			}
@@ -759,7 +759,7 @@ func (d *spillDecoder) Decode(indexMap *ColumnIndexMap) (Tuple, error) {
 			if _, err := io.ReadFull(d.r, numBuf[:]); err != nil {
 				return Tuple{}, err
 			}
-			vals[i] = time.Unix(0, int64(binary.LittleEndian.Uint64(numBuf[:])))
+			vals[i] = time.UnixMicro(int64(binary.LittleEndian.Uint64(numBuf[:]))).UTC()
 		case 0x07:
 			// Decimal codec
 			var decHeader [8]byte

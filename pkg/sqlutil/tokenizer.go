@@ -1358,6 +1358,20 @@ func CleanIdentifier(s string) string {
 	return strings.Trim(s, "\"`'[]")
 }
 
+// UnquoteSQLString unquotes a SQL string literal, correctly handling outer quotes and escaped '' quotes.
+func UnquoteSQLString(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && ((s[0] == '\'' && s[len(s)-1] == '\'') || (s[0] == '"' && s[len(s)-1] == '"')) {
+		quote := s[0]
+		inner := s[1 : len(s)-1]
+		if quote == '\'' {
+			return strings.ReplaceAll(inner, "''", "'")
+		}
+		return strings.ReplaceAll(inner, `""`, `"`)
+	}
+	return s
+}
+
 // UnescapePostgresStringLiteral decodes PostgreSQL E'...' escape sequences.
 func UnescapePostgresStringLiteral(s string) string {
 	var b strings.Builder
