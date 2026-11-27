@@ -1247,6 +1247,200 @@ func TestSecondaryIndex_MaxIndexLimitsAndDiskQuota(t *testing.T) {
 	}
 }
 
+func TestSecondaryIndex_UniqueIndexNullDescScanMissingRows(t *testing.T) {
+	tmpDir, err := os.MkdirTemp("", "wt_sec_idx_null_desc_*")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	dbPath := filepath.Join(tmpDir, "db")
+	eng := New()
+	if err := eng.Open(dbPath); err != nil {
+		t.Fatalf("failed to open engine: %v", err)
+	}
+	defer eng.Close()
+
+	schema := &storage.TableSchema{
+		Name: "users_null_desc",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "email", Type: storage.TypeVarChar, Nullable: true},
+		},
+		Indexes: []storage.IndexSchema{
+			{
+				Name:    "ix_null_email",
+				Columns: []string{"email"},
+				Unique:  true,
+			},
+		},
+	}
+	if err := eng.CreateTable(schema); err != nil {
+		t.Fatalf("CreateTable failed: %v", err)
+	}
+
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession failed: %v", err)
+	}
+	defer sess.Close()
+
+	tx, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx failed: %v", err)
+	}
+	if err := tx.Insert("users_null_desc", storage.Record{"id": storage.IntValue(1), "email": storage.NullValue(storage.TypeVarChar)}); err != nil {
+		t.Fatalf("Insert 1 failed: %v", err)
+	}
+	if err := tx.Insert("users_null_desc", storage.Record{"id": storage.IntValue(2), "email": storage.NullValue(storage.TypeVarChar)}); err != nil {
+		t.Fatalf("Insert 2 failed: %v", err)
+	}
+	if err := tx.Insert("users_null_desc", storage.Record{"id": storage.IntValue(3), "email": storage.NullValue(storage.TypeVarChar)}); err != nil {
+		t.Fatalf("Insert 3 failed: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("Insert commit failed: %v", err)
+	}
+
+	txRead, _ := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+	defer txRead.Rollback()
+
+	nullVal := storage.NullValue(storage.TypeVarChar)
+
+	curAsc, err := txRead.IndexScan("users_null_desc", "ix_null_email", &nullVal, &nullVal)
+	if err != nil {
+		t.Fatalf("IndexScan failed: %v", err)
+	}
+	var ascIDs []int64
+	for curAsc.Next() {
+		r, err := curAsc.Row()
+		if err != nil {
+			t.Fatalf("Row error: %v", err)
+		}
+		ascIDs = append(ascIDs, r.Values[0].IVal)
+	}
+	_ = curAsc.Close()
+	t.Logf("Ascending IDs: %v", ascIDs)
+
+	cur, err := txRead.IndexScanDesc("users_null_desc", "ix_null_email", &nullVal, &nullVal)
+	if err != nil {
+		t.Fatalf("IndexScanDesc failed: %v", err)
+	}
+	defer cur.Close()
+
+	var gotIDs []int64
+	for cur.Next() {
+		r, err := cur.Row()
+		if err != nil {
+			t.Fatalf("Row error: %v", err)
+		}
+		gotIDs = append(gotIDs, r.Values[0].IVal)
+	}
+	wtCur := cur.(*wtIndexBTreeCursor)
+	t.Logf("Cursor state: eof=%v, err=%v, started=%v, lowKey=%q, highKey=%q, prefix=%q, currKey=%q, currPK=%q",
+		wtCur.eof, wtCur.err, wtCur.started, wtCur.lowKey, wtCur.highKey, wtCur.prefix, wtCur.currKey, wtCur.currPK)
+
+	// Should return all 3 rows in descending PK order: 3, 2, 1
+	if len(gotIDs) != 3 || gotIDs[0] != 3 || gotIDs[1] != 2 || gotIDs[2] != 1 {
+		t.Fatalf("IndexScanDesc on unique index with NULLs failed: expected [3, 2, 1], got %v", gotIDs)
+	}
+}
+
+func TestSecondaryIndex_NonUniqueIndexDescScanBounds(t *testing.T) {
+	tmpDir, err := os.MkdirTemp("", "wt_sec_idx_non_uniq_desc_*")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	dbPath := filepath.Join(tmpDir, "db")
+	eng := New()
+	if err := eng.Open(dbPath); err != nil {
+		t.Fatalf("failed to open engine: %v", err)
+	}
+	defer eng.Close()
+
+	schema := &storage.TableSchema{
+		Name: "items_desc",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "category", Type: storage.TypeVarChar, Nullable: true},
+		},
+		Indexes: []storage.IndexSchema{
+			{
+				Name:    "ix_cat",
+				Columns: []string{"category"},
+				Unique:  false,
+			},
+		},
+	}
+	if err := eng.CreateTable(schema); err != nil {
+		t.Fatalf("CreateTable failed: %v", err)
+	}
+
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession failed: %v", err)
+	}
+	defer sess.Close()
+
+	tx, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx failed: %v", err)
+	}
+	_ = tx.Insert("items_desc", storage.Record{"id": storage.IntValue(1), "category": storage.StringValue("books")})
+	_ = tx.Insert("items_desc", storage.Record{"id": storage.IntValue(2), "category": storage.StringValue("books")})
+	_ = tx.Insert("items_desc", storage.Record{"id": storage.IntValue(3), "category": storage.StringValue("books")})
+	_ = tx.Insert("items_desc", storage.Record{"id": storage.IntValue(4), "category": storage.StringValue("electronics")})
+	_ = tx.Insert("items_desc", storage.Record{"id": storage.IntValue(5), "category": storage.NullValue(storage.TypeVarChar)})
+	_ = tx.Insert("items_desc", storage.Record{"id": storage.IntValue(6), "category": storage.NullValue(storage.TypeVarChar)})
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("Insert commit failed: %v", err)
+	}
+
+	txRead, _ := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+	defer txRead.Rollback()
+
+	// 1. Desc scan for books
+	bookVal := storage.StringValue("books")
+	curBooks, err := txRead.IndexScanDesc("items_desc", "ix_cat", &bookVal, &bookVal)
+	if err != nil {
+		t.Fatalf("IndexScanDesc failed: %v", err)
+	}
+	var bookIDs []int64
+	for curBooks.Next() {
+		r, err := curBooks.Row()
+		if err != nil {
+			t.Fatalf("Row error: %v", err)
+		}
+		bookIDs = append(bookIDs, r.Values[0].IVal)
+	}
+	_ = curBooks.Close()
+	if len(bookIDs) != 3 || bookIDs[0] != 3 || bookIDs[1] != 2 || bookIDs[2] != 1 {
+		t.Fatalf("IndexScanDesc for books expected [3, 2, 1], got %v", bookIDs)
+	}
+
+	// 2. Desc scan for NULLs
+	nullVal := storage.NullValue(storage.TypeVarChar)
+	curNulls, err := txRead.IndexScanDesc("items_desc", "ix_cat", &nullVal, &nullVal)
+	if err != nil {
+		t.Fatalf("IndexScanDesc failed: %v", err)
+	}
+	var nullIDs []int64
+	for curNulls.Next() {
+		r, err := curNulls.Row()
+		if err != nil {
+			t.Fatalf("Row error: %v", err)
+		}
+		nullIDs = append(nullIDs, r.Values[0].IVal)
+	}
+	_ = curNulls.Close()
+	if len(nullIDs) != 2 || nullIDs[0] != 6 || nullIDs[1] != 5 {
+		t.Fatalf("IndexScanDesc for NULLs expected [6, 5], got %v", nullIDs)
+	}
+}
+
+
 
 
 

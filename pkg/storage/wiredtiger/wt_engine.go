@@ -4822,10 +4822,9 @@ func (c *wtIndexBTreeCursor) Next() bool {
 				// sentinel "<prefix minus NUL>\x01" sorts right after every key of this index.
 				searchKey := c.prefix[:len(c.prefix)-1] + "\x01"
 				if c.hasHigh {
-					searchKey = c.prefix + c.highKey
-					if !c.idx.Unique {
-						searchKey += "\x00\xff\xff\xff\xff"
-					}
+					// In B-Tree byte collation, highKey + "\x01" is strictly greater than all matching keys:
+					// both unique non-null (prefix + highKey) and composite/non-unique/NULL entries (prefix + highKey + "\x00" + pk).
+					searchKey = c.prefix + c.highKey + "\x01"
 				}
 				{
 					var kData unsafe.Pointer
