@@ -73,6 +73,8 @@
 | `PENDING` | **`AUDIT-LOG-1`** | `v1.99.0` | Integrity | P2 | 암호화 SHA-256 체이닝 불변 감사 로그 서브시스템 | [`notes/plans/IMMUTABLE_AUDIT_LOG_PLAN.md`](notes/plans/IMMUTABLE_AUDIT_LOG_PLAN.md) |  |
 | `DONE` | **`AUDIT-PATCH-P0`** |  | Integrity | P1 | 전수 감사 P0 (Must Fix 37선) 결함 TDD 순차 패치 및 회귀 검증 | [`notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md`](notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md) |  |
 | `DONE` | **`AUDIT-PATCH-P1`** |  | Core | P1 | 1.0 전수 감사 P1 (Should Fix 47선) 난이도별(하/중/상) 순차 안정화 패치 | [`notes/plans/P1_AUDIT_STABILIZATION_PLAN.ko.md`](notes/plans/P1_AUDIT_STABILIZATION_PLAN.ko.md) | 1단계(하 21건), 2단계(중 18건), 3단계(상 8건) P1 ... |
+| `PENDING` | **`AUDIT-PGWIRE-EXTENDED-STATE-MACHINE-1`** | `1.0-GA` | Wire | P1 | PGWire Extended 프로토콜 에러 동기화 및 Sync 상태머신 감사 | [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `PENDING` | **`AUDIT-PITR-SNAPSHOT-CORRUPT-ROLLBACK-1`** | `1.0-GA` | Backup | P1 | PITR 스냅샷 복원 시 손상 프레임 감지 및 원자적 롤백 감사 | [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-PLAN-CACHE-DDL-INVALIDATION-1`** | `v1.0-GA` | Execution | P2 | DDL 스키마 변경 시 바이트코드 플랜 캐시 무효화 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-POOL-STATE-POISONING-ZERO-LEAK-1`** | `v1.0-GA` | Engine | P2 | 커넥션 풀 세션 오염 및 무균 반환 방어 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-R18-CONCURRENCY-DURABILITY-1`** |  | Durability | P1 | 전방위 동시성·복제·스토리지 정합성 전수 감사 및 무결성 패치 |  |  |
@@ -89,6 +91,7 @@
 | `DONE` | **`AUDIT-ROUND11-REMEDY`** | `1.0-GA` | Engine | P1 | Live Audit Round 11 Sequences, Limits & Isolation (ENG-011~017) Remediation | [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND11.ko.md`](notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND11.ko.md) |  |
 | `DONE` | **`AUDIT-ROUND12-REMEDY`** | `1.0-GA` | Engine | P1 | Live Audit Round 12 JSON strict, CONVERT style & Cultural Parse (ENG-018~022) Remediation | [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND12.ko.md`](notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND12.ko.md) |  |
 | `DONE` | **`AUDIT-ROUND9-REMEDY`** | `1.0-GA` | Engine | P1 | Live Audit Round 9 Security/RBAC (SEC-001~009) & ACID (ACID-001~008) Remediation | [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND9.ko.md`](notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND9.ko.md) |  |
+| `PENDING` | **`AUDIT-SQLUTIL-TOKENIZER-UTF8-BOUNDS-1`** | `1.0-GA` | Parser | P1 | SQLUtil 토크나이저 UTF-8 멀티바이트 룬 경계 및 식별자 슬라이싱 바운드 감사 | [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-STABILIZATION-ROUND3-1`** | `v0.95.0` | Integrity | P1 | Resolve Round 3 deep audit findings across validator, binder, and execution engine | [`notes/plans/GATEKEEPER_AND_EXECUTION_STABILIZATION_PLAN.ko.md`](notes/plans/GATEKEEPER_AND_EXECUTION_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-STORAGE-INDEX-MULTIPLEXING-BOUNDARY-1`** | `v1.0-GA` | Storage | P1 | 보조 인덱스 멀티플렉싱 커서 경계 이탈 방어 및 V2 코덱 확장성 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-STRINGS-CATALOG`** | `1.0-GA` | Catalog | P1 | 코드베이스 전수 조사 Phase 2: pkg/catalog 가상 뷰 인터셉터 strings.* 안티패턴 전수 제거 및 sqlutil 전환 | [`GEMINI.md`](GEMINI.md) |  |
@@ -103,6 +106,7 @@
 | `DONE` | **`AUDIT-TRIAGE-POST`** |  | Integrity | P1 | 전수 감사 완료 직후 공식 Triage(결함 분류) 회의 및 패치 범위 확정 | [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-TRIGGER-CASCADE-ISOLATION-1`** | `v1.0-GA` | --domain | P2 | 트리거 다단계 연쇄 실행 시 의사 테이블 스코프 격리 및 롤백 감사 | [`--milestone`](--milestone) |  |
 | `DONE` | **`AUDIT-TX-SAVEPOINT-ROLLBACK-INTEGRITY-1`** | `v1.0-GA` | Tx | P1 | 트랜잭션 수명주기 및 Savepoint 부분 롤백 무결성 전수 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `PENDING` | **`AUDIT-VDBE-VM-REGISTER-STACK-BOUNDS-1`** | `1.0-GA` | Engine | P1 | VDBE 바이트코드 VM 레지스터 스택 바운드 및 방어적 인덱싱 감사 | [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`** | `v1.0-GA` | Execution | P2 | 단축 평가 누락 및 표현식 런타임 패일세이프 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-VOLCANO-WINDOW-FRAME-BOUNDS-1`** | `v1.0-GA` | --domain | P2 | 볼케이노 윈도우 함수 프레임 경계 및 음수 오프셋 패일세이프 감사 | [`--milestone`](--milestone) |  |
 | `DONE` | **`AUDIT-WIRE-PROTOCOL-DISCONNECT-AND-STREAMING-1`** | `v1.0-GA` | Wire | P1 | TDS/PG 와이어 프로토콜 비정상 단선 복원력 및 대용량 스트리밍 안정성 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
@@ -1303,6 +1307,20 @@
 
 ---
 
+### [PENDING] PGWire Extended 프로토콜 에러 동기화 및 Sync 상태머신 감사 `AUDIT-PGWIRE-EXTENDED-STATE-MACHINE-1`
+- **Domain**: Wire | **Priority**: P1 | **Updated**: 2026-11-27 10:11:04
+- **Milestone**: `1.0-GA`
+- **Plan Doc**: [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+---
+
+### [PENDING] PITR 스냅샷 복원 시 손상 프레임 감지 및 원자적 롤백 감사 `AUDIT-PITR-SNAPSHOT-CORRUPT-ROLLBACK-1`
+- **Domain**: Backup | **Priority**: P1 | **Updated**: 2026-11-27 10:11:05
+- **Milestone**: `1.0-GA`
+- **Plan Doc**: [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+---
+
 ### [DONE] DDL 스키마 변경 시 바이트코드 플랜 캐시 무효화 감사 `AUDIT-PLAN-CACHE-DDL-INVALIDATION-1`
 - **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-27 08:44:18
 - **Milestone**: `v1.0-GA`
@@ -1413,6 +1431,13 @@
 
 ---
 
+### [PENDING] SQLUtil 토크나이저 UTF-8 멀티바이트 룬 경계 및 식별자 슬라이싱 바운드 감사 `AUDIT-SQLUTIL-TOKENIZER-UTF8-BOUNDS-1`
+- **Domain**: Parser | **Priority**: P1 | **Updated**: 2026-11-27 10:11:04
+- **Milestone**: `1.0-GA`
+- **Plan Doc**: [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+---
+
 ### [DONE] Resolve Round 3 deep audit findings across validator, binder, and execution engine `AUDIT-STABILIZATION-ROUND3-1`
 - **Domain**: Integrity | **Priority**: P1 | **Updated**: 2026-11-27 00:37:37
 - **Milestone**: `v0.95.0`
@@ -1513,6 +1538,13 @@
 - **Domain**: Tx | **Priority**: P1 | **Updated**: 2026-11-27 07:35:08
 - **Milestone**: `v1.0-GA`
 - **Plan Doc**: [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+---
+
+### [PENDING] VDBE 바이트코드 VM 레지스터 스택 바운드 및 방어적 인덱싱 감사 `AUDIT-VDBE-VM-REGISTER-STACK-BOUNDS-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-27 10:11:05
+- **Milestone**: `1.0-GA`
+- **Plan Doc**: [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 
 ---
 
