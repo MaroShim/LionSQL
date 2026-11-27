@@ -22,7 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - resolve WiredTiger negative float UPDATE truncation to 0 via AST unary minus constant folding, fast-path evaluation, and tuple codec coercion
   - enforce commutative 3VL Kleene logic in `TokenAnd` and `TokenOr` within Volcano execution evaluation, ensuring `(true OR err)` and `(err OR true)` evaluate consistently to true
   - eliminate data race between concurrent `CreateIndex` and DML in `memengine` by utilizing RLock-protected `SnapshotSchema()`
-  - evaluate 15,420 hardcore differential queries across multi-joins, correlated subqueries, asymmetric indexing, and transactional chaos with 0 discrepancies (cumulative 44,000+ hardcore queries verified)
+  - support composite asymmetric secondary index (`c1, c2`) creation and live pivot selection in `speckit/runner`
+  - evaluate 40,497 hardcore differential queries in 60s session across 8 concurrent workers, AST depth 6, and all 4 oracles (NoREC, TLP, PQS, DualEngine) with 0 discrepancies (cumulative 89,133 hardcore queries verified)
 - harden differential fuzzing engine (`cmd/spec_fuzz`, `pkg/speckit`) and achieve 0 discrepancies across 440,000+ queries (NoREC, TLP, PQS, DualEngine) at 14,700 QPS (`FEAT-SPECKIT-FUZZING-HARDENING-1`):
   - propagate runtime evaluation errors (e.g. `Msg 8115` arithmetic overflow) through `AggregateIterator.accumulateTuple`, achieving 100% error parity between `WHERE` filters and aggregate projections
   - implement fully commutative Three-Valued Logic (3VL) error propagation across `AND` and `OR` binary operators in both Volcano tuple evaluation (`pkg/execution/eval.go`) and AST row evaluation (`pkg/proc/eval.go`)

@@ -195,8 +195,13 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 				// Asymmetric Secondary Indexing on Engine 2 (stresses index scan vs table scan)
 				var eng2IndexDDL string
 				if (cfg.Hardcore || cfg.AsymmetricIndex) && coord2 != nil && len(table.Columns) > 1 {
-					idxCol := table.Columns[1].Name
-					idxSQL := fmt.Sprintf("CREATE INDEX idx_%s_%s ON %s(%s);", table.Name, idxCol, table.Name, idxCol)
+					var idxCols string
+					if len(table.Columns) >= 3 && rng.Float64() < 0.4 {
+						idxCols = fmt.Sprintf("%s, %s", table.Columns[1].Name, table.Columns[2].Name)
+					} else {
+						idxCols = table.Columns[1].Name
+					}
+					idxSQL := fmt.Sprintf("CREATE INDEX idx_%s_%s ON %s(%s);", table.Name, table.Columns[1].Name, table.Name, idxCols)
 					_, _ = coord2.ExecuteSessionSQL(sessID2, idxSQL)
 					eng2IndexDDL = idxSQL
 				}
@@ -312,10 +317,32 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 							queryCount.Add(4)
 							disc, err = oracle.CheckTLP(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
 						case "pqs":
-							pivotID := int64(rng.Intn(len(allDMLs)) + 1)
-							pair := grammar.GeneratePQSPair(rng, table, pivotID)
-							queryCount.Add(1)
-							disc, err = oracle.CheckPQS(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
+							pkName := table.PKColumn().Name
+							resIDs, errIDs := coord.ExecuteSessionSQL(sessID, fmt.Sprintf("SELECT %s FROM %s;", pkName, table.Name))
+							if errIDs == nil && len(resIDs.Rows) > 0 {
+								pickedRow := resIDs.Rows[rng.Intn(len(resIDs.Rows))]
+								var pivotID int64
+								for _, v := range pickedRow {
+									switch val := v.(type) {
+									case int64:
+										pivotID = val
+									case int:
+										pivotID = int64(val)
+									case int32:
+										pivotID = int64(val)
+									default:
+										_, _ = fmt.Sscanf(fmt.Sprintf("%v", v), "%d", &pivotID)
+									}
+									if pivotID != 0 {
+										break
+									}
+								}
+								if pivotID != 0 {
+									pair := grammar.GeneratePQSPair(rng, table, pivotID)
+									queryCount.Add(1)
+									disc, err = oracle.CheckPQS(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
+								}
+							}
 						case "norec":
 							fallthrough
 						default:
