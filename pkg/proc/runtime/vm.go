@@ -1034,16 +1034,29 @@ func collectFrameVars(frame *VMFrame) map[string]any {
 	return vars
 }
 
+const (
+	// MaxRegistersPerFrame caps the maximum register allocation per execution frame ([RULE:BoundedBuffers]).
+	MaxRegistersPerFrame = 65536
+	// MaxSlotsPerFrame caps the maximum slot allocation per execution frame ([RULE:BoundedBuffers]).
+	MaxSlotsPerFrame = 65536
+)
+
 func (e *Executor) newFrame(prog *proc.Program, tx storage.Transaction) *VMFrame {
 	// Exact-Size Register Slicing (PERF-VDBE-FRAME-SLIM-1):
 	// Allocate exact program register demand with conservative safety margin,
-	// avoiding forced 64-register minimum allocations on lightweight procedures.
+	// bounded by MaxRegistersPerFrame ([RULE:BoundedBuffers]).
 	numRegs := int(prog.NumRegisters) + 8
+	if numRegs > MaxRegistersPerFrame {
+		numRegs = MaxRegistersPerFrame
+	}
 	if numRegs < 16 {
 		numRegs = 16
 	}
 
 	numSlots := int(prog.SlotCount)
+	if numSlots > MaxSlotsPerFrame {
+		numSlots = MaxSlotsPerFrame
+	}
 	if numSlots < 8 {
 		numSlots = 8
 	}
@@ -1102,6 +1115,22 @@ func (e *Executor) newFrame(prog *proc.Program, tx storage.Transaction) *VMFrame
 	}
 
 	return f
+}
+
+// ensureReg ensures that f.regs has capacity to index idx, dynamically expanding if needed ([RULE:DefensiveIndexing]).
+func (f *VMFrame) ensureReg(idx int) {
+	if idx >= len(f.regs) && idx < MaxRegistersPerFrame {
+		newCap := idx + 8
+		if newCap > MaxRegistersPerFrame {
+			newCap = MaxRegistersPerFrame
+		}
+		newRegs := make([]storage.Value, newCap)
+		copy(newRegs, f.regs)
+		for i := len(f.regs); i < newCap; i++ {
+			newRegs[i] = storage.NullValue(storage.TypeUnknown)
+		}
+		f.regs = newRegs
+	}
 }
 
 func (f *VMFrame) resetForPool() {

@@ -253,7 +253,13 @@ func (f *VMFrame) aux(inst *proc.Instruction) any {
 // Execute runs the VM instruction loop starting at startPC.
 // It executes via a single flattened direct dispatch loop (PERF-VDBE-FLATTEN-1),
 // eliminating intermediate function calls and keeping pc in a hardware CPU register.
-func (f *VMFrame) Execute(startPC int) (any, error) {
+func (f *VMFrame) Execute(startPC int) (res any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("vdbe execution panic: %v", r)
+		}
+	}()
+
 	instructions := f.prog.Instructions
 	pc := startPC
 	iterCount := 0
@@ -287,44 +293,61 @@ vmLoop:
 		return nil, nil
 
 	case proc.OpJump:
+		if inst.B < 0 || int(inst.B) >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.B, len(instructions))
+		}
 		pc = int(inst.B)
 		continue vmLoop
 
 	case proc.OpJumpIfFalse:
 		if !isTruthy(f.regs[inst.A]) {
+			if inst.B < 0 || int(inst.B) >= len(instructions) {
+				return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.B, len(instructions))
+			}
 			pc = int(inst.B)
 		}
 		continue vmLoop
 
 	case proc.OpJumpIfTrue:
 		if isTruthy(f.regs[inst.A]) {
+			if inst.B < 0 || int(inst.B) >= len(instructions) {
+				return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.B, len(instructions))
+			}
 			pc = int(inst.B)
 		}
 		continue vmLoop
 
 	case proc.OpJumpIfEqInt:
+		target := int(inst.C)
+		if target < 0 || target >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.C, len(instructions))
+		}
 		va, vb := f.regs[inst.A], f.regs[inst.B]
 		if va.IsNull || vb.IsNull {
-			pc = int(inst.C)
+			pc = target
 		} else if va.Type == storage.TypeInt && vb.Type == storage.TypeInt {
 			if va.IVal == vb.IVal {
-				pc = int(inst.C)
+				pc = target
 			}
 		} else if storageEq(va, vb) {
-			pc = int(inst.C)
+			pc = target
 		}
 		continue vmLoop
 
 	case proc.OpJumpIfNeqInt:
+		target := int(inst.C)
+		if target < 0 || target >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.C, len(instructions))
+		}
 		va, vb := f.regs[inst.A], f.regs[inst.B]
 		if va.IsNull || vb.IsNull {
-			pc = int(inst.C)
+			pc = target
 		} else if va.Type == storage.TypeInt && vb.Type == storage.TypeInt {
 			if va.IVal != vb.IVal {
-				pc = int(inst.C)
+				pc = target
 			}
 		} else if !storageEq(va, vb) {
-			pc = int(inst.C)
+			pc = target
 		}
 		continue vmLoop
 
@@ -537,11 +560,17 @@ vmLoop:
 
 // --- Compute, Variables, Registers ---
 	case proc.OpLoadConst:
-		if int(inst.B) < len(f.prog.Constants) {
+		if int(inst.A) >= len(f.regs) {
+			f.ensureReg(int(inst.A))
+		}
+		if int(inst.B) >= 0 && int(inst.B) < len(f.prog.Constants) {
 			f.regs[inst.A] = f.prog.Constants[inst.B]
 		}
 
 	case proc.OpLoadVar:
+		if int(inst.A) >= len(f.regs) {
+			f.ensureReg(int(inst.A))
+		}
 		slot := inst.B
 		varName, _ := f.aux(&inst).(string)
 		if strings.HasPrefix(varName, "@@") {
@@ -561,7 +590,10 @@ vmLoop:
 		}
 
 	case proc.OpStoreVar:
-		val := f.regs[inst.A]
+		var val storage.Value
+		if int(inst.A) >= 0 && int(inst.A) < len(f.regs) {
+			val = f.regs[inst.A]
+		}
 		slot := inst.B
 		if slot >= 0 && int(slot) < len(f.slots) {
 			f.slots[slot] = val
@@ -574,7 +606,12 @@ vmLoop:
 		}
 
 	case proc.OpCopy:
-		f.regs[inst.A] = f.regs[inst.B]
+		if int(inst.A) >= len(f.regs) {
+			f.ensureReg(int(inst.A))
+		}
+		if int(inst.B) >= 0 && int(inst.B) < len(f.regs) {
+			f.regs[inst.A] = f.regs[inst.B]
+		}
 
 	case proc.OpAdd, proc.OpAddInt:
 		vb, vc := f.regs[inst.B], f.regs[inst.C]

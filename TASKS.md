@@ -106,7 +106,7 @@
 | `DONE` | **`AUDIT-TRIAGE-POST`** |  | Integrity | P1 | 전수 감사 완료 직후 공식 Triage(결함 분류) 회의 및 패치 범위 확정 | [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-TRIGGER-CASCADE-ISOLATION-1`** | `v1.0-GA` | --domain | P2 | 트리거 다단계 연쇄 실행 시 의사 테이블 스코프 격리 및 롤백 감사 | [`--milestone`](--milestone) |  |
 | `DONE` | **`AUDIT-TX-SAVEPOINT-ROLLBACK-INTEGRITY-1`** | `v1.0-GA` | Tx | P1 | 트랜잭션 수명주기 및 Savepoint 부분 롤백 무결성 전수 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
-| `PENDING` | **`AUDIT-VDBE-VM-REGISTER-STACK-BOUNDS-1`** | `1.0-GA` | Engine | P1 | VDBE 바이트코드 VM 레지스터 스택 바운드 및 방어적 인덱싱 감사 | [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `DONE` | **`AUDIT-VDBE-VM-REGISTER-STACK-BOUNDS-1`** | `1.0-GA` | Engine | P1 | VDBE 바이트코드 VM 레지스터 스택 바운드 및 방어적 인덱싱 감사 | [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`** | `v1.0-GA` | Execution | P2 | 단축 평가 누락 및 표현식 런타임 패일세이프 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-VOLCANO-WINDOW-FRAME-BOUNDS-1`** | `v1.0-GA` | --domain | P2 | 볼케이노 윈도우 함수 프레임 경계 및 음수 오프셋 패일세이프 감사 | [`--milestone`](--milestone) |  |
 | `DONE` | **`AUDIT-WIRE-PROTOCOL-DISCONNECT-AND-STREAMING-1`** | `v1.0-GA` | Wire | P1 | TDS/PG 와이어 프로토콜 비정상 단선 복원력 및 대용량 스트리밍 안정성 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
@@ -1541,8 +1541,8 @@
 
 ---
 
-### [PENDING] VDBE 바이트코드 VM 레지스터 스택 바운드 및 방어적 인덱싱 감사 `AUDIT-VDBE-VM-REGISTER-STACK-BOUNDS-1`
-- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-27 10:11:05
+### [DONE] VDBE 바이트코드 VM 레지스터 스택 바운드 및 방어적 인덱싱 감사 `AUDIT-VDBE-VM-REGISTER-STACK-BOUNDS-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-27 10:26:08
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 
