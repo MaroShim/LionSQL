@@ -65,3 +65,44 @@ Round 1 (5대 핵심 영역), Round 2 (4대 핵심 영역), Round 3 (4대 핵심
 | Step 4 | 영역 3: LOB VarBinary 16진수 및 16MB 상한 감사 | TDD Red-Green (`binary_hex_audit_test.go`) |
 | Step 5 | 영역 4: 트리거 연쇄 스코프 격리 및 롤백 감사 | TDD Red-Green (`trigger_cascade_audit_test.go`) |
 | Step 6 | 3단계 파이프라인 통합 검증 | `go test -v -race ./...` & `bin/lionsql` 빌드 |
+
+
+---
+
+## 4. 완료 결과 및 변경 사항 검증 내역
+
+### 4.1. 영역별 수정 내역 요약
+
+1. **영역 1 (`AUDIT-REPL-STREAM-RECOVERY-IDEMPOTENCY-1`, 커밋 `99b26fff`)**:
+   - `broadcaster.go`: 음수 LSN(`fromLSN < 0`) 유입 시 `ErrInvalidLSN`, 최신 LSN 초과 요청 시 `ErrWALFutureLSN` 반환을 통한 미래 갭 및 침묵 프레임 누락 원천 차단.
+   - `client.go`: `runLoop` 재연결 루프의 `time.After`를 `time.NewTimer`로 교체하여 타이머 누수 해소, 410 `ErrWALHistoryPurged` 감지 시 즉시 Fail-Closed 반환, 초기 LSN(0)에서 수신 LSN > 1 갭 발생 시 감지.
+   - `handlers.go`: `ErrWALFutureLSN` 및 `ErrInvalidLSN` 수신 시 HTTP 400 Bad Request 매핑.
+   - **TDD 검증**: `pkg/replication/streamer_recovery_audit_test.go` (100% PASS).
+
+2. **영역 2 (`AUDIT-VOLCANO-WINDOW-FRAME-BOUNDS-1`, 커밋 `75e0d0a9`)**:
+   - `window.go`:
+     - `getFrameBounds`: `frame.Start.Offset < 0 || frame.End.Offset < 0` 음수 오프셋 발생 시 빈 프레임(`0, -1`)으로 안전 복귀하여 슬라이스 오버플로우 패닉 방지 및 `nil` 반환.
+     - `RANGE` 모드 피어 확장 시 `endIdx >= 0` 가드를 통해 음수 인덱스 인플레이션 차단.
+     - `PARTITION BY` 파티션 키 빌더: SQL NULL(`\x00NULL\x1f`)과 일반 문자열/정수 타입을 구별하는 타입 식별자 프리픽스(`%T:%v\x1f`) 적용으로 파티션 충돌 버그 해소.
+   - **TDD 검증**: `pkg/execution/window_bounds_audit_test.go` (100% PASS).
+
+3. **영역 3 (`AUDIT-LOB-VARBINARY-HEX-BOUNDS-1`, 커밋 `79ece175`)**:
+   - `types_extended.go`:
+     - `ParseBinaryBytes`: 16진수 프리픽스(`0x`, `\x`, `\\x`)가 포함된 문자열 디코딩 실패 시 raw ASCII 바이트로 침묵 대체하던 결함을 제거하고 명시적 `invalid hex literal` 에러 반환.
+     - `BinaryValueFromString`: 손상된 16진수 리터럴 유입 시 침묵 변환 방어 및 `NullValue(TypeBinary)` 반환.
+     - `BinaryValue` & `BinaryValueFromString`: Invariant 13 Layer 2에 따라 `storage.MaxRowSize` (16MB) 초과 페이로드 유입 시 `NullValue(TypeBinary)`로 Fail-Closed 차단하여 OOM 방어.
+   - **TDD 검증**: `pkg/storage/binary_hex_audit_test.go` (100% PASS).
+
+4. **영역 4 (`AUDIT-TRIGGER-CASCADE-ISOLATION-1`, 커밋 `4d21960e`)**:
+   - `vm.go`:
+     - `fireTriggers`: `subFrame.Execute(0)` 호출을 `defer f.executor.releaseFrame(subFrame)`로 감싸 에러/패닉 시에도 풀 자원 누수 완벽 방지.
+     - `transientTablesForChild`: 하위 프로시저/UDF/`sp_executesql` 호출 시 `inserted`/`deleted` 의사 테이블을 제외한 순수 임시 테이블만 전달하도록 스코프 격리.
+     - `execInsert`: 트리거 실행 실패 시 해당 문장에서 삽입된 모든 행을 즉시 삭제(`f.tx.Delete`)하여 DML 문장 레벨 원자성 및 트랜잭션 오염 방어.
+   - `vm_dispatcher.go`: 단일 행 `OpInsert`, `OpUpdate`, `OpDelete` 실행 후 트리거 실패 시 원본 레코드로 롤백 복원.
+   - `memengine/tx.go`: `*memengine.Transaction`에 `GetTable(name string)` 및 `*Session`에 `Engine()` 메서드를 추가하여 VM에서 트랜잭션 핸들을 통한 스키마 역참조 정합성 확보.
+   - **TDD 검증**: `pkg/proc/runtime/trigger_cascade_audit_test.go` (100% PASS).
+
+### 4.2. 통합 검증 및 파이프라인 통과
+- **Race 검증**: `go test -v -race ./pkg/replication ./pkg/storage ./pkg/proc/runtime ./pkg/execution` (100% PASS, 0 races).
+- **바이너리 빌드**: `go build -buildvcs=false -o bin/lionsql ./cmd/lionsql` (정적 단일 실행체 컴파일 성공).
+- **Task DB 동기화**: 4개 태스크 모두 `.sprint.db` 및 `TASKS.md`에 `[DONE]` 완료 동기화 완료.
