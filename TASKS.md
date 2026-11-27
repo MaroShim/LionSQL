@@ -42,10 +42,12 @@
 | `DONE` | **`ARCH-WT-FILE-LAYOUT-1`** | `v0.94.0` | Storage | P2 | WiredTiger 물리 파일 레이아웃(테이블별 파일 vs 단일 파일) 및 세컨더리 인덱스 멀티플렉싱(인덱스별 vs 테이블당 1개 vs 테이블 파일 합본) 아키텍처 설계 및 전환 | [`notes/plans/WIREDTIGER_FILE_LAYOUT_AND_INDEX_MULTIPLEXING_PLAN.ko.md`](notes/plans/WIREDTIGER_FILE_LAYOUT_AND_INDEX_MULTIPLEXING_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-093-PRE-RELEASE`** |  | QUALITY | P2 | Pre-v0.93.0 Dual-AI Adversarial Code Audit (v0.92.0..HEAD, 22 Defects Remediated) | [`notes/reports/AUDIT_v0.93.0_DUAL_ADVERSARIAL_LEDGER.ko.md`](notes/reports/AUDIT_v0.93.0_DUAL_ADVERSARIAL_LEDGER.ko.md) |  |
 | `DONE` | **`AUDIT-135-DUAL-REVIEW`** |  | Integrity | P1 | 전 소스코드 135단계 듀얼 AI 정밀 코드 리뷰 및 엣지 케이스 감사 | [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md) | 135/135 스코프 완주 (총 134건 결함 식별 및 등록 완료) |
+| `PENDING` | **`AUDIT-CATALOG-DDL-DML-LOCK-HIERARCHY-DEADLOCK-1`** | `v1.0-GA` | Catalog | P1 | 온라인 DDL 및 DML 동시성 하 카탈로그 잠금 계층 데드락 방지 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-CORE-DEEP-RESCAN`** |  | Integrity | P1 | 12대 고복잡도 핵심 코어 구역 다중 결함 심층 전수 감사 (Deep Core Precision Rescan) | [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-CROSS-CONTAINS`** | `1.0-GA` | Engine | P1 | 코드베이스 전수 조사: strings.Contains 기반 SQL 키워드/연산자 단순 매칭 안티패턴 발굴 및 토크나이저 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`AUDIT-CROSS-PREFIX`** | `1.0-GA` | Engine | P2 | 코드베이스 전수 조사: strings.HasPrefix/HasSuffix 기반 SQL 구문/예약어 경계 미검사 안티패턴 발굴 및 HasPrefixKeyword 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`AUDIT-CROSS-SPLIT`** | `1.0-GA` | Engine | P1 | 코드베이스 전수 조사: strings.Split 기반 SQL 절/파라미터/WHERE 단순 분할 안티패턴 발굴 및 sqlutil 분할 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
+| `PENDING` | **`AUDIT-EXECUTION-VOLCANO-SPILL-RESOURCE-LEAK-1`** | `v1.0-GA` | Execution | P1 | 화산 실행 엔진 조기 종료 및 디스크 Spill 파일 리소스 누수 전수 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-FINAL-SAFETY-NET-1`** | `1.0-GA` | Integrity | P2 | LionSQL 1.0-GA 4대 핵심 도메인 최종 방어벽(Panic-Free, No-Orphan, No-Silent, No-Deadlock) 전수 정밀 감사 | [`notes/plans/PRE_1.0_FINAL_SAFETY_NET_AUDIT_PLAN.ko.md`](notes/plans/PRE_1.0_FINAL_SAFETY_NET_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-FULL-008`** | `Protocol` | --milestone | P1 | TDS ALL_HEADERS 길이 및 헤더 타입(1,2,3) 검증을 통한 대용량 RPC(sp_executesql) 스트림 손상 방지 | [`--category`](--category) |  |
 | `DONE` | **`AUDIT-FULL-032`** | `1.0-GA` | Protocol | P1 | formatParamForSQL의 NUMERIC OID 1700 고정밀 Decimal 유실 방지 (float64 다운캐스팅 제거) | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
@@ -80,6 +82,7 @@
 | `DONE` | **`AUDIT-ROUND12-REMEDY`** | `1.0-GA` | Engine | P1 | Live Audit Round 12 JSON strict, CONVERT style & Cultural Parse (ENG-018~022) Remediation | [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND12.ko.md`](notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND12.ko.md) |  |
 | `DONE` | **`AUDIT-ROUND9-REMEDY`** | `1.0-GA` | Engine | P1 | Live Audit Round 9 Security/RBAC (SEC-001~009) & ACID (ACID-001~008) Remediation | [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND9.ko.md`](notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND9.ko.md) |  |
 | `DONE` | **`AUDIT-STABILIZATION-ROUND3-1`** | `v0.95.0` | Integrity | P1 | Resolve Round 3 deep audit findings across validator, binder, and execution engine | [`notes/plans/GATEKEEPER_AND_EXECUTION_STABILIZATION_PLAN.ko.md`](notes/plans/GATEKEEPER_AND_EXECUTION_STABILIZATION_PLAN.ko.md) |  |
+| `PENDING` | **`AUDIT-STORAGE-INDEX-MULTIPLEXING-BOUNDARY-1`** | `v1.0-GA` | Storage | P1 | 보조 인덱스 멀티플렉싱 커서 경계 이탈 방어 및 V2 코덱 확장성 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-STRINGS-CATALOG`** | `1.0-GA` | Catalog | P1 | 코드베이스 전수 조사 Phase 2: pkg/catalog 가상 뷰 인터셉터 strings.* 안티패턴 전수 제거 및 sqlutil 전환 | [`GEMINI.md`](GEMINI.md) |  |
 | `DONE` | **`AUDIT-STRINGS-DISPATCH`** | `1.0-GA` | Engine | P1 | 코드베이스 전수 조사 Phase 5: pkg/engine 구문 디스패치 및 query_utils strings.* 안티패턴 전수 제거 | [`GEMINI.md`](GEMINI.md) |  |
 | `DONE` | **`AUDIT-STRINGS-ENGINE`** | `1.0-GA` | Engine | P1 | 코드베이스 전수 조사 Phase 3: pkg/engine 핵심 실행/DDL/DML strings.* 안티패턴 전수 제거 및 sqlutil 전환 | [`GEMINI.md`](GEMINI.md) |  |
@@ -89,6 +92,8 @@
 | `DONE` | **`AUDIT-STRINGS-PLANNER-SETOP`** | `1.0-GA` | Planner | P1 | 코드베이스 전수 조사 Phase 7: pkg/planner setop ORDER BY/LIMIT 수동 문자 파싱 sqlutil.FindTopLevelKeyword 전환 | [`GEMINI.md`](GEMINI.md) |  |
 | `DONE` | **`AUDIT-STRINGS-WIRE`** | `1.0-GA` | Protocol | P1 | 코드베이스 전수 조사 Phase 1: pkg/wire 및 TDS 프로토콜 레이어 strings.* 안티패턴 전수 제거 및 sqlutil 전환 | [`GEMINI.md`](GEMINI.md) |  |
 | `DONE` | **`AUDIT-TRIAGE-POST`** |  | Integrity | P1 | 전수 감사 완료 직후 공식 Triage(결함 분류) 회의 및 패치 범위 확정 | [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md) |  |
+| `PENDING` | **`AUDIT-TX-SAVEPOINT-ROLLBACK-INTEGRITY-1`** | `v1.0-GA` | Tx | P1 | 트랜잭션 수명주기 및 Savepoint 부분 롤백 무결성 전수 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `PENDING` | **`AUDIT-WIRE-PROTOCOL-DISCONNECT-AND-STREAMING-1`** | `v1.0-GA` | Wire | P1 | TDS/PG 와이어 프로토콜 비정상 단선 복원력 및 대용량 스트리밍 안정성 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`BENCH-ALL-IN-ONE-1`** |  | Durability | P2 | 원클릭 벤치마크 및 종합 검증 스위트 (`scripts/run_all_benchmarks.sh`) 구축 |  | - [x] **Phase 1~4 (성능/와이어 실측)**: Bank... |
 | `DONE` | **`BENCH-TPCH-1`** |  | Ecosystem | P3 | Mini TPC-H Benchmark Suite & CBO 서브쿼리 Decorrelation 영구 대체 기각 (Replaced by PERF-SUBQUERY-MEMO-1, Spec-Out) | [`notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md`](notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`BINDER-CONSOLIDATION-PHASE-1`** | `v0.95.0` | Architecture | P1 | 바인더 통합 1단계: 형상 및 차원 정합성 (INSERT 컬럼/값 불일치, 서브쿼리 단일 컬럼 제약) | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
@@ -964,6 +969,13 @@
 
 ---
 
+### [PENDING] 온라인 DDL 및 DML 동시성 하 카탈로그 잠금 계층 데드락 방지 감사 `AUDIT-CATALOG-DDL-DML-LOCK-HIERARCHY-DEADLOCK-1`
+- **Domain**: Catalog | **Priority**: P1 | **Updated**: 2026-11-27 07:15:15
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+---
+
 ### [DONE] 12대 고복잡도 핵심 코어 구역 다중 결함 심층 전수 감사 (Deep Core Precision Rescan) `AUDIT-CORE-DEEP-RESCAN`
 - **Domain**: Integrity | **Priority**: P1 | **Updated**: 2026-11-16 14:21:01
 - **Plan Doc**: [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md)
@@ -1002,6 +1014,13 @@
 - **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-16 14:21:01
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md)
+
+---
+
+### [PENDING] 화산 실행 엔진 조기 종료 및 디스크 Spill 파일 리소스 누수 전수 감사 `AUDIT-EXECUTION-VOLCANO-SPILL-RESOURCE-LEAK-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-11-27 07:15:15
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md)
 
 ---
 
@@ -1333,6 +1352,13 @@
 
 ---
 
+### [PENDING] 보조 인덱스 멀티플렉싱 커서 경계 이탈 방어 및 V2 코덱 확장성 감사 `AUDIT-STORAGE-INDEX-MULTIPLEXING-BOUNDARY-1`
+- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-11-27 07:15:15
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+---
+
 ### [DONE] 코드베이스 전수 조사 Phase 2: pkg/catalog 가상 뷰 인터셉터 strings.* 안티패턴 전수 제거 및 sqlutil 전환 `AUDIT-STRINGS-CATALOG`
 - **Domain**: Catalog | **Priority**: P1 | **Updated**: 2026-11-16 14:21:01
 - **Milestone**: `1.0-GA`
@@ -1398,6 +1424,20 @@
 - [ ] P1 (Should Fix) 선별: 표준 SQL 동작 불일치, 일반적 메모리 누수 ➔ 1.0 패치 세트 편입
 - [ ] P2 (Won't Fix) 기각: 실무 발생 희박한 극단 엣지 케이스 ➔ 복잡도 억제 사유 명시 후 클로즈
 - [ ] P3 (Spec-Out / By-Design) 확인: KISS, Fast-Fail 원칙 등에 입각한 의도적 설계 ➔ 아키텍처 문서 명시
+
+---
+
+### [PENDING] 트랜잭션 수명주기 및 Savepoint 부분 롤백 무결성 전수 감사 `AUDIT-TX-SAVEPOINT-ROLLBACK-INTEGRITY-1`
+- **Domain**: Tx | **Priority**: P1 | **Updated**: 2026-11-27 07:15:15
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+---
+
+### [PENDING] TDS/PG 와이어 프로토콜 비정상 단선 복원력 및 대용량 스트리밍 안정성 감사 `AUDIT-WIRE-PROTOCOL-DISCONNECT-AND-STREAMING-1`
+- **Domain**: Wire | **Priority**: P1 | **Updated**: 2026-11-27 07:15:15
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md)
 
 ---
 
