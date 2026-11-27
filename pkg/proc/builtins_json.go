@@ -32,46 +32,116 @@ func modifyJSONByPath(doc, path string, newVal storage.Value) (string, error) {
 		return string(marshaled), err
 	}
 
-	parts := strings.Split(cleanPath, ".")
-	if obj, ok := data.(map[string]any); ok {
-		current := obj
-		for i := 0; i < len(parts)-1; i++ {
-			p := parts[i]
-			sub, exists := current[p]
-			if !exists {
-				nextMap := make(map[string]any)
-				current[p] = nextMap
-				current = nextMap
-			} else if nextMap, isMap := sub.(map[string]any); isMap {
-				current = nextMap
-			} else {
-				return doc, fmt.Errorf("path is not an object")
-			}
+	segments := storage.ParsePathSegments(cleanPath)
+	if len(segments) == 0 {
+		return doc, nil
+	}
+
+	valToAdd := storageValueToInterface(newVal)
+	resData, err := modifyJSONRecursive(data, segments, 0, valToAdd, newVal.IsNull, isAppend)
+	if err != nil {
+		return doc, err
+	}
+	marshaled, err := json.Marshal(resData)
+	if err != nil {
+		return doc, err
+	}
+	return string(marshaled), nil
+}
+
+func modifyJSONRecursive(curr any, segments []string, idx int, valToAdd any, isNull bool, isAppend bool) (any, error) {
+	if idx >= len(segments) {
+		return valToAdd, nil
+	}
+	seg := segments[idx]
+	isLast := idx == len(segments)-1
+
+	// Array indexing segment [k]
+	if strings.HasPrefix(seg, "[") && strings.HasSuffix(seg, "]") {
+		idxNum, err := strconv.Atoi(seg[1 : len(seg)-1])
+		if err != nil {
+			return curr, fmt.Errorf("invalid array index %q", seg)
 		}
-		lastKey := parts[len(parts)-1]
-		if newVal.IsNull {
-			delete(current, lastKey)
-		} else if isAppend {
-			valToAdd := storageValueToInterface(newVal)
-			if existing, exists := current[lastKey]; exists {
-				if slice, ok := existing.([]any); ok {
-					current[lastKey] = append(slice, valToAdd)
+		slice, ok := curr.([]any)
+		if !ok {
+			return curr, fmt.Errorf("expected array at segment %s", seg)
+		}
+		if idxNum < 0 || idxNum >= len(slice) {
+			if isLast && isAppend && idxNum == len(slice) {
+				slice = append(slice, valToAdd)
+				return slice, nil
+			}
+			return curr, fmt.Errorf("array index %d out of bounds", idxNum)
+		}
+		if isLast {
+			if isNull {
+				slice = append(slice[:idxNum], slice[idxNum+1:]...)
+				return slice, nil
+			}
+			if isAppend {
+				existing := slice[idxNum]
+				if subSlice, ok := existing.([]any); ok {
+					slice[idxNum] = append(subSlice, valToAdd)
 				} else {
-					current[lastKey] = []any{existing, valToAdd}
+					slice[idxNum] = []any{existing, valToAdd}
+				}
+				return slice, nil
+			}
+			slice[idxNum] = valToAdd
+			return slice, nil
+		}
+		updatedElem, err := modifyJSONRecursive(slice[idxNum], segments, idx+1, valToAdd, isNull, isAppend)
+		if err != nil {
+			return curr, err
+		}
+		slice[idxNum] = updatedElem
+		return slice, nil
+	}
+
+	// Object property segment
+	obj, ok := curr.(map[string]any)
+	if !ok {
+		return curr, fmt.Errorf("expected object at segment %s", seg)
+	}
+
+	if isLast {
+		if isNull {
+			delete(obj, seg)
+			return obj, nil
+		}
+		if isAppend {
+			if existing, exists := obj[seg]; exists {
+				if subSlice, ok := existing.([]any); ok {
+					obj[seg] = append(subSlice, valToAdd)
+				} else {
+					obj[seg] = []any{existing, valToAdd}
 				}
 			} else {
-				current[lastKey] = []any{valToAdd}
+				obj[seg] = []any{valToAdd}
 			}
-		} else {
-			current[lastKey] = storageValueToInterface(newVal)
+			return obj, nil
 		}
-		res, err := json.Marshal(obj)
-		if err != nil {
-			return doc, err
-		}
-		return string(res), nil
+		obj[seg] = valToAdd
+		return obj, nil
 	}
-	return doc, nil
+
+	sub, exists := obj[seg]
+	if !exists {
+		nextSeg := segments[idx+1]
+		if strings.HasPrefix(nextSeg, "[") && strings.HasSuffix(nextSeg, "]") {
+			sub = make([]any, 0)
+		} else {
+			sub = make(map[string]any)
+		}
+		obj[seg] = sub
+	}
+
+	updatedSub, err := modifyJSONRecursive(sub, segments, idx+1, valToAdd, isNull, isAppend)
+	if err != nil {
+		return curr, err
+	}
+	obj[seg] = updatedSub
+	return obj, nil
 }
 
 func storageValueToInterface(v storage.Value) any {

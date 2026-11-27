@@ -67,7 +67,7 @@
 | `DONE` | **`AUDIT-INDEX-A`** | `1.0-GA` | Engine | P1 | strings.Index 전수 교체 패턴 A: SQL 예약어(WITH, FOR, AS, SERVERPROPERTY) 단순 매칭 토크나이저 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`AUDIT-INDEX-B`** | `1.0-GA` | Engine | P2 | strings.Index 전수 교체 패턴 B: DDL/DML/MERGE/PIVOT 단순 괄호 탐색의 FindMatchingParen 균형 파서 전수 교체 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`AUDIT-INDEX-C`** | `1.0-GA` | Engine | P1 | strings.Index 전수 교체 패턴 C: WHERE 및 PK 바이패스 등호(=) 리터럴 오염 방지 및 토크나이저 연동 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
-| `PENDING` | **`AUDIT-JSON-CACHE-BOUNDS-PATH-MUTATION-1`** | `v1.0-GA` | Storage | P1 | JSON DOM 캐시 슬라이스 경계 방어 및 배열 경로 수정 무결성 감사 | [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `DONE` | **`AUDIT-JSON-CACHE-BOUNDS-PATH-MUTATION-1`** | `v1.0-GA` | Storage | P1 | JSON DOM 캐시 슬라이스 경계 방어 및 배열 경로 수정 무결성 감사 | [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `PENDING` | **`AUDIT-LIKE-BRACKET-DECIMAL-MODULO-FAILSAFE-1`** | `v1.0-GA` | Execution | P1 | 볼케이노 Decimal 모듈로 및 LIKE 대괄호 와일드카드 패일세이프 감사 | [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `PENDING` | **`AUDIT-LOG-1`** | `v1.99.0` | Integrity | P2 | 암호화 SHA-256 체이닝 불변 감사 로그 서브시스템 | [`notes/plans/IMMUTABLE_AUDIT_LOG_PLAN.md`](notes/plans/IMMUTABLE_AUDIT_LOG_PLAN.md) |  |
 | `DONE` | **`AUDIT-PATCH-P0`** |  | Integrity | P1 | 전수 감사 P0 (Must Fix 37선) 결함 TDD 순차 패치 및 회귀 검증 | [`notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md`](notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md) |  |
@@ -1241,8 +1241,8 @@
 
 ---
 
-### [PENDING] JSON DOM 캐시 슬라이스 경계 방어 및 배열 경로 수정 무결성 감사 `AUDIT-JSON-CACHE-BOUNDS-PATH-MUTATION-1`
-- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-11-27 09:12:46
+### [DONE] JSON DOM 캐시 슬라이스 경계 방어 및 배열 경로 수정 무결성 감사 `AUDIT-JSON-CACHE-BOUNDS-PATH-MUTATION-1`
+- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-11-27 09:21:45
 - **Milestone**: `v1.0-GA`
 - **Plan Doc**: [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 

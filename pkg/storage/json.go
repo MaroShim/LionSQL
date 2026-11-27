@@ -38,7 +38,10 @@ func (c *jsonDOMCache) put(doc string, root any) {
 	}
 	if len(c.items) >= c.cap {
 		evictCount := c.cap / 4
-		for i := 0; i < evictCount && i < len(c.keys); i++ {
+		if evictCount > len(c.keys) {
+			evictCount = len(c.keys)
+		}
+		for i := 0; i < evictCount; i++ {
 			delete(c.items, c.keys[i])
 		}
 		c.keys = c.keys[evictCount:]
@@ -499,7 +502,7 @@ func navigatePathWithMode(doc string, path string) (any, bool, error) {
 		return root, true, nil
 	}
 
-	segments := parsePathSegments(p)
+	segments := ParsePathSegments(p)
 
 	curr := root
 	for _, seg := range segments {
@@ -542,7 +545,8 @@ func navigatePathWithMode(doc string, path string) (any, bool, error) {
 	return curr, true, nil
 }
 
-func parsePathSegments(p string) []string {
+// ParsePathSegments breaks a JSON path into object property keys and bracketed array indices ([RULE:ModularAbstraction]).
+func ParsePathSegments(p string) []string {
 	var segments []string
 	var cur strings.Builder
 
