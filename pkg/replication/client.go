@@ -128,12 +128,15 @@ func (c *ReplicationClient) runLoop(ctx context.Context) {
 
 		err := c.streamOnce(ctx)
 		if err != nil {
+			timer := time.NewTimer(backoff)
 			select {
 			case <-c.stopCh:
+				timer.Stop()
 				return
 			case <-ctx.Done():
+				timer.Stop()
 				return
-			case <-time.After(backoff):
+			case <-timer.C:
 				backoff *= 2
 				if backoff > maxBackoff {
 					backoff = maxBackoff
@@ -168,6 +171,10 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusGone {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("%w: status 410: %s", ErrWALHistoryPurged, string(body))
+	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
 		return fmt.Errorf("replication stream returned status %d: %s", resp.StatusCode, string(body))
@@ -226,6 +233,8 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 			if rec.LSN > currentLSN+1 {
 				return fmt.Errorf("replication gap detected: expected monotonic LSN %d, received LSN %d", currentLSN+1, rec.LSN)
 			}
+		} else if currentLSN == 0 && rec.LSN > 1 {
+			return fmt.Errorf("replication gap detected: expected initial LSN 1, received LSN %d", rec.LSN)
 		}
 
 		// Apply WAL record to local engine

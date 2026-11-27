@@ -112,6 +112,10 @@ func (m *Manager) handleStream(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, fmt.Sprintf("replication gap: %v", err), http.StatusGone)
 			return
 		}
+		if errors.Is(err, ErrWALFutureLSN) || errors.Is(err, ErrInvalidLSN) {
+			http.Error(w, fmt.Sprintf("invalid lsn: %v", err), http.StatusBadRequest)
+			return
+		}
 		http.Error(w, fmt.Sprintf("subscribe failed: %v", err), http.StatusBadRequest)
 		return
 	}

@@ -13,6 +13,12 @@ import (
 // record retained in the broadcaster's history ring buffer.
 var ErrWALHistoryPurged = errors.New("replication gap: requested from_lsn has been purged from history ring buffer")
 
+// ErrWALFutureLSN is returned when the requested from_lsn is ahead of the primary's latest LSN.
+var ErrWALFutureLSN = errors.New("replication gap: requested from_lsn is ahead of primary latest LSN")
+
+// ErrInvalidLSN is returned when from_lsn is negative or malformed.
+var ErrInvalidLSN = errors.New("replication error: requested from_lsn cannot be negative")
+
 // WALBroadcaster manages real-time WAL stream fan-out to connected secondary replicas.
 type WALBroadcaster struct {
 	mu          sync.RWMutex
@@ -103,11 +109,19 @@ func (b *WALBroadcaster) Subscribe(replicaID, remoteAddr string, fromLSN int64, 
 		return nil, nil, ErrStreamClosed
 	}
 
+	if fromLSN < 0 {
+		return nil, nil, fmt.Errorf("%w: requested from_lsn=%d cannot be negative", ErrInvalidLSN, fromLSN)
+	}
+
 	// Gap detection: check if requested fromLSN has already been evicted from ring buffer ([RULE:ExplicitError]).
 	if b.historyLen > 0 {
 		earliestLSN := b.history[b.historyHead].LSN
 		if fromLSN+1 < earliestLSN {
 			return nil, nil, fmt.Errorf("%w: requested from_lsn=%d, earliest_available=%d", ErrWALHistoryPurged, fromLSN, earliestLSN)
+		}
+		latestLSN := b.history[(b.historyHead+b.historyLen-1)%b.historyCap].LSN
+		if fromLSN > latestLSN {
+			return nil, nil, fmt.Errorf("%w: requested from_lsn=%d exceeds primary latest_lsn=%d", ErrWALFutureLSN, fromLSN, latestLSN)
 		}
 	}
 
