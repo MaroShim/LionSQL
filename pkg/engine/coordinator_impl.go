@@ -807,11 +807,12 @@ func (c *Coordinator) ResetSessionWithOptions(id string, opts SessionResetOption
 
 	// 1-2. Snapshot transaction manager to rollback outside lock ([RULE:LockHierarchy])
 	var txMgrToRollback *tx.Manager
-	if opts.ResetTx && cs.Tx() != nil {
+	if opts.ResetTx && cs.TxMgr != nil && (cs.TxMgr.InTransaction() || cs.Tx() != nil || cs.TxMgr.Current() != nil) {
 		txMgrToRollback = cs.TxMgr
 		cs.ResetTranCount()
 		cs.ClearTxFailed()
 		delete(cs.Vars, "transaction_read_only")
+		cs.LocalVars = nil
 	}
 
 	// 1-3. Snapshot local temp tables and table variables to drop outside lock
@@ -851,6 +852,15 @@ func (c *Coordinator) ResetSessionWithOptions(id string, opts SessionResetOption
 		cs.OriginalUser = ""
 		cs.ImpersonationStack = nil
 	}
+
+	// 1-7. Clear query cancellation and execution state
+	cs.cancelMu.Lock()
+	cs.CancelFunc = nil
+	cs.CancelRequested = false
+	cs.cancelMu.Unlock()
+	cs.RunningQuery = ""
+	cs.QueryStartTime = time.Time{}
+	cs.QueryCtx = nil
 
 	cs.Mu.Unlock()
 

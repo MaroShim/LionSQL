@@ -69,7 +69,7 @@
 | `DONE` | **`AUDIT-PATCH-P0`** |  | Integrity | P1 | 전수 감사 P0 (Must Fix 37선) 결함 TDD 순차 패치 및 회귀 검증 | [`notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md`](notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md) |  |
 | `DONE` | **`AUDIT-PATCH-P1`** |  | Core | P1 | 1.0 전수 감사 P1 (Should Fix 47선) 난이도별(하/중/상) 순차 안정화 패치 | [`notes/plans/P1_AUDIT_STABILIZATION_PLAN.ko.md`](notes/plans/P1_AUDIT_STABILIZATION_PLAN.ko.md) | 1단계(하 21건), 2단계(중 18건), 3단계(상 8건) P1 ... |
 | `PENDING` | **`AUDIT-PLAN-CACHE-DDL-INVALIDATION-1`** | `v1.0-GA` | Execution | P2 | DDL 스키마 변경 시 바이트코드 플랜 캐시 무효화 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
-| `PENDING` | **`AUDIT-POOL-STATE-POISONING-ZERO-LEAK-1`** | `v1.0-GA` | Engine | P2 | 커넥션 풀 세션 오염 및 무균 반환 방어 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `DONE` | **`AUDIT-POOL-STATE-POISONING-ZERO-LEAK-1`** | `v1.0-GA` | Engine | P2 | 커넥션 풀 세션 오염 및 무균 반환 방어 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-R18-CONCURRENCY-DURABILITY-1`** |  | Durability | P1 | 전방위 동시성·복제·스토리지 정합성 전수 감사 및 무결성 패치 |  |  |
 | `DONE` | **`AUDIT-R36-C1-PANIC-AND-VDBE-SUBQUERY-DML`** | `v0.94.0` | Engine | P1 | Live Audit R3-R6 Cluster 1: WHERE 단락 평가 패닉 방지(R5-001) 및 VDBE DML(UPDATE/DELETE/INSERT) 서브쿼리·스칼라 다중행·다중컬럼 검증(R3-05,06,08, R4-02,30,33,36,37, R5-008,010) | [`notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md`](notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-R36-C2-PROJECTION-ALIAS-STAR-WINDOW-UDF`** | `v0.94.0` | Execution | P1 | Live Audit R3-R6 Cluster 2: Volcano ProjectionIterator 별칭 섀도잉(R3-01), SELECT *, expr 확장(R4-17), 수식/CASE 내 중첩 윈도우 함수(R5-009, R6-010) 및 스칼라 UDF/TVF 평가(R3-31, R4-19, R6-067,068) | [`notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md`](notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md) |  |
@@ -1267,8 +1267,8 @@
 
 ---
 
-### [PENDING] 커넥션 풀 세션 오염 및 무균 반환 방어 감사 `AUDIT-POOL-STATE-POISONING-ZERO-LEAK-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-27 08:26:25
+### [DONE] 커넥션 풀 세션 오염 및 무균 반환 방어 감사 `AUDIT-POOL-STATE-POISONING-ZERO-LEAK-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-27 08:32:42
 - **Milestone**: `v1.0-GA`
 - **Plan Doc**: [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 
