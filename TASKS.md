@@ -43,10 +43,12 @@
 | `DONE` | **`AUDIT-093-PRE-RELEASE`** |  | QUALITY | P2 | Pre-v0.93.0 Dual-AI Adversarial Code Audit (v0.92.0..HEAD, 22 Defects Remediated) | [`notes/reports/AUDIT_v0.93.0_DUAL_ADVERSARIAL_LEDGER.ko.md`](notes/reports/AUDIT_v0.93.0_DUAL_ADVERSARIAL_LEDGER.ko.md) |  |
 | `DONE` | **`AUDIT-135-DUAL-REVIEW`** |  | Integrity | P1 | 전 소스코드 135단계 듀얼 AI 정밀 코드 리뷰 및 엣지 케이스 감사 | [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md) | 135/135 스코프 완주 (총 134건 결함 식별 및 등록 완료) |
 | `DONE` | **`AUDIT-CATALOG-DDL-DML-LOCK-HIERARCHY-DEADLOCK-1`** | `v1.0-GA` | Catalog | P1 | 온라인 DDL 및 DML 동시성 하 카탈로그 잠금 계층 데드락 방지 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `PENDING` | **`AUDIT-CDC-SUBSCRIBER-BUFFER-SATURATION-1`** | `v1.0-GA` | Integrity | P1 | CDC 스트리머 버퍼 포화 시 무음 유실 방지 및 아웃박스 타이머 누수 감사 | [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-CORE-DEEP-RESCAN`** |  | Integrity | P1 | 12대 고복잡도 핵심 코어 구역 다중 결함 심층 전수 감사 (Deep Core Precision Rescan) | [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-CROSS-CONTAINS`** | `1.0-GA` | Engine | P1 | 코드베이스 전수 조사: strings.Contains 기반 SQL 키워드/연산자 단순 매칭 안티패턴 발굴 및 토크나이저 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`AUDIT-CROSS-PREFIX`** | `1.0-GA` | Engine | P2 | 코드베이스 전수 조사: strings.HasPrefix/HasSuffix 기반 SQL 구문/예약어 경계 미검사 안티패턴 발굴 및 HasPrefixKeyword 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`AUDIT-CROSS-SPLIT`** | `1.0-GA` | Engine | P1 | 코드베이스 전수 조사: strings.Split 기반 SQL 절/파라미터/WHERE 단순 분할 안티패턴 발굴 및 sqlutil 분할 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
+| `PENDING` | **`AUDIT-CTE-RECURSION-CONTEXT-GUARD-1`** | `v1.0-GA` | Engine | P1 | 재귀 CTE MAXRECURSION 컨텍스트 안전성 및 무한 루프 협력적 취소 방어 감사 | [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-EXECUTION-VOLCANO-SPILL-RESOURCE-LEAK-1`** | `v1.0-GA` | Execution | P1 | 화산 실행 엔진 조기 종료 및 디스크 Spill 파일 리소스 누수 전수 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-FINAL-SAFETY-NET-1`** | `1.0-GA` | Integrity | P2 | LionSQL 1.0-GA 4대 핵심 도메인 최종 방어벽(Panic-Free, No-Orphan, No-Silent, No-Deadlock) 전수 정밀 감사 | [`notes/plans/PRE_1.0_FINAL_SAFETY_NET_AUDIT_PLAN.ko.md`](notes/plans/PRE_1.0_FINAL_SAFETY_NET_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-FULL-008`** | `Protocol` | --milestone | P1 | TDS ALL_HEADERS 길이 및 헤더 타입(1,2,3) 검증을 통한 대용량 RPC(sp_executesql) 스트림 손상 방지 | [`--category`](--category) |  |
@@ -65,6 +67,8 @@
 | `DONE` | **`AUDIT-INDEX-A`** | `1.0-GA` | Engine | P1 | strings.Index 전수 교체 패턴 A: SQL 예약어(WITH, FOR, AS, SERVERPROPERTY) 단순 매칭 토크나이저 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`AUDIT-INDEX-B`** | `1.0-GA` | Engine | P2 | strings.Index 전수 교체 패턴 B: DDL/DML/MERGE/PIVOT 단순 괄호 탐색의 FindMatchingParen 균형 파서 전수 교체 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`AUDIT-INDEX-C`** | `1.0-GA` | Engine | P1 | strings.Index 전수 교체 패턴 C: WHERE 및 PK 바이패스 등호(=) 리터럴 오염 방지 및 토크나이저 연동 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
+| `PENDING` | **`AUDIT-JSON-CACHE-BOUNDS-PATH-MUTATION-1`** | `v1.0-GA` | Storage | P1 | JSON DOM 캐시 슬라이스 경계 방어 및 배열 경로 수정 무결성 감사 | [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `PENDING` | **`AUDIT-LIKE-BRACKET-DECIMAL-MODULO-FAILSAFE-1`** | `v1.0-GA` | Execution | P1 | 볼케이노 Decimal 모듈로 및 LIKE 대괄호 와일드카드 패일세이프 감사 | [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `PENDING` | **`AUDIT-LOG-1`** | `v1.99.0` | Integrity | P2 | 암호화 SHA-256 체이닝 불변 감사 로그 서브시스템 | [`notes/plans/IMMUTABLE_AUDIT_LOG_PLAN.md`](notes/plans/IMMUTABLE_AUDIT_LOG_PLAN.md) |  |
 | `DONE` | **`AUDIT-PATCH-P0`** |  | Integrity | P1 | 전수 감사 P0 (Must Fix 37선) 결함 TDD 순차 패치 및 회귀 검증 | [`notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md`](notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md) |  |
 | `DONE` | **`AUDIT-PATCH-P1`** |  | Core | P1 | 1.0 전수 감사 P1 (Should Fix 47선) 난이도별(하/중/상) 순차 안정화 패치 | [`notes/plans/P1_AUDIT_STABILIZATION_PLAN.ko.md`](notes/plans/P1_AUDIT_STABILIZATION_PLAN.ko.md) | 1단계(하 21건), 2단계(중 18건), 3단계(상 8건) P1 ... |
@@ -980,6 +984,13 @@
 
 ---
 
+### [PENDING] CDC 스트리머 버퍼 포화 시 무음 유실 방지 및 아웃박스 타이머 누수 감사 `AUDIT-CDC-SUBSCRIBER-BUFFER-SATURATION-1`
+- **Domain**: Integrity | **Priority**: P1 | **Updated**: 2026-11-27 09:12:46
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+---
+
 ### [DONE] 12대 고복잡도 핵심 코어 구역 다중 결함 심층 전수 감사 (Deep Core Precision Rescan) `AUDIT-CORE-DEEP-RESCAN`
 - **Domain**: Integrity | **Priority**: P1 | **Updated**: 2026-11-16 14:21:01
 - **Plan Doc**: [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md)
@@ -1018,6 +1029,13 @@
 - **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-16 14:21:01
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md)
+
+---
+
+### [PENDING] 재귀 CTE MAXRECURSION 컨텍스트 안전성 및 무한 루프 협력적 취소 방어 감사 `AUDIT-CTE-RECURSION-CONTEXT-GUARD-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-27 09:12:37
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 
 ---
 
@@ -1220,6 +1238,20 @@
 - [x] `pk_bypass.go:103`: `" AS "` ➔ `sqlutil.FindTopLevelKeyword`
 - [x] `pk_bypass.go:209, 213`: `wherePart, "="` ➔ `sqlutil.ExtractEqualityFilter` 또는 리터럴 격리 등호 분할
 - [x] `sqlexec_dml.go:104`: `part, "="` ➔ 리터럴 격리 분할
+
+---
+
+### [PENDING] JSON DOM 캐시 슬라이스 경계 방어 및 배열 경로 수정 무결성 감사 `AUDIT-JSON-CACHE-BOUNDS-PATH-MUTATION-1`
+- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-11-27 09:12:46
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+---
+
+### [PENDING] 볼케이노 Decimal 모듈로 및 LIKE 대괄호 와일드카드 패일세이프 감사 `AUDIT-LIKE-BRACKET-DECIMAL-MODULO-FAILSAFE-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-11-27 09:12:46
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 
 ---
 
