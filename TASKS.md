@@ -663,6 +663,7 @@
 | `DONE` | **`SLT-DUALITY-STORAGE-1`** | `1.0-GA` | Test | P2 | Duality SLT Scenario B: Dual-Storage Twin-Engine SQLLogicTest Runner | [`doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md`](doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md) |  |
 | `DONE` | **`SLT-DUALITY-TSQL-WIRE-1`** | `1.0-GA` | Test | P2 | Duality SLT Scenario D: T-SQL Stored Procedure 30 Core Suites Wire Duality (TDS :1433 vs In-Proc) | [`doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md`](doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md) |  |
 | `DONE` | **`SLT-DUALITY-WIRE-1`** | `1.0-GA` | Test | P2 | Duality SLT Scenario A: Dual-Wire Differential SQLLogicTest Runner | [`doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md`](doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md) |  |
+| `IN_PROGRESS` | **`SPEC-FUZZ-EXTREME-HARDCORE-1`** | `1.0-GA` | Test | P1 | Spec-Driven Extreme Hardcore Fuzzing Architecture & Overhaul | [`notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md`](notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md) |  |
 | `DONE` | **`SQL-GOOSE-IDENTITY-1`** |  | Durability | P2 | PostgreSQL `GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY` 지원 및 goose 마이그레이션 호환 |  |  |
 | `DONE` | **`SQL-WRITABLE-CTE-1`** |  | Durability | P2 | PostgreSQL Writable CTE (`WITH ... INSERT/UPDATE/DELETE ... RETURNING`) 및 `::type[]` 캐스트 지원 |  |  |
 | `DONE` | **`SSMS-OE-3PART-TOP`** | `1.0-GA` | Ecosystem | P2 | SSMS 테이블 우클릭 Select Top 1000 / Edit Top 200 3-Part 이름 정규화 및 실행 검증 | [`notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md`](notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md) |  |
@@ -6189,6 +6190,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 - **Domain**: Test | **Priority**: P2 | **Updated**: 2026-11-22 12:55:23
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md`](doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md)
+
+---
+
+### [IN_PROGRESS] Spec-Driven Extreme Hardcore Fuzzing Architecture & Overhaul `SPEC-FUZZ-EXTREME-HARDCORE-1`
+- **Domain**: Test | **Priority**: P1 | **Updated**: 2026-11-27 10:35:53
+- **Milestone**: `1.0-GA`
+- **Plan Doc**: [`notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md`](notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md)
 
 ---
 
