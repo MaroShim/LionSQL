@@ -190,8 +190,29 @@ func (s *Coordinator) recordDDLRestoreDroppedView(cs *ClientSession, view *catal
 		vCopy := *view
 		txCtx.AddRollbackAction(func() error {
 			if s.catalog != nil {
-				_ = s.catalog.CreateView(&vCopy)
+				_ = s.catalog.CreateOrReplaceView(&vCopy)
 				s.InvalidatePKBypassCache()
+			}
+			return nil
+		})
+	}
+}
+
+func (s *Coordinator) recordDDLRestoreDroppedTrigger(cs *ClientSession, trg *catalog.Trigger) {
+	if txCtx := s.getTxContext(cs); txCtx != nil && trg != nil {
+		trgCopy := *trg
+		txCtx.AddRollbackAction(func() error {
+			if s.catalog != nil {
+				_ = s.catalog.RegisterTrigger(&trgCopy)
+			}
+			if s.executor != nil && trgCopy.Body != "" {
+				if trgStmt, err := proc.ParseTrigger(trgCopy.Body); err == nil {
+					if prog, err := proc.CompileTrigger(trgStmt); err == nil {
+						for _, ev := range trgCopy.Events {
+							s.executor.RegisterTrigger(trgCopy.Name, trgCopy.Table, ev, prog)
+						}
+					}
+				}
 			}
 			return nil
 		})
@@ -472,6 +493,7 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 		// Clean up any triggers attached to this table
 		if s.catalog != nil {
 			for _, trg := range s.catalog.GetTableTriggers(tableName) {
+				s.recordDDLRestoreDroppedTrigger(cs, trg)
 				_ = s.catalog.DropTrigger(trg.Name)
 				if s.executor != nil {
 					s.executor.UnregisterTrigger(trg.Name)
@@ -1208,7 +1230,9 @@ func (s *Coordinator) execCreateView(query string, start time.Time, cs *ClientSe
 		}
 	} else if orReplace {
 		oldV, _ := s.catalog.GetView(viewName)
-		s.catalog.CreateOrReplaceView(view)
+		if err := s.catalog.CreateOrReplaceView(view); err != nil {
+			return nil, err
+		}
 		if oldV != nil {
 			s.recordDDLRestoreDroppedView(cs, oldV)
 		} else {

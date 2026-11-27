@@ -449,8 +449,9 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 			var views []*catalog.View
 			if err := json.Unmarshal(data, &views); err == nil {
 				for _, v := range views {
-					cat.CreateOrReplaceView(v)
-					result.ViewsRestored++
+					if err := cat.CreateOrReplaceView(v); err == nil {
+						result.ViewsRestored++
+					}
 				}
 			}
 		}

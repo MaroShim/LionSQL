@@ -147,3 +147,44 @@ LionSQL은 Pratt/ANTLR4 이중 파서, Volcano 바이트코드 VM, 바인더 및
 - `AUDIT-EXECUTION-VOLCANO-SPILL-RESOURCE-LEAK-1` (Priority 1, Milestone v1.0-GA)
 - `AUDIT-WIRE-PROTOCOL-DISCONNECT-AND-STREAMING-1` (Priority 1, Milestone v1.0-GA)
 - `AUDIT-CATALOG-DDL-DML-LOCK-HIERARCHY-DEADLOCK-1` (Priority 1, Milestone v1.0-GA)
+
+---
+
+## 6. 영역별 감사 결과 및 완치 내역 (Audit Execution & Remediation Log)
+
+### 영역 1: 트랜잭션 수명주기 및 세이브포인트 부분 롤백 (`AUDIT-TX-SAVEPOINT-ROLLBACK-INTEGRITY-1`) [완료]
+- **TX-001 (P0)**: `ClientSession.BeginTx` 호출 시 기존 트랜잭션이 활성화된 상태에서 새 트랜잭션을 덮어쓰며 고아 트랜잭션 및 메모리/엔진 락 누수 발생.
+  - **해결**: 활성 트랜잭션 존재 시 즉시 명시적 에러(`ErrTransactionAlreadyActive`) 반환 및 Fail-Closed 차단.
+- **TX-002 (P0)**: 세이브포인트 부분 롤백 시 선행 DDL 변경 복구 액션이 역순 트리밍되지 않고 커밋 큐에 잔존하여 트랜잭션 원자성 파괴.
+  - **해결**: 세이브포인트 롤백 시 해당 세이브포인트 이후 등록된 `RollbackActions` 및 `DeferredActions`를 정확하게 스택 역순으로 정밀 트리밍.
+- **TX-003 (P1)**: 세션 종료(`CloseSession`) 시 트랜잭션 롤백 과정에서 발생하는 스토리지 에러 무시.
+  - **해결**: `errors.Join`을 통해 세션 정리 중 발생한 모든 롤백 에러를 상위로 전파.
+
+### 영역 2: 보조 인덱스 다중화 경계 및 V2 코덱 (`AUDIT-STORAGE-INDEX-MULTIPLEXING-BOUNDARY-1`) [완료]
+- **SEC-IDX-001 / SEC-IDX-002 (P0)**: `IndexScanDesc`에서 상한키(`highKey`)가 지정되었을 때, WiredTiger 커서 탐색 키(`searchKey`)가 `prefix + highKey`로만 설정되어 `\x00 + pk` 접미사를 가진 고유/비고유 레코드 및 `NULL` 레코드가 바이트 콜레이션 상 탐색 범위를 벗어나 누락되는 결함.
+  - **해결**: 상한키 바운더리를 `prefix + highKey + "\x01"`로 확장하여 동일 인덱스 키를 공유하는 모든 PK 접미사 및 NULL 엔트리를 완벽하게 포괄.
+
+### 영역 3: 볼케이노 조기 종료 및 디스크 스필 리소스 정리 (`AUDIT-EXECUTION-VOLCANO-SPILL-RESOURCE-LEAK-1`) [완료]
+- **VOLC-001 (P1)**: `SortIterator.Close()` 중복 호출 시 임시 파일 더블 클로즈 및 패닉 위험.
+  - **해결**: `sync.Once` 기반 멱등 클린업 적용 (`[RULE:DoubleCloseSafety]`).
+- **VOLC-002 (P0)**: `SortIterator`, `HashJoinIterator`, `MergeJoinIterator`가 `EarlyAbortable` 인터페이스를 구현하지 않아 `LIMIT` 조기 종료 시 디스크 스필 임시 파일 및 하위 워커 고루틴 누수.
+  - **해결**: `EarlyAbort()` 메서드 구현 및 `EarlyAbortable` 인터페이스 충족, 임시 파일 즉시 제거 및 채널 닫기 연동.
+- **VOLC-003 / VOLC-004 (P1)**: 조인 이터레이터 및 스필 런 생성 시 파일 디스크립터 Close 에러 침묵(`_ =`).
+  - **해결**: `errors.Join` 및 명시적 에러 로깅/전파 적용 (`[RULE:ExplicitError]`, `[RULE:HandleHygiene]`).
+
+### 영역 4: 와이어 프로토콜 비정상 단선 및 스트리밍 견고성 (`AUDIT-WIRE-PROTOCOL-DISCONNECT-AND-STREAMING-1`) [완료]
+- **WIRE-001 (P0)**: TDS 프로토콜(`:1433`) 롱러닝 쿼리 실행 중 클라이언트 소켓이 비정상 단선(`FIN`/`RST`)될 때, `runQueryWithAttention`이 `<-errChan`을 소비하고 `nil`을 반환하여 상위 `handleConnection` 메시지 루프가 패킷 리더에서 영구 블로킹되고 커넥션 고루틴, 세션, 열린 트랜잭션이 영구 누수되는 P0 결함.
+  - **해결**: `runQueryWithAttention`이 소켓 단선 여부를 명시적 불리언 플래그로 반환하고 `handleConnection`이 즉시 루프를 탈출하여 연결을 정상 종료하도록 패치.
+- **WIRE-002 (P1)**: PostgreSQL 프로토콜(`:5433`) 대용량 행 스트리밍 도중 클라이언트 단선 시 `writePgDataRows` 에러가 무시되어 죽은 소켓에 수만 번 헛돌며 CPU를 낭비하는 결함.
+  - **해결**: 행 쓰기 실패 시 즉시 루프 탈출 및 에러 반환.
+
+### 영역 5: 카탈로그 DDL/DML 동시성 및 잠금 계층 데드락 방지 (`AUDIT-CATALOG-DDL-DML-LOCK-HIERARCHY-DEADLOCK-1`) [완료]
+- **CAT-001 (P0)**: 트랜잭션 내에서 `ALTER VIEW` 또는 `CREATE OR REPLACE VIEW` 실행 후 `ROLLBACK` 시, `recordDDLRestoreDroppedView`가 `CreateView`를 호출하여 `ErrViewExists` 에러가 발생하고 에러가 무시되어 이전 뷰가 복구되지 않고 변조된 상태로 잔존하는 트랜잭션 원자성 파괴 결함.
+  - **해결**: `CreateOrReplaceView` 메서드를 `error` 반환형으로 개편하고, 롤백 액션에서 `CreateOrReplaceView`를 호출하여 이전 정의로 완벽 복구.
+- **CAT-002 (P0)**: 트랜잭션 내에서 `DROP TABLE` 실행 시 테이블에 종속된 트리거들이 롤백 등록 없이 `s.catalog` 및 `s.executor`에서 영구 삭제되어, 테이블 롤백 시 트리거가 복구되지 않는 결함.
+  - **해결**: `recordDDLRestoreDroppedTrigger`를 신설하여 트랜잭션 롤백 시 카탈로그 등록 및 바이트코드 재컴파일/실행기 재등록 자동 수행.
+- **CAT-003 (P1)**: `CREATE SEQUENCE`로 생성된 시퀀스 객체가 `CatalogObjects` 영속화 대상에서 누락되어 엔진 재시작 시 시퀀스 메타데이터가 영구 소실되는 결함.
+  - **해결**: `CatalogObjects`에 `Sequences` 필드 추가, `RegisterSequence`/`DropSequence` 호출 시 자동 디스크 영속화 동기화.
+- **CAT-004 (P1)**: `memengine`에서 `ALTER TABLE` 실행과 `tx.Commit()`의 행 인코딩이 동시에 진행될 때 `td.Schema` 슬라이스 필드에 대한 무보호 동시 접근으로 인한 Data Race 검출.
+  - **해결**: `ch.table` 직접 식별자 매핑 및 `td.snapshotSchemaAndLayout()` 불변 복사본 기반 인코딩 적용으로 100% 레이스-프리 달성.
+

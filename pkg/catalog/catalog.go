@@ -568,6 +568,7 @@ type CatalogObjects struct {
 	Functions  []*Function     `json:"functions,omitempty"`
 	Triggers   []*Trigger      `json:"triggers,omitempty"`
 	Views      []*View         `json:"views,omitempty"`
+	Sequences  []*SequenceDef  `json:"sequences,omitempty"`
 	Statistics []*StatisticDef `json:"statistics,omitempty"`
 }
 
@@ -638,6 +639,15 @@ func (c *Catalog) listStatisticsLocked() []*StatisticDef {
 	return res
 }
 
+func (c *Catalog) listSequencesLocked() []*SequenceDef {
+	res := make([]*SequenceDef, 0, len(c.sequences))
+	for _, s := range c.sequences {
+		cp := *s
+		res = append(res, &cp)
+	}
+	return res
+}
+
 func (c *Catalog) persistObjectsLocked() error {
 	if c.persistenceDir == "" {
 		return nil
@@ -653,6 +663,7 @@ func (c *Catalog) persistObjectsLocked() error {
 		Functions:  c.listFunctionsLocked(),
 		Triggers:   c.listTriggersLocked(),
 		Views:      c.listViewsLocked(),
+		Sequences:  c.listSequencesLocked(),
 		Statistics: c.listStatisticsLocked(),
 	}
 
@@ -704,6 +715,10 @@ func (c *Catalog) loadObjectsFileLocked(targetPath string) error {
 	for _, v := range objs.Views {
 		key := strings.ToLower(cleanCatalogIdent(v.Name))
 		c.views[key] = v
+	}
+	for _, s := range objs.Sequences {
+		key := strings.ToLower(s.Name)
+		c.sequences[key] = s
 	}
 	for _, s := range objs.Statistics {
 		key := strings.ToLower(cleanCatalogIdent(s.TableName) + "." + cleanCatalogIdent(s.Name))
@@ -812,7 +827,10 @@ func (c *Catalog) CreateView(v *View) error {
 }
 
 // CreateOrReplaceView registers a new view or replaces an existing one.
-func (c *Catalog) CreateOrReplaceView(v *View) {
+func (c *Catalog) CreateOrReplaceView(v *View) error {
+	if err := storage.ValidateIdentifier(cleanCatalogIdent(v.Name)); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	key := strings.ToLower(cleanCatalogIdent(v.Name))
@@ -832,8 +850,10 @@ func (c *Catalog) CreateOrReplaceView(v *View) {
 			} else {
 				delete(c.views, key)
 			}
+			return err
 		}
 	}
+	return nil
 }
 
 // AlterView updates an existing view and persists the catalog to disk.

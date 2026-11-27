@@ -103,6 +103,12 @@ func (c *Catalog) RegisterSequence(seq *SequenceDef) error {
 		return fmt.Errorf("%w: relation %q already exists", ErrSequenceExists, seq.Name)
 	}
 	c.sequences[key] = seq
+	if c.persistenceDir != "" {
+		if err := c.persistObjectsLocked(); err != nil {
+			delete(c.sequences, key)
+			return err
+		}
+	}
 	return nil
 }
 
@@ -140,7 +146,14 @@ func (c *Catalog) DropSequence(name string, ifExists bool) error {
 		}
 		return fmt.Errorf("%w: %s", ErrSequenceNotFound, name)
 	}
+	existing := c.sequences[key]
 	delete(c.sequences, key)
+	if c.persistenceDir != "" {
+		if err := c.persistObjectsLocked(); err != nil {
+			c.sequences[key] = existing
+			return err
+		}
+	}
 	return nil
 }
 

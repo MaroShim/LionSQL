@@ -286,12 +286,13 @@ func (td *TableData) initShards() {
 }
 
 func (td *TableData) buildShardEntry(row storage.Row, ver int64) shardEntry {
-	if td.layout != nil {
-		flatBuf, err := td.layout.EncodeRowToFlat(&td.Schema, row)
+	schemaSnap, layoutSnap := td.snapshotSchemaAndLayout()
+	if layoutSnap != nil {
+		flatBuf, err := layoutSnap.EncodeRowToFlat(schemaSnap, row)
 		if err == nil {
 			return shardEntry{ver: ver, flatBuf: flatBuf}
 		}
-		log.Printf("[memengine] flat record encode fallback on table %q: %v", td.Schema.Name, err)
+		log.Printf("[memengine] flat record encode fallback on table %q: %v", schemaSnap.Name, err)
 	}
 	return shardEntry{ver: ver}
 }

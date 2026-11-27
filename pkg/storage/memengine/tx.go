@@ -2324,10 +2324,10 @@ func (tx *Transaction) Validate() error {
 			}
 			sIdx = hashShard(ch.key)
 		}
-		tx.tableSet[td.Schema.Name] = td
-		m := tx.shardMasks[td.Schema.Name]
+		tx.tableSet[ch.table] = td
+		m := tx.shardMasks[ch.table]
 		m[sIdx/64] |= (uint64(1) << (sIdx % 64))
-		tx.shardMasks[td.Schema.Name] = m
+		tx.shardMasks[ch.table] = m
 	}
 
 	for name := range tx.tableSet {
@@ -2544,10 +2544,10 @@ func (tx *Transaction) Commit() error {
 			}
 			sIdx = hashShard(ch.key)
 		}
-		tx.tableSet[td.Schema.Name] = td
-		m := tx.shardMasks[td.Schema.Name]
+		tx.tableSet[ch.table] = td
+		m := tx.shardMasks[ch.table]
 		m[sIdx/64] |= (uint64(1) << (sIdx % 64))
-		tx.shardMasks[td.Schema.Name] = m
+		tx.shardMasks[ch.table] = m
 	}
 
 	for name := range tx.tableSet {
