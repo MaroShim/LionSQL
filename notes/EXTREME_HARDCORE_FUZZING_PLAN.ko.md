@@ -80,3 +80,76 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
    - 빌드 및 하드코어 퍼징 실행.
    - 포착된 결함에 대한 TDD Red 테스트 확인 후 엔진 프로덕션 코드 수정(Green).
    - 3단계 검증 파이프라인(Build ➔ Test `-race` ➔ Commit) 및 태스크 동기화.
+
+---
+
+## 4. 실행 결과 및 주요 성과 (Execution Results & Major Achievements)
+
+본 하드코어 퍼징 아키텍처는 실제로 구동되어 In-Memory OCC 엔진(`MemEngine`)과 WiredTiger B+Tree MVCC 엔진 간의 깊숙한 코어 불일치와 잠재적 결함들을 적발하였으며, TDD Red-Green 사이클을 통해 전수 해결되었습니다.
+
+### 4.1 포착 및 해결된 핵심 결함 내역 (Discovered Core Defects & Remedies)
+
+1. **`SortIterator` 단일 정수 최적화의 부동소수점 무차별 절삭 버그 (`toInt64Fast`)**:
+   - **현상**: `c1` 부동소수점 컬럼에 대해 `ORDER BY c1` 실행 시, MemEngine은 `1e-20`과 `-1e-20`을 동등(`0`)으로 평가하여 입력 순서 그대로 정렬했으나, WiredTiger(보조 인덱스 스캔)는 수학적으로 올바른 `-1e-20 < 1e-20` 순서로 반환하여 차등 발생 (`CMP [-1e-20 vs 1e-20] -> 0`).
+   - **근본 원인**: `SortIterator`의 `toInt64Fast`에 `case float64:` 분기가 포함되어 있어, 첫 번째 행이 부동소수점일 경우 단일 정수 최적화 플래그(`singleIntKey = true`)를 켜고 모든 소수점을 `int64`로 강제 절삭함. `-0.999 ~ 0.999` 범위의 모든 실수가 `0`으로 일괄 변환됨.
+   - **해결 조치**: `toInt64Fast`에서 `float64` 캐스팅을 완전 제거하고, `bindSortSlots`가 부동소수점 컬럼에 대해 전용 `sortTypeFloat` 비교기를 바인딩하도록 수정 (`pkg/execution/sort.go`).
+
+2. **WiredTiger 음수 부동소수점 UPDATE 시 0 리셋 버그 (Negative Float Truncation)**:
+   - **현상**: `UPDATE tbl SET c1 = -999.99 WHERE id = ...` 실행 후 WiredTiger에서 `c1`이 `0.0`으로 저장되는 현상 발생.
+   - **근본 원인**: 단항 마이너스 수식(`-999.99`)의 AST 상수 폴딩 누락 및 VDBE `toStorageValue`, `evalUpdateExprFast`, 튜플 직렬화 `EncodeRowToBuffer` 간 부동소수점 타입 강제 변환 레이어 부재.
+   - **해결 조치**:
+     - `pkg/proc/parser_expr.go`: 단항 마이너스 수식에 대한 음수 실수/고정소수점 리터럴 사전 상수 폴딩(Constant Folding) 추가.
+     - `pkg/proc/runtime/vm.go`: `evalUpdateExprFast`에 단항 연산자 지원 추가 및 `toStorageValue`에 `Decimal`/`float32` 처리 분기 보강.
+     - `pkg/storage/tuple.go`: `EncodeRowToBuffer`에서 `TypeReal`/`TypeFloat` 컬럼 인코딩 시 문자열/정수/Decimal 입력값에 대한 안전한 폴백 파싱 지원.
+     - `pkg/storage/type_validator.go`: `ValidateAndNormalizeValue`에서 부동소수점 정규화 레이어 확충.
+
+3. **`TypeBool` (BIT) 정규화 누락 및 WiredTiger 보조 인덱스 충돌 버그 (`WT_DUPLICATE_KEY`)**:
+   - **현상**: `UPDATE tbl SET c1 = 0 WHERE id = 6` 재실행 시 WiredTiger에서 `unique constraint violation on index` 에러 발생.
+   - **근본 원인**: `ValidateAndNormalizeValue`에 `TypeBool` 컬럼 타입 정규화 분기가 누락되어, `SET c1 = 0` 업데이트 시 인메모리 레코드에는 `TypeInt(0)`로 남고 디스크 역직렬화 시에는 `TypeBool(false)`로 복원됨. 이로 인해 보조 인덱스 키 계산 시 `oldKey = "false"` vs `newKey = "8000000000000000"`으로 불일치하여 기존 인덱스 키 삭제 실패 후 재삽입 시 `C.WT_DUPLICATE_KEY` 발생.
+   - **해결 조치**: `ValidateAndNormalizeValue`에 `case TypeBool:`을 추가하고 `BoolValueFromAny`를 통해 `TypeBool`로 강제 정규화 적용 (`pkg/storage/type_validator.go`).
+
+4. **Collation 트레일링 공백 문자열 정렬의 결정론적 타이-브레이크 (Trailing Space Tie-Break)**:
+   - **현상**: `' '` (공백)과 `''` (빈 문자열)을 포함하는 테이블에서 `ORDER BY c1` 실행 시, MemEngine은 `' '`를 먼저 출력하고 WiredTiger(인덱스 스캔)는 `''`를 먼저 출력하여 순서 불일치 발생.
+   - **근본 원인**: SQL Server 표준 Collation 상 `' '`과 `''`는 동등(`0`)으로 평가됨(`strings.TrimRight(s, " ")`). `SortIterator`는 동등 키에 대해 입력 행 순서를 보존(`sort.SliceStable`)하는데, MemEngine의 테이블 스캔 순서와 WiredTiger의 B-Tree 인덱스 스캔 순서가 물리적으로 달라 발생한 비결정론적 타이.
+   - **해결 조치**: `SortIterator`에서 Collation 동등 문자열(`cmp == 0`)에 대해 원본 바이트 단위의 결정론적 타이-브레이크(`strings.Compare(sA, sB)`)를 추가하여, 실행 플랜 및 스캔 방식과 무관하게 100% 동일한 순서 보장 (`pkg/execution/sort.go`).
+
+5. **SQL 3VL Kleene 논리 교환법칙(Commutativity) 에러 전파 보장**:
+   - **현상**: `(overflow OR true)`는 에러를 반환하고, `(true OR overflow)`는 `1`(`true`)을 반환하여 논리적 교환법칙($A \lor B \equiv B \lor A$) 위반.
+   - **근본 원인**: `pkg/execution/eval.go`의 `TokenOr` / `TokenAnd`가 좌측 항 평가 중 에러 발생 시 우측 항의 단축 평가 가능 여부(우측 항이 `true`이면 `OR`는 항상 `true`, 우측 항이 `false`이면 `AND`는 항상 `false`)를 검사하지 않고 즉시 에러를 반환함.
+   - **해결 조치**: `pkg/proc/eval.go`의 교환적 3VL 논리와 100% 동일하게, 한쪽 항이 에러여도 반대쪽 항이 확정 진리값을 가질 경우 표준 SQL 3VL 규칙에 따라 단축 평가 결과를 반환하도록 수정 (`pkg/execution/eval.go`).
+
+6. **`MemEngine` 동시성 `CreateIndex` vs `DML` 간 데이터 레이스 해소**:
+   - **현상**: DML 고동시성 실행 중 `td.Schema` 직접 참조와 백그라운드 `CreateIndex` 간 데이터 레이스 경보 발생.
+   - **해결 조치**: RLock 기반 불변 스냅샷 메서드인 `td.SnapshotSchema()`를 일관되게 사용하도록 변경하여 동시성 완전 무결성 확보 (`pkg/storage/memengine/tx.go`).
+
+---
+
+### 4.2 퍼징 스트레스 검증 메트릭 (Fuzzing Verification Metrics)
+
+- **1차 10초 세션 (초기 결함 격리)**:
+  - 4,288개 쿼리 평가 (423 QPS), 5건의 차등 포착 ➔ TDD Red 테스트 생성 및 엔진 코드 수정.
+- **2차 10초 세션 (수정 후 재검증)**:
+  - 4,380개 쿼리 평가 (428.7 QPS), **0건 검출 (Discrepancies: 0 detected)**.
+- **3차 20초 장기 지속 스트레스 세션 (최종 한계 가압)**:
+  - 평가 테이블: 428개
+  - 평가 쿼리: **9,150건** (453.0 QPS)
+  - 다중 조인, 상관 서브쿼리, 트랜잭션 롤백 카오스, 비대칭 인덱스 전 영역 가압
+  - 검출 불일치: **0건 (Discrepancies: 0 detected, 100% Dual-Engine Parity 달성)**
+
+---
+
+### 4.3 3단계 품질 검증 파이프라인 (3-Stage Pipeline Verification)
+
+- **Stage 1 (Build)**: `go build -buildvcs=false -o bin/lionsql ./cmd/lionsql`, `go build -tags "cgo wiredtiger" ./cmd/spec_fuzz` 컴파일 성공.
+- **Stage 2 (Test with `-race`)**:
+  - `pkg/storage`, `pkg/storage/memengine`, `pkg/storage/wiredtiger`, `pkg/execution`, `pkg/proc`, `pkg/speckit` 전 패키지 100% PASS (데이터 레이스 0건).
+- **Stage 3 (Commit)**: `da13764b` (`feat(speckit,execution,storage): expand extreme hardcore fuzzing and harden dual-engine parity`).
+- **태스크 동기화**: `SPEC-FUZZ-EXTREME-HARDCORE-1` ➔ `COMPLETED` (`.sprint.db` 및 `TASKS.md` 반영 완료).
+
+---
+
+## 5. 결론 및 향후 로드맵 연계 (Conclusion & Next Milestones)
+
+스펙 기반 하드코어 Differential Fuzzing의 도입과 실행은 단순한 단위 테스트로는 도달할 수 없는 복합적인 코어 엔진 불일치(부동소수점 절삭, B-Tree 인덱스 키 인코딩, 3VL 교환법칙, 동시성 스냅샷 레이스)를 선제적으로 적출하고 완벽히 수렴시키는 결정적 계기가 되었습니다.
+
+차기 마일스톤인 `PERF-PARALLEL-HASH-AGG-1` 및 `PERF-VDBE-HOTPATH-EXPANSION-1` 성능 최적화 진행 시에도 본 하드코어 퍼저를 상시 회귀 오라클 게이트로 운용하여 무결성을 유지합니다.
