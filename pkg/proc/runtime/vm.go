@@ -1719,16 +1719,20 @@ func (f *VMFrame) fireTriggers(tableName, event string, inserted, deleted []map[
 		for k, v := range transients {
 			subFrame.transientTables[k] = v
 		}
-		_, err := subFrame.Execute(0)
-		f.tx = subFrame.tx
-		f.tranCount = subFrame.tranCount
-		f.txFailed = subFrame.txFailed
-		if subFrame.lastIdentity > 0 {
-			f.lastIdentity = subFrame.lastIdentity // @@IDENTITY updated by trigger execution
-		}
-		// Notice: f.scopeIdentity is strictly NOT updated by triggers (Scope Identity Isolation)
-		logs := subFrame.logs
-		f.executor.releaseFrame(subFrame)
+		var logs []string
+		var err error
+		func() {
+			defer f.executor.releaseFrame(subFrame)
+			_, err = subFrame.Execute(0)
+			f.tx = subFrame.tx
+			f.tranCount = subFrame.tranCount
+			f.txFailed = subFrame.txFailed
+			if subFrame.lastIdentity > 0 {
+				f.lastIdentity = subFrame.lastIdentity // @@IDENTITY updated by trigger execution
+			}
+			// Notice: f.scopeIdentity is strictly NOT updated by triggers (Scope Identity Isolation)
+			logs = subFrame.logs
+		}()
 
 		if len(logs) > 0 {
 			f.logs = append(f.logs, logs...)
@@ -1738,6 +1742,21 @@ func (f *VMFrame) fireTriggers(tableName, event string, inserted, deleted []map[
 		}
 	}
 	return nil
+}
+
+// transientTablesForChild returns a copy of transientTables excluding trigger pseudo-tables
+// ("inserted", "deleted") so they do not leak into child stored procedures or UDFs.
+func (f *VMFrame) transientTablesForChild() map[string][]map[string]any {
+	if f.transientTables == nil {
+		return nil
+	}
+	res := make(map[string][]map[string]any, len(f.transientTables))
+	for k, v := range f.transientTables {
+		if k != "inserted" && k != "deleted" {
+			res[k] = v
+		}
+	}
+	return res
 }
 
 func sanitizeTransientRows(rows []map[string]any) []map[string]any {
@@ -1862,6 +1881,7 @@ func (f *VMFrame) execInsertSelect(data *proc.DMLData) (int64, error) {
 
 	hasTriggers := f.executor != nil && f.executor.HasTriggers(targetTable, "INSERT")
 	var newRows []map[string]any
+	var insertedPKs []storage.Value
 	if hasTriggers {
 		newRows = make([]map[string]any, 0, len(rows))
 	}
@@ -1926,13 +1946,23 @@ func (f *VMFrame) execInsertSelect(data *proc.DMLData) (int64, error) {
 			}
 		}
 		if hasTriggers {
+			if pkCol, err := tableSchema.PrimaryKeyColumn(); err == nil && pkCol != nil {
+				if pkVal, ok := rec.Get(pkCol.Name); ok {
+					insertedPKs = append(insertedPKs, pkVal)
+				}
+			}
 			newRows = append(newRows, rowMap)
 		}
 	}
 
 	if hasTriggers && len(newRows) > 0 {
 		if err := f.fireTriggers(data.Table, "INSERT", newRows, nil); err != nil {
-			return insertedCount, fmt.Errorf("trigger error on %s: %w", data.Table, err)
+			if f.tx != nil {
+				for _, pk := range insertedPKs {
+					_ = f.tx.Delete(targetTable, pk)
+				}
+			}
+			return 0, fmt.Errorf("trigger error on %s: %w", data.Table, err)
 		}
 	}
 
@@ -1988,7 +2018,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 					paramMap[fmt.Sprintf("@p%d", pIdx)] = pVal
 				}
 			}
-			res, err := f.executor.ExecuteInTx(prog, paramMap, f.tx, f.transientTables)
+			res, err := f.executor.ExecuteInTx(prog, paramMap, f.tx, f.transientTablesForChild())
 			if err != nil {
 				return 0, err
 			}
@@ -2037,7 +2067,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 					paramMap[fmt.Sprintf("p%d", i+1)] = vAny
 					paramMap[fmt.Sprintf("@p%d", i+1)] = vAny
 				}
-				res, err := f.executor.ExecuteInTx(prog, paramMap, f.tx, f.transientTables)
+				res, err := f.executor.ExecuteInTx(prog, paramMap, f.tx, f.transientTablesForChild())
 				if err != nil {
 					return 0, err
 				}
@@ -2086,8 +2116,8 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 		subFrame.ctx = f.ctx
 		subFrame.tranCount = f.tranCount
 		subFrame.txFailed = f.txFailed
-		if f.transientTables != nil {
-			for k, v := range f.transientTables {
+		if childTransients := f.transientTablesForChild(); childTransients != nil {
+			for k, v := range childTransients {
 				subFrame.transientTables[k] = v
 			}
 		}
@@ -2177,6 +2207,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 
 	hasTriggers := f.executor != nil && f.executor.HasTriggers(targetTable, "INSERT")
 	var newRows []map[string]any
+	var insertedPKs []storage.Value
 	if hasTriggers {
 		newRows = make([]map[string]any, 0, len(rows))
 	}
@@ -2241,13 +2272,23 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 			}
 		}
 		if hasTriggers {
+			if pkCol, err := tableSchema.PrimaryKeyColumn(); err == nil && pkCol != nil {
+				if pkVal, ok := rec.Get(pkCol.Name); ok {
+					insertedPKs = append(insertedPKs, pkVal)
+				}
+			}
 			newRows = append(newRows, rowMap)
 		}
 	}
 
 	if hasTriggers && len(newRows) > 0 {
 		if err := f.fireTriggers(data.Table, "INSERT", newRows, nil); err != nil {
-			return insertedCount, fmt.Errorf("trigger error on %s: %w", data.Table, err)
+			if f.tx != nil {
+				for _, pk := range insertedPKs {
+					_ = f.tx.Delete(targetTable, pk)
+				}
+			}
+			return 0, fmt.Errorf("trigger error on %s: %w", data.Table, err)
 		}
 	}
 
@@ -3478,8 +3519,8 @@ func (f *VMFrame) callUDF(fnName string, argRegs []int32) (storage.Value, error)
 	subFrame := f.executor.newFrame(udf.Program, f.tx)
 	subFrame.callDepth = f.callDepth + 1
 	subFrame.lastIdentity = f.lastIdentity
-	if f.transientTables != nil {
-		for k, v := range f.transientTables {
+	if childTransients := f.transientTablesForChild(); childTransients != nil {
+		for k, v := range childTransients {
 			subFrame.transientTables[k] = v
 		}
 	}
@@ -3571,7 +3612,7 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 						paramMap[fmt.Sprintf("@p%d", i+1)] = vAny
 					}
 				}
-				res, err := f.executor.ExecuteInTx(prog, paramMap, f.tx, f.transientTables)
+				res, err := f.executor.ExecuteInTx(prog, paramMap, f.tx, f.transientTablesForChild())
 				if err != nil {
 					return storage.NullValue(storage.TypeUnknown), err
 				}
@@ -3662,8 +3703,8 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 	subFrame.ctx = f.ctx
 	subFrame.tranCount = f.tranCount
 	subFrame.txFailed = f.txFailed
-	if f.transientTables != nil {
-		for k, v := range f.transientTables {
+	if childTransients := f.transientTablesForChild(); childTransients != nil {
+		for k, v := range childTransients {
 			subFrame.transientTables[k] = v
 		}
 	}

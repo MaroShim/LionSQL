@@ -28,9 +28,22 @@ type Session struct {
 	engine *Engine
 }
 
+// Engine returns the underlying storage engine.
+func (s *Session) Engine() storage.Engine {
+	return s.engine
+}
+
 // Reset implements the SessionPool reset interface for idle sessions.
 func (s *Session) Reset() error {
 	return nil
+}
+
+// GetTable returns the table schema for the specified table from the underlying engine.
+func (tx *Transaction) GetTable(name string) (*storage.TableSchema, error) {
+	if tx.engine == nil {
+		return nil, storage.ErrTableNotFound
+	}
+	return tx.engine.GetTable(name)
 }
 
 func (s *Session) BeginTx(opts storage.TxOptions) (storage.Transaction, error) {

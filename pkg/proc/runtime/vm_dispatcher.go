@@ -1632,7 +1632,21 @@ vmLoop:
 		}
 		if hasTriggers {
 			if err := f.fireTriggers(targetTable, "INSERT", []map[string]any{rowMap}, nil); err != nil {
-				return nil, err
+				ts := tableSchema
+				if ts == nil {
+					ts, _ = f.getTableSchema(targetTable)
+				}
+				if ts != nil && f.tx != nil {
+					if pkCol, pkErr := ts.PrimaryKeyColumn(); pkErr == nil && pkCol != nil {
+						if pkVal, ok := rec.Get(pkCol.Name); ok {
+							_ = f.tx.Delete(targetTable, pkVal)
+						}
+					}
+				}
+				if catchErr := f.handleCatch(err, &pc); catchErr != nil {
+					return nil, catchErr
+				}
+				continue vmLoop
 			}
 		}
 
@@ -1874,7 +1888,13 @@ vmLoop:
 				newRow[k] = valToAny(v)
 			}
 			if err := f.fireTriggers(targetTable, "UPDATE", []map[string]any{newRow}, []map[string]any{oldRow}); err != nil {
-				return nil, err
+				if f.tx != nil && oldRec != nil {
+					_ = f.tx.Update(targetTable, pkVal, oldRec)
+				}
+				if catchErr := f.handleCatch(err, &pc); catchErr != nil {
+					return nil, catchErr
+				}
+				continue vmLoop
 			}
 		}
 
@@ -1954,7 +1974,13 @@ vmLoop:
 		if oldRec != nil && hasTriggersDel {
 			oldRow := recordToMap(oldRec)
 			if err := f.fireTriggers(targetTable, "DELETE", nil, []map[string]any{oldRow}); err != nil {
-				return nil, err
+				if f.tx != nil && oldRec != nil {
+					_ = f.tx.Insert(targetTable, oldRec)
+				}
+				if catchErr := f.handleCatch(err, &pc); catchErr != nil {
+					return nil, catchErr
+				}
+				continue vmLoop
 			}
 		}
 
@@ -2505,7 +2531,7 @@ vmLoop:
 			}
 		}
 
-		res, err := f.executor.ExecuteInTx(prog, nil, f.tx, f.transientTables)
+		res, err := f.executor.ExecuteInTx(prog, nil, f.tx, f.transientTablesForChild())
 		if err != nil {
 			if catchErr := f.handleCatch(fmt.Errorf("dynamic SQL execution error: %w", err), &pc); catchErr != nil {
 				return nil, catchErr
