@@ -774,18 +774,26 @@ func (s *Server) handleConnection(conn net.Conn) {
 				s.rejectUnauthenticated(conn, sess)
 				return
 			}
-			pendingPkt = s.runQueryWithAttention(conn, p, sess, packetChan, errChan, func(ctx context.Context) {
+			var ok bool
+			pendingPkt, ok = s.runQueryWithAttention(conn, p, sess, packetChan, errChan, func(ctx context.Context) {
 				s.handleSQLBatch(conn, p, sess, ctx)
 			})
+			if !ok {
+				return
+			}
 
 		case PacketRPC:
 			if !sess.authenticated {
 				s.rejectUnauthenticated(conn, sess)
 				return
 			}
-			pendingPkt = s.runQueryWithAttention(conn, p, sess, packetChan, errChan, func(ctx context.Context) {
+			var ok bool
+			pendingPkt, ok = s.runQueryWithAttention(conn, p, sess, packetChan, errChan, func(ctx context.Context) {
 				s.handleRPC(conn, p, sess, ctx)
 			})
+			if !ok {
+				return
+			}
 
 		case PacketTransactionManager:
 			if !sess.authenticated {
@@ -819,7 +827,7 @@ func (s *Server) runQueryWithAttention(
 	packetChan <-chan *Packet,
 	errChan <-chan error,
 	execFn func(ctx context.Context),
-) *Packet {
+) (*Packet, bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -841,7 +849,7 @@ func (s *Server) runQueryWithAttention(
 
 	select {
 	case <-queryDone:
-		return nil
+		return nil, true
 
 	case nextPkt := <-packetChan:
 		// Prioritize checking if query was already finished
@@ -849,9 +857,9 @@ func (s *Server) runQueryWithAttention(
 		case <-queryDone:
 			if nextPkt.Type == PacketAttention {
 				s.handleAttention(conn, nextPkt, sess)
-				return nil
+				return nil, true
 			}
-			return nextPkt
+			return nextPkt, true
 		default:
 		}
 
@@ -859,17 +867,17 @@ func (s *Server) runQueryWithAttention(
 			cancel()
 			<-queryDone
 			s.handleAttention(conn, nextPkt, sess)
-			return nil
+			return nil, true
 		}
 
 		// A subsequent command packet arrived before queryDone unblocked; wait for completion and preserve packet
 		<-queryDone
-		return nextPkt
+		return nextPkt, true
 
 	case <-errChan:
 		cancel()
 		<-queryDone
-		return nil
+		return nil, false
 	}
 }
 

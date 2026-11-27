@@ -2169,7 +2169,9 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 	bw := getBufioWriter(conn)
 	defer putBufioWriter(bw)
 	defer func() { _ = bw.Flush() }()
-	_ = writePgDataRows(bw, res.Columns, colOIDs, portal.ResultFormats, batchRows, batchVals, s.DevMode())
+	if err := writePgDataRows(bw, res.Columns, colOIDs, portal.ResultFormats, batchRows, batchVals, s.DevMode()); err != nil {
+		return
+	}
 
 	// 3. If there are still rows remaining and maxRows > 0, send PortalSuspended ('s')
 	if maxRows > 0 && portal.Pos < totalRows {
@@ -2211,7 +2213,9 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			}
 			_ = WriteRowDescription(bw, curCols)
 			_ = bw.Flush()
-			_ = writePgDataRows(bw, cur.Columns, curOIDs, portal.ResultFormats, cur.Rows, cur.Values, false)
+			if err := writePgDataRows(bw, cur.Columns, curOIDs, portal.ResultFormats, cur.Rows, cur.Values, false); err != nil {
+				return
+			}
 			curTag := formatPgCommandComplete(cur.Command, cur.RowsAffected, len(cur.Rows))
 			_ = WriteCommandComplete(bw, curTag)
 		} else {
@@ -2239,7 +2243,9 @@ func (s *Server) writeExecutionResult(conn net.Conn, res *runtime.ExecutionResul
 		bw := getBufioWriter(conn)
 		defer putBufioWriter(bw)
 		defer func() { _ = bw.Flush() }()
-		_ = writePgDataRows(bw, res.Columns, colOIDs, resultFormats, res.Rows, res.Values, false)
+		if err := writePgDataRows(bw, res.Columns, colOIDs, resultFormats, res.Rows, res.Values, false); err != nil {
+			return
+		}
 		cmd := query
 		if strings.HasPrefix(strings.ToUpper(cmd), "FETCH") {
 			cmd = fmt.Sprintf("FETCH %d", len(res.Rows))
@@ -2437,7 +2443,9 @@ func (s *Server) writeQueryResult(conn io.Writer, res *engine.QueryResult, query
 				_ = bw.Flush()
 			}
 
-			_ = writePgDataRows(bw, cur.Columns, colOIDs, resultFormats, cur.Rows, cur.Values, false)
+			if err := writePgDataRows(bw, cur.Columns, colOIDs, resultFormats, cur.Rows, cur.Values, false); err != nil {
+				return
+			}
 			cmd := cur.Command
 			if cmd == "" {
 				cmd = fmt.Sprintf("SELECT %d", len(cur.Rows))

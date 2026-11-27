@@ -3,7 +3,9 @@ package tds
 import (
 	"bytes"
 	"net"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func sendSQLBatchWithStatus(t *testing.T, conn net.Conn, sql string, status byte) []byte {
@@ -84,5 +86,63 @@ func TestTDS_SP_ResetConnection_RPC(t *testing.T) {
 	errPayload := sendSQLBatch(t, conn, "SELECT * FROM #local_t")
 	if !bytes.Contains(errPayload, []byte{TokenError}) {
 		t.Fatalf("expected ERROR token querying dropped temp table #local_t")
+	}
+}
+
+type trackCloseConn struct {
+	net.Conn
+	closed atomic.Bool
+}
+
+func (c *trackCloseConn) Close() error {
+	c.closed.Store(true)
+	return c.Conn.Close()
+}
+
+func TestTDS_AbruptDisconnectMidQuery_ExitsConnectionGoroutine(t *testing.T) {
+	srv := setupTestServer(t)
+	clientConn, serverConn := net.Pipe()
+	tracked := &trackCloseConn{Conn: serverConn}
+	go srv.handleConnection(tracked)
+	defer clientConn.Close()
+
+	performHandshake(t, clientConn)
+
+	// Create a long-running procedure
+	procDDL := `CREATE PROCEDURE sp_tds_loop AS
+BEGIN
+	DECLARE @i INT = 0;
+	WHILE @i < 1000000000
+	BEGIN
+		SET @i = @i + 1;
+	END;
+END;`
+	sendSQLBatch(t, clientConn, procDDL)
+
+	// Send an EXEC batch that will run until cancelled, wait 20ms, then abruptly close TCP connection mid-execution
+	u16SQL := EncodeUTF16LE("EXEC sp_tds_loop;")
+	if err := WritePacketWithStatus(clientConn, PacketSQLBatch, StatusEOM, 1, u16SQL); err != nil {
+		t.Fatalf("WritePacketWithStatus failed: %v", err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	_ = clientConn.Close()
+
+	// Wait for server connection handler to exit cleanly and close server connection.
+	done := make(chan struct{})
+	go func() {
+		for {
+			if tracked.closed.Load() {
+				close(done)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+
+	select {
+	case <-done:
+		// Succeeded: connection handler exited cleanly without leaking.
+	case <-time.After(1 * time.Second):
+		t.Fatalf("goroutine leak: handleConnection failed to exit on client disconnect")
 	}
 }
