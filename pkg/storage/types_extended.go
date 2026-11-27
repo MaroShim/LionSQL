@@ -38,27 +38,30 @@ func UUIDValue(s string) Value {
 func ParseBinaryBytes(s string) ([]byte, error) {
 	s = strings.TrimSpace(s)
 	s = strings.Trim(s, "'\"")
+	isHexPrefixed := false
+	var hexStr string
 	if strings.HasPrefix(s, "0x") || strings.HasPrefix(s, "0X") {
-		hexStr := s[2:]
+		isHexPrefixed = true
+		hexStr = s[2:]
+	} else if strings.HasPrefix(s, "\\\\x") || strings.HasPrefix(s, "\\\\X") {
+		isHexPrefixed = true
+		hexStr = s[3:]
+	} else if strings.HasPrefix(s, "\\x") || strings.HasPrefix(s, "\\X") {
+		isHexPrefixed = true
+		hexStr = s[2:]
+	}
+
+	if isHexPrefixed {
 		if len(hexStr)%2 != 0 {
 			hexStr = "0" + hexStr
 		}
-		return hex.DecodeString(hexStr)
-	}
-	if strings.HasPrefix(s, "\\\\x") || strings.HasPrefix(s, "\\\\X") {
-		hexStr := s[3:]
-		if len(hexStr)%2 != 0 {
-			hexStr = "0" + hexStr
+		b, err := hex.DecodeString(hexStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid hex literal: %w", err)
 		}
-		return hex.DecodeString(hexStr)
+		return b, nil
 	}
-	if strings.HasPrefix(s, "\\x") || strings.HasPrefix(s, "\\X") {
-		hexStr := s[2:]
-		if len(hexStr)%2 != 0 {
-			hexStr = "0" + hexStr
-		}
-		return hex.DecodeString(hexStr)
-	}
+
 	// Try direct hex decoding if even length
 	if len(s) > 0 && len(s)%2 == 0 {
 		if b, err := hex.DecodeString(s); err == nil {
@@ -69,7 +72,11 @@ func ParseBinaryBytes(s string) ([]byte, error) {
 }
 
 // BinaryValue creates a storage.Value of TypeBinary from raw bytes.
+// Enforces Invariant 13 Layer 2 MaxRowSize limit to prevent OOM memory exhaustion.
 func BinaryValue(b []byte) Value {
+	if len(b) > MaxRowSize {
+		return NullValue(TypeBinary)
+	}
 	return Value{
 		Type:   TypeBinary,
 		BinVal: string(b),
@@ -81,7 +88,10 @@ func BinaryValue(b []byte) Value {
 func BinaryValueFromString(s string) Value {
 	b, err := ParseBinaryBytes(s)
 	if err != nil {
-		b = []byte(s)
+		return NullValue(TypeBinary)
+	}
+	if len(b) > MaxRowSize {
+		return NullValue(TypeBinary)
 	}
 	return BinaryValue(b)
 }
