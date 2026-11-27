@@ -1,5 +1,14 @@
 # Spec-Driven Extreme Hardcore Fuzzing Architecture & Overhaul Plan
 
+> **문서 식별자**: `EXTREME_HARDCORE_FUZZING_PLAN.ko.md`  
+> **최초 작성일**: 2026-11-27  
+> **최종 갱신일**: 2026-11-27 (하드코어 퍼징 실행, 6대 코어 결함 완치 및 9,150 쿼리 0-Discrepancy 달성 결과 반영)  
+> **상태**: 완료 (Completed / Verified)  
+> **태스크 ID**: `SPEC-FUZZ-EXTREME-HARDCORE-1`  
+> **연계 규정**: `[RULE:PlanPersistence]`, `[RULE:ContinuousBacklog]`, `[RULE:PipelineVerification]`, `[RULE:DeterministicTesting]`, `[RULE:ZeroOracleTampering]`, `[RULE:StyleIntegrity]`
+
+---
+
 ## 1. 개요 및 목적 (Overview & Objective)
 LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `cmd/spec_fuzz`)은 NoREC, TLP, PQS, DualEngine 등 탄탄한 차등 오라클 프레임워크를 갖추고 있으나, 다음의 명확한 구조적 한계가 존재했습니다:
 1. **의사 듀얼 엔진 (Pseudo-Dual Engine)**: `runner.go`에서 `coord1`과 `coord2` 모두 `memengine.New()`를 인스턴스화하여, In-Memory OCC 엔진끼리만 비교함으로써 In-Memory OCC와 WiredTiger B+Tree MVCC 간의 물리적 저장소/인덱스/트랜잭션 차등을 검증하지 못함.
@@ -84,6 +93,10 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
 ---
 
 ## 4. 실행 결과 및 주요 성과 (Execution Results & Major Achievements)
+
+> **실행 일시**: 2026-11-27 21:35:20 KST  
+> **검증 완료일**: 2026-11-27  
+> **검증 환경**: macOS Darwin arm64, Go 1.27.4 (`-race`, `-tags "cgo wiredtiger"`)
 
 본 하드코어 퍼징 아키텍처는 실제로 구동되어 In-Memory OCC 엔진(`MemEngine`)과 WiredTiger B+Tree MVCC 엔진 간의 깊숙한 코어 불일치와 잠재적 결함들을 적발하였으며, TDD Red-Green 사이클을 통해 전수 해결되었습니다.
 
