@@ -48,7 +48,7 @@
 | `DONE` | **`AUDIT-CROSS-CONTAINS`** | `1.0-GA` | Engine | P1 | 코드베이스 전수 조사: strings.Contains 기반 SQL 키워드/연산자 단순 매칭 안티패턴 발굴 및 토크나이저 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`AUDIT-CROSS-PREFIX`** | `1.0-GA` | Engine | P2 | 코드베이스 전수 조사: strings.HasPrefix/HasSuffix 기반 SQL 구문/예약어 경계 미검사 안티패턴 발굴 및 HasPrefixKeyword 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`AUDIT-CROSS-SPLIT`** | `1.0-GA` | Engine | P1 | 코드베이스 전수 조사: strings.Split 기반 SQL 절/파라미터/WHERE 단순 분할 안티패턴 발굴 및 sqlutil 분할 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
-| `PENDING` | **`AUDIT-CTE-RECURSION-CONTEXT-GUARD-1`** | `v1.0-GA` | Engine | P1 | 재귀 CTE MAXRECURSION 컨텍스트 안전성 및 무한 루프 협력적 취소 방어 감사 | [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `DONE` | **`AUDIT-CTE-RECURSION-CONTEXT-GUARD-1`** | `v1.0-GA` | Engine | P1 | 재귀 CTE MAXRECURSION 컨텍스트 안전성 및 무한 루프 협력적 취소 방어 감사 | [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-EXECUTION-VOLCANO-SPILL-RESOURCE-LEAK-1`** | `v1.0-GA` | Execution | P1 | 화산 실행 엔진 조기 종료 및 디스크 Spill 파일 리소스 누수 전수 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-FINAL-SAFETY-NET-1`** | `1.0-GA` | Integrity | P2 | LionSQL 1.0-GA 4대 핵심 도메인 최종 방어벽(Panic-Free, No-Orphan, No-Silent, No-Deadlock) 전수 정밀 감사 | [`notes/plans/PRE_1.0_FINAL_SAFETY_NET_AUDIT_PLAN.ko.md`](notes/plans/PRE_1.0_FINAL_SAFETY_NET_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-FULL-008`** | `Protocol` | --milestone | P1 | TDS ALL_HEADERS 길이 및 헤더 타입(1,2,3) 검증을 통한 대용량 RPC(sp_executesql) 스트림 손상 방지 | [`--category`](--category) |  |
@@ -1032,8 +1032,8 @@
 
 ---
 
-### [PENDING] 재귀 CTE MAXRECURSION 컨텍스트 안전성 및 무한 루프 협력적 취소 방어 감사 `AUDIT-CTE-RECURSION-CONTEXT-GUARD-1`
-- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-27 09:12:37
+### [DONE] 재귀 CTE MAXRECURSION 컨텍스트 안전성 및 무한 루프 협력적 취소 방어 감사 `AUDIT-CTE-RECURSION-CONTEXT-GUARD-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-27 09:18:05
 - **Milestone**: `v1.0-GA`
 - **Plan Doc**: [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 

@@ -1594,6 +1594,18 @@ func (s *Coordinator) execCTE(query string, start time.Time, cs *ClientSession) 
 			maxRecursion := parseMaxRecursion(query)
 			recSQLWithWork := replaceIdentOutsideQuotes(recSQL, cte.Name, workTempName)
 			for iter := 0; ; iter++ {
+				if cs != nil {
+					if cs.CancelRequested {
+						return nil, context.Canceled
+					}
+					if cs.QueryCtx != nil {
+						select {
+						case <-cs.QueryCtx.Done():
+							return nil, cs.QueryCtx.Err()
+						default:
+						}
+					}
+				}
 				if maxRecursion > 0 && iter >= maxRecursion {
 					return nil, fmt.Errorf("The statement terminated. The maximum recursion %d has been exhausted before statement completion.", maxRecursion)
 				}
@@ -1886,16 +1898,27 @@ func replaceIdentOutsideQuotes(sqlStr, oldIdent, newIdent string) string {
 }
 
 // parseMaxRecursion extracts the recursion limit from OPTION (MAXRECURSION <n>) if present,
-// defaulting to 100 as per SQL Server T-SQL semantics ([RULE:SafeDefaults]).
+// defaulting to 100 as per SQL Server T-SQL semantics ([RULE:SafeDefaults], [RULE:BoundedRecursion]).
 func parseMaxRecursion(sql string) int {
-	idx := sqlutil.FindTopLevelKeyword(sql, "MAXRECURSION")
-	if idx == -1 {
-		idx = strings.Index(strings.ToUpper(sql), "MAXRECURSION")
-	}
-	if idx == -1 {
+	optIdx := sqlutil.FindTopLevelKeyword(sql, "OPTION")
+	if optIdx == -1 {
 		return 100
 	}
-	rest := strings.TrimSpace(sql[idx+len("MAXRECURSION"):])
+	afterOpt := strings.TrimSpace(sql[optIdx+len("OPTION"):])
+	if !strings.HasPrefix(afterOpt, "(") {
+		return 100
+	}
+	parenClose := sqlutil.FindMatchingParen(afterOpt, 0)
+	if parenClose == -1 {
+		return 100
+	}
+	optBody := afterOpt[1:parenClose]
+
+	recIdx := sqlutil.FindTopLevelKeyword(optBody, "MAXRECURSION")
+	if recIdx == -1 {
+		return 100
+	}
+	rest := strings.TrimSpace(optBody[recIdx+len("MAXRECURSION"):])
 	if strings.HasPrefix(rest, "(") {
 		rest = strings.TrimSpace(rest[1:])
 	}
@@ -1908,6 +1931,13 @@ func parseMaxRecursion(sql string) int {
 		}
 	}
 	if n, err := strconv.Atoi(numStr); err == nil {
+		if n == 0 {
+			// SQL Server semantics: OPTION (MAXRECURSION 0) means recursion up to standard engine upper bound (32767)
+			return 32767
+		}
+		if n > 32767 {
+			return 32767
+		}
 		return n
 	}
 	return 100
