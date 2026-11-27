@@ -119,7 +119,7 @@ func matchBracket(pRunes []rune, pIdx, pLen int, ch rune, caseInsensitive bool) 
 		}
 	}
 	if endIdx == -1 {
-		return false, pIdx, true
+		return false, pIdx, false
 	}
 
 	start := pIdx + 1

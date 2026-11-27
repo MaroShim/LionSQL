@@ -386,6 +386,30 @@ func (d Decimal) Div(other Decimal, targetScale int32) (Decimal, error) {
 }
 
 // Rescale adjusts the scale of d to targetScale using standard half-up rounding.
+// Mod calculates the remainder of d divided by other (d % other) ([RULE:PlatformPrimitives]).
+// Returns ErrDivisionByZero if other is zero.
+func (d Decimal) Mod(other Decimal) (Decimal, error) {
+	if other.IsZero() {
+		return Decimal{}, ErrDivisionByZero
+	}
+	targetScale := d.scale
+	if other.scale > targetScale {
+		targetScale = other.scale
+	}
+
+	dRes := d.Rescale(targetScale)
+	oRes := other.Rescale(targetScale)
+
+	val1 := dRes.UnscaledValue()
+	val2 := oRes.UnscaledValue()
+
+	rem := new(big.Int).Rem(val1, val2)
+	return Decimal{
+		value: rem,
+		scale: targetScale,
+	}, nil
+}
+
 func (d Decimal) Rescale(targetScale int32) Decimal {
 	if targetScale < 0 {
 		targetScale = 0

@@ -858,6 +858,12 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 					return err, true
 				}
 				return divRes, true
+			case proc.TokenPercent:
+				modRes, err := lDec.Mod(rDec)
+				if err != nil {
+					return err, true
+				}
+				return modRes, true
 			}
 		}
 
