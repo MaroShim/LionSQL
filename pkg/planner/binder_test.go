@@ -1529,3 +1529,56 @@ JOIN (SELECT user_id, AVG(amount) AS avg_amount FROM orders GROUP BY user_id) c 
 	}
 }
 
+func TestBinder_DerivedTable_OutputColumnNames(t *testing.T) {
+	schemas := setupTestCatalog()
+
+	// 1. Column reference without alias in derived table: u.id -> id
+	sql1 := "SELECT d.id FROM (SELECT u.id FROM users u) d;"
+	parsed1, err := proc.ParseSQL(sql1)
+	if err != nil {
+		t.Fatalf("parse error: %v", err)
+	}
+	binder := planner.NewBinder(schemas)
+	bound1, err := binder.BindSelect(parsed1.(*proc.GeneralSelectStmt))
+	if err != nil {
+		t.Fatalf("failed to bind derived table unaliased column u.id: %v", err)
+	}
+	if len(bound1.Projections) != 1 || bound1.Projections[0].Alias != "id" {
+		t.Errorf("expected projection alias 'id', got: %+v", bound1.Projections)
+	}
+
+	// 2. Computed expression without alias in derived table: amount + 1 -> col0
+	sql2 := "SELECT d.col0 FROM (SELECT amount + 1.0 FROM orders) d;"
+	parsed2, err := proc.ParseSQL(sql2)
+	if err != nil {
+		t.Fatalf("parse error: %v", err)
+	}
+	bound2, err := binder.BindSelect(parsed2.(*proc.GeneralSelectStmt))
+	if err != nil {
+		t.Fatalf("failed to bind derived table unaliased expression amount + 1.0: %v", err)
+	}
+	if len(bound2.Projections) != 1 || bound2.Projections[0].Alias != "col0" {
+		t.Errorf("expected projection alias 'col0', got: %+v", bound2.Projections)
+	}
+}
+
+func TestBinder_DerivedTable_OpenSchemaPreservation(t *testing.T) {
+	schemas := setupTestCatalog()
+
+	// open_source has prefix 'open' -> open dynamic schema
+	sql := "SELECT d.dynamic_col FROM (SELECT * FROM users u JOIN open_source r ON u.id = r.id) d;"
+	parsed, err := proc.ParseSQL(sql)
+	if err != nil {
+		t.Fatalf("parse error: %v", err)
+	}
+	binder := planner.NewBinder(schemas)
+	bound, err := binder.BindSelect(parsed.(*proc.GeneralSelectStmt))
+	if err != nil {
+		t.Fatalf("expected open dynamic schema to pass binding for dynamic_col, got error: %v", err)
+	}
+	if len(bound.Tables) < 1 || !bound.Tables[0].IsOpen {
+		t.Errorf("expected derived table d to have IsOpen=true, got: %+v", bound.Tables[0])
+	}
+}
+
+

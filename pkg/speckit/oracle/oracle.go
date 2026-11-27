@@ -2,6 +2,8 @@ package oracle
 
 import (
 	"fmt"
+	"strings"
+
 	"lionsql/pkg/engine"
 	"lionsql/pkg/speckit/grammar"
 )
@@ -27,6 +29,8 @@ type Discrepancy struct {
 	EquivalentQuery string
 	Partitions      []string // For TLP: [TrueSQL, FalseSQL, NullSQL]
 	PivotID         int64    // For PQS
+	Engine1         string   // For DualEngine: Name of engine 1 (e.g. "MemEngine")
+	Engine2         string   // For DualEngine: Name of engine 2 (e.g. "WiredTiger")
 	Expected        string
 	Actual          string
 	Details         string
@@ -63,6 +67,29 @@ func (b *stringsBuilder) WriteString(s string) {
 
 func (b *stringsBuilder) String() string {
 	return string(b.buf)
+}
+
+// IsDataDomainError returns true if the error is an expected data-domain runtime evaluation error
+// (e.g. arithmetic overflow Msg 8115, division by zero Msg 8134, type conversion Msg 245).
+// When generating adversarial expressions across extreme boundary values, data domain errors are
+// expected and should be skipped rather than reported as logic discrepancies.
+// However, system-level errors (syntax errors, panics, nil pointers, unexpected engine failures)
+// return false and must be caught and reported by oracles.
+func IsDataDomainError(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	if strings.Contains(s, "8115") || strings.Contains(s, "overflow") {
+		return true
+	}
+	if strings.Contains(s, "8134") || strings.Contains(s, "divide by zero") || strings.Contains(s, "division by zero") {
+		return true
+	}
+	if strings.Contains(s, "conversion failed") || strings.Contains(s, "245") || strings.Contains(s, "invalid datetime") || strings.Contains(s, "out of range") {
+		return true
+	}
+	return false
 }
 
 // ExtractCount extracts an integer count from QueryResult safely.

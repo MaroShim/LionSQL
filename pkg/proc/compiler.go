@@ -1731,7 +1731,7 @@ func (c *Compiler) compileExpr(expr Expr) (int32, error) {
 				Else:  e.Args[2],
 			})
 		}
-		if (fnName == "COALESCE" || fnName == "IFNULL" || fnName == "NVL" || fnName == "ISNULL") && len(e.Args) > 0 {
+		if (fnName == "COALESCE" || fnName == "IFNULL" || fnName == "NVL") && len(e.Args) > 0 {
 			r := c.allocReg()
 			var endJumps []int
 			for i, a := range e.Args {

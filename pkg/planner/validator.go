@@ -433,16 +433,7 @@ func deriveSubquerySchema(alias string, subquery *proc.GeneralSelectStmt, schema
 		}
 
 		// Named / regular projection
-		colName := p.Alias
-		if colName == "" {
-			if colRef, ok := p.Expr.(*proc.ColumnRefExpr); ok {
-				parts := strings.Split(colRef.Name, ".")
-				colName = sqlutil.CleanIdentifier(parts[len(parts)-1])
-			}
-		}
-		if colName == "" {
-			colName = fmt.Sprintf("col%d", i)
-		}
+		colName := DeriveProjectionOutputAlias(p, i)
 		cols = append(cols, storage.Column{
 			Name: colName,
 			Type: storage.TypeUnknown,
@@ -476,10 +467,17 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 		} else if stmt.From.Name != "" {
 			sch := findSchemaFromMap(schemas, stmt.From.Name)
 			if sch == nil {
-				return nil, fmt.Errorf("table not found: %s", stmt.From.Name)
-			}
-			if err := scope.Register(stmt.From.Name, stmt.From.Alias, sch); err != nil {
-				return nil, err
+				if stmt.From.IsTVF || strings.HasPrefix(strings.ToLower(stmt.From.Name), "sys.") || strings.HasPrefix(strings.ToLower(stmt.From.Name), "open") {
+					if err := scope.RegisterWithOpen(stmt.From.Name, stmt.From.Alias, nil, true); err != nil {
+						return nil, err
+					}
+				} else {
+					return nil, fmt.Errorf("table not found: %s", stmt.From.Name)
+				}
+			} else {
+				if err := scope.Register(stmt.From.Name, stmt.From.Alias, sch); err != nil {
+					return nil, err
+				}
 			}
 		}
 
@@ -492,10 +490,17 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 			} else if j.Table.Name != "" {
 				sch := findSchemaFromMap(schemas, j.Table.Name)
 				if sch == nil {
-					return nil, fmt.Errorf("table not found: %s", j.Table.Name)
-				}
-				if err := scope.Register(j.Table.Name, j.Table.Alias, sch); err != nil {
-					return nil, err
+					if j.Table.IsTVF || strings.HasPrefix(strings.ToLower(j.Table.Name), "sys.") || strings.HasPrefix(strings.ToLower(j.Table.Name), "open") {
+						if err := scope.RegisterWithOpen(j.Table.Name, j.Table.Alias, nil, true); err != nil {
+							return nil, err
+						}
+					} else {
+						return nil, fmt.Errorf("table not found: %s", j.Table.Name)
+					}
+				} else {
+					if err := scope.Register(j.Table.Name, j.Table.Alias, sch); err != nil {
+						return nil, err
+					}
 				}
 			}
 		}
@@ -514,7 +519,9 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 				return nil, err
 			}
 		} else if stmt.From.Name != "" {
-			if err := joinScope.Register(stmt.From.Name, stmt.From.Alias, findSchemaFromMap(schemas, stmt.From.Name)); err != nil {
+			sch := findSchemaFromMap(schemas, stmt.From.Name)
+			isOpen := (sch == nil)
+			if err := joinScope.RegisterWithOpen(stmt.From.Name, stmt.From.Alias, sch, isOpen); err != nil {
 				return nil, err
 			}
 		}
@@ -525,7 +532,9 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 					return nil, err
 				}
 			} else if j.Table.Name != "" {
-				if err := joinScope.Register(j.Table.Name, j.Table.Alias, findSchemaFromMap(schemas, j.Table.Name)); err != nil {
+				sch := findSchemaFromMap(schemas, j.Table.Name)
+				isOpen := (sch == nil)
+				if err := joinScope.RegisterWithOpen(j.Table.Name, j.Table.Alias, sch, isOpen); err != nil {
 					return nil, err
 				}
 			}
@@ -1037,7 +1046,7 @@ func (r ColumnResolution) String() string {
 // - (ResolveNotFound, err) if the table does not exist or the table is closed and the column is confirmed NOT to exist.
 // - (ResolveIndeterminate, nil) if the table's schema is open/dynamic or nil, deferring resolution to the Binder.
 func (s *TableScope) ResolveQualifiedColumn(tblPart, colPart string) (ColumnResolution, error) {
-	if s == nil || len(s.schemas) == 0 {
+	if s == nil || !s.HasSchemas() {
 		return ResolveIndeterminate, nil
 	}
 	cleanTbl := strings.ToLower(sqlutil.CleanIdentifier(tblPart))
@@ -1054,6 +1063,9 @@ func (s *TableScope) ResolveQualifiedColumn(tblPart, colPart string) (ColumnReso
 			}
 		}
 		if !foundInParent {
+			if s.isTableOpen(cleanTbl) {
+				return ResolveIndeterminate, nil
+			}
 			return ResolveNotFound, fmt.Errorf("table or alias %q does not exist in query scope", tblPart)
 		}
 	}
@@ -1083,7 +1095,7 @@ func (s *TableScope) ResolveQualifiedColumn(tblPart, colPart string) (ColumnReso
 // - (ResolveNotFound, err) if all instances are closed and the column is confirmed NOT to exist in any table.
 // - (ResolveIndeterminate, nil) if the column is not found in known columns but an open/dynamic or nil-schema instance exists.
 func (s *TableScope) ResolveUnqualifiedColumn(raw string, allowProjectionAlias bool) (ColumnResolution, error) {
-	if s == nil || len(s.instances) == 0 {
+	if s == nil || !s.HasSchemas() {
 		return ResolveIndeterminate, nil
 	}
 	cleanCol := strings.ToLower(sqlutil.CleanIdentifier(raw))
@@ -1327,14 +1339,25 @@ func ValidateCommonFilterExprWithParent(expr proc.Expr, scope ClauseScope, schem
 	return ValidateSubqueryExprsWithParent(expr, schemas, parentScope)
 }
 
-func countSubqueryWildcardColumns(subQuery *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema) int {
+// ColumnArity represents the column count metadata for wildcard subquery projections.
+type ColumnArity struct {
+	KnownCount int
+	IsOpen     bool
+}
+
+func countSubqueryWildcardColumns(subQuery *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema) ColumnArity {
 	if subQuery == nil {
-		return 0
+		return ColumnArity{KnownCount: 0, IsOpen: false}
 	}
 	total := 0
+	anyOpen := false
 	// 1. From relation
 	if subQuery.From.Subquery != nil {
-		if sch, _ := deriveSubquerySchema(subQuery.From.Alias, subQuery.From.Subquery, schemas); sch != nil {
+		sch, isOpen := deriveSubquerySchema(subQuery.From.Alias, subQuery.From.Subquery, schemas)
+		if isOpen {
+			anyOpen = true
+		}
+		if sch != nil {
 			total += len(sch.Columns)
 		} else {
 			total += len(subQuery.From.Subquery.Projections)
@@ -1342,12 +1365,18 @@ func countSubqueryWildcardColumns(subQuery *proc.GeneralSelectStmt, schemas map[
 	} else if subQuery.From.Name != "" {
 		if sch := findSchemaFromMap(schemas, subQuery.From.Name); sch != nil {
 			total += len(sch.Columns)
+		} else {
+			anyOpen = true
 		}
 	}
 	// 2. Joined relations
 	for _, j := range subQuery.Joins {
 		if j.Table.Subquery != nil {
-			if sch, _ := deriveSubquerySchema(j.Table.Alias, j.Table.Subquery, schemas); sch != nil {
+			sch, isOpen := deriveSubquerySchema(j.Table.Alias, j.Table.Subquery, schemas)
+			if isOpen {
+				anyOpen = true
+			}
+			if sch != nil {
 				total += len(sch.Columns)
 			} else {
 				total += len(j.Table.Subquery.Projections)
@@ -1355,41 +1384,49 @@ func countSubqueryWildcardColumns(subQuery *proc.GeneralSelectStmt, schemas map[
 		} else if j.Table.Name != "" {
 			if sch := findSchemaFromMap(schemas, j.Table.Name); sch != nil {
 				total += len(sch.Columns)
+			} else {
+				anyOpen = true
 			}
 		}
 	}
-	return total
+	return ColumnArity{KnownCount: total, IsOpen: anyOpen}
 }
 
-func findSubqueryTableSchema(subQuery *proc.GeneralSelectStmt, prefix string, schemas map[string]*storage.TableSchema) *storage.TableSchema {
+func findSubqueryTableSchema(subQuery *proc.GeneralSelectStmt, prefix string, schemas map[string]*storage.TableSchema) (*storage.TableSchema, bool) {
 	if subQuery == nil {
-		return nil
+		return nil, false
 	}
 	cleanPrefix := strings.ToLower(sqlutil.CleanIdentifier(prefix))
 	if cleanPrefix == "" {
-		return nil
+		return nil, false
 	}
 	fromAlias := strings.ToLower(sqlutil.CleanIdentifier(subQuery.From.Alias))
 	fromName := strings.ToLower(sqlutil.CleanIdentifier(subQuery.From.Name))
 	if fromAlias == cleanPrefix || fromName == cleanPrefix {
 		if subQuery.From.Subquery != nil {
-			sch, _ := deriveSubquerySchema(subQuery.From.Alias, subQuery.From.Subquery, schemas)
-			return sch
+			return deriveSubquerySchema(subQuery.From.Alias, subQuery.From.Subquery, schemas)
 		}
-		return findSchemaFromMap(schemas, subQuery.From.Name)
+		sch := findSchemaFromMap(schemas, subQuery.From.Name)
+		if sch == nil {
+			return nil, true
+		}
+		return sch, false
 	}
 	for _, j := range subQuery.Joins {
 		jAlias := strings.ToLower(sqlutil.CleanIdentifier(j.Table.Alias))
 		jName := strings.ToLower(sqlutil.CleanIdentifier(j.Table.Name))
 		if jAlias == cleanPrefix || jName == cleanPrefix {
 			if j.Table.Subquery != nil {
-				sch, _ := deriveSubquerySchema(j.Table.Alias, j.Table.Subquery, schemas)
-				return sch
+				return deriveSubquerySchema(j.Table.Alias, j.Table.Subquery, schemas)
 			}
-			return findSchemaFromMap(schemas, j.Table.Name)
+			sch := findSchemaFromMap(schemas, j.Table.Name)
+			if sch == nil {
+				return nil, true
+			}
+			return sch, false
 		}
 	}
-	return nil
+	return nil, false
 }
 
 // ValidateSubqueryExprs performs unified subquery semantic validation across SELECT and DML statements:
@@ -1439,13 +1476,14 @@ func ValidateSubqueryExprsWithParent(expr proc.Expr, schemas map[string]*storage
 					if colRef, isCol := subQuery.Projections[0].Expr.(*proc.ColumnRefExpr); isCol {
 						clean := strings.TrimSpace(colRef.Name)
 						if clean == "*" {
-							totalCols := countSubqueryWildcardColumns(subQuery, schemas)
-							if totalCols > 1 {
-								return fmt.Errorf("subquery must return only one column, returned %d (SQLSTATE 42601)", totalCols)
+							arityInfo := countSubqueryWildcardColumns(subQuery, schemas)
+							if arityInfo.KnownCount > 1 {
+								return fmt.Errorf("subquery must return only one column, returned %d (SQLSTATE 42601)", arityInfo.KnownCount)
 							}
 						} else if strings.HasSuffix(clean, ".*") {
 							tblPrefix := strings.TrimSuffix(clean, ".*")
-							tblSch := findSubqueryTableSchema(subQuery, tblPrefix, schemas)
+							tblSch, isTblOpen := findSubqueryTableSchema(subQuery, tblPrefix, schemas)
+							_ = isTblOpen
 							if tblSch != nil && len(tblSch.Columns) > 1 {
 								return fmt.Errorf("subquery must return only one column, returned %d (SQLSTATE 42601)", len(tblSch.Columns))
 							}
@@ -1681,8 +1719,18 @@ func validateConstantBounds(expr proc.Expr, inConditional bool) error {
 		if (upperName == "PERCENTILE_CONT" || upperName == "PERCENTILE_DISC") && len(fn.Args) > 0 {
 			if lit, ok := fn.Args[0].(*proc.LiteralExpr); ok && !lit.Val.IsNull {
 				val := 0.0
-				if lit.Val.Type == storage.TypeFloat || lit.Val.Type == storage.TypeDecimal {
+				if lit.Val.Type == storage.TypeFloat {
 					val = lit.Val.FVal
+				} else if lit.Val.Type == storage.TypeDecimal {
+					val = lit.Val.DVal.Float64()
+					if val == 0.0 && lit.Val.FVal != 0.0 {
+						val = lit.Val.FVal
+					}
+					if val == 0.0 && lit.Val.SVal != "" {
+						if f, err := strconv.ParseFloat(lit.Val.SVal, 64); err == nil {
+							val = f
+						}
+					}
 				} else if lit.Val.Type == storage.TypeInt {
 					val = float64(lit.Val.IVal)
 				}
@@ -1746,6 +1794,19 @@ func validateConstantBounds(expr proc.Expr, inConditional bool) error {
 	}
 
 	// 6. Other recursive expressions
+	if wg, ok := expr.(*proc.WithinGroupExpr); ok {
+		if wg.Function != nil {
+			if err := validateConstantBounds(wg.Function, inConditional); err != nil {
+				return err
+			}
+		}
+		if wg.OrderBy != nil {
+			if err := validateConstantBounds(wg.OrderBy, inConditional); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if u, ok := expr.(*proc.UnaryExpr); ok {
 		return validateConstantBounds(u.Expr, inConditional)
 	}

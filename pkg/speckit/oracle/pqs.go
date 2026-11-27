@@ -11,7 +11,20 @@ import (
 func CheckPQS(coord *engine.Coordinator, sessID string, pair grammar.PQSPair, tableDDL string, insertDMLs []string) (*Discrepancy, error) {
 	res, err := coord.ExecuteSessionSQL(sessID, pair.QuerySQL)
 	if err != nil {
-		return nil, nil // Expression evaluation error on data domain (e.g. arithmetic overflow)
+		if IsDataDomainError(err) {
+			return nil, nil // Expression evaluation error on data domain (e.g. arithmetic overflow)
+		}
+		return &Discrepancy{
+			Type:       DiscrepancyPQS,
+			Table:      pair.Table,
+			TableDDL:   tableDDL,
+			InsertDMLs: insertDMLs,
+			Query:      pair.QuerySQL,
+			PivotID:    pair.PivotID,
+			Expected:   fmt.Sprintf("Result containing pivot ID %d (or expected data domain error)", pair.PivotID),
+			Actual:     fmt.Sprintf("Unexpected system error: %v", err),
+			Details:    fmt.Sprintf("PQS Execution Failure: %v", err),
+		}, nil
 	}
 
 	// Verify pivotID is present in result rows

@@ -13,9 +13,22 @@ func CheckNoREC(coord *engine.Coordinator, sessID string, pair grammar.NoRECPair
 	// 2. Run Unoptimized Query
 	resUnopt, errUnopt := coord.ExecuteSessionSQL(sessID, pair.UnoptimizedSQL)
 
-	// If both queries failed with execution errors (e.g. arithmetic overflow in generated predicate), skip.
+	// If both queries failed:
 	if errOpt != nil && errUnopt != nil {
-		return nil, nil
+		if IsDataDomainError(errOpt) && IsDataDomainError(errUnopt) {
+			return nil, nil // Both failed with expected data domain evaluation error (e.g. overflow)
+		}
+		return &Discrepancy{
+			Type:            DiscrepancyErrorDiff,
+			Table:           pair.Table,
+			TableDDL:        tableDDL,
+			InsertDMLs:      insertDMLs,
+			Query:           pair.OptimizedSQL,
+			EquivalentQuery: pair.UnoptimizedSQL,
+			Expected:        "both queries should execute cleanly or fail with data domain error",
+			Actual:          fmt.Sprintf("opt error: %v, unopt error: %v", errOpt, errUnopt),
+			Details:         "Both queries failed with unexpected system error",
+		}, nil
 	}
 
 	if errOpt != nil && errUnopt == nil {

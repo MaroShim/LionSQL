@@ -230,6 +230,7 @@ type BoundTableRef struct {
 	Name       string               // Base table name
 	Alias      string               // Optional alias
 	Schema     *storage.TableSchema // Resolved catalog table schema
+	IsOpen     bool                 // Whether the table schema is dynamic/open (wildcard subquery, unresolvable source)
 	SlotOffset int                  // Starting index in Volcano joined Tuple.Values
 }
 
@@ -270,4 +271,5 @@ type BoundSelectStmt struct {
 	Limit       int64
 	Offset      int64
 	Distinct    bool
+	IsOpen      bool // Whether this select statement projects an open/dynamic relation
 }

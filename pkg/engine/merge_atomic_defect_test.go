@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"lionsql/pkg/catalog"
@@ -294,5 +295,80 @@ WHEN NOT MATCHED THEN
 	res := mustExec("SELECT msg FROM m_audit;")
 	if len(res.Rows) != 1 || fmt.Sprintf("%v", res.Rows[0]["msg"]) != "INS_TRIGGER_FIRED" {
 		t.Fatalf("DEFECT CONFIRMED: expected 1 audit row 'INS_TRIGGER_FIRED' after MERGE INSERT, got %d rows: %+v", len(res.Rows), res.Rows)
+	}
+}
+
+func TestMerge_SemanticValidationContracts(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
+	defer coord.Close()
+
+	sessID := "test_merge_semantic"
+	coord.GetOrCreateSession(sessID)
+	defer coord.CloseSession(sessID)
+
+	mustExec := func(sql string) {
+		t.Helper()
+		if _, err := coord.ExecuteSessionSQL(sessID, sql); err != nil {
+			t.Fatalf("failed to execute %q: %v", sql, err)
+		}
+	}
+
+	mustExec("CREATE TABLE target_t (id INT PRIMARY KEY, amount INT);")
+	mustExec("CREATE TABLE source_s (id INT PRIMARY KEY, amount INT);")
+
+	// 1. Prohibit aggregate functions in WHEN AND condition (e.g. SUM(s.amount) > 100)
+	sqlAggInWhen := `
+MERGE INTO target_t t
+USING source_s s
+ON t.id = s.id
+WHEN MATCHED AND SUM(s.amount) > 100 THEN
+	DELETE;
+`
+	_, err := coord.ExecuteSessionSQL(sessID, sqlAggInWhen)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "aggregate") {
+		t.Fatalf("expected aggregate function error in WHEN AND condition, got: %v", err)
+	}
+
+	// 2. Prohibit window functions in ON condition
+	sqlWinInOn := `
+MERGE INTO target_t t
+USING source_s s
+ON t.id = s.id AND ROW_NUMBER() OVER () = 1
+WHEN MATCHED THEN
+	DELETE;
+`
+	_, err = coord.ExecuteSessionSQL(sessID, sqlWinInOn)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "window") {
+		t.Fatalf("expected window function error in ON condition, got: %v", err)
+	}
+
+	// 3. Prohibit aggregate functions in UPDATE SET expression
+	sqlAggInSet := `
+MERGE INTO target_t t
+USING source_s s
+ON t.id = s.id
+WHEN MATCHED THEN
+	UPDATE SET amount = SUM(s.amount);
+`
+	_, err = coord.ExecuteSessionSQL(sessID, sqlAggInSet)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "aggregate") {
+		t.Fatalf("expected aggregate function error in UPDATE SET, got: %v", err)
+	}
+
+	// 4. Validate Derived Subquery in USING clause before deriving schema
+	sqlInvalidSubquery := `
+MERGE INTO target_t t
+USING (SELECT id, ghost_col FROM source_s) s
+ON t.id = s.id
+WHEN MATCHED THEN
+	DELETE;
+`
+	_, err = coord.ExecuteSessionSQL(sessID, sqlInvalidSubquery)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "ghost_col") {
+		t.Fatalf("expected non-existent column error in USING subquery, got: %v", err)
 	}
 }

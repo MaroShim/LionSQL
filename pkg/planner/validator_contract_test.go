@@ -376,6 +376,28 @@ func TestContract_RecursiveSubqueries(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "42601") || !strings.Contains(err.Error(), "must have an alias") {
 		t.Errorf("expected 42601 for unaliased subquery in subquery, got: %v", err)
 	}
+
+	// 4. Subquery without FROM clause referencing non-existent column -> Fail-Closed
+	err = parseAndValidate(t, "SELECT (SELECT ghost_col) FROM users;", schemas)
+	if err == nil || !strings.Contains(err.Error(), "ghost_col") {
+		t.Errorf("expected error for non-existent column in empty subquery, got: %v", err)
+	}
+
+	// 5. Subquery without FROM clause referencing parent column -> PASS
+	if err := parseAndValidate(t, "SELECT (SELECT name) FROM users;", schemas); err != nil {
+		t.Errorf("expected parent column reference in empty subquery to pass, got: %v", err)
+	}
+
+	// 6. Subquery without FROM clause referencing qualified parent column -> PASS
+	if err := parseAndValidate(t, "SELECT (SELECT u.name) FROM users u;", schemas); err != nil {
+		t.Errorf("expected qualified parent column reference in empty subquery to pass, got: %v", err)
+	}
+
+	// 7. Subquery without FROM clause referencing qualified ghost column -> Fail-Closed
+	err = parseAndValidate(t, "SELECT (SELECT u.ghost_col) FROM users u;", schemas)
+	if err == nil || !strings.Contains(err.Error(), "ghost_col") {
+		t.Errorf("expected error for non-existent qualified column in empty subquery, got: %v", err)
+	}
 }
 
 // -----------------------------------------------------------------------------
@@ -735,6 +757,33 @@ func TestContract_TriStateColumnResolution(t *testing.T) {
 	res, err = innerScopeWithOpenParent.ResolveUnqualifiedColumn("name", false)
 	if err != nil || res != planner.ResolveIndeterminate {
 		t.Errorf("expected ResolveIndeterminate for 'name' when parent scope has open table, got %v, err: %v", res, err)
+	}
+
+	// 4-4. Inner scope has NO tables at all (len(instances) == 0, e.g. SELECT (SELECT ghost_col) FROM users)
+	// Parent scope is closed.
+	// Resolving parent's column 'name' -> Definite!
+	emptyInnerScope := planner.NewTableScopeWithParent(closedScope)
+	res, err = emptyInnerScope.ResolveUnqualifiedColumn("name", false)
+	if err != nil || res != planner.ResolveDefinite {
+		t.Errorf("expected ResolveDefinite for 'name' in empty inner scope with closed parent, got %v, err: %v", res, err)
+	}
+
+	// Resolving ghost_col -> NotFound!
+	res, err = emptyInnerScope.ResolveUnqualifiedColumn("ghost_col", false)
+	if err == nil || res != planner.ResolveNotFound {
+		t.Errorf("expected ResolveNotFound for 'ghost_col' in empty inner scope, got %v, err: %v", res, err)
+	}
+
+	// Qualified parent column resolution in empty inner scope:
+	res, err = emptyInnerScope.ResolveQualifiedColumn("users", "name")
+	if err != nil || res != planner.ResolveDefinite {
+		t.Errorf("expected ResolveDefinite for 'users.name' in empty inner scope, got %v, err: %v", res, err)
+	}
+
+	// Qualified ghost column in empty inner scope:
+	res, err = emptyInnerScope.ResolveQualifiedColumn("users", "ghost_col")
+	if err == nil || res != planner.ResolveNotFound {
+		t.Errorf("expected ResolveNotFound for 'users.ghost_col' in empty inner scope, got %v, err: %v", res, err)
 	}
 }
 

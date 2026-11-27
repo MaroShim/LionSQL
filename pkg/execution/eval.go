@@ -634,7 +634,7 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 
 	case *proc.FunctionCallExpr:
 		uName := strings.ToUpper(e.Name)
-		if uName == "COALESCE" || uName == "ISNULL" || uName == "IFNULL" || uName == "NVL" {
+		if uName == "COALESCE" || uName == "IFNULL" || uName == "NVL" {
 			for _, a := range e.Args {
 				val, ok := EvalTupleExprWithContext(t, a, execSubquery, sessionVars)
 				if err, isErr := val.(error); isErr {

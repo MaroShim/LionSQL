@@ -78,6 +78,8 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 
 	cur := b.current
 
+	selectIsOpen := false
+
 	// 2. Register base relation (FROM)
 	if stmt.From.Subquery != nil {
 		cleanAlias := strings.ToLower(sqlutil.CleanIdentifier(stmt.From.Alias))
@@ -95,9 +97,13 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 
 		var derivedCols []storage.Column
 		if boundSubquery != nil {
-			for _, p := range boundSubquery.Projections {
+			for i, p := range boundSubquery.Projections {
+				colName := p.Alias
+				if colName == "" {
+					colName = fmt.Sprintf("col%d", i)
+				}
 				derivedCols = append(derivedCols, storage.Column{
-					Name: p.Alias,
+					Name: colName,
 					Type: p.Type,
 				})
 			}
@@ -107,11 +113,13 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 			Columns: derivedCols,
 		}
 
+		isSubOpen := boundSubquery != nil && boundSubquery.IsOpen
 		tRef := BoundTableRef{
 			TableID:    tableID,
 			Name:       stmt.From.Alias,
 			Alias:      stmt.From.Alias,
 			Schema:     derivedSchema,
+			IsOpen:     isSubOpen,
 			SlotOffset: slotOffset,
 		}
 		cur.Tables = append(cur.Tables, tRef)
@@ -122,7 +130,7 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 			}
 			cur.TableLookup[cleanAlias] = tableID
 		}
-		if err := cur.Scope.Register("", stmt.From.Alias, derivedSchema); err != nil {
+		if err := cur.Scope.RegisterWithOpen("", stmt.From.Alias, derivedSchema, isSubOpen); err != nil {
 			return nil, err
 		}
 	} else if stmt.From.Name != "" {
@@ -131,6 +139,7 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 		cleanAlias := strings.ToLower(sqlutil.CleanIdentifier(stmt.From.Alias))
 
 		sch := b.findSchema(stmt.From.Name)
+		isTblOpen := (sch == nil)
 		tableID := len(cur.Tables)
 		slotOffset := 0
 
@@ -139,6 +148,7 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 			Name:       stmt.From.Name,
 			Alias:      stmt.From.Alias,
 			Schema:     sch,
+			IsOpen:     isTblOpen,
 			SlotOffset: slotOffset,
 		}
 		cur.Tables = append(cur.Tables, tRef)
@@ -160,7 +170,7 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 				cur.TableLookup[bareTbl] = tableID
 			}
 		}
-		if err := cur.Scope.Register(stmt.From.Name, stmt.From.Alias, sch); err != nil {
+		if err := cur.Scope.RegisterWithOpen(stmt.From.Name, stmt.From.Alias, sch, isTblOpen); err != nil {
 			return nil, err
 		}
 	}
@@ -182,9 +192,13 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 
 			var derivedCols []storage.Column
 			if boundSubquery != nil {
-				for _, p := range boundSubquery.Projections {
+				for i, p := range boundSubquery.Projections {
+					colName := p.Alias
+					if colName == "" {
+						colName = fmt.Sprintf("col%d", i)
+					}
 					derivedCols = append(derivedCols, storage.Column{
-						Name: p.Alias,
+						Name: colName,
 						Type: p.Type,
 					})
 				}
@@ -204,11 +218,13 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 			}
 			slotOffset := prevOffset
 
+			isSubOpen := boundSubquery != nil && boundSubquery.IsOpen
 			tRef := BoundTableRef{
 				TableID:    tableID,
 				Name:       j.Table.Alias,
 				Alias:      j.Table.Alias,
 				Schema:     derivedSchema,
+				IsOpen:     isSubOpen,
 				SlotOffset: slotOffset,
 			}
 			cur.Tables = append(cur.Tables, tRef)
@@ -219,7 +235,7 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 				}
 				cur.TableLookup[cleanAlias] = tableID
 			}
-			if err := cur.Scope.Register("", j.Table.Alias, derivedSchema); err != nil {
+			if err := cur.Scope.RegisterWithOpen("", j.Table.Alias, derivedSchema, isSubOpen); err != nil {
 				return nil, err
 			}
 		} else if j.Table.Name != "" {
@@ -228,6 +244,7 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 			cleanAlias := strings.ToLower(sqlutil.CleanIdentifier(j.Table.Alias))
 
 			sch := b.findSchema(j.Table.Name)
+			isTblOpen := (sch == nil)
 			tableID := len(cur.Tables)
 
 			// Calculate starting slot offset in joined Tuple.Values
@@ -246,6 +263,7 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 				Name:       j.Table.Name,
 				Alias:      j.Table.Alias,
 				Schema:     sch,
+				IsOpen:     isTblOpen,
 				SlotOffset: slotOffset,
 			}
 			cur.Tables = append(cur.Tables, tRef)
@@ -267,7 +285,7 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 					cur.TableLookup[bareTbl] = tableID
 				}
 			}
-			if err := cur.Scope.Register(j.Table.Name, j.Table.Alias, sch); err != nil {
+			if err := cur.Scope.RegisterWithOpen(j.Table.Name, j.Table.Alias, sch, isTblOpen); err != nil {
 				return nil, err
 			}
 		}
@@ -288,6 +306,9 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 			if trimmedName == "*" {
 				// Global wildcard: expand all columns across all registered tables in current scope
 				for tableID, tRef := range cur.Tables {
+					if tRef.IsOpen || tRef.Schema == nil {
+						selectIsOpen = true
+					}
 					if tRef.Schema != nil {
 						slotBase := cur.SlotOffsets[tableID]
 						for colIdx, col := range tRef.Schema.Columns {
@@ -319,6 +340,9 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 					return nil, fmt.Errorf("table or alias %q does not exist in query scope", tblPrefix)
 				}
 				tRef := cur.Tables[tableID]
+				if tRef.IsOpen || tRef.Schema == nil {
+					selectIsOpen = true
+				}
 				if tRef.Schema != nil {
 					slotBase := cur.SlotOffsets[tableID]
 					for colIdx, col := range tRef.Schema.Columns {
@@ -347,10 +371,7 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 		if err != nil {
 			return nil, err
 		}
-		alias := p.Alias
-		if alias == "" {
-			alias = p.String()
-		}
+		alias := DeriveProjectionOutputAlias(p, len(boundProjections))
 		tupleSlot := -1
 		if colRef, ok := bExpr.(*BoundColumnRef); ok {
 			tupleSlot = colRef.TupleSlot
@@ -441,6 +462,7 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 		Limit:       stmt.Limit,
 		Offset:      stmt.Offset,
 		Distinct:    stmt.Distinct,
+		IsOpen:      selectIsOpen,
 	}, nil
 }
 
@@ -490,6 +512,17 @@ func (b *Binder) ResolveColumn(raw string) (*BoundColumnRef, error) {
 				if tRef.Schema != nil {
 					col, colIdx, found := tRef.Schema.FindColumn(colPart)
 					if !found {
+						if tRef.IsOpen {
+							return &BoundColumnRef{
+								Name:       raw,
+								TableName:  tRef.Name,
+								TableID:    tableID,
+								ColumnIdx:  -1,
+								TupleSlot:  -1,
+								DataType:   storage.TypeUnknown,
+								OuterLevel: outerLevel,
+							}, nil
+						}
 						return nil, fmt.Errorf("column %q does not exist in table or alias %q", parts[last], parts[last-1])
 					}
 					tupleSlot := s.SlotOffsets[tableID] + colIdx
@@ -533,8 +566,12 @@ func (b *Binder) ResolveColumn(raw string) (*BoundColumnRef, error) {
 		var matches []matchInfo
 		seenSchemas := make(map[*storage.TableSchema]bool)
 		outerLevel := b.current.OuterLevel - s.OuterLevel
+		hasAnyOpen := false
 
 		for _, tRef := range s.Tables {
+			if tRef.IsOpen || tRef.Schema == nil {
+				hasAnyOpen = true
+			}
 			if tRef.Schema != nil {
 				if seenSchemas[tRef.Schema] {
 					continue
@@ -557,6 +594,17 @@ func (b *Binder) ResolveColumn(raw string) (*BoundColumnRef, error) {
 			return nil, fmt.Errorf("column reference %q is ambiguous", raw)
 		}
 		if len(matches) == 1 {
+			if hasAnyOpen {
+				return &BoundColumnRef{
+					Name:       raw,
+					TableName:  matches[0].tblName,
+					TableID:    matches[0].tableID,
+					ColumnIdx:  -1,
+					TupleSlot:  -1,
+					DataType:   storage.TypeUnknown,
+					OuterLevel: matches[0].outerLevel,
+				}, nil
+			}
 			m := matches[0]
 			tupleSlot := m.slotOffset + m.colIdx
 			return &BoundColumnRef{
@@ -569,6 +617,32 @@ func (b *Binder) ResolveColumn(raw string) (*BoundColumnRef, error) {
 				OuterLevel: m.outerLevel,
 			}, nil
 		}
+		if hasAnyOpen {
+			return &BoundColumnRef{
+				Name:       raw,
+				ColumnIdx:  -1,
+				TupleSlot:  -1,
+				DataType:   storage.TypeUnknown,
+				OuterLevel: outerLevel,
+			}, nil
+		}
+	}
+
+	// If any open table exists anywhere in scope, unknown column might be produced dynamically
+	hasOpenInAnyScope := false
+	for s := b.current; s != nil; s = s.Parent {
+		for _, tRef := range s.Tables {
+			if tRef.IsOpen || tRef.Schema == nil {
+				hasOpenInAnyScope = true
+				break
+			}
+		}
+		if hasOpenInAnyScope {
+			break
+		}
+	}
+	if hasOpenInAnyScope {
+		return &BoundColumnRef{Name: raw, ColumnIdx: -1, TupleSlot: -1, DataType: storage.TypeUnknown}, nil
 	}
 
 	// If schemas are populated and column is not found
@@ -822,6 +896,9 @@ func (b *Binder) bindExpr(expr proc.Expr) (BoundExpr, error) {
 			b.current = childScope.Parent
 			if err != nil {
 				return nil, err
+			}
+			if len(boundSubquery.Projections) > 1 {
+				return nil, fmt.Errorf("subquery must return only one column, returned %d (SQLSTATE 42601)", len(boundSubquery.Projections))
 			}
 			return &BoundQuantifiedComparisonExpr{
 				Expr:       left,

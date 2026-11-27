@@ -9,43 +9,72 @@ import (
 // CheckTLP executes Ternary Logic Partitioning (TLP) query partitions:
 // Invariant: COUNT(Original) == COUNT(WHERE phi) + COUNT(WHERE NOT (phi)) + COUNT(WHERE (phi) IS NULL)
 func CheckTLP(coord *engine.Coordinator, sessID string, pair grammar.TLPPair, tableDDL string, insertDMLs []string) (*Discrepancy, error) {
-	// 1. Run Original Query
-	resOrig, errOrig := coord.ExecuteSessionSQL(sessID, pair.OriginalSQL)
-	if errOrig != nil {
-		return nil, nil
+	runAndExtract := func(sql, label string) (int64, bool, *Discrepancy) {
+		res, err := coord.ExecuteSessionSQL(sessID, sql)
+		if err != nil {
+			if IsDataDomainError(err) {
+				return 0, false, nil // Data domain error (skip)
+			}
+			return 0, false, &Discrepancy{
+				Type:       DiscrepancyTLP,
+				Table:      pair.Table,
+				TableDDL:   tableDDL,
+				InsertDMLs: insertDMLs,
+				Query:      sql,
+				Expected:   "successful count query execution or data domain error",
+				Actual:     fmt.Sprintf("unexpected system error on %s: %v", label, err),
+				Details:    fmt.Sprintf("TLP Query Execution Error: %v", err),
+			}
+		}
+		cnt, errCnt := ExtractCount(res)
+		if errCnt != nil {
+			return 0, false, &Discrepancy{
+				Type:       DiscrepancyTLP,
+				Table:      pair.Table,
+				TableDDL:   tableDDL,
+				InsertDMLs: insertDMLs,
+				Query:      sql,
+				Expected:   "valid scalar count result",
+				Actual:     fmt.Sprintf("count extraction error on %s: %v", label, errCnt),
+				Details:    fmt.Sprintf("TLP Count Extraction Error: %v", errCnt),
+			}
+		}
+		return cnt, true, nil
 	}
-	countOrig, errCountOrig := ExtractCount(resOrig)
-	if errCountOrig != nil {
+
+	// 1. Run Original Query
+	countOrig, ok, disc := runAndExtract(pair.OriginalSQL, "Original")
+	if disc != nil {
+		return disc, nil
+	}
+	if !ok {
 		return nil, nil
 	}
 
 	// 2. Run True Query
-	resTrue, errTrue := coord.ExecuteSessionSQL(sessID, pair.TrueSQL)
-	if errTrue != nil {
-		return nil, nil
+	countTrue, ok, disc := runAndExtract(pair.TrueSQL, "True")
+	if disc != nil {
+		return disc, nil
 	}
-	countTrue, errCountTrue := ExtractCount(resTrue)
-	if errCountTrue != nil {
+	if !ok {
 		return nil, nil
 	}
 
 	// 3. Run False Query
-	resFalse, errFalse := coord.ExecuteSessionSQL(sessID, pair.FalseSQL)
-	if errFalse != nil {
-		return nil, nil
+	countFalse, ok, disc := runAndExtract(pair.FalseSQL, "False")
+	if disc != nil {
+		return disc, nil
 	}
-	countFalse, errCountFalse := ExtractCount(resFalse)
-	if errCountFalse != nil {
+	if !ok {
 		return nil, nil
 	}
 
 	// 4. Run Null Query
-	resNull, errNull := coord.ExecuteSessionSQL(sessID, pair.NullSQL)
-	if errNull != nil {
-		return nil, nil
+	countNull, ok, disc := runAndExtract(pair.NullSQL, "Null")
+	if disc != nil {
+		return disc, nil
 	}
-	countNull, errCountNull := ExtractCount(resNull)
-	if errCountNull != nil {
+	if !ok {
 		return nil, nil
 	}
 

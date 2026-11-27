@@ -152,12 +152,27 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 					}
 				}
 			}
+			if err := planner.ValidateQueryAST(selStmt, allCatalogSchemas); err != nil {
+				return nil, fmt.Errorf("invalid MERGE USING subquery: %w", err)
+			}
 			srcSch, isOpen := planner.DeriveSubquerySchema(parsed.sourceAlias, selStmt, allCatalogSchemas)
 			if srcSch == nil {
 				return nil, fmt.Errorf("failed to derive schema for MERGE USING subquery %q", parsed.sourceAlias)
 			}
 			sourceSchema = srcSch
 			sourceIsOpen = isOpen
+		}
+	}
+
+	allCatalogSchemas := make(map[string]*storage.TableSchema)
+	if s.engine != nil {
+		if tables, tErr := s.engine.ListTables(); tErr == nil {
+			for _, t := range tables {
+				if t != nil {
+					allCatalogSchemas[strings.ToLower(t.Name)] = t
+					allCatalogSchemas[t.Name] = t
+				}
+			}
 		}
 	}
 
@@ -174,8 +189,8 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 		return nil, fmt.Errorf("failed to register source relation in scope: %w", err)
 	}
 
-	// Helper to validate raw SQL expressions against the combined mergeScope
-	validateMergeExprString := func(exprStr string) error {
+	// Helper to validate raw SQL expressions against the combined mergeScope and semantic contracts
+	validateMergeExprString := func(exprStr string, scope planner.ClauseScope) error {
 		exprStr = strings.TrimSpace(exprStr)
 		if exprStr == "" {
 			return fmt.Errorf("syntax error: empty expression in MERGE clause")
@@ -191,11 +206,26 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 		if !p.CurTokenIs(proc.TokenEOF) && !p.CurTokenIs(proc.TokenSemicolon) {
 			return fmt.Errorf("unexpected trailing token %q after expression %q", p.CurrentToken().Literal, exprStr)
 		}
+		if err := planner.CheckDisallowedExprs(astExpr, scope); err != nil {
+			return err
+		}
+		if err := planner.ValidateNoNestedAggregates(astExpr); err != nil {
+			return err
+		}
+		if err := planner.ValidateNoNestedWindowFunctions(astExpr); err != nil {
+			return err
+		}
+		if err := planner.ValidateConstantDomainBounds(astExpr); err != nil {
+			return err
+		}
+		if err := planner.ValidateSubqueryExprsWithParent(astExpr, allCatalogSchemas, mergeScope); err != nil {
+			return err
+		}
 		return mergeScope.ValidateExpr(astExpr)
 	}
 
 	// 1. Upfront validate ON condition
-	if err := validateMergeExprString(parsed.onCondition); err != nil {
+	if err := validateMergeExprString(parsed.onCondition, planner.ScopeJoinOn); err != nil {
 		return nil, fmt.Errorf("invalid expression in ON clause: %w", err)
 	}
 
@@ -203,7 +233,7 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 	// Prevents non-existent columns (e.g. s.ghost_col, invalid functions) from passing silently when 0 rows match.
 	for _, clause := range parsed.clauses {
 		if clause.andCond != "" {
-			if err := validateMergeExprString(clause.andCond); err != nil {
+			if err := validateMergeExprString(clause.andCond, planner.ScopeWhere); err != nil {
 				return nil, fmt.Errorf("invalid expression in WHEN AND condition: %w", err)
 			}
 		}
@@ -214,7 +244,7 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 				if _, _, found := targetSchema.FindColumn(colName); !found {
 					return nil, fmt.Errorf("column %q not found in target table %q", colName, parsed.targetTable)
 				}
-				if err := validateMergeExprString(pair.expr); err != nil {
+				if err := validateMergeExprString(pair.expr, planner.ScopeUpdateSet); err != nil {
 					return nil, fmt.Errorf("invalid expression in UPDATE SET %s: %w", pair.column, err)
 				}
 			}
@@ -245,7 +275,7 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 				}
 			}
 			for _, valExpr := range clause.insertVals {
-				if err := validateMergeExprString(valExpr); err != nil {
+				if err := validateMergeExprString(valExpr, planner.ScopeValues); err != nil {
 					return nil, fmt.Errorf("invalid expression in INSERT VALUES: %w", err)
 				}
 			}
