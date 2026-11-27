@@ -812,10 +812,12 @@ func (s *Server) handleConnection(conn net.Conn) {
 	statements := NewPreparedStatementCache(s.getMaxPreparedPerSession())
 	portals := make(map[string]*Portal)
 
+	pgConn := &pgWireConn{Conn: conn}
+
 	// 3. Message Loop
 	msgHeader := make([]byte, 5)
 	for {
-		if _, err := io.ReadFull(conn, msgHeader); err != nil {
+		if _, err := io.ReadFull(pgConn, msgHeader); err != nil {
 			return
 		}
 
@@ -823,41 +825,58 @@ func (s *Server) handleConnection(conn net.Conn) {
 		msgLen := binary.BigEndian.Uint32(msgHeader[1:5])
 
 		if msgLen < 4 || msgLen > MaxPGMessageSize {
-			_ = WriteErrorWithCode(conn, "message length exceeds maximum limit", "54000")
+			_ = WriteErrorWithCode(pgConn, "message length exceeds maximum limit", "54000")
 			return
 		}
 		payload := make([]byte, msgLen-4)
-		if _, err := io.ReadFull(conn, payload); err != nil {
+		if _, err := io.ReadFull(pgConn, payload); err != nil {
 			return
 		}
 
 		switch msgType {
 		case 'Q': // Simple Query
+			pgConn.hasError = false
 			query := string(bytes.TrimRight(payload, "\x00"))
 			trimmed := strings.TrimSpace(query)
 			if sqlutil.HasPrefixKeyword(trimmed, "COPY") {
-				s.handleCopy(conn, trimmed, sessID)
+				s.handleCopy(pgConn, trimmed, sessID)
 			} else {
-				s.handleSimpleQuery(conn, query, sessID, statements, portals)
+				s.handleSimpleQuery(pgConn, query, sessID, statements, portals)
 			}
 
 		case 'P': // Parse
-			s.handleParse(conn, payload, statements)
+			if pgConn.hasError {
+				continue
+			}
+			s.handleParse(pgConn, payload, statements)
 
 		case 'B': // Bind
-			s.handleBind(conn, payload, statements, portals)
+			if pgConn.hasError {
+				continue
+			}
+			s.handleBind(pgConn, payload, statements, portals)
 
 		case 'D': // Describe
-			s.handleDescribe(conn, payload, statements, portals, sessID)
+			if pgConn.hasError {
+				continue
+			}
+			s.handleDescribe(pgConn, payload, statements, portals, sessID)
 
 		case 'E': // Execute
-			s.handleExecute(conn, payload, portals, sessID)
+			if pgConn.hasError {
+				continue
+			}
+			s.handleExecute(pgConn, payload, portals, sessID)
 
 		case 'S': // Sync
-			_ = WriteReadyForQueryStatus(conn, s.coordinator.GetSessionTxStatus(sessID))
+			pgConn.hasError = false
+			_ = WriteReadyForQueryStatus(pgConn, s.coordinator.GetSessionTxStatus(sessID))
 
 		case 'C': // Close
-			s.handleClose(conn, payload, statements, portals)
+			if pgConn.hasError {
+				continue
+			}
+			s.handleClose(pgConn, payload, statements, portals)
 
 		case 'H': // Flush
 			// No-op
@@ -866,10 +885,25 @@ func (s *Server) handleConnection(conn net.Conn) {
 			return
 
 		default:
+			if pgConn.hasError {
+				continue
+			}
 			// Stay ready
-			_ = WriteReadyForQueryStatus(conn, s.coordinator.GetSessionTxStatus(sessID))
+			_ = WriteReadyForQueryStatus(pgConn, s.coordinator.GetSessionTxStatus(sessID))
 		}
 	}
+}
+
+type pgWireConn struct {
+	net.Conn
+	hasError bool
+}
+
+func (c *pgWireConn) Write(p []byte) (int, error) {
+	if len(p) > 0 && p[0] == MsgErrorResponse {
+		c.hasError = true
+	}
+	return c.Conn.Write(p)
 }
 
 func (s *Server) handleSimpleQuery(conn net.Conn, query string, sessID string, statements *PreparedStatementCache, portals map[string]*Portal) {
