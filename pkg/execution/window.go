@@ -119,7 +119,11 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 				var b strings.Builder
 				for _, pCol := range winDef.PartitionKeys {
 					val := t.Get(pCol)
-					fmt.Fprintf(&b, "%v\x1f", val)
+					if val == nil {
+						b.WriteString("\x00NULL\x1f")
+					} else {
+						fmt.Fprintf(&b, "%T:%v\x1f", val, val)
+					}
 				}
 				pKey = b.String()
 			}
@@ -847,6 +851,9 @@ func getFrameBounds(frame *planner.WindowFrame, i, total int, rows []Tuple, indi
 	if frame == nil {
 		return 0, total - 1
 	}
+	if frame.Start.Offset < 0 || frame.End.Offset < 0 {
+		return 0, -1
+	}
 
 	startIdx := 0
 	switch frame.Start.Type {
@@ -895,7 +902,7 @@ func getFrameBounds(frame *planner.WindowFrame, i, total int, rows []Tuple, indi
 				startIdx--
 			}
 		}
-		if frame.End.Type == planner.FrameCurrentRow && endIdx >= -1 && endIdx < total {
+		if frame.End.Type == planner.FrameCurrentRow && endIdx >= 0 && endIdx < total {
 			for endIdx+1 < total && sameSortKeys(rows[indices[endIdx+1]], rows[indices[i]], orderKeys) {
 				endIdx++
 			}
