@@ -15,24 +15,26 @@ import (
 
 // Streamer coordinates CDC event ingestion, ring-buffer caching, and real-time streaming.
 type Streamer struct {
-	mu          sync.RWMutex
-	subscribers map[string]*subscriber
-	history     []ChangeEvent
-	historyCap  int
-	historyHead int
-	historyLen  int
-	latestLSN   atomic.Int64
-	closed      atomic.Bool
-	nextSubID   atomic.Uint64
-	snapshotGen *SnapshotGenerator
-	checkpoints CheckpointStore
+	mu           sync.RWMutex
+	subscribers  map[string]*subscriber
+	history      []ChangeEvent
+	historyCap   int
+	historyHead  int
+	historyLen   int
+	latestLSN    atomic.Int64
+	droppedCount atomic.Int64
+	closed       atomic.Bool
+	nextSubID    atomic.Uint64
+	snapshotGen  *SnapshotGenerator
+	checkpoints  CheckpointStore
 }
 
 type subscriber struct {
-	id          string
-	ch          chan ChangeEvent
-	tableFilter string
-	fromLSN     int64
+	id           string
+	ch           chan ChangeEvent
+	tableFilter  string
+	fromLSN      int64
+	droppedCount atomic.Int64
 }
 
 // NewStreamer creates a new CDC streamer with a bounded ring buffer for historical replay.
@@ -80,10 +82,17 @@ func (s *Streamer) OnWALRecord(rec memengine.WALRecord) {
 			select {
 			case sub.ch <- ev:
 			default:
-				// Slow consumer buffer saturated; drop to protect hot path from stalling
+				// Slow consumer buffer saturated; explicitly record dropped event ([RULE:ExplicitError])
+				sub.droppedCount.Add(1)
+				s.droppedCount.Add(1)
 			}
 		}
 	}
+}
+
+// DroppedCount returns the total number of change events dropped across all subscribers due to buffer saturation.
+func (s *Streamer) DroppedCount() int64 {
+	return s.droppedCount.Load()
 }
 
 // LatestLSN returns the latest Log Sequence Number ingested.

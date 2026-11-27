@@ -228,11 +228,18 @@ func (d *OutboxDispatcher) dispatchLoop(ch <-chan ChangeEvent, cancelSub func())
 					if d.ctx.Err() != nil {
 						return
 					}
-					// Pause and wait for receiver recovery or context cancellation
+					// Pause and wait for receiver recovery or context cancellation ([RULE:ZeroOrphan], [RULE:DeterministicTesting])
+					timer := time.NewTimer(d.config.MaxBackoff)
 					select {
 					case <-d.ctx.Done():
+						if !timer.Stop() {
+							select {
+							case <-timer.C:
+							default:
+							}
+						}
 						return
-					case <-time.After(d.config.MaxBackoff):
+					case <-timer.C:
 					}
 					continue
 				}

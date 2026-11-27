@@ -203,6 +203,8 @@ func (w *WebhookSink) Publish(ctx context.Context, msg *OutboxMessage) error {
 		return fmt.Errorf("webhook returned non-2xx status %d: %s", resp.StatusCode, string(respBody))
 	}
 
+	// Drain response body to enable HTTP keep-alive connection reuse ([RULE:HandleHygiene])
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	return nil
 }
 
@@ -328,6 +330,8 @@ func (k *KafkaRESTSink) Publish(ctx context.Context, msg *OutboxMessage) error {
 		return fmt.Errorf("kafka rest returned status %d: %s", resp.StatusCode, string(respBody))
 	}
 
+	// Drain response body to enable HTTP keep-alive connection reuse ([RULE:HandleHygiene])
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	return nil
 }
 

@@ -9,12 +9,34 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"lionsql/pkg/storage"
 	"lionsql/pkg/storage/memengine"
 )
+
+type safeRecorder struct {
+	*httptest.ResponseRecorder
+	mu sync.Mutex
+}
+
+func newSafeRecorder() *safeRecorder {
+	return &safeRecorder{ResponseRecorder: httptest.NewRecorder()}
+}
+
+func (r *safeRecorder) Write(b []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.ResponseRecorder.Write(b)
+}
+
+func (r *safeRecorder) String() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.Body.String()
+}
 
 func setupTestStorageEngineWithData(t *testing.T, count int) storage.Engine {
 	t.Helper()
@@ -89,7 +111,7 @@ func TestCDC_DuckDB_InitialSnapshotGeneration(t *testing.T) {
 
 	// Initial request with from_lsn=0 & consumer_id="duckdb_worker_1"
 	req := httptest.NewRequest(http.MethodGet, "/api/cdc/stream?table=orders&consumer_id=duckdb_worker_1&from_lsn=0", nil).WithContext(ctx)
-	rec := httptest.NewRecorder()
+	rec := newSafeRecorder()
 
 	doneCh := make(chan struct{})
 	go func() {
@@ -100,7 +122,7 @@ func TestCDC_DuckDB_InitialSnapshotGeneration(t *testing.T) {
 	// Wait deterministically until snapshot (5 rows) is emitted
 	snapDeadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(snapDeadline) {
-		if strings.Count(rec.Body.String(), `"op":"SNAPSHOT"`) >= 5 {
+		if strings.Count(rec.String(), `"op":"SNAPSHOT"`) >= 5 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -130,7 +152,7 @@ func TestCDC_DuckDB_InitialSnapshotGeneration(t *testing.T) {
 
 	liveDeadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(liveDeadline) {
-		if strings.Contains(rec.Body.String(), `"id":6`) {
+		if strings.Contains(rec.String(), `"id":6`) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -257,7 +279,7 @@ func TestCDC_DuckDB_PersistentCheckpointAndReconnect(t *testing.T) {
 	// Step 4: Reconnect with same consumer_id (without explicit from_lsn; should auto-resume)
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
 	req2 := httptest.NewRequest(http.MethodGet, "/api/cdc/stream?table=orders&consumer_id=worker_alpha", nil).WithContext(ctx2)
-	rec2 := httptest.NewRecorder()
+	rec2 := newSafeRecorder()
 
 	done2 := make(chan struct{})
 	go func() {
@@ -267,7 +289,7 @@ func TestCDC_DuckDB_PersistentCheckpointAndReconnect(t *testing.T) {
 
 	reconnectDeadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(reconnectDeadline) {
-		if strings.Contains(rec2.Body.String(), `"id":5`) {
+		if strings.Contains(rec2.String(), `"id":5`) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
