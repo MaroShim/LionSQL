@@ -93,10 +93,10 @@
 | `DONE` | **`AUDIT-STRINGS-PLANNER`** | `1.0-GA` | Planner | P1 | 코드베이스 전수 조사 Phase 4: pkg/planner 및 pkg/proc strings.* 안티패턴 전수 제거 및 sqlutil 전환 | [`GEMINI.md`](GEMINI.md) |  |
 | `DONE` | **`AUDIT-STRINGS-PLANNER-SETOP`** | `1.0-GA` | Planner | P1 | 코드베이스 전수 조사 Phase 7: pkg/planner setop ORDER BY/LIMIT 수동 문자 파싱 sqlutil.FindTopLevelKeyword 전환 | [`GEMINI.md`](GEMINI.md) |  |
 | `DONE` | **`AUDIT-STRINGS-WIRE`** | `1.0-GA` | Protocol | P1 | 코드베이스 전수 조사 Phase 1: pkg/wire 및 TDS 프로토콜 레이어 strings.* 안티패턴 전수 제거 및 sqlutil 전환 | [`GEMINI.md`](GEMINI.md) |  |
-| `PENDING` | **`AUDIT-TDS-BATCH-ATTENTION-RACE-1`** | `v1.0-GA` | Wire | P2 | TDS 다중 구문 배치 및 어텐션 취소 토큰 레이스 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `IN_PROGRESS` | **`AUDIT-TDS-BATCH-ATTENTION-RACE-1`** | `v1.0-GA` | Wire | P2 | TDS 다중 구문 배치 및 어텐션 취소 토큰 레이스 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-TRIAGE-POST`** |  | Integrity | P1 | 전수 감사 완료 직후 공식 Triage(결함 분류) 회의 및 패치 범위 확정 | [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-TX-SAVEPOINT-ROLLBACK-INTEGRITY-1`** | `v1.0-GA` | Tx | P1 | 트랜잭션 수명주기 및 Savepoint 부분 롤백 무결성 전수 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
-| `IN_PROGRESS` | **`AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`** | `v1.0-GA` | Execution | P2 | 단축 평가 누락 및 표현식 런타임 패일세이프 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `DONE` | **`AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`** | `v1.0-GA` | Execution | P2 | 단축 평가 누락 및 표현식 런타임 패일세이프 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-WIRE-PROTOCOL-DISCONNECT-AND-STREAMING-1`** | `v1.0-GA` | Wire | P1 | TDS/PG 와이어 프로토콜 비정상 단선 복원력 및 대용량 스트리밍 안정성 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`BENCH-ALL-IN-ONE-1`** |  | Durability | P2 | 원클릭 벤치마크 및 종합 검증 스위트 (`scripts/run_all_benchmarks.sh`) 구축 |  | - [x] **Phase 1~4 (성능/와이어 실측)**: Bank... |
 | `DONE` | **`BENCH-TPCH-1`** |  | Ecosystem | P3 | Mini TPC-H Benchmark Suite & CBO 서브쿼리 Decorrelation 영구 대체 기각 (Replaced by PERF-SUBQUERY-MEMO-1, Spec-Out) | [`notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md`](notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md) |  |
@@ -1433,8 +1433,8 @@
 
 ---
 
-### [PENDING] TDS 다중 구문 배치 및 어텐션 취소 토큰 레이스 감사 `AUDIT-TDS-BATCH-ATTENTION-RACE-1`
-- **Domain**: Wire | **Priority**: P2 | **Updated**: 2026-11-27 08:26:25
+### [IN_PROGRESS] TDS 다중 구문 배치 및 어텐션 취소 토큰 레이스 감사 `AUDIT-TDS-BATCH-ATTENTION-RACE-1`
+- **Domain**: Wire | **Priority**: P2 | **Updated**: 2026-11-27 08:55:44
 - **Milestone**: `v1.0-GA`
 - **Plan Doc**: [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 
@@ -1459,8 +1459,8 @@
 
 ---
 
-### [IN_PROGRESS] 단축 평가 누락 및 표현식 런타임 패일세이프 감사 `AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`
-- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-27 08:44:18
+### [DONE] 단축 평가 누락 및 표현식 런타임 패일세이프 감사 `AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-27 08:55:44
 - **Milestone**: `v1.0-GA`
 - **Plan Doc**: [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 

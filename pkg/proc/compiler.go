@@ -1731,6 +1731,30 @@ func (c *Compiler) compileExpr(expr Expr) (int32, error) {
 				Else:  e.Args[2],
 			})
 		}
+		if (fnName == "COALESCE" || fnName == "IFNULL" || fnName == "NVL" || fnName == "ISNULL") && len(e.Args) > 0 {
+			r := c.allocReg()
+			var endJumps []int
+			for i, a := range e.Args {
+				argReg, err := c.compileExpr(a)
+				if err != nil {
+					return 0, err
+				}
+				c.emit(OpCopy, r, argReg, 0, nil)
+				c.freeReg(1)
+				if i < len(e.Args)-1 {
+					chkReg := c.allocReg()
+					c.emit(OpIsNotNull, chkReg, r, 0, nil)
+					jmpNotNull := c.emit(OpJumpIfTrue, chkReg, 0, 0, nil)
+					c.freeReg(1)
+					endJumps = append(endJumps, jmpNotNull)
+				}
+			}
+			endPC := c.currentPC()
+			for _, jmp := range endJumps {
+				c.prog.Instructions[jmp].B = int32(endPC)
+			}
+			return r, nil
+		}
 		var argRegs []int32
 		for _, a := range e.Args {
 			ar, err := c.compileExpr(a)

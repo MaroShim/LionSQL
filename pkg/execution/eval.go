@@ -11,6 +11,59 @@ import (
 	"lionsql/pkg/storage"
 )
 
+func isNullVal(v any) bool {
+	if v == nil {
+		return true
+	}
+	if sv, ok := v.(storage.Value); ok && sv.IsNull {
+		return true
+	}
+	return false
+}
+
+func isTruthyVal(v any) bool {
+	if v == nil {
+		return false
+	}
+	if _, isErr := v.(error); isErr {
+		return false
+	}
+	switch val := v.(type) {
+	case bool:
+		return val
+	case int64:
+		return val != 0
+	case int:
+		return val != 0
+	case float64:
+		return val != 0.0
+	case float32:
+		return val != 0.0
+	case string:
+		return len(val) > 0 && !strings.EqualFold(val, "false") && val != "0"
+	case storage.Value:
+		if val.IsNull {
+			return false
+		}
+		switch val.Type {
+		case storage.TypeBool:
+			return val.BVal
+		case storage.TypeInt:
+			return val.IVal != 0
+		case storage.TypeFloat, storage.TypeReal:
+			return val.FVal != 0.0
+		case storage.TypeDecimal:
+			return !val.Decimal().IsZero()
+		case storage.TypeVarChar:
+			return len(val.SVal) > 0 && !strings.EqualFold(val.SVal, "false") && val.SVal != "0"
+		default:
+			return true
+		}
+	default:
+		return true
+	}
+}
+
 // eval3VLAnd computes the SQL 3-valued logic AND of two nullable booleans.
 // A nil *bool represents NULL (unknown).
 func eval3VLAnd(a, b *bool) *bool {
@@ -539,6 +592,104 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		}
 		return val, true
 
+	case *proc.CaseExpr:
+		if e.Operand != nil {
+			opVal, okOp := EvalTupleExprWithContext(t, e.Operand, execSubquery, sessionVars)
+			if err, isErr := opVal.(error); isErr {
+				return err, true
+			}
+			if !okOp || isNullVal(opVal) {
+				if e.Else != nil {
+					return EvalTupleExprWithContext(t, e.Else, execSubquery, sessionVars)
+				}
+				return nil, true
+			}
+			for _, w := range e.Whens {
+				condVal, okC := EvalTupleExprWithContext(t, w.Condition, execSubquery, sessionVars)
+				if err, isErr := condVal.(error); isErr {
+					return err, true
+				}
+				if okC && !isNullVal(condVal) && CompareValues(opVal, condVal) == 0 {
+					return EvalTupleExprWithContext(t, w.Result, execSubquery, sessionVars)
+				}
+			}
+			if e.Else != nil {
+				return EvalTupleExprWithContext(t, e.Else, execSubquery, sessionVars)
+			}
+			return nil, true
+		}
+		for _, w := range e.Whens {
+			condVal, okC := EvalTupleExprWithContext(t, w.Condition, execSubquery, sessionVars)
+			if err, isErr := condVal.(error); isErr {
+				return err, true
+			}
+			if okC && isTruthyVal(condVal) {
+				return EvalTupleExprWithContext(t, w.Result, execSubquery, sessionVars)
+			}
+		}
+		if e.Else != nil {
+			return EvalTupleExprWithContext(t, e.Else, execSubquery, sessionVars)
+		}
+		return nil, true
+
+	case *proc.FunctionCallExpr:
+		uName := strings.ToUpper(e.Name)
+		if uName == "COALESCE" || uName == "ISNULL" || uName == "IFNULL" || uName == "NVL" {
+			for _, a := range e.Args {
+				val, ok := EvalTupleExprWithContext(t, a, execSubquery, sessionVars)
+				if err, isErr := val.(error); isErr {
+					return err, true
+				}
+				if ok && !isNullVal(val) {
+					return val, true
+				}
+			}
+			return nil, true
+		}
+		if uName == "IIF" && len(e.Args) == 3 {
+			condVal, okC := EvalTupleExprWithContext(t, e.Args[0], execSubquery, sessionVars)
+			if err, isErr := condVal.(error); isErr {
+				return err, true
+			}
+			if okC && isTruthyVal(condVal) {
+				return EvalTupleExprWithContext(t, e.Args[1], execSubquery, sessionVars)
+			}
+			return EvalTupleExprWithContext(t, e.Args[2], execSubquery, sessionVars)
+		}
+		if uName == "NULLIF" && len(e.Args) == 2 {
+			v1, ok1 := EvalTupleExprWithContext(t, e.Args[0], execSubquery, sessionVars)
+			if err, isErr := v1.(error); isErr {
+				return err, true
+			}
+			if !ok1 || isNullVal(v1) {
+				return nil, true
+			}
+			v2, ok2 := EvalTupleExprWithContext(t, e.Args[1], execSubquery, sessionVars)
+			if err, isErr := v2.(error); isErr {
+				return err, true
+			}
+			if ok2 && !isNullVal(v2) && CompareValues(v1, v2) == 0 {
+				return nil, true
+			}
+			return v1, true
+		}
+		evalMap := t.ToEvalMap()
+		if len(sessionVars) > 0 {
+			combined := make(map[string]any, len(evalMap)+len(sessionVars))
+			for k, v := range evalMap {
+				combined[k] = v
+			}
+			for k, v := range sessionVars {
+				combined[k] = v
+			}
+			evalMap = combined
+		}
+		res, err := proc.EvalRowExpr(e, evalMap, execSubquery)
+		if err != nil {
+			return err, true
+		}
+		return res, true
+
 	default:
 		// Fallback for complex functions or expressions: use ToEvalMap
 		evalMap := t.ToEvalMap()
@@ -590,92 +741,58 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 	// Logical AND/OR short-circuiting with SQL 3-Valued Logic (NULL = UNKNOWN)
 	if e.Op == proc.TokenAnd {
 		leftVal, okL := EvalTupleExprWithContext(t, e.Left, execSubquery, sessionVars)
-		if okL && leftVal != nil {
-			if sv, ok := leftVal.(storage.Value); !ok || !sv.IsNull {
-				if b, ok := leftVal.(bool); ok && !b {
-					return false, true
-				}
-			}
-		}
-		rightVal, okR := EvalTupleExprWithContext(t, e.Right, execSubquery, sessionVars)
-		if okR && rightVal != nil {
-			if sv, ok := rightVal.(storage.Value); !ok || !sv.IsNull {
-				if b, ok := rightVal.(bool); ok && !b {
-					return false, true
-				}
-			}
-		}
 		if errL, isErr := leftVal.(error); isErr {
 			return errL, true
 		}
+		if okL && leftVal != nil {
+			if !isTruthyVal(leftVal) && !isNullVal(leftVal) {
+				return false, true
+			}
+		}
+		rightVal, okR := EvalTupleExprWithContext(t, e.Right, execSubquery, sessionVars)
 		if errR, isErr := rightVal.(error); isErr {
 			return errR, true
+		}
+		if okR && rightVal != nil {
+			if !isTruthyVal(rightVal) && !isNullVal(rightVal) {
+				return false, true
+			}
 		}
 		if !okL || !okR {
 			return false, false
 		}
-		leftNull := leftVal == nil
-		if sv, ok := leftVal.(storage.Value); ok && sv.IsNull {
-			leftNull = true
-		}
-		rightNull := rightVal == nil
-		if sv, ok := rightVal.(storage.Value); ok && sv.IsNull {
-			rightNull = true
-		}
-		if leftNull || rightNull {
+		if isNullVal(leftVal) || isNullVal(rightVal) {
 			return nil, true
 		}
-		bL, ok1 := leftVal.(bool)
-		bR, ok2 := rightVal.(bool)
-		if ok1 && ok2 {
-			return bL && bR, true
-		}
-		return false, false
+		return isTruthyVal(leftVal) && isTruthyVal(rightVal), true
 	}
 
 	if e.Op == proc.TokenOr {
 		leftVal, okL := EvalTupleExprWithContext(t, e.Left, execSubquery, sessionVars)
-		if okL && leftVal != nil {
-			if sv, ok := leftVal.(storage.Value); !ok || !sv.IsNull {
-				if b, ok := leftVal.(bool); ok && b {
-					return true, true
-				}
-			}
-		}
-		rightVal, okR := EvalTupleExprWithContext(t, e.Right, execSubquery, sessionVars)
-		if okR && rightVal != nil {
-			if sv, ok := rightVal.(storage.Value); !ok || !sv.IsNull {
-				if b, ok := rightVal.(bool); ok && b {
-					return true, true
-				}
-			}
-		}
 		if errL, isErr := leftVal.(error); isErr {
 			return errL, true
 		}
+		if okL && leftVal != nil {
+			if isTruthyVal(leftVal) {
+				return true, true
+			}
+		}
+		rightVal, okR := EvalTupleExprWithContext(t, e.Right, execSubquery, sessionVars)
 		if errR, isErr := rightVal.(error); isErr {
 			return errR, true
+		}
+		if okR && rightVal != nil {
+			if isTruthyVal(rightVal) {
+				return true, true
+			}
 		}
 		if !okL || !okR {
 			return false, false
 		}
-		leftNull := leftVal == nil
-		if sv, ok := leftVal.(storage.Value); ok && sv.IsNull {
-			leftNull = true
-		}
-		rightNull := rightVal == nil
-		if sv, ok := rightVal.(storage.Value); ok && sv.IsNull {
-			rightNull = true
-		}
-		if leftNull || rightNull {
+		if isNullVal(leftVal) || isNullVal(rightVal) {
 			return nil, true
 		}
-		bL, ok1 := leftVal.(bool)
-		bR, ok2 := rightVal.(bool)
-		if ok1 && ok2 {
-			return bL || bR, true
-		}
-		return false, false
+		return false, true
 	}
 
 	left, okL := EvalTupleExprWithContext(t, e.Left, execSubquery, sessionVars)

@@ -1588,64 +1588,85 @@ func ValidateDistinctOrderBy(projections []proc.Projection, orderBy []proc.Order
 }
 
 // ValidateConstantDomainBounds checks constant argument bounds for functions such as NTILE and PERCENTILE_CONT,
-// division or modulo by literal zero, and semantic type invariants on expressions like CASE.
+// division or modulo by literal zero in unconditional constant expressions, and semantic type invariants on expressions like CASE.
 func ValidateConstantDomainBounds(expr proc.Expr) error {
+	return validateConstantBounds(expr, false)
+}
+
+func validateConstantBounds(expr proc.Expr, inConditional bool) error {
 	if expr == nil {
 		return nil
 	}
-	return WalkAST(expr, func(node proc.Expr) error {
-		// 1. Division or modulo by literal zero in constant expressions (SQLSTATE 22012)
-		if bin, ok := node.(*proc.BinaryExpr); ok {
+
+	// 1. Division or modulo by literal zero in unconditional constant expressions (SQLSTATE 22012).
+	// Conditional expressions (CASE branches, COALESCE/IIF/NULLIF fallbacks, OR/AND right operands)
+	// defer evaluation to runtime so short-circuiting never produces false positive planning errors.
+	if !inConditional {
+		if bin, ok := expr.(*proc.BinaryExpr); ok {
 			if bin.Op == proc.TokenSlash || bin.Op == proc.TokenPercent {
 				if isLiteralZero(bin.Right) {
 					return fmt.Errorf("division by zero (SQLSTATE 22012)")
 				}
 			}
 		}
+	}
 
-		// 2. LIKE ... ESCAPE single-character constraint (SQLSTATE 22019 / 2200C)
-		if likeNode, ok := node.(*proc.LikeExpr); ok && likeNode.Escape != nil {
-			if lit, ok := likeNode.Escape.(*proc.LiteralExpr); ok && lit.Val.Type == storage.TypeVarChar {
-				s := lit.Val.SVal
-				rc := utf8.RuneCountInString(s)
-				if rc == 0 {
-					return fmt.Errorf("invalid escape string: escape character must be a single character (SQLSTATE 2200C)")
-				}
-				if rc > 1 {
-					return fmt.Errorf("invalid escape string: escape character must be a single character (SQLSTATE 22019)")
-				}
+	// 2. LIKE ... ESCAPE single-character constraint (SQLSTATE 22019 / 2200C)
+	if likeNode, ok := expr.(*proc.LikeExpr); ok && likeNode.Escape != nil {
+		if lit, ok := likeNode.Escape.(*proc.LiteralExpr); ok && lit.Val.Type == storage.TypeVarChar {
+			s := lit.Val.SVal
+			rc := utf8.RuneCountInString(s)
+			if rc == 0 {
+				return fmt.Errorf("invalid escape string: escape character must be a single character (SQLSTATE 2200C)")
+			}
+			if rc > 1 {
+				return fmt.Errorf("invalid escape string: escape character must be a single character (SQLSTATE 22019)")
 			}
 		}
+	}
 
-		// 3. Static validation: CASE branches must have compatible result types
-		if caseNode, ok := node.(*proc.CaseExpr); ok {
-			var branchTypes []storage.DataType
-			for _, w := range caseNode.Whens {
-				if w.Result != nil {
-					if lit, isLit := w.Result.(*proc.LiteralExpr); isLit && !lit.Val.IsNull {
-						branchTypes = append(branchTypes, lit.Val.Type)
-					}
-				}
-			}
-			if caseNode.Else != nil {
-				if lit, isLit := caseNode.Else.(*proc.LiteralExpr); isLit && !lit.Val.IsNull {
+	// 3. Static validation: CASE branches must have compatible result types
+	if caseNode, ok := expr.(*proc.CaseExpr); ok {
+		var branchTypes []storage.DataType
+		for _, w := range caseNode.Whens {
+			if w.Result != nil {
+				if lit, isLit := w.Result.(*proc.LiteralExpr); isLit && !lit.Val.IsNull {
 					branchTypes = append(branchTypes, lit.Val.Type)
 				}
 			}
-			for i := 0; i < len(branchTypes); i++ {
-				for j := i + 1; j < len(branchTypes); j++ {
-					t1, t2 := branchTypes[i], branchTypes[j]
-					if t1 != t2 && !areCompatibleCaseTypes(t1, t2) {
-						return fmt.Errorf("incompatible types in CASE branches: cannot match %s and %s", t1.String(), t2.String())
-					}
+		}
+		if caseNode.Else != nil {
+			if lit, isLit := caseNode.Else.(*proc.LiteralExpr); isLit && !lit.Val.IsNull {
+				branchTypes = append(branchTypes, lit.Val.Type)
+			}
+		}
+		for i := 0; i < len(branchTypes); i++ {
+			for j := i + 1; j < len(branchTypes); j++ {
+				t1, t2 := branchTypes[i], branchTypes[j]
+				if t1 != t2 && !areCompatibleCaseTypes(t1, t2) {
+					return fmt.Errorf("incompatible types in CASE branches: cannot match %s and %s", t1.String(), t2.String())
 				}
 			}
 		}
-
-		fn, ok := node.(*proc.FunctionCallExpr)
-		if !ok {
-			return nil
+		if err := validateConstantBounds(caseNode.Operand, inConditional); err != nil {
+			return err
 		}
+		for _, w := range caseNode.Whens {
+			if err := validateConstantBounds(w.Condition, inConditional); err != nil {
+				return err
+			}
+			if err := validateConstantBounds(w.Result, true); err != nil {
+				return err
+			}
+		}
+		if err := validateConstantBounds(caseNode.Else, true); err != nil {
+			return err
+		}
+		return nil
+	}
+
+	// 4. Function call domain checks
+	if fn, ok := expr.(*proc.FunctionCallExpr); ok {
 		upperName := strings.ToUpper(fn.Name)
 		if upperName == "NTILE" && len(fn.Args) > 0 {
 			if lit, ok := fn.Args[0].(*proc.LiteralExpr); ok && lit.Val.Type == storage.TypeInt && !lit.Val.IsNull {
@@ -1673,8 +1694,88 @@ func ValidateConstantDomainBounds(expr proc.Expr) error {
 				return fmt.Errorf("ERROR 22003: Msg 8704, Level 16, State 1: Percentile value must be between 0.0 and 1.0.")
 			}
 		}
+		if upperName == "COALESCE" || upperName == "ISNULL" || upperName == "IFNULL" || upperName == "NVL" {
+			for i, arg := range fn.Args {
+				if err := validateConstantBounds(arg, inConditional || i > 0); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if upperName == "IIF" && len(fn.Args) == 3 {
+			if err := validateConstantBounds(fn.Args[0], inConditional); err != nil {
+				return err
+			}
+			if err := validateConstantBounds(fn.Args[1], true); err != nil {
+				return err
+			}
+			if err := validateConstantBounds(fn.Args[2], true); err != nil {
+				return err
+			}
+			return nil
+		}
+		if upperName == "NULLIF" && len(fn.Args) == 2 {
+			if err := validateConstantBounds(fn.Args[0], inConditional); err != nil {
+				return err
+			}
+			if err := validateConstantBounds(fn.Args[1], true); err != nil {
+				return err
+			}
+			return nil
+		}
+		for _, arg := range fn.Args {
+			if err := validateConstantBounds(arg, inConditional); err != nil {
+				return err
+			}
+		}
 		return nil
-	})
+	}
+
+	// 5. Binary expressions (AND / OR)
+	if bin, ok := expr.(*proc.BinaryExpr); ok {
+		if bin.Op == proc.TokenAnd || bin.Op == proc.TokenOr {
+			if err := validateConstantBounds(bin.Left, inConditional); err != nil {
+				return err
+			}
+			return validateConstantBounds(bin.Right, true)
+		}
+		if err := validateConstantBounds(bin.Left, inConditional); err != nil {
+			return err
+		}
+		return validateConstantBounds(bin.Right, inConditional)
+	}
+
+	// 6. Other recursive expressions
+	if u, ok := expr.(*proc.UnaryExpr); ok {
+		return validateConstantBounds(u.Expr, inConditional)
+	}
+	if c, ok := expr.(*proc.CastExpr); ok {
+		return validateConstantBounds(c.Expr, inConditional)
+	}
+	if isN, ok := expr.(*proc.IsNullExpr); ok {
+		return validateConstantBounds(isN.Expr, inConditional)
+	}
+	if inE, ok := expr.(*proc.InExpr); ok {
+		if err := validateConstantBounds(inE.Expr, inConditional); err != nil {
+			return err
+		}
+		for _, itm := range inE.List {
+			if err := validateConstantBounds(itm, inConditional); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if b, ok := expr.(*proc.BetweenExpr); ok {
+		if err := validateConstantBounds(b.Expr, inConditional); err != nil {
+			return err
+		}
+		if err := validateConstantBounds(b.Low, inConditional); err != nil {
+			return err
+		}
+		return validateConstantBounds(b.High, inConditional)
+	}
+	return nil
 }
 
 func areCompatibleCaseTypes(t1, t2 storage.DataType) bool {
