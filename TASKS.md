@@ -68,7 +68,7 @@
 | `PENDING` | **`AUDIT-LOG-1`** | `v1.99.0` | Integrity | P2 | 암호화 SHA-256 체이닝 불변 감사 로그 서브시스템 | [`notes/plans/IMMUTABLE_AUDIT_LOG_PLAN.md`](notes/plans/IMMUTABLE_AUDIT_LOG_PLAN.md) |  |
 | `DONE` | **`AUDIT-PATCH-P0`** |  | Integrity | P1 | 전수 감사 P0 (Must Fix 37선) 결함 TDD 순차 패치 및 회귀 검증 | [`notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md`](notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md) |  |
 | `DONE` | **`AUDIT-PATCH-P1`** |  | Core | P1 | 1.0 전수 감사 P1 (Should Fix 47선) 난이도별(하/중/상) 순차 안정화 패치 | [`notes/plans/P1_AUDIT_STABILIZATION_PLAN.ko.md`](notes/plans/P1_AUDIT_STABILIZATION_PLAN.ko.md) | 1단계(하 21건), 2단계(중 18건), 3단계(상 8건) P1 ... |
-| `PENDING` | **`AUDIT-PLAN-CACHE-DDL-INVALIDATION-1`** | `v1.0-GA` | Execution | P2 | DDL 스키마 변경 시 바이트코드 플랜 캐시 무효화 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `DONE` | **`AUDIT-PLAN-CACHE-DDL-INVALIDATION-1`** | `v1.0-GA` | Execution | P2 | DDL 스키마 변경 시 바이트코드 플랜 캐시 무효화 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-POOL-STATE-POISONING-ZERO-LEAK-1`** | `v1.0-GA` | Engine | P2 | 커넥션 풀 세션 오염 및 무균 반환 방어 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-R18-CONCURRENCY-DURABILITY-1`** |  | Durability | P1 | 전방위 동시성·복제·스토리지 정합성 전수 감사 및 무결성 패치 |  |  |
 | `DONE` | **`AUDIT-R36-C1-PANIC-AND-VDBE-SUBQUERY-DML`** | `v0.94.0` | Engine | P1 | Live Audit R3-R6 Cluster 1: WHERE 단락 평가 패닉 방지(R5-001) 및 VDBE DML(UPDATE/DELETE/INSERT) 서브쿼리·스칼라 다중행·다중컬럼 검증(R3-05,06,08, R4-02,30,33,36,37, R5-008,010) | [`notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md`](notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md) |  |
@@ -96,7 +96,7 @@
 | `PENDING` | **`AUDIT-TDS-BATCH-ATTENTION-RACE-1`** | `v1.0-GA` | Wire | P2 | TDS 다중 구문 배치 및 어텐션 취소 토큰 레이스 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-TRIAGE-POST`** |  | Integrity | P1 | 전수 감사 완료 직후 공식 Triage(결함 분류) 회의 및 패치 범위 확정 | [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-TX-SAVEPOINT-ROLLBACK-INTEGRITY-1`** | `v1.0-GA` | Tx | P1 | 트랜잭션 수명주기 및 Savepoint 부분 롤백 무결성 전수 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
-| `PENDING` | **`AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`** | `v1.0-GA` | Execution | P2 | 단축 평가 누락 및 표현식 런타임 패일세이프 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `IN_PROGRESS` | **`AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`** | `v1.0-GA` | Execution | P2 | 단축 평가 누락 및 표현식 런타임 패일세이프 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-WIRE-PROTOCOL-DISCONNECT-AND-STREAMING-1`** | `v1.0-GA` | Wire | P1 | TDS/PG 와이어 프로토콜 비정상 단선 복원력 및 대용량 스트리밍 안정성 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`BENCH-ALL-IN-ONE-1`** |  | Durability | P2 | 원클릭 벤치마크 및 종합 검증 스위트 (`scripts/run_all_benchmarks.sh`) 구축 |  | - [x] **Phase 1~4 (성능/와이어 실측)**: Bank... |
 | `DONE` | **`BENCH-TPCH-1`** |  | Ecosystem | P3 | Mini TPC-H Benchmark Suite & CBO 서브쿼리 Decorrelation 영구 대체 기각 (Replaced by PERF-SUBQUERY-MEMO-1, Spec-Out) | [`notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md`](notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md) |  |
@@ -1260,8 +1260,8 @@
 
 ---
 
-### [PENDING] DDL 스키마 변경 시 바이트코드 플랜 캐시 무효화 감사 `AUDIT-PLAN-CACHE-DDL-INVALIDATION-1`
-- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-27 08:26:25
+### [DONE] DDL 스키마 변경 시 바이트코드 플랜 캐시 무효화 감사 `AUDIT-PLAN-CACHE-DDL-INVALIDATION-1`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-27 08:44:18
 - **Milestone**: `v1.0-GA`
 - **Plan Doc**: [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 
@@ -1459,8 +1459,8 @@
 
 ---
 
-### [PENDING] 단축 평가 누락 및 표현식 런타임 패일세이프 감사 `AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`
-- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-27 08:26:25
+### [IN_PROGRESS] 단축 평가 누락 및 표현식 런타임 패일세이프 감사 `AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-27 08:44:18
 - **Milestone**: `v1.0-GA`
 - **Plan Doc**: [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 

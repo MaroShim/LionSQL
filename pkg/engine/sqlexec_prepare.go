@@ -204,7 +204,7 @@ func (s *Coordinator) execPreparedStatement(prep *PreparedStatement, rawArgs []s
 	// [ENG-013] If schema version has advanced since PREPARE, recompile query against current schema.
 	// If a column referenced by the query was dropped, compilation must fail with Msg 207.
 	if prep.Query != "" && prep.SchemaVersion != s.schemaVersion.Load() {
-		if err := s.validatePreparedStatementSchema(prep.Query); err != nil {
+		if err := s.ValidatePreparedStatementSchema(prep.Query); err != nil {
 			return nil, err
 		}
 		var newProg *proc.Program
@@ -630,8 +630,8 @@ func isIdentStart(r rune) bool {
 	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '_'
 }
 
-// validatePreparedStatementSchema validates that relations and columns in a prepared query still exist in the catalog.
-func (s *Coordinator) validatePreparedStatementSchema(query string) error {
+// ValidatePreparedStatementSchema validates that relations and columns in a prepared query still exist in the catalog.
+func (s *Coordinator) ValidatePreparedStatementSchema(query string) error {
 	p := s.newPlanner()
 	qInfo, err := p.ParseSelect(query)
 	if err != nil || qInfo == nil || qInfo.TableName == "" {

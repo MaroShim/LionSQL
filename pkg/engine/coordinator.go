@@ -146,6 +146,12 @@ type SQLCoordinator interface {
 
 	// GetTableLastIdentity retrieves the most recent identity value generated for a table.
 	GetTableLastIdentity(tableName string) (int64, bool)
+
+	// SchemaVersion returns the monotonic schema modification counter.
+	SchemaVersion() uint64
+
+	// ValidatePreparedStatementSchema validates that relations and columns in a prepared query still exist in the catalog.
+	ValidatePreparedStatementSchema(query string) error
 }
 
 // SessionResetOptions specifies granular options for resetting client session state.

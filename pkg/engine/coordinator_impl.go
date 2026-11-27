@@ -361,6 +361,14 @@ func (c *Coordinator) InvalidatePKBypassCache() {
 	if c.executor != nil && c.executor.Cache() != nil {
 		c.executor.Cache().Clear()
 	}
+	if c.planCache != nil {
+		c.planCache.Clear()
+	}
+}
+
+// SchemaVersion returns the monotonic schema modification counter.
+func (c *Coordinator) SchemaVersion() uint64 {
+	return c.schemaVersion.Load()
 }
 
 // Ensure Coordinator implements SQLCoordinator.

@@ -81,9 +81,17 @@ func NewServerWithCache(addr string, cat *catalog.Catalog, eng storage.Engine, c
 
 // NewServerWithCoordinator creates a TDS wire protocol server with an explicit SQLCoordinator.
 func NewServerWithCoordinator(addr string, cat *catalog.Catalog, eng storage.Engine, cache *runtime.PlanCache, coord engine.SQLCoordinator) *Server {
+	if cache == nil && coord != nil {
+		if c, ok := coord.(*engine.Coordinator); ok && c != nil {
+			cache = c.BytecodePlanCache()
+		} else if srv, ok := coord.(interface{ Coordinator() *engine.Coordinator }); ok && srv != nil && srv.Coordinator() != nil {
+			cache = srv.Coordinator().BytecodePlanCache()
+		}
+	}
 	s := NewServerWithCache(addr, cat, eng, cache)
 	if coord != nil {
 		s.coordinator = coord
+		s.syncCoordinatorCaches(coord)
 	}
 	return s
 }
@@ -93,11 +101,49 @@ func (s *Server) SetCoordinator(coord engine.SQLCoordinator) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.coordinator = coord
+	s.syncCoordinatorCaches(coord)
 	if coord != nil && s.executor != nil {
 		if ip, ok := coord.(runtime.IdentityProvider); ok {
 			s.executor.SetIdentityProvider(ip)
 		}
 	}
+}
+
+func (s *Server) syncCoordinatorCaches(coord engine.SQLCoordinator) {
+	if coord == nil {
+		return
+	}
+	var byteCache *runtime.PlanCache
+	var astCache *proc.PlanCache
+	if c, ok := coord.(*engine.Coordinator); ok && c != nil {
+		byteCache = c.BytecodePlanCache()
+		astCache = c.PlanCache()
+	} else if srv, ok := coord.(interface{ Coordinator() *engine.Coordinator }); ok && srv != nil && srv.Coordinator() != nil {
+		c := srv.Coordinator()
+		byteCache = c.BytecodePlanCache()
+		astCache = c.PlanCache()
+	}
+	if byteCache != nil {
+		s.byteCache = byteCache
+		s.executor = runtime.NewExecutor(byteCache)
+		if s.engine != nil {
+			s.executor.SetTableGetter(s.engine.GetTable)
+		}
+	}
+	if astCache != nil {
+		s.planCache = astCache
+	}
+}
+
+// SchemaVersion returns the monotonic schema modification counter.
+func (s *Server) SchemaVersion() uint64 {
+	s.mu.Lock()
+	coord := s.coordinator
+	s.mu.Unlock()
+	if coord != nil {
+		return coord.SchemaVersion()
+	}
+	return 0
 }
 
 // Coordinator returns the underlying SQLCoordinator used by the TDS server.
@@ -335,6 +381,7 @@ type TdsPreparedStatement struct {
 	Query          string
 	Program        *proc.Program
 	ProcParamNames []string
+	SchemaVersion  uint64
 }
 
 // DefaultMaxPreparedPerSession is the maximum number of prepared statements retained per connection session.
@@ -1332,9 +1379,10 @@ func (s *Server) handleRPCPrepare(conn net.Conn, rpc *parsedRPC, sess *Connectio
 	sess.prepCounter++
 	handle := sess.prepCounter
 	prep := &TdsPreparedStatement{
-		Handle: handle,
-		Params: paramsDecl,
-		Query:  stmt,
+		Handle:        handle,
+		Params:        paramsDecl,
+		Query:         stmt,
+		SchemaVersion: s.SchemaVersion(),
 	}
 	if stmt != "" {
 		if cache := s.BytecodePlanCache(); cache != nil {
@@ -1381,6 +1429,39 @@ func (s *Server) handleRPCExecute(conn net.Conn, rpc *parsedRPC, sess *Connectio
 	var boundParams []RPCParam
 	if len(rpc.Params) > 1 {
 		boundParams = rpc.Params[1:]
+	}
+
+	// [AUDIT-PLAN-CACHE-DDL-INVALIDATION-1] If schema version changed since prepare,
+	// validate columns and recompile query against current catalog schema.
+	currSchemaVer := s.SchemaVersion()
+	if prep.Query != "" && prep.SchemaVersion != currSchemaVer {
+		if s.coordinator != nil {
+			if err := s.coordinator.ValidatePreparedStatementSchema(prep.Query); err != nil {
+				var buf bytes.Buffer
+				buf.Write(BuildError(207, 1, 16, err.Error(), "LionSQL", "", 1))
+				buf.Write(BuildReturnStatus(-1))
+				buf.Write(BuildDoneProc(DoneFinal|DoneError, 0, 0))
+				_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
+				return
+			}
+		}
+		var newProg *proc.Program
+		var err error
+		if cache := s.BytecodePlanCache(); cache != nil {
+			newProg, err = cache.GetOrCompile(prep.Query)
+		} else {
+			newProg, err = proc.Compile(prep.Query)
+		}
+		if err != nil {
+			var buf bytes.Buffer
+			buf.Write(BuildError(207, 1, 16, fmt.Sprintf("Invalid column name or schema mismatch: %v", err), "LionSQL", "", 1))
+			buf.Write(BuildReturnStatus(-1))
+			buf.Write(BuildDoneProc(DoneFinal|DoneError, 0, 0))
+			_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
+			return
+		}
+		prep.Program = newProg
+		prep.SchemaVersion = currSchemaVer
 	}
 
 	// Fast-path: Execute via precompiled VDBE bytecode Program if available
@@ -1431,9 +1512,10 @@ func (s *Server) handleRPCPrepExec(conn net.Conn, rpc *parsedRPC, sess *Connecti
 	sess.prepCounter++
 	handle := sess.prepCounter
 	prep := &TdsPreparedStatement{
-		Handle: handle,
-		Params: paramsDecl,
-		Query:  stmt,
+		Handle:        handle,
+		Params:        paramsDecl,
+		Query:         stmt,
+		SchemaVersion: s.SchemaVersion(),
 	}
 	if stmt != "" {
 		if cache := s.BytecodePlanCache(); cache != nil {

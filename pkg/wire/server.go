@@ -141,9 +141,17 @@ func NewServerWithCache(addr string, cat *catalog.Catalog, eng storage.Engine, c
 
 // NewServerWithCoordinator creates a PostgreSQL wire protocol server with an explicit SQLCoordinator.
 func NewServerWithCoordinator(addr string, cat *catalog.Catalog, eng storage.Engine, cache *runtime.PlanCache, coord engine.SQLCoordinator) *Server {
+	if cache == nil && coord != nil {
+		if c, ok := coord.(*engine.Coordinator); ok && c != nil {
+			cache = c.BytecodePlanCache()
+		} else if srv, ok := coord.(interface{ Coordinator() *engine.Coordinator }); ok && srv != nil && srv.Coordinator() != nil {
+			cache = srv.Coordinator().BytecodePlanCache()
+		}
+	}
 	s := NewServerWithCache(addr, cat, eng, cache)
 	if coord != nil {
 		s.coordinator = coord
+		s.syncCoordinatorCaches(coord)
 	}
 	return s
 }
@@ -153,11 +161,49 @@ func (s *Server) SetCoordinator(coord engine.SQLCoordinator) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.coordinator = coord
+	s.syncCoordinatorCaches(coord)
 	if coord != nil && s.executor != nil {
 		if ip, ok := coord.(runtime.IdentityProvider); ok {
 			s.executor.SetIdentityProvider(ip)
 		}
 	}
+}
+
+func (s *Server) syncCoordinatorCaches(coord engine.SQLCoordinator) {
+	if coord == nil {
+		return
+	}
+	var byteCache *runtime.PlanCache
+	var astCache *proc.PlanCache
+	if c, ok := coord.(*engine.Coordinator); ok && c != nil {
+		byteCache = c.BytecodePlanCache()
+		astCache = c.PlanCache()
+	} else if srv, ok := coord.(interface{ Coordinator() *engine.Coordinator }); ok && srv != nil && srv.Coordinator() != nil {
+		c := srv.Coordinator()
+		byteCache = c.BytecodePlanCache()
+		astCache = c.PlanCache()
+	}
+	if byteCache != nil {
+		s.byteCache = byteCache
+		s.executor = runtime.NewExecutor(byteCache)
+		if s.engine != nil {
+			s.executor.SetTableGetter(s.engine.GetTable)
+		}
+	}
+	if astCache != nil {
+		s.planCache = astCache
+	}
+}
+
+// SchemaVersion returns the monotonic schema modification counter.
+func (s *Server) SchemaVersion() uint64 {
+	s.mu.Lock()
+	coord := s.coordinator
+	s.mu.Unlock()
+	if coord != nil {
+		return coord.SchemaVersion()
+	}
+	return 0
 }
 
 // SetBytecodePlanCache sets or replaces the bytecode plan cache and updates the executor.
@@ -392,6 +438,7 @@ type PreparedStatement struct {
 	ColumnNames     []string
 	ColumnOIDs      []int32
 	NoData          bool
+	SchemaVersion   uint64
 }
 
 type Portal struct {
@@ -1006,9 +1053,10 @@ func (s *Server) handleParse(conn net.Conn, payload []byte, statements *Prepared
 	}
 
 	prep := &PreparedStatement{
-		Name:       stmtName,
-		Query:      queryStr,
-		ParamTypes: paramTypes,
+		Name:          stmtName,
+		Query:         queryStr,
+		ParamTypes:    paramTypes,
+		SchemaVersion: s.SchemaVersion(),
 	}
 
 	// Fast-path Point Lookup pre-binding for single-table PK lookups
@@ -1858,6 +1906,22 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 
 	// 1. If not yet executed, execute the query and cache the result in the portal
 	if !portal.Executed {
+		// [AUDIT-PLAN-CACHE-DDL-INVALIDATION-1] If schema version changed since parse/prepare,
+		// validate schema and recompile query against current catalog schema.
+		if portal.Statement != nil && portal.Statement.Query != "" && portal.Statement.SchemaVersion != s.SchemaVersion() {
+			if s.coordinator != nil {
+				if err := s.coordinator.ValidatePreparedStatementSchema(portal.Statement.Query); err != nil {
+					_ = WriteError(conn, err.Error())
+					return
+				}
+			}
+			portal.Statement.PointLookupPlan = nil
+			if prog, err := s.compileQueryToProgram(portal.Statement.Query); err == nil && prog != nil {
+				portal.Statement.Program = prog
+			}
+			portal.Statement.SchemaVersion = s.SchemaVersion()
+		}
+
 		// Fast-Path: Point Lookup directly to storage engine bypassing VDBE VM and Volcano CBO
 		if portal.Statement != nil && portal.Statement.PointLookupPlan != nil {
 			plan := portal.Statement.PointLookupPlan

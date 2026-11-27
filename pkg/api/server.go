@@ -567,6 +567,22 @@ func (s *Server) GetTableLastIdentity(tableName string) (int64, bool) {
 	return 0, false
 }
 
+// SchemaVersion returns the monotonic schema modification counter.
+func (s *Server) SchemaVersion() uint64 {
+	if s.coordinator != nil {
+		return s.coordinator.SchemaVersion()
+	}
+	return 0
+}
+
+// ValidatePreparedStatementSchema validates that relations and columns in a prepared query still exist in the catalog.
+func (s *Server) ValidatePreparedStatementSchema(query string) error {
+	if s.coordinator != nil {
+		return s.coordinator.ValidatePreparedStatementSchema(query)
+	}
+	return nil
+}
+
 // SetAppHandler configures a custom HTTP handler for hosting SPA or static assets.
 func (s *Server) SetAppHandler(h http.Handler) {
 	s.appHandler = h
