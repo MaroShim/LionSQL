@@ -114,7 +114,8 @@ LionSQL은 Pratt/ANTLR4 이중 파서, Volcano 바이트코드 VM, 바인더 및
 | **축 1: 정적 불변식 추적** | 코드 전수 분석, AST/콜그래프 추적 | 락 획득 순서 DAG, `defer Close()` 누락, 미보호 슬라이스 인덱싱 전수 정적 추적 |
 | **축 2: 적대적 결함 주입** | 소켓/스택 카오스 인젝션, 퍼징 | TCP RST 강제 단선, TDS 변조 패킷, 경계 이탈 인덱스 키, 미스필 유발 조기 중단 |
 | **축 3: 동적 하네스 실측** | `cmd/crashtest`, `go test -race`, `cmd/spec_fuzz`, `cmd/soaktest` | 프로세스 `kill -9` 후 B-Tree/WAL 복구 실측, 고동시성 레이스 검출, NoREC/TLP 오라클 검증, FD/고루틴 누수 계측 |
-| **축 4: Dual-AI 적대적 감사** | Antigravity 1차 심층 분석 × Claude 2차 적대적 침투 분석 | 내부 아키텍처 불변식 준수 검토와 외부 해커 시점의 침투 리포트를 교차 대조하여 `notes/reports/AUDIT_*_CONSOLIDATED.ko.md` 생성 |
+| **축 4: Dual-AI 2중 적대적 감사 (Antigravity × Claude 동시 교차 분석)** | 단일 세션 내 Antigravity 스타일(내부 아키텍처/불변식 정합성)과 Claude 스타일(적대적 침투/에지 케이스/동시성 공격)을 2중 병렬로 동시 실행하여 교차 대조 |
+| **축 5: 전수 TDD Red-Green 완치** | 발견된 모든 결함에 대해 실패 테스트(Red) 우선 구현 ➔ 최소 패치(Green) ➔ Race Sweep ➔ 3-Stage Pipeline Commit |
 
 ---
 
