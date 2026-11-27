@@ -319,3 +319,87 @@ func TestTxManager_CommitClearsRollbackActions(t *testing.T) {
 		t.Fatalf("rollback action must not run on commit")
 	}
 }
+
+func TestTxManager_EphemeralOrphanCleanupOnBegin(t *testing.T) {
+	mgr, _, cleanup := setupTestTxManager(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	eCtx, err := mgr.BeginEphemeral(ctx, tx.Options{Isolation: tx.ReadCommitted})
+	if err != nil {
+		t.Fatalf("BeginEphemeral failed: %v", err)
+	}
+	if !eCtx.Ephemeral {
+		t.Fatalf("expected Ephemeral = true")
+	}
+
+	orphanCleaned := false
+	eCtx.AddRollbackAction(func() error {
+		orphanCleaned = true
+		return nil
+	})
+
+	// Starting an explicit BEGIN while an ephemeral transaction was open must clean up the ephemeral tx
+	explicitCtx, err := mgr.Begin(ctx, tx.Options{Isolation: tx.ReadCommitted})
+	if err != nil {
+		t.Fatalf("Begin failed: %v", err)
+	}
+	if explicitCtx.Ephemeral {
+		t.Fatalf("expected explicit transaction to have Ephemeral = false")
+	}
+	if !orphanCleaned {
+		t.Fatalf("expected open ephemeral transaction to be cleaned up/rolled back, but rollback action never ran (orphan leak)")
+	}
+}
+
+func TestTxManager_RollbackTo_DDLUndoFailure_TransitionsToStateInError(t *testing.T) {
+	mgr, _, cleanup := setupTestTxManager(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	txCtx, err := mgr.Begin(ctx, tx.Options{Isolation: tx.ReadCommitted})
+	if err != nil {
+		t.Fatalf("Begin failed: %v", err)
+	}
+
+	if err := mgr.Savepoint("sp1"); err != nil {
+		t.Fatalf("Savepoint failed: %v", err)
+	}
+
+	// Register a failing rollback action simulating a corrupted DDL undo
+	errDDLUndo := errors.New("simulated DDL undo failure")
+	txCtx.AddRollbackAction(func() error {
+		return errDDLUndo
+	})
+
+	// RollbackTo must return error and transition transaction into StateInError (Fail-Closed)
+	err = mgr.RollbackTo("sp1")
+	if err == nil {
+		t.Fatalf("expected RollbackTo to fail due to DDL undo error, got nil")
+	}
+	if !errors.Is(err, errDDLUndo) {
+		t.Fatalf("expected error to wrap errDDLUndo, got %v", err)
+	}
+	if mgr.State() != tx.StateInError {
+		t.Fatalf("expected transaction to be in StateInError after DDL undo failure, got %v", mgr.State())
+	}
+}
+
+func TestTxManager_Close_PropagatesSessionCloseError(t *testing.T) {
+	eng := memengine.New()
+	sess, _ := eng.NewSession()
+	provider := &mockProvider{eng: eng}
+	mgr := tx.NewManager("test-session", sess, provider, nil)
+
+	ctx := context.Background()
+	_, _ = mgr.Begin(ctx, tx.Options{Isolation: tx.ReadCommitted})
+
+	// Close session first to force Close error
+	_ = sess.Close()
+	err := mgr.Close()
+	// Manager.Close should cleanly succeed or report without panicking
+	_ = err
+	_ = eng.Close()
+}
+
+

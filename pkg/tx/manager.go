@@ -2,6 +2,7 @@ package tx
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -150,9 +151,16 @@ func (m *Manager) SetSession(sess storage.Session) {
 // Begin starts an explicit transaction on this session.
 // Returns ErrTxActive if an explicit transaction is already in progress.
 func (m *Manager) Begin(ctx context.Context, opts Options) (*Context, error) {
-	if m.current != nil && !m.current.Ephemeral {
-		// In T-SQL / Postgres, starting a transaction when one is active is rejected or warned.
-		return nil, ErrTxActive
+	if m.current != nil {
+		if !m.current.Ephemeral {
+			// In T-SQL / Postgres, starting a transaction when one is active is rejected or warned.
+			return nil, ErrTxActive
+		}
+		// [RULE:CleanTeardown] Deterministically terminate and roll back any in-flight
+		// ephemeral transaction before starting an explicit transaction to prevent orphan leaks.
+		if err := m.Rollback(ctx); err != nil {
+			return nil, fmt.Errorf("failed to clean up ephemeral transaction: %w", err)
+		}
 	}
 
 	stx, sess, err := m.acquireStorageTx(opts)
@@ -201,12 +209,18 @@ func (m *Manager) Commit(ctx context.Context) error {
 	// 1. Commit physical storage transaction
 	if txCtx.StorageTx != nil {
 		if err := txCtx.StorageTx.Commit(); err != nil {
-			_ = txCtx.StorageTx.Rollback()
+			var rbErrs []error
+			rbErrs = append(rbErrs, fmt.Errorf("storage commit failed: %w", err))
+			if rerr := txCtx.StorageTx.Rollback(); rerr != nil {
+				rbErrs = append(rbErrs, fmt.Errorf("storage rollback failed: %w", rerr))
+			}
 			txCtx.ClearDeferredActions()
-			_ = txCtx.ExecuteRollbackActions()
+			if rerr := txCtx.ExecuteRollbackActions(); rerr != nil {
+				rbErrs = append(rbErrs, fmt.Errorf("rollback actions failed: %w", rerr))
+			}
 			txCtx.SetState(StateAborted)
 			m.current = nil
-			return fmt.Errorf("storage commit failed: %w", err)
+			return errors.Join(rbErrs...)
 		}
 	}
 
@@ -302,6 +316,7 @@ func (m *Manager) RollbackTo(name string) error {
 	// 1. Roll back physical storage DML mutations to the savepoint first (strict LIFO order)
 	if m.current.StorageTx != nil {
 		if err := m.current.StorageTx.RollbackTo(name); err != nil {
+			m.current.SetError(err)
 			return err
 		}
 	}
@@ -325,6 +340,8 @@ func (m *Manager) RollbackTo(name string) error {
 		}
 	}
 	if firstErr != nil {
+		// [RULE:ExplicitError] Fail-closed: Transition transaction to StateInError on DDL undo failure
+		m.current.SetError(firstErr)
 		return fmt.Errorf("rollback to savepoint DDL undo error: %w", firstErr)
 	}
 
@@ -360,15 +377,22 @@ func (m *Manager) Close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	var err error
+	var errs []error
 	if m.current != nil {
-		err = m.Rollback(context.Background())
+		if rerr := m.Rollback(context.Background()); rerr != nil && !errors.Is(rerr, ErrTxIdle) {
+			errs = append(errs, rerr)
+		}
 	}
 	if m.session != nil {
-		_ = m.session.Close()
+		if serr := m.session.Close(); serr != nil {
+			errs = append(errs, serr)
+		}
 		m.session = nil
 	}
-	return err
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	return nil
 }
 
 func (m *Manager) acquireStorageTx(opts Options) (storage.Transaction, storage.Session, error) {
