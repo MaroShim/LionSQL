@@ -3,6 +3,7 @@ package backup
 import (
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"lionsql/pkg/catalog"
@@ -276,7 +277,70 @@ func ApplyWALRecordWithOptions(eng storage.Engine, rec memengine.WALRecord, ddlH
 
 // RestorePITR restores the base snapshot (if supplied) and continuously applies archived WAL segments
 // up to the specified target point-in-time or LSN.
+// It guarantees atomic restore: if any error occurs midway (e.g. corrupt WAL segment, LSN gap),
+// the database is rolled back to its exact pre-restore snapshot state ([RULE:AtomicSaves]).
 func RestorePITR(baseBackupPath string, archiveDir string, eng storage.Engine, cat *catalog.Catalog, opts PITROptions) (*PITRResult, error) {
+	if opts.RestoreOptions.BatchSize <= 0 {
+		opts.RestoreOptions.BatchSize = 1000
+	}
+
+	// 1. Check for existing database state and take an ephemeral pre-restore snapshot
+	hasExistingState := false
+	existingTables, err := eng.ListTables()
+	if err == nil && len(existingTables) > 0 {
+		hasExistingState = true
+	} else if cat != nil && (len(cat.ListProcedures()) > 0 || len(cat.ListFunctions()) > 0 || len(cat.ListTriggers()) > 0 || len(cat.ListViews()) > 0) {
+		hasExistingState = true
+	}
+
+	var preRestorePath string
+	if hasExistingState {
+		preRestoreFile, err := os.CreateTemp("", "lionsql-pitr-prerestore-*.tar.gz")
+		if err != nil {
+			return nil, fmt.Errorf("failed to create PITR pre-restore snapshot temp file: %w", err)
+		}
+		preRestorePath = preRestoreFile.Name()
+		defer func() {
+			_ = os.Remove(preRestorePath)
+		}()
+
+		if _, err := CreateBackup(preRestoreFile, eng, cat); err != nil {
+			_ = preRestoreFile.Close()
+			return nil, fmt.Errorf("failed to capture PITR pre-restore snapshot: %w", err)
+		}
+		if err := preRestoreFile.Close(); err != nil {
+			return nil, fmt.Errorf("failed to close PITR pre-restore snapshot: %w", err)
+		}
+	}
+
+	// 2. Perform the primary PITR restore operation
+	res, pitrErr := restorePITRCore(baseBackupPath, archiveDir, eng, cat, opts)
+	if pitrErr != nil {
+		// Atomic Rollback: drop all tables created during the failed restore
+		dropAllTablesSafely(eng)
+		clearCatalogSafely(cat)
+
+		// Restore the previous database state from snapshot if available
+		if preRestorePath != "" {
+			pf, err := os.Open(preRestorePath)
+			if err == nil {
+				defer pf.Close()
+				_, rbErr := restoreCore(pf, eng, cat, RestoreOptions{
+					DropExisting: true,
+					BatchSize:    opts.RestoreOptions.BatchSize,
+				})
+				if rbErr != nil {
+					return nil, fmt.Errorf("pitr restore failed: %w (critical rollback error: %v)", pitrErr, rbErr)
+				}
+			}
+		}
+		return nil, pitrErr
+	}
+
+	return res, nil
+}
+
+func restorePITRCore(baseBackupPath string, archiveDir string, eng storage.Engine, cat *catalog.Catalog, opts PITROptions) (*PITRResult, error) {
 	startTime := time.Now()
 	res := &PITRResult{}
 

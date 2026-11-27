@@ -150,6 +150,25 @@ func dropAllTablesSafely(eng storage.Engine) {
 	}
 }
 
+// clearCatalogSafely drops all catalog entities (procedures, functions, triggers, views).
+func clearCatalogSafely(cat *catalog.Catalog) {
+	if cat == nil {
+		return
+	}
+	for _, p := range cat.ListProcedures() {
+		_ = cat.DropProcedure(p.Name)
+	}
+	for _, f := range cat.ListFunctions() {
+		_ = cat.DropFunction(f.Name)
+	}
+	for _, t := range cat.ListTriggers() {
+		_ = cat.DropTrigger(t.Name)
+	}
+	for _, v := range cat.ListViews() {
+		_ = cat.DropView(v.Name)
+	}
+}
+
 // RestoreBackup restores tables, schemas, data, and catalog procedures from a tar.gz stream.
 // It guarantees atomic restore: if any error occurs midway, the database is rolled back
 // to its exact pre-restore snapshot state, preventing half-restored corruption ([RULE:AtomicSaves]).
@@ -192,6 +211,7 @@ func RestoreBackup(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts R
 	if restoreErr != nil {
 		// Rollback: drop all tables created during the failed restore
 		dropAllTablesSafely(eng)
+		clearCatalogSafely(cat)
 
 		// Restore the previous database state from snapshot if available
 		if preRestorePath != "" {

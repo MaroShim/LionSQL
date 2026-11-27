@@ -74,7 +74,7 @@
 | `DONE` | **`AUDIT-PATCH-P0`** |  | Integrity | P1 | 전수 감사 P0 (Must Fix 37선) 결함 TDD 순차 패치 및 회귀 검증 | [`notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md`](notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md) |  |
 | `DONE` | **`AUDIT-PATCH-P1`** |  | Core | P1 | 1.0 전수 감사 P1 (Should Fix 47선) 난이도별(하/중/상) 순차 안정화 패치 | [`notes/plans/P1_AUDIT_STABILIZATION_PLAN.ko.md`](notes/plans/P1_AUDIT_STABILIZATION_PLAN.ko.md) | 1단계(하 21건), 2단계(중 18건), 3단계(상 8건) P1 ... |
 | `DONE` | **`AUDIT-PGWIRE-EXTENDED-STATE-MACHINE-1`** | `1.0-GA` | Wire | P1 | PGWire Extended 프로토콜 에러 동기화 및 Sync 상태머신 감사 | [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
-| `PENDING` | **`AUDIT-PITR-SNAPSHOT-CORRUPT-ROLLBACK-1`** | `1.0-GA` | Backup | P1 | PITR 스냅샷 복원 시 손상 프레임 감지 및 원자적 롤백 감사 | [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `DONE` | **`AUDIT-PITR-SNAPSHOT-CORRUPT-ROLLBACK-1`** | `1.0-GA` | Backup | P1 | PITR 스냅샷 복원 시 손상 프레임 감지 및 원자적 롤백 감사 | [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-PLAN-CACHE-DDL-INVALIDATION-1`** | `v1.0-GA` | Execution | P2 | DDL 스키마 변경 시 바이트코드 플랜 캐시 무효화 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-POOL-STATE-POISONING-ZERO-LEAK-1`** | `v1.0-GA` | Engine | P2 | 커넥션 풀 세션 오염 및 무균 반환 방어 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-R18-CONCURRENCY-DURABILITY-1`** |  | Durability | P1 | 전방위 동시성·복제·스토리지 정합성 전수 감사 및 무결성 패치 |  |  |
@@ -1314,8 +1314,8 @@
 
 ---
 
-### [PENDING] PITR 스냅샷 복원 시 손상 프레임 감지 및 원자적 롤백 감사 `AUDIT-PITR-SNAPSHOT-CORRUPT-ROLLBACK-1`
-- **Domain**: Backup | **Priority**: P1 | **Updated**: 2026-11-27 10:11:05
+### [DONE] PITR 스냅샷 복원 시 손상 프레임 감지 및 원자적 롤백 감사 `AUDIT-PITR-SNAPSHOT-CORRUPT-ROLLBACK-1`
+- **Domain**: Backup | **Priority**: P1 | **Updated**: 2026-11-27 10:21:31
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND5_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
 
