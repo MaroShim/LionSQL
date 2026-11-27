@@ -2,8 +2,9 @@
 
 > **문서 식별자**: `CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`  
 > **최초 작성일**: 2026-11-27  
+> **최종 갱신일**: 2026-11-27 (Dual-AI 2중 감사 프로토콜 및 전수 TDD Red-Green 원칙 반영)  
 > **상태**: 승인 및 실행 등록 (Approved & In-Progress)  
-> **연계 규정**: `[RULE:PlanPersistence]`, `[RULE:ContinuousBacklog]`, `[RULE:LockHierarchy]`, `[RULE:HandleHygiene]`, `[RULE:DoubleCloseSafety]`, `[RULE:CleanTeardown]`, `[RULE:DefensiveIndexing]`, `[RULE:ExplicitError]`, `[RULE:StyleIntegrity]`
+> **연계 규정**: `[RULE:PlanPersistence]`, `[RULE:ContinuousBacklog]`, `[RULE:PipelineVerification]`, `[RULE:DeterministicTesting]`, `[RULE:LockHierarchy]`, `[RULE:HandleHygiene]`, `[RULE:DoubleCloseSafety]`, `[RULE:CleanTeardown]`, `[RULE:DefensiveIndexing]`, `[RULE:ExplicitError]`, `[RULE:StyleIntegrity]`
 
 ---
 
@@ -13,7 +14,7 @@ LionSQL은 Pratt/ANTLR4 이중 파서, Volcano 바이트코드 VM, 바인더 및
 
 그러나 외부 LLM(ChatGPT 등)을 통한 정적 리뷰는 단일 파일 단위의 AST 유효성, 괄호 검사, null/nil 예외 처리에 집중되는 본질적 한계를 가집니다. 실제 프로덕션 OLTP 환경에서 데이터 무결성을 파괴하거나 프로세스를 중단시키는 치명적 결함은 **런타임 동시성(Race Condition), 물리 스토리지 B-Tree 경계, 트랜잭션 롤백 복원력, 비정상 소켓 단선 시 자원 누수**와 같은 시스템 심층 영역에 잠복합니다.
 
-본 계획서는 외부 도구에 의존하지 않고, LionSQL 엔지니어링 팀이 소스코드 레벨에서 직접 파고들어 전수 검증해야 할 **핵심 5대 고위험 시스템 영역**의 검토 체크리스트, 잠재 결함 패턴, 그리고 내장 하네스를 통한 검증 방법론을 정의합니다.
+본 계획서는 LionSQL의 원천 검증 기법(정적 불변식 추적, 카오스 결함 주입, 런타임 하네스 실측)을 100% 온전히 유지한 채, **Antigravity와 Claude의 Dual-AI 2중 적대적 감사 프로토콜**을 추가 결합하고, **발견된 모든 결함에 대해 엄격한 TDD Red-Green 사이클로 완치**하는 통합 감사 및 치료 프레임워크를 규정합니다.
 
 ---
 
@@ -104,20 +105,40 @@ LionSQL은 Pratt/ANTLR4 이중 파서, Volcano 바이트코드 VM, 바인더 및
 
 ---
 
-## 3. 검증 방법론 및 하네스 도구 연계
+## 3. 다차원 검증 기법 (4대 감사 축 통합)
 
-본 5대 영역 감사는 단순 코드 리뷰(눈대중)에 그치지 않고, LionSQL 내장 테스트 하네스를 통해 물리적으로 검증합니다:
+본 감사는 원래 계획된 3대 물리 검증 기법에 **Dual-AI 적대적 2중 교차 검증**을 필수 축으로 추가하여 4대 축으로 통합 실행합니다:
 
-| 검증 도구 | 실행 명령어 | 대상 영역 | 검증 목적 |
-| :--- | :--- | :--- | :--- |
-| **Crash Test** | `go run ./cmd/crashtest` | 영역 1, 2 | 무작위 `kill -9` 후 WAL 및 WiredTiger B-Tree 무결성 검증 |
-| **Race Detector** | `go test -v -race ./pkg/tx/... ./pkg/storage/... ./pkg/execution/...` | 영역 1, 2, 3, 5 | 고동시성 상황에서의 데이터 레이스 및 락 충돌 검증 |
-| **Differential Fuzzing** | `go run ./cmd/spec_fuzz -oracle all -duration 30s` | 영역 2, 3 | NoREC / TLP / PQS / DualEngine을 통한 실행 엔진 의미론 일치성 검증 |
-| **Soak Test** | `go run ./cmd/soaktest` | 영역 3, 4 | 장시간 고부하 환경에서의 고루틴/메모리/FD 리소스 누수 검증 |
+| 검증 축 | 기법 및 도구 | 주요 실행 내용 |
+| :--- | :--- | :--- |
+| **축 1: 정적 불변식 추적** | 코드 전수 분석, AST/콜그래프 추적 | 락 획득 순서 DAG, `defer Close()` 누락, 미보호 슬라이스 인덱싱 전수 정적 추적 |
+| **축 2: 적대적 결함 주입** | 소켓/스택 카오스 인젝션, 퍼징 | TCP RST 강제 단선, TDS 변조 패킷, 경계 이탈 인덱스 키, 미스필 유발 조기 중단 |
+| **축 3: 동적 하네스 실측** | `cmd/crashtest`, `go test -race`, `cmd/spec_fuzz`, `cmd/soaktest` | 프로세스 `kill -9` 후 B-Tree/WAL 복구 실측, 고동시성 레이스 검출, NoREC/TLP 오라클 검증, FD/고루틴 누수 계측 |
+| **축 4: Dual-AI 적대적 감사** | Antigravity 1차 심층 분석 × Claude 2차 적대적 침투 분석 | 내부 아키텍처 불변식 준수 검토와 외부 해커 시점의 침투 리포트를 교차 대조하여 `notes/reports/AUDIT_*_CONSOLIDATED.ko.md` 생성 |
 
 ---
 
-## 4. 로드맵 및 태스크 등록
+## 4. 발견 결함 전수 TDD Red-Green 완치 원칙 (Strict Red-Green Invariant)
+
+감사 과정에서 발굴된 모든 결함(P0, P1, P2)은 예외 없이 **엄격한 TDD Red-Green 4단계 사이클**로 완치하며, 프로덕션 코드를 임의로 먼저 수정하는 행위는 엄격히 금지됩니다:
+
+1. **Step 1: Red Test 작성 (결함 100% 재현 테스트 우선 구현)**
+   - 프로덕션 코드를 단 한 줄도 건드리지 않은 상태에서, 발굴된 취약점이나 엣지 케이스를 정확하게 트리거하여 실패(`t.Fatalf`, 패닉, 타임아웃, 리소스 누수)하는 단위 테스트를 먼저 작성합니다.
+   - 테스트 위치: 해당 패키지의 `*_test.go` 또는 `test/spec_defects/spec_defect_<Topic>_test.go`.
+   - 실행: `go test` 실행 시 명확하게 실패(Red)하는 것을 실측 확인.
+2. **Step 2: Green Remediation (최소 단위 무결성 코드 패치)**
+   - 실패하는 테스트를 통과시키기 위한 최소한의 프로덕션 코드 수정을 수행합니다 (`[RULE:RadicalKISS]`).
+   - 불필요한 레이어나 임시방편 플래그를 추가하지 않고, 표준 라이브러리와 기존 도메인 유틸리티(`pkg/sqlutil`, `pkg/storage`)의 계약에 맞게 간결하게 패치합니다.
+3. **Step 3: No-Regression & Race Sweep (회귀 방지 및 데이터 레이스 전수 검증)**
+   - 수정한 패키지뿐만 아니라 영향받는 전체 패키지에 대해 `go test -v -race ./...`를 실행하여 기존 1,289개 오라클 스위트 및 회귀 테스트 100% PASS와 데이터 레이스 0건을 확인합니다 (`[RULE:DeterministicTesting]`).
+4. **Step 4: 3-Stage Pipeline Commit (`[RULE:PipelineVerification]`)**
+   - 1) Build: `go build -buildvcs=false -o bin/lionsql ./cmd/lionsql`
+   - 2) Test: `go test -v -race ./...`
+   - 3) Commit: Conventional Commits 형식 준수, 장식용 이모지 전면 배제 (`[RULE:StyleIntegrity]`).
+
+---
+
+## 5. 로드맵 및 태스크 등록
 
 본 계획서의 5대 핵심 영역은 LionSQL 공식 스프린트 DB(`.sprint.db`) 및 `TASKS.md`에 다음 식별자로 등록되어 추적 관리됩니다:
 - `AUDIT-TX-SAVEPOINT-ROLLBACK-INTEGRITY-1` (Priority 1, Milestone v1.0-GA)
