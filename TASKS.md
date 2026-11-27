@@ -69,6 +69,7 @@
 | `DONE` | **`AUDIT-INDEX-C`** | `1.0-GA` | Engine | P1 | strings.Index 전수 교체 패턴 C: WHERE 및 PK 바이패스 등호(=) 리터럴 오염 방지 및 토크나이저 연동 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`AUDIT-JSON-CACHE-BOUNDS-PATH-MUTATION-1`** | `v1.0-GA` | Storage | P1 | JSON DOM 캐시 슬라이스 경계 방어 및 배열 경로 수정 무결성 감사 | [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-LIKE-BRACKET-DECIMAL-MODULO-FAILSAFE-1`** | `v1.0-GA` | Execution | P1 | 볼케이노 Decimal 모듈로 및 LIKE 대괄호 와일드카드 패일세이프 감사 | [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `PENDING` | **`AUDIT-LOB-VARBINARY-HEX-BOUNDS-1`** | `v1.0-GA` | --domain | P2 | LOB VarBinary 16진수 디코딩 및 MaxRowSize 물리 한계 방어 감사 | [`--milestone`](--milestone) |  |
 | `PENDING` | **`AUDIT-LOG-1`** | `v1.99.0` | Integrity | P2 | 암호화 SHA-256 체이닝 불변 감사 로그 서브시스템 | [`notes/plans/IMMUTABLE_AUDIT_LOG_PLAN.md`](notes/plans/IMMUTABLE_AUDIT_LOG_PLAN.md) |  |
 | `DONE` | **`AUDIT-PATCH-P0`** |  | Integrity | P1 | 전수 감사 P0 (Must Fix 37선) 결함 TDD 순차 패치 및 회귀 검증 | [`notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md`](notes/PRE_RELEASE_AUDIT_TRIAGE.ko.md) |  |
 | `DONE` | **`AUDIT-PATCH-P1`** |  | Core | P1 | 1.0 전수 감사 P1 (Should Fix 47선) 난이도별(하/중/상) 순차 안정화 패치 | [`notes/plans/P1_AUDIT_STABILIZATION_PLAN.ko.md`](notes/plans/P1_AUDIT_STABILIZATION_PLAN.ko.md) | 1단계(하 21건), 2단계(중 18건), 3단계(상 8건) P1 ... |
@@ -83,6 +84,7 @@
 | `DONE` | **`AUDIT-R36-C6-DDL-SCHEMA-AND-SEQUENCE-INTEGRITY`** | `v0.94.0` | Engine | P1 | Live Audit R3-R6 Cluster 6: DDL 스키마 무결성(ALTER COLUMN TYPE 검증 R4-18, 다중 DROP TABLE R6-027, CHECK/DEFAULT 서브쿼리 차단 R6-028,029, DROP CONSTRAINT R3-43/R5-044, 미존재·중복 컬럼 및 FK 검증) 및 시퀀스(NEXT VALUE FOR R3-29, nextval R5-013, MIN/MAX/RESTART) | [`notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md`](notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-R36-C7-GROUPBY-WINDOW-SETOP-AND-CONCURRENCY`** | `v0.94.0` | Engine | P1 | Live Audit R3-R6 Cluster 7: GROUP BY + Window/HAVING 서브쿼리(R3-47, R4-04), SELECT FOR UPDATE 행 락(R6-001), SAVEPOINT 덮어쓰기/RELEASE(R6-006,007), EXCEPT ALL 및 중첩 SetOp(R3-26, R6-012), GROUPING SETS, TOP/FETCH/LIMIT 경계 검증 | [`notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md`](notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-R36-C8-TYPES-CAST-MATH-DATE-STRING-JSON`** | `v0.94.0` | Engine | P1 | Live Audit R3-R6 Cluster 8: TRY_CAST 오버플로 NULL(R5-011), DECIMAL(20,0) 정밀도(R5-012), UNION 타입 검증(R5-016), SUM(BIGINT)/ABS/SQUARE/단항 음수 오버플로, IIF 단락 평가(R3-12), 날짜 산술 및 문자열/JSON/내장함수 Arity·도메인 검증 | [`notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md`](notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md) |  |
+| `PENDING` | **`AUDIT-REPL-STREAM-RECOVERY-IDEMPOTENCY-1`** | `v1.0-GA` | --domain | P2 | 복제 스트리머 비정상 단선 복구 및 LSN 재동기화 무결성 감사 | [`--milestone`](--milestone) |  |
 | `DONE` | **`AUDIT-ROUND10-REMEDY`** | `1.0-GA` | Engine | P1 | Live Audit Round 10 Engine & Execution (ENG-001~010) Remediation | [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND10.ko.md`](notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND10.ko.md) |  |
 | `DONE` | **`AUDIT-ROUND11-REMEDY`** | `1.0-GA` | Engine | P1 | Live Audit Round 11 Sequences, Limits & Isolation (ENG-011~017) Remediation | [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND11.ko.md`](notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND11.ko.md) |  |
 | `DONE` | **`AUDIT-ROUND12-REMEDY`** | `1.0-GA` | Engine | P1 | Live Audit Round 12 JSON strict, CONVERT style & Cultural Parse (ENG-018~022) Remediation | [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND12.ko.md`](notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND12.ko.md) |  |
@@ -99,8 +101,10 @@
 | `DONE` | **`AUDIT-STRINGS-WIRE`** | `1.0-GA` | Protocol | P1 | 코드베이스 전수 조사 Phase 1: pkg/wire 및 TDS 프로토콜 레이어 strings.* 안티패턴 전수 제거 및 sqlutil 전환 | [`GEMINI.md`](GEMINI.md) |  |
 | `DONE` | **`AUDIT-TDS-BATCH-ATTENTION-RACE-1`** | `v1.0-GA` | Wire | P2 | TDS 다중 구문 배치 및 어텐션 취소 토큰 레이스 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-TRIAGE-POST`** |  | Integrity | P1 | 전수 감사 완료 직후 공식 Triage(결함 분류) 회의 및 패치 범위 확정 | [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md) |  |
+| `PENDING` | **`AUDIT-TRIGGER-CASCADE-ISOLATION-1`** | `v1.0-GA` | --domain | P2 | 트리거 다단계 연쇄 실행 시 의사 테이블 스코프 격리 및 롤백 감사 | [`--milestone`](--milestone) |  |
 | `DONE` | **`AUDIT-TX-SAVEPOINT-ROLLBACK-INTEGRITY-1`** | `v1.0-GA` | Tx | P1 | 트랜잭션 수명주기 및 Savepoint 부분 롤백 무결성 전수 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`** | `v1.0-GA` | Execution | P2 | 단축 평가 누락 및 표현식 런타임 패일세이프 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `PENDING` | **`AUDIT-VOLCANO-WINDOW-FRAME-BOUNDS-1`** | `v1.0-GA` | --domain | P2 | 볼케이노 윈도우 함수 프레임 경계 및 음수 오프셋 패일세이프 감사 | [`--milestone`](--milestone) |  |
 | `DONE` | **`AUDIT-WIRE-PROTOCOL-DISCONNECT-AND-STREAMING-1`** | `v1.0-GA` | Wire | P1 | TDS/PG 와이어 프로토콜 비정상 단선 복원력 및 대용량 스트리밍 안정성 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`BENCH-ALL-IN-ONE-1`** |  | Durability | P2 | 원클릭 벤치마크 및 종합 검증 스위트 (`scripts/run_all_benchmarks.sh`) 구축 |  | - [x] **Phase 1~4 (성능/와이어 실측)**: Bank... |
 | `DONE` | **`BENCH-TPCH-1`** |  | Ecosystem | P3 | Mini TPC-H Benchmark Suite & CBO 서브쿼리 Decorrelation 영구 대체 기각 (Replaced by PERF-SUBQUERY-MEMO-1, Spec-Out) | [`notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md`](notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md) |  |
@@ -1255,6 +1259,13 @@
 
 ---
 
+### [PENDING] LOB VarBinary 16진수 디코딩 및 MaxRowSize 물리 한계 방어 감사 `AUDIT-LOB-VARBINARY-HEX-BOUNDS-1`
+- **Domain**: --domain | **Priority**: P2 | **Updated**: 2026-11-27 09:35:12
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`--milestone`](--milestone)
+
+---
+
 ### [PENDING] 암호화 SHA-256 체이닝 불변 감사 로그 서브시스템 `AUDIT-LOG-1`
 - **Domain**: Integrity | **Priority**: P2 | **Updated**: 2026-11-16 14:21:01
 - **Milestone**: `v1.99.0`
@@ -1364,6 +1375,13 @@
 - **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-19 06:35:44
 - **Milestone**: `v0.94.0`
 - **Plan Doc**: [`notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md`](notes/plans/20261119_LIVE_AUDIT_ROUND3_TO_6_REMEDIATION_PLAN.ko.md)
+
+---
+
+### [PENDING] 복제 스트리머 비정상 단선 복구 및 LSN 재동기화 무결성 감사 `AUDIT-REPL-STREAM-RECOVERY-IDEMPOTENCY-1`
+- **Domain**: --domain | **Priority**: P2 | **Updated**: 2026-11-27 09:35:12
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`--milestone`](--milestone)
 
 ---
 
@@ -1484,6 +1502,13 @@
 
 ---
 
+### [PENDING] 트리거 다단계 연쇄 실행 시 의사 테이블 스코프 격리 및 롤백 감사 `AUDIT-TRIGGER-CASCADE-ISOLATION-1`
+- **Domain**: --domain | **Priority**: P2 | **Updated**: 2026-11-27 09:35:12
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`--milestone`](--milestone)
+
+---
+
 ### [DONE] 트랜잭션 수명주기 및 Savepoint 부분 롤백 무결성 전수 감사 `AUDIT-TX-SAVEPOINT-ROLLBACK-INTEGRITY-1`
 - **Domain**: Tx | **Priority**: P1 | **Updated**: 2026-11-27 07:35:08
 - **Milestone**: `v1.0-GA`
@@ -1495,6 +1520,13 @@
 - **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-27 08:55:44
 - **Milestone**: `v1.0-GA`
 - **Plan Doc**: [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+---
+
+### [PENDING] 볼케이노 윈도우 함수 프레임 경계 및 음수 오프셋 패일세이프 감사 `AUDIT-VOLCANO-WINDOW-FRAME-BOUNDS-1`
+- **Domain**: --domain | **Priority**: P2 | **Updated**: 2026-11-27 09:35:12
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`--milestone`](--milestone)
 
 ---
 
@@ -6484,3 +6516,47 @@ SQL Server 호환성 매트릭스 §9.9 잔여 항목(Post-1.0). 클라이언트
 
 ---
 
+
+---
+
+### [PENDING] 복제 스트리머 비정상 단선 복구 및 LSN 재동기화 무결성 감사 `AUDIT-REPL-STREAM-RECOVERY-IDEMPOTENCY-1`
+- **Domain**: Replication | **Priority**: P1 | **Updated**: 2026-11-27 18:40:00
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/ROUND4_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND4_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+**Audit Findings & Resolution**:
+- 미래 LSN 드리프트 및 음수 LSN 유입 시 `ErrWALFutureLSN` / `ErrInvalidLSN` Fail-Closed 차단.
+- `client.go` 재연결 루프의 `time.After` 타이머 누수 제거 및 `time.NewTimer` 적용.
+
+---
+
+### [PENDING] 볼케이노 윈도우 함수 프레임 경계 및 음수 오프셋 패일세이프 감사 `AUDIT-VOLCANO-WINDOW-FRAME-BOUNDS-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-11-27 18:40:00
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/ROUND4_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND4_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+**Audit Findings & Resolution**:
+- 윈도우 프레임 오프셋 음수값 검증 및 명시적 에러 반환.
+- `RANGE` 모드 빈 프레임 확장 방어 및 `PARTITION BY` NULL 값/문자열 충돌 가드.
+
+---
+
+### [PENDING] LOB VarBinary 16진수 디코딩 및 MaxRowSize 물리 한계 방어 감사 `AUDIT-LOB-VARBINARY-HEX-BOUNDS-1`
+- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-11-27 18:40:00
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/ROUND4_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND4_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+**Audit Findings & Resolution**:
+- `BinaryValueFromString`의 손상된 16진수 리터럴 침묵 변환 방어 및 에러 감지.
+- Invariant 13 Layer 2에 따른 `MaxRowSize` (16MB) 물리적 상한 검증.
+
+---
+
+### [PENDING] 트리거 다단계 연쇄 실행 시 의사 테이블 스코프 격리 및 롤백 감사 `AUDIT-TRIGGER-CASCADE-ISOLATION-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-27 18:40:00
+- **Milestone**: `v1.0-GA`
+- **Plan Doc**: [`notes/ROUND4_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND4_4_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+**Audit Findings & Resolution**:
+- 트리거 서브프레임 자원 해제 `defer` 가드.
+- 트리거 실패 시 DML 문장 레벨 세이브포인트 롤백을 통한 작업 공간 오염 차단.
