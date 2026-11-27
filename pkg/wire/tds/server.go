@@ -636,6 +636,10 @@ func (s *Server) executeVDBEPreparedFastPath(
 
 	cs := s.getClientSession(sess)
 	res, txAborted, runErr := cs.ExecuteProgram(ctx, prog, s.executor, paramMap, s.engine, "TdsPrepared")
+	if ctx.Err() != nil {
+		// Query canceled via Attention packet; do not write error packet
+		return true
+	}
 	if txAborted {
 		var buf bytes.Buffer
 		buf.Write(BuildError(3903, 1, 16, "The current transaction cannot be committed and cannot support operations that write to the log file. Roll back the transaction.", "LionSQL", "", 1))
@@ -655,9 +659,6 @@ func (s *Server) executeVDBEPreparedFastPath(
 
 	if runErr == nil && res != nil {
 		s.respondExecutionResult(conn, res, sess, withOutputParams(extraTokens, boundParams, procParamNames, res.Vars), prog)
-		return true
-	}
-	if ctx.Err() != nil {
 		return true
 	}
 
