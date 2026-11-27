@@ -172,6 +172,76 @@ func TestSortIterator(t *testing.T) {
 	}
 }
 
+func TestSortIterator_SingleIntKey_NullOrderingParity(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. ASC: NULL must sort FIRST in SQL Server
+	mockAsc := newMockIterator([]string{"id", "score"},
+		map[string]any{"id": int64(1), "score": int64(80)},
+		map[string]any{"id": int64(2), "score": nil},
+		map[string]any{"id": int64(3), "score": int64(-50)},
+		map[string]any{"id": int64(4), "score": nil},
+		map[string]any{"id": int64(5), "score": int64(20)},
+	)
+	sortAsc := execution.NewSortIterator(mockAsc, "score ASC")
+	if err := sortAsc.Open(ctx); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer sortAsc.Close()
+
+	var ascIDs []int64
+	for {
+		tuple, err := sortAsc.Next(ctx)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("Next error: %v", err)
+		}
+		ascIDs = append(ascIDs, tuple.Get("id").(int64))
+	}
+	// NULLs must be at indices 0 and 1 (ids 2 and 4), followed by -50 (id 3), 20 (id 5), 80 (id 1)
+	if !(ascIDs[0] == 2 || ascIDs[0] == 4) || !(ascIDs[1] == 2 || ascIDs[1] == 4) {
+		t.Fatalf("expected NULLs first in ASC, got ids: %v", ascIDs)
+	}
+	if ascIDs[2] != 3 || ascIDs[3] != 5 || ascIDs[4] != 1 {
+		t.Fatalf("expected non-null order [-50, 20, 80] (ids [3, 5, 1]), got ids: %v", ascIDs)
+	}
+
+	// 2. DESC: NULL must sort LAST in SQL Server
+	mockDesc := newMockIterator([]string{"id", "score"},
+		map[string]any{"id": int64(1), "score": int64(80)},
+		map[string]any{"id": int64(2), "score": nil},
+		map[string]any{"id": int64(3), "score": int64(-50)},
+		map[string]any{"id": int64(4), "score": nil},
+		map[string]any{"id": int64(5), "score": int64(20)},
+	)
+	sortDesc := execution.NewSortIterator(mockDesc, "score DESC")
+	if err := sortDesc.Open(ctx); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer sortDesc.Close()
+
+	var descIDs []int64
+	for {
+		tuple, err := sortDesc.Next(ctx)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("Next error: %v", err)
+		}
+		descIDs = append(descIDs, tuple.Get("id").(int64))
+	}
+	// Non-nulls must be first in descending order: 80 (id 1), 20 (id 5), -50 (id 3), followed by NULLs (ids 2, 4)
+	if descIDs[0] != 1 || descIDs[1] != 5 || descIDs[2] != 3 {
+		t.Fatalf("expected non-null order [80, 20, -50] (ids [1, 5, 3]), got ids: %v", descIDs)
+	}
+	if !(descIDs[3] == 2 || descIDs[3] == 4) || !(descIDs[4] == 2 || descIDs[4] == 4) {
+		t.Fatalf("expected NULLs last in DESC, got ids: %v", descIDs)
+	}
+}
+
 func TestProjectionIterator(t *testing.T) {
 	ctx := context.Background()
 	mock := newMockIterator([]string{"id", "first_name", "last_name"},

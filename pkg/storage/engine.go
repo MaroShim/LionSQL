@@ -1307,7 +1307,11 @@ func EncodeIndexKeyPart(v Value) string {
 		b[15] = hexDigits[u&0xf]
 		return string(b[:])
 	case TypeReal:
-		bits := math.Float32bits(float32(v.FVal))
+		f := float32(v.FVal)
+		if f == 0.0 {
+			f = 0.0
+		}
+		bits := math.Float32bits(f)
 		if (bits & 0x80000000) != 0 {
 			bits = ^bits
 		} else {
@@ -1325,7 +1329,11 @@ func EncodeIndexKeyPart(v Value) string {
 		b[7] = hexDigits[bits&0xf]
 		return string(b[:])
 	case TypeFloat:
-		bits := math.Float64bits(v.FVal)
+		f := v.FVal
+		if f == 0.0 {
+			f = 0.0
+		}
+		bits := math.Float64bits(f)
 		if (bits & 0x8000000000000000) != 0 {
 			bits = ^bits
 		} else {

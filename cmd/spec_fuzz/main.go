@@ -19,6 +19,9 @@ func main() {
 	oracleFlag := flag.String("oracle", "norec", "Oracle type: norec, dualengine, or all")
 	outputFlag := flag.String("output", "test/spec_defects", "Output directory for generated TDD Red test files")
 	verboseFlag := flag.Bool("v", true, "Verbose logging of discovery events")
+	hardcoreFlag := flag.Bool("hardcore", true, "Enable extreme hardcore fuzzing (joins, subqueries, hostile types, mutation chaos)")
+	mutationsFlag := flag.Float64("mutations", 0.15, "Transactional mutation chaos ratio")
+	asymmetricIndexFlag := flag.Bool("idx", true, "Asymmetrically build secondary indexes on secondary engine")
 	flag.Parse()
 
 	fmt.Println("================================================================================")
@@ -28,6 +31,9 @@ func main() {
 	fmt.Printf(" [Workers]   %d concurrent workers\n", *workersFlag)
 	fmt.Printf(" [Max Depth] %d\n", *depthFlag)
 	fmt.Printf(" [Oracle]    %s\n", *oracleFlag)
+	fmt.Printf(" [Hardcore]  %v (joins, subqueries, hostile types, chaos)\n", *hardcoreFlag)
+	fmt.Printf(" [Mutations] %.1f%%\n", *mutationsFlag*100)
+	fmt.Printf(" [Asymm Idx] %v\n", *asymmetricIndexFlag)
 	fmt.Printf(" [Output]    %s\n", *outputFlag)
 	fmt.Println("--------------------------------------------------------------------------------")
 	fmt.Println("Starting autonomous specification exploration...")
@@ -36,12 +42,15 @@ func main() {
 	defer stop()
 
 	cfg := runner.Config{
-		Duration:   *durationFlag,
-		Workers:    *workersFlag,
-		MaxDepth:   *depthFlag,
-		OracleType: *oracleFlag,
-		OutputDir:  *outputFlag,
-		Verbose:    *verboseFlag,
+		Duration:        *durationFlag,
+		Workers:         *workersFlag,
+		MaxDepth:        *depthFlag,
+		OracleType:      *oracleFlag,
+		OutputDir:       *outputFlag,
+		Verbose:         *verboseFlag,
+		Hardcore:        *hardcoreFlag,
+		MutationRatio:   *mutationsFlag,
+		AsymmetricIndex: *asymmetricIndexFlag,
 	}
 
 	res, err := runner.Run(ctx, cfg)

@@ -229,8 +229,6 @@ func toInt64Fast(val any) (int64, bool) {
 		if i, err := v.Int64(); err == nil {
 			return i, true
 		}
-	case float64:
-		return int64(v), true
 	}
 	return 0, false
 }
@@ -308,10 +306,16 @@ func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 			return -1
 		}
 		if vA == nil {
-			return 1
+			if s.singleIntDesc {
+				return 1
+			}
+			return -1
 		}
 		if vB == nil {
-			return -1
+			if s.singleIntDesc {
+				return -1
+			}
+			return 1
 		}
 		iA, isIntA := toInt64Fast(vA)
 		iB, isIntB := toInt64Fast(vB)
@@ -415,6 +419,17 @@ func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 				return -cmp
 			}
 			return cmp
+		}
+		// Deterministic tie-break for collation-equal strings (e.g. " " vs ""):
+		// Guarantees consistent ordering across sequential scans and B-Tree index scans.
+		if sA, okA := toRawString(vA); okA {
+			if sB, okB := toRawString(vB); okB && sA != sB {
+				rawCmp := strings.Compare(sA, sB)
+				if item.descending {
+					return -rawCmp
+				}
+				return rawCmp
+			}
 		}
 	}
 	return 0

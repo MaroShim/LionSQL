@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -16,16 +17,20 @@ import (
 	"lionsql/pkg/speckit/minimizer"
 	"lionsql/pkg/speckit/oracle"
 	"lionsql/pkg/storage/memengine"
+	"lionsql/pkg/storage/wiredtiger"
 )
 
 // Config configures the Spec Discovery Runner.
 type Config struct {
-	Duration   time.Duration
-	Workers    int
-	MaxDepth   int
-	OracleType string // "norec", "dualengine", "all"
-	OutputDir  string // Directory to write TDD Red test files (e.g. "test/spec_defects")
-	Verbose    bool
+	Duration        time.Duration
+	Workers         int
+	MaxDepth        int
+	OracleType      string  // "norec", "dualengine", "all"
+	OutputDir       string  // Directory to write TDD Red test files (e.g. "test/spec_defects")
+	Verbose         bool
+	Hardcore        bool    // Enables heterogeneous engines, multi-table joins, subqueries, adversarial types, transaction chaos
+	MutationRatio   float64 // Frequency of interleaved DML and transaction rollbacks (e.g. 0.20)
+	AsymmetricIndex bool    // Asymmetrically build secondary indexes on engine 2
 }
 
 // Result summarizes the discovery run.
@@ -70,6 +75,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 			defer wg.Done()
 			rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(wid*1000)))
 
+			// Primary Engine: In-Memory OCC
 			eng := memengine.New()
 			_ = eng.Open("")
 			defer eng.Close()
@@ -80,15 +86,35 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 			_, _ = coord.GetOrCreateSession(sessID)
 			defer coord.CloseSession(sessID)
 
-			// Setup second coordinator for dualengine verification if requested
+			// Secondary Engine for differential verification
 			var coord2 *engine.Coordinator
 			var sessID2 string
+			var engine1Name = "MemEngine"
+			var engine2Name = "MemEngine2"
+
 			if cfg.OracleType == "dualengine" || cfg.OracleType == "all" {
-				eng2 := memengine.New()
-				_ = eng2.Open("")
-				defer eng2.Close()
-				cat2 := catalog.New(eng2)
-				coord2 = engine.NewCoordinator(cat2, eng2, engine.Config{})
+				// Try WiredTiger first for true heterogeneous differential testing
+				wtDir := filepath.Join(os.TempDir(), fmt.Sprintf("wt_spec_fuzz_%d_%d", wid, time.Now().UnixNano()))
+				_ = os.MkdirAll(wtDir, 0755)
+				wtEng := wiredtiger.New()
+				if err := wtEng.Open(wtDir); err == nil {
+					cat2 := catalog.New(wtEng)
+					coord2 = engine.NewCoordinator(cat2, wtEng, engine.Config{})
+					engine2Name = "WiredTiger"
+					defer func() {
+						_ = wtEng.Close()
+						_ = os.RemoveAll(wtDir)
+					}()
+				} else {
+					// Fallback to second MemEngine instance if WiredTiger is not compiled
+					_ = os.RemoveAll(wtDir)
+					eng2 := memengine.New()
+					_ = eng2.Open("")
+					defer eng2.Close()
+					cat2 := catalog.New(eng2)
+					coord2 = engine.NewCoordinator(cat2, eng2, engine.Config{})
+					engine2Name = "MemEngine2"
+				}
 				sessID2 = fmt.Sprintf("spec_runner_worker2_%d", wid)
 				_, _ = coord2.GetOrCreateSession(sessID2)
 				defer coord2.CloseSession(sessID2)
@@ -102,35 +128,72 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 				}
 
 				// 1. Generate Table Schema and Seed Data
-				tblName := fmt.Sprintf("fuzz_w%d_%d", wid, rng.Intn(100000))
-				numCols := rng.Intn(4) + 3 // 3 to 6 columns
-				table := grammar.GenerateTableSchema(rng, tblName, numCols)
-				tableDDL := table.GenerateCreateTableDDL()
-				insertDMLs := table.GenerateInsertDML(rng, 10)
-				tableCount.Add(1)
+				isMultiTable := cfg.Hardcore && (rng.Float64() < 0.4)
+				var table grammar.TableSchema
+				var multi grammar.MultiTableSchema
+				var allDDLs []string
+				var allDMLs []string
+				var tblNamesToDrop []string
 
-				// Create Table
-				if _, err := coord.ExecuteSessionSQL(sessID, tableDDL); err != nil {
-					continue
+				if isMultiTable {
+					baseName := fmt.Sprintf("fuzz_m%d_%d", wid, rng.Intn(100000))
+					numCols := rng.Intn(3) + 3
+					multi = grammar.GenerateMultiTableSchema(rng, baseName, numCols)
+					table = multi.Primary
+					allDDLs = multi.GenerateAllDDL()
+					allDMLs = multi.GenerateAllInsertDML(rng, 10)
+					tblNamesToDrop = []string{multi.Primary.Name, multi.Secondary.Name}
+				} else {
+					tblName := fmt.Sprintf("fuzz_w%d_%d", wid, rng.Intn(100000))
+					numCols := rng.Intn(4) + 3 // 3 to 6 columns
+					table = grammar.GenerateTableSchema(rng, tblName, numCols)
+					allDDLs = []string{table.GenerateCreateTableDDL()}
+					allDMLs = table.GenerateInsertDML(rng, 10)
+					tblNamesToDrop = []string{tblName}
 				}
-				for _, dml := range insertDMLs {
-					_, _ = coord.ExecuteSessionSQL(sessID, dml)
-				}
-				if coord2 != nil {
-					if _, err := coord2.ExecuteSessionSQL(sessID2, tableDDL); err == nil {
-						for _, dml := range insertDMLs {
-							_, _ = coord2.ExecuteSessionSQL(sessID2, dml)
+				tableCount.Add(int64(len(tblNamesToDrop)))
+
+				// Setup Schema & Data on both engines
+				setupFailed := false
+				for _, ddl := range allDDLs {
+					if _, err := coord.ExecuteSessionSQL(sessID, ddl); err != nil {
+						setupFailed = true
+						break
+					}
+					if coord2 != nil {
+						if _, err := coord2.ExecuteSessionSQL(sessID2, ddl); err != nil {
+							setupFailed = true
+							break
 						}
 					}
+				}
+				if setupFailed {
+					continue
+				}
+
+				for _, dml := range allDMLs {
+					_, _ = coord.ExecuteSessionSQL(sessID, dml)
+					if coord2 != nil {
+						_, _ = coord2.ExecuteSessionSQL(sessID2, dml)
+					}
+				}
+
+				// Asymmetric Secondary Indexing on Engine 2 (stresses index scan vs table scan)
+				if (cfg.Hardcore || cfg.AsymmetricIndex) && coord2 != nil && len(table.Columns) > 1 {
+					idxCol := table.Columns[1].Name
+					idxSQL := fmt.Sprintf("CREATE INDEX idx_%s_%s ON %s(%s);", table.Name, idxCol, table.Name, idxCol)
+					_, _ = coord2.ExecuteSessionSQL(sessID2, idxSQL)
 				}
 
 				// 2. Generate and Evaluate Queries
 				for qIdx := 0; qIdx < 15; qIdx++ {
 					select {
 					case <-ctx.Done():
-						_, _ = coord.ExecuteSessionSQL(sessID, fmt.Sprintf("DROP TABLE IF EXISTS %s;", tblName))
-						if coord2 != nil {
-							_, _ = coord2.ExecuteSessionSQL(sessID2, fmt.Sprintf("DROP TABLE IF EXISTS %s;", tblName))
+						for _, tName := range tblNamesToDrop {
+							_, _ = coord.ExecuteSessionSQL(sessID, fmt.Sprintf("DROP TABLE IF EXISTS %s;", tName))
+							if coord2 != nil {
+								_, _ = coord2.ExecuteSessionSQL(sessID2, fmt.Sprintf("DROP TABLE IF EXISTS %s;", tName))
+							}
 						}
 						return
 					default:
@@ -139,38 +202,115 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 					var disc *oracle.Discrepancy
 					var err error
 
-					mode := cfg.OracleType
-					if mode == "all" {
-						modes := []string{"norec", "tlp", "pqs", "dualengine"}
-						mode = modes[rng.Intn(len(modes))]
+					// Interleave Transactional Mutation Chaos
+					if cfg.Hardcore && cfg.MutationRatio > 0 && rng.Float64() < cfg.MutationRatio {
+						mutDML, isTx, isRollback := grammar.GenerateMutationDML(rng, table)
+						_, err1 := coord.ExecuteSessionSQL(sessID, mutDML)
+						var err2 error
+						if coord2 != nil {
+							_, err2 = coord2.ExecuteSessionSQL(sessID2, mutDML)
+							if (err1 != nil) != (err2 != nil) {
+								disc = &oracle.Discrepancy{
+									Type:       oracle.DiscrepancyDualEngine,
+									Table:      table,
+									TableDDL:   strings.Join(allDDLs, "\n"),
+									InsertDMLs: allDMLs,
+									Query:      mutDML,
+									Engine1:    engine1Name,
+									Engine2:    engine2Name,
+									Expected:   "Mutation error parity",
+									Actual:     fmt.Sprintf("[%s] err=%v vs [%s] err=%v", engine1Name, err1, engine2Name, err2),
+									Details:    "Transactional mutation error divergence between engines",
+								}
+							}
+						}
+
+						if isTx && (err1 != nil || (coord2 != nil && err2 != nil)) {
+							_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+							if coord2 != nil {
+								_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+							}
+						}
+
+						// If rollback, check that row count matches pre-existing rows (Zero-Phantom Invariant)
+						if isRollback && disc == nil {
+							qCheck := fmt.Sprintf("SELECT COUNT(*) AS total FROM %s;", table.Name)
+							resM1, _ := coord.ExecuteSessionSQL(sessID, qCheck)
+							if coord2 != nil {
+								resM2, _ := coord2.ExecuteSessionSQL(sessID2, qCheck)
+								cnt1, _ := oracle.ExtractCount(resM1)
+								cnt2, _ := oracle.ExtractCount(resM2)
+								if cnt1 != cnt2 {
+									disc = &oracle.Discrepancy{
+										Type:       oracle.DiscrepancyDualEngine,
+										Table:      table,
+										TableDDL:   strings.Join(allDDLs, "\n"),
+										InsertDMLs: allDMLs,
+										Query:      mutDML + " -> " + qCheck,
+										Engine1:    engine1Name,
+										Engine2:    engine2Name,
+										Expected:   fmt.Sprintf("[%s] %d rows after ROLLBACK", engine1Name, cnt1),
+										Actual:     fmt.Sprintf("[%s] %d rows after ROLLBACK", engine2Name, cnt2),
+										Details:    "Zero-Phantom violation: ROLLBACK resulted in divergent row count!",
+									}
+								}
+							}
+						} else if !isRollback && err1 == nil && (coord2 == nil || err2 == nil) {
+							allDMLs = append(allDMLs, mutDML)
+						}
 					}
 
-					switch mode {
-					case "dualengine":
-						res.OracleExecuted = oracle.DiscrepancyDualEngine
-						q := grammar.GenerateSelectQuery(rng, table, cfg.MaxDepth)
-						queryCount.Add(2)
-						if coord2 != nil {
-							disc, err = oracle.CheckDualEngine(coord, sessID, "OCC_1", coord2, sessID2, "OCC_2", q, tableDDL, insertDMLs)
+					if disc == nil {
+						mode := cfg.OracleType
+						if mode == "all" {
+							modes := []string{"norec", "tlp", "pqs", "dualengine"}
+							mode = modes[rng.Intn(len(modes))]
 						}
-					case "tlp":
-						res.OracleExecuted = oracle.DiscrepancyTLP
-						pair := grammar.GenerateTLPPair(rng, table, cfg.MaxDepth)
-						queryCount.Add(4)
-						disc, err = oracle.CheckTLP(coord, sessID, pair, tableDDL, insertDMLs)
-					case "pqs":
-						res.OracleExecuted = oracle.DiscrepancyPQS
-						pivotID := int64(rng.Intn(len(insertDMLs)) + 1)
-						pair := grammar.GeneratePQSPair(rng, table, pivotID)
-						queryCount.Add(1)
-						disc, err = oracle.CheckPQS(coord, sessID, pair, tableDDL, insertDMLs)
-					case "norec":
-						fallthrough
-					default:
-						res.OracleExecuted = oracle.DiscrepancyNoREC
-						pair := grammar.GenerateNoRECPair(rng, table, cfg.MaxDepth)
-						queryCount.Add(2)
-						disc, err = oracle.CheckNoREC(coord, sessID, pair, tableDDL, insertDMLs)
+
+						// If multi-table, prefer dualengine testing for joins and subqueries
+						if isMultiTable && (mode == "norec" || mode == "tlp" || mode == "pqs") {
+							mode = "dualengine"
+						}
+
+						switch mode {
+						case "dualengine":
+							res.OracleExecuted = oracle.DiscrepancyDualEngine
+							var q grammar.SelectQuery
+							if isMultiTable {
+								if rng.Float64() < 0.6 {
+									q = grammar.GenerateJoinQuery(rng, multi, cfg.MaxDepth)
+								} else {
+									q = grammar.GenerateSubquery(rng, multi)
+								}
+							} else if cfg.Hardcore && rng.Float64() < 0.35 {
+								q = grammar.GenerateAggregateQuery(rng, table)
+							} else {
+								q = grammar.GenerateSelectQuery(rng, table, cfg.MaxDepth)
+							}
+
+							queryCount.Add(2)
+							if coord2 != nil {
+								disc, err = oracle.CheckDualEngine(coord, sessID, engine1Name, coord2, sessID2, engine2Name, q, strings.Join(allDDLs, "\n"), allDMLs)
+							}
+						case "tlp":
+							res.OracleExecuted = oracle.DiscrepancyTLP
+							pair := grammar.GenerateTLPPair(rng, table, cfg.MaxDepth)
+							queryCount.Add(4)
+							disc, err = oracle.CheckTLP(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
+						case "pqs":
+							res.OracleExecuted = oracle.DiscrepancyPQS
+							pivotID := int64(rng.Intn(len(allDMLs)) + 1)
+							pair := grammar.GeneratePQSPair(rng, table, pivotID)
+							queryCount.Add(1)
+							disc, err = oracle.CheckPQS(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
+						case "norec":
+							fallthrough
+						default:
+							res.OracleExecuted = oracle.DiscrepancyNoREC
+							pair := grammar.GenerateNoRECPair(rng, table, cfg.MaxDepth)
+							queryCount.Add(2)
+							disc, err = oracle.CheckNoREC(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
+						}
 					}
 
 					if err == nil && disc != nil {
@@ -197,10 +337,16 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 					}
 				}
 
-				// Cleanup Table
-				_, _ = coord.ExecuteSessionSQL(sessID, fmt.Sprintf("DROP TABLE IF EXISTS %s;", tblName))
+				// Cleanup Transactions & Tables
+				_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
 				if coord2 != nil {
-					_, _ = coord2.ExecuteSessionSQL(sessID2, fmt.Sprintf("DROP TABLE IF EXISTS %s;", tblName))
+					_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+				}
+				for _, tName := range tblNamesToDrop {
+					_, _ = coord.ExecuteSessionSQL(sessID, fmt.Sprintf("DROP TABLE IF EXISTS %s;", tName))
+					if coord2 != nil {
+						_, _ = coord2.ExecuteSessionSQL(sessID2, fmt.Sprintf("DROP TABLE IF EXISTS %s;", tName))
+					}
 				}
 			}
 		}(workerID)

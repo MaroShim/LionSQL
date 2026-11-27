@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -247,10 +246,20 @@ func (t *Tuple) PadToSchema() {
 	}
 }
 
-// Materialize forces decoding of any underlying storage.LazyTuple into the Values slice.
+// Materialize forces decoding of any underlying storage.LazyTuple or Raw tuple into the Values slice.
 func (t *Tuple) Materialize() {
 	if t == nil {
 		return
+	}
+	if len(t.Raw) > 0 && t.Schema != nil && len(t.Values) < len(t.Schema.Columns) {
+		row, err := storage.DecodeTupleToRow(t.Schema, t.Raw)
+		if err == nil {
+			t.Values = make([]any, len(row.Values))
+			for i, v := range row.Values {
+				t.Values[i] = formatStorageVal(v)
+			}
+			t.Raw = nil
+		}
 	}
 	if t.Lazy != nil {
 		_, _ = t.Lazy.MaterializeRow()
@@ -362,7 +371,9 @@ func (t Tuple) ToEvalMap() map[string]any {
 	for k, idx := range t.Index.indices {
 		if idx >= 0 {
 			var v any
-			if idx < len(t.Values) {
+			if val, ok := t.GetIdx(idx); ok {
+				v = val
+			} else if idx < len(t.Values) {
 				v = t.Values[idx]
 			}
 			res[k] = v
@@ -683,9 +694,6 @@ func formatStorageVal(v storage.Value) any {
 	}
 	switch v.Type {
 	case storage.TypeInt:
-		if v.Precision == 4 && v.IVal >= math.MinInt32 && v.IVal <= math.MaxInt32 {
-			return int32(v.IVal)
-		}
 		return v.IVal
 	case storage.TypeVarChar:
 		return v.SVal

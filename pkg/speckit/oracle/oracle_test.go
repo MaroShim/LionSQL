@@ -139,9 +139,13 @@ func TestOracle_CrossEngine_MemVsWiredTiger_Parity(t *testing.T) {
 		if _, err := coordWT.ExecuteSessionSQL(sessWT, tableDDL); err != nil {
 			t.Fatalf("WT DDL failed: %v", err)
 		}
-		for _, dml := range insertDMLs {
-			_, _ = coordMem.ExecuteSessionSQL(sessMem, dml)
-			_, _ = coordWT.ExecuteSessionSQL(sessWT, dml)
+		for dmlIdx, dml := range insertDMLs {
+			resM, errM := coordMem.ExecuteSessionSQL(sessMem, dml)
+			resW, errW := coordWT.ExecuteSessionSQL(sessWT, dml)
+			if (errM != nil) != (errW != nil) || (!resM.Success != !resW.Success) {
+				t.Logf("[INSERT DIVERGENCE] Table %s DML #%d: %s\n  Mem: err=%v, res=%+v\n  WT: err=%v, res=%+v",
+					tblName, dmlIdx, dml, errM, resM, errW, resW)
+			}
 		}
 
 		for qIdx := 0; qIdx < 10; qIdx++ {
@@ -232,3 +236,47 @@ func TestOracle_PQS_BasicValidation(t *testing.T) {
 		t.Fatalf("PQS pivot row was missing unexpectedly: %s", disc)
 	}
 }
+
+func TestOracle_CrossEngine_ScanFilterFusionRegression(t *testing.T) {
+	memEng := memengine.New()
+	_ = memEng.Open("")
+	defer memEng.Close()
+	cat1 := catalog.New(memEng)
+	coordMem := engine.NewCoordinator(cat1, memEng, engine.Config{})
+
+	wtDir := filepath.Join(t.TempDir(), "wt_scan_fusion")
+	wtEng := wiredtiger.New()
+	if err := wtEng.Open(wtDir); err != nil {
+		t.Skip("WT not available in non-cgo/wiredtiger environment")
+	}
+	defer wtEng.Close()
+	cat2 := catalog.New(wtEng)
+	coordWT := engine.NewCoordinator(cat2, wtEng, engine.Config{})
+
+	sessMem := "s_mem"
+	sessWT := "s_wt"
+	_, _ = coordMem.GetOrCreateSession(sessMem)
+	_, _ = coordWT.GetOrCreateSession(sessWT)
+
+	ddl := "CREATE TABLE tbl_fusion (id INT PRIMARY KEY, c1 VARCHAR(50), c2 INT);"
+	_, _ = coordMem.ExecuteSessionSQL(sessMem, ddl)
+	_, _ = coordWT.ExecuteSessionSQL(sessWT, ddl)
+
+	dml := "INSERT INTO tbl_fusion (id, c1, c2) VALUES (1, '2026-01-01', 10), (2, '2026-05-15', 20);"
+	_, _ = coordMem.ExecuteSessionSQL(sessMem, dml)
+	_, _ = coordWT.ExecuteSessionSQL(sessWT, dml)
+
+	// Built-in functions in filter should properly materialize raw tuples on both engines
+	q := grammar.SelectQuery{
+		SQL: "SELECT id, c1 FROM tbl_fusion WHERE YEAR(c1) = 2026 ORDER BY id;",
+	}
+	disc, err := CheckDualEngine(coordMem, sessMem, "MemEngine", coordWT, sessWT, "WiredTiger", q, ddl, []string{dml})
+	if err != nil {
+		t.Fatalf("CheckDualEngine failed: %v", err)
+	}
+	if disc != nil {
+		t.Fatalf("discrepancy detected in scan-filter fusion: %s", disc)
+	}
+}
+
+

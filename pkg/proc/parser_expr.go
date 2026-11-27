@@ -494,13 +494,22 @@ func (p *Parser) parsePrefix() Expr {
 			p.addError("expected expression after -")
 			return nil
 		}
-		if lit, ok := right.(*LiteralExpr); ok && lit.Val.Type == storage.TypeInt {
-			neg := -lit.Val.IVal
-			prec := 4
-			if neg < math.MinInt32 || neg > math.MaxInt32 {
-				prec = 8
+		if lit, ok := right.(*LiteralExpr); ok {
+			switch lit.Val.Type {
+			case storage.TypeInt:
+				neg := -lit.Val.IVal
+				prec := 4
+				if neg < math.MinInt32 || neg > math.MaxInt32 {
+					prec = 8
+				}
+				return &LiteralExpr{Val: storage.Value{Type: storage.TypeInt, IVal: neg, Precision: prec}}
+			case storage.TypeFloat:
+				return &LiteralExpr{Val: storage.FloatValue(-lit.Val.FVal)}
+			case storage.TypeReal:
+				return &LiteralExpr{Val: storage.RealValue(-float32(lit.Val.FVal))}
+			case storage.TypeDecimal:
+				return &LiteralExpr{Val: storage.DecimalValueFromDecimal(lit.Val.DVal.Neg())}
 			}
-			return &LiteralExpr{Val: storage.Value{Type: storage.TypeInt, IVal: neg, Precision: prec}}
 		}
 		return &UnaryExpr{Op: TokenMinus, Expr: right}
 	case TokenBitwiseNot:

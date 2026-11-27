@@ -3,6 +3,7 @@ package storage
 import (
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -19,6 +20,9 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 	}
 
 	switch col.Type {
+	case TypeBool:
+		return BoolValueFromAny(val), nil
+
 	case TypeVarChar:
 		s := val.String()
 		charLen := utf8.RuneCountInString(s)
@@ -87,6 +91,38 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 		}
 		if col.Precision > 0 {
 			val.Precision = col.Precision
+		}
+		return val, nil
+
+	case TypeFloat:
+		if val.Type != TypeFloat {
+			if val.Type == TypeInt {
+				return FloatValue(float64(val.IVal)), nil
+			} else if val.Type == TypeReal {
+				return FloatValue(val.FVal), nil
+			} else if val.Type == TypeDecimal {
+				return FloatValue(val.FVal), nil
+			} else if val.Type == TypeVarChar {
+				if f, err := strconv.ParseFloat(val.SVal, 64); err == nil {
+					return FloatValue(f), nil
+				}
+			}
+		}
+		return val, nil
+
+	case TypeReal:
+		if val.Type != TypeReal {
+			if val.Type == TypeInt {
+				return RealValue(float32(val.IVal)), nil
+			} else if val.Type == TypeFloat {
+				return RealValue(float32(val.FVal)), nil
+			} else if val.Type == TypeDecimal {
+				return RealValue(float32(val.FVal)), nil
+			} else if val.Type == TypeVarChar {
+				if f, err := strconv.ParseFloat(val.SVal, 64); err == nil {
+					return RealValue(float32(f)), nil
+				}
+			}
 		}
 		return val, nil
 

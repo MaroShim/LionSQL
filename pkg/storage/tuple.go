@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -244,12 +245,36 @@ func EncodeRowToBuffer(schema *TableSchema, row Row, buf []byte) ([]byte, error)
 			buf = append(buf, scratch[:n]...)
 
 		case TypeReal:
-			bits := math.Float32bits(float32(val.FVal))
+			f := val.FVal
+			if val.Type != TypeFloat && val.Type != TypeReal {
+				if val.Type == TypeDecimal {
+					f = val.DVal.Float64()
+				} else if val.Type == TypeInt {
+					f = float64(val.IVal)
+				} else if val.Type == TypeVarChar {
+					if pf, err := strconv.ParseFloat(val.SVal, 64); err == nil {
+						f = pf
+					}
+				}
+			}
+			bits := math.Float32bits(float32(f))
 			binary.LittleEndian.PutUint32(scratch[:4], bits)
 			buf = append(buf, scratch[:4]...)
 
 		case TypeFloat:
-			bits := math.Float64bits(val.FVal)
+			f := val.FVal
+			if val.Type != TypeFloat && val.Type != TypeReal {
+				if val.Type == TypeDecimal {
+					f = val.DVal.Float64()
+				} else if val.Type == TypeInt {
+					f = float64(val.IVal)
+				} else if val.Type == TypeVarChar {
+					if pf, err := strconv.ParseFloat(val.SVal, 64); err == nil {
+						f = pf
+					}
+				}
+			}
+			bits := math.Float64bits(f)
 			binary.LittleEndian.PutUint64(scratch[:8], bits)
 			buf = append(buf, scratch[:8]...)
 

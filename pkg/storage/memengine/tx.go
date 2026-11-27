@@ -626,7 +626,7 @@ func (tx *Transaction) BatchInsertRows(tableName string, rows []storage.Row) err
 	if err != nil {
 		return err
 	}
-	schema := td.Schema
+	schema := *td.SnapshotSchema()
 
 	for _, r := range rows {
 		row := cloneRow(r)
@@ -662,7 +662,7 @@ func (tx *Transaction) InsertRow(tableName string, row storage.Row) error {
 	if err != nil {
 		return err
 	}
-	schema := td.Schema
+	schema := *td.SnapshotSchema()
 
 	// Defensive copy: isolate row to eliminate caller slice mutation side-effects ([RULE:DefensiveIndexing])
 	row = cloneRow(row)
@@ -720,8 +720,9 @@ func (tx *Transaction) insertLocked(tableName string, record storage.Record) err
 	if err != nil {
 		return err
 	}
-	tableName = td.Schema.Name
-	schema := td.Schema
+	snap := td.SnapshotSchema()
+	tableName = snap.Name
+	schema := *snap
 
 	normalized := make(storage.Record, len(record))
 	for k, v := range record {
@@ -959,7 +960,7 @@ func (tx *Transaction) UpdateRow(tableName string, pk storage.Value, row storage
 	if err != nil {
 		return err
 	}
-	schema := td.Schema
+	schema := *td.SnapshotSchema()
 
 	// Fast-path for tables without secondary indexes, foreign keys, child FK refs, or partitioning
 	if len(schema.Indexes) == 0 && len(schema.ForeignKeys) == 0 && len(tx.engine.GetChildFKRefs(schema.Name)) == 0 && !schema.IsPartitioned() {
@@ -1031,8 +1032,9 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 	if err != nil {
 		return err
 	}
-	tableName = td.Schema.Name
-	schema := td.Schema
+	snap := td.SnapshotSchema()
+	tableName = snap.Name
+	schema := *snap
 
 	pkKey := pk.String()
 	if err := tx.tryAcquireWriteLockLocked(td, pkKey); err != nil {
@@ -1306,7 +1308,7 @@ func (tx *Transaction) deleteLocked(tableName string, pk storage.Value, depth in
 	if err != nil {
 		return err
 	}
-	tableName = td.Schema.Name
+	tableName = td.SnapshotSchema().Name
 
 	pkKey := pk.String()
 	if err := tx.tryAcquireDeleteLockLocked(td, pkKey); err != nil {

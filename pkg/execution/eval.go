@@ -741,22 +741,26 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 	// Logical AND/OR short-circuiting with SQL 3-Valued Logic (NULL = UNKNOWN)
 	if e.Op == proc.TokenAnd {
 		leftVal, okL := EvalTupleExprWithContext(t, e.Left, execSubquery, sessionVars)
-		if errL, isErr := leftVal.(error); isErr {
+		var errL error
+		if err, isErr := leftVal.(error); isErr {
+			errL = err
+		} else if okL && leftVal != nil && !isNullVal(leftVal) && !isTruthyVal(leftVal) {
+			return false, true
+		}
+
+		rightVal, okR := EvalTupleExprWithContext(t, e.Right, execSubquery, sessionVars)
+		var errR error
+		if err, isErr := rightVal.(error); isErr {
+			errR = err
+		} else if okR && rightVal != nil && !isNullVal(rightVal) && !isTruthyVal(rightVal) {
+			return false, true
+		}
+
+		if errL != nil {
 			return errL, true
 		}
-		if okL && leftVal != nil {
-			if !isTruthyVal(leftVal) && !isNullVal(leftVal) {
-				return false, true
-			}
-		}
-		rightVal, okR := EvalTupleExprWithContext(t, e.Right, execSubquery, sessionVars)
-		if errR, isErr := rightVal.(error); isErr {
+		if errR != nil {
 			return errR, true
-		}
-		if okR && rightVal != nil {
-			if !isTruthyVal(rightVal) && !isNullVal(rightVal) {
-				return false, true
-			}
 		}
 		if !okL || !okR {
 			return false, false
@@ -764,27 +768,31 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		if isNullVal(leftVal) || isNullVal(rightVal) {
 			return nil, true
 		}
-		return isTruthyVal(leftVal) && isTruthyVal(rightVal), true
+		return true, true
 	}
 
 	if e.Op == proc.TokenOr {
 		leftVal, okL := EvalTupleExprWithContext(t, e.Left, execSubquery, sessionVars)
-		if errL, isErr := leftVal.(error); isErr {
+		var errL error
+		if err, isErr := leftVal.(error); isErr {
+			errL = err
+		} else if okL && leftVal != nil && !isNullVal(leftVal) && isTruthyVal(leftVal) {
+			return true, true
+		}
+
+		rightVal, okR := EvalTupleExprWithContext(t, e.Right, execSubquery, sessionVars)
+		var errR error
+		if err, isErr := rightVal.(error); isErr {
+			errR = err
+		} else if okR && rightVal != nil && !isNullVal(rightVal) && isTruthyVal(rightVal) {
+			return true, true
+		}
+
+		if errL != nil {
 			return errL, true
 		}
-		if okL && leftVal != nil {
-			if isTruthyVal(leftVal) {
-				return true, true
-			}
-		}
-		rightVal, okR := EvalTupleExprWithContext(t, e.Right, execSubquery, sessionVars)
-		if errR, isErr := rightVal.(error); isErr {
+		if errR != nil {
 			return errR, true
-		}
-		if okR && rightVal != nil {
-			if isTruthyVal(rightVal) {
-				return true, true
-			}
 		}
 		if !okL || !okR {
 			return false, false
@@ -1100,18 +1108,5 @@ func EvalTupleBoolExprWithContextErr(t Tuple, expr proc.Expr, execSubquery proc.
 }
 
 func isInt32Val(v any) bool {
-	if v == nil {
-		return false
-	}
-	switch val := v.(type) {
-	case int32, int16, int8, uint16, uint8:
-		return true
-	case storage.Value:
-		if val.Type == storage.TypeInt {
-			return val.Precision == 4
-		}
-		return false
-	default:
-		return false
-	}
+	return proc.IsInt32Val(v)
 }

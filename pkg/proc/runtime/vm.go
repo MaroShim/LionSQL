@@ -3424,6 +3424,30 @@ func (f *VMFrame) evalUpdateExprFast(expr proc.Expr, tableSchema *storage.TableS
 	case *proc.VariableExpr:
 		return f.getVar(e.Name)
 
+	case *proc.UnaryExpr:
+		sub, okSub := f.evalUpdateExprFast(e.Expr, tableSchema, oldRow)
+		if !okSub {
+			return storage.NullValue(storage.TypeUnknown), false
+		}
+		switch e.Op {
+		case proc.TokenMinus:
+			if sub.Type == storage.TypeInt {
+				return storage.IntValue(-sub.IVal), true
+			}
+			if sub.Type == storage.TypeFloat {
+				return storage.FloatValue(-sub.FVal), true
+			}
+			if sub.Type == storage.TypeReal {
+				return storage.RealValue(-float32(sub.FVal)), true
+			}
+			if sub.Type == storage.TypeDecimal {
+				return storage.DecimalValueFromDecimal(sub.DVal.Neg()), true
+			}
+		case proc.TokenPlus:
+			return sub, true
+		}
+		return storage.NullValue(storage.TypeUnknown), false
+
 	case *proc.ColumnRefExpr:
 		if tableSchema != nil {
 			if _, colIdx, ok := tableSchema.FindColumn(e.Name); ok && colIdx >= 0 && colIdx < len(oldRow.Values) {
@@ -4171,6 +4195,13 @@ func toStorageValue(v any) storage.Value {
 	switch val := v.(type) {
 	case storage.Value:
 		return val
+	case storage.Decimal:
+		return storage.DecimalValueFromDecimal(val)
+	case *storage.Decimal:
+		if val != nil {
+			return storage.DecimalValueFromDecimal(*val)
+		}
+		return storage.NullValue(storage.TypeDecimal)
 	case int64:
 		return storage.IntValue(val)
 	case int:
@@ -4180,6 +4211,8 @@ func toStorageValue(v any) storage.Value {
 			return storage.Value{Type: storage.TypeInt, IVal: int64(val), FVal: val}
 		}
 		return storage.FloatValue(val)
+	case float32:
+		return storage.RealValue(val)
 	case string:
 		return storage.StringValue(val)
 	case bool:

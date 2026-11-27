@@ -1925,7 +1925,8 @@ func anyToStorageVal(v any) storage.Value {
 	}
 }
 
-func isInt32Val(v any) bool {
+// IsInt32Val reports whether v represents a 32-bit (or narrower) integer value.
+func IsInt32Val(v any) bool {
 	if v == nil {
 		return false
 	}
@@ -1947,6 +1948,10 @@ func isInt32Val(v any) bool {
 	default:
 		return false
 	}
+}
+
+func isInt32Val(v any) bool {
+	return IsInt32Val(v)
 }
 
 func isInteger(v any) (int64, bool) {

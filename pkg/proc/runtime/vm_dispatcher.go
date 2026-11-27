@@ -1794,8 +1794,16 @@ vmLoop:
 						stVal = toStorageValue(valAny)
 					}
 					if col, colIdx, ok := tableSchema.FindColumn(a.Column); ok && colIdx >= 0 && colIdx < len(updatedRow.Values) {
-						if col.Type == storage.TypeFloat && stVal.Type == storage.TypeInt {
-							stVal = storage.FloatValue(float64(stVal.IVal))
+						if col.Type == storage.TypeFloat || col.Type == storage.TypeReal {
+							if stVal.Type == storage.TypeInt {
+								stVal = storage.FloatValue(float64(stVal.IVal))
+							} else if stVal.Type == storage.TypeDecimal {
+								stVal = storage.FloatValue(stVal.FVal)
+							} else if stVal.Type == storage.TypeVarChar {
+								if fVal, err := strconv.ParseFloat(stVal.SVal, 64); err == nil {
+									stVal = storage.FloatValue(fVal)
+								}
+							}
 						} else if col.Type == storage.TypeInt && stVal.Type == storage.TypeFloat && stVal.FVal == float64(int64(stVal.FVal)) {
 							stVal = storage.IntValue(int64(stVal.FVal))
 						} else if col.Type == storage.TypeDecimal && (stVal.Type == storage.TypeInt || stVal.Type == storage.TypeFloat || stVal.Type == storage.TypeVarChar) {

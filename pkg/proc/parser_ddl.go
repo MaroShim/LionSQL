@@ -1252,7 +1252,16 @@ func (p *Parser) parseColumnTypeAndConstraints(colName, tableName string) (Colum
 			prec = 1
 		}
 	} else if dt == storage.TypeInt {
-		// keep rawType (TINYINT, SMALLINT, INT, BIGINT)
+		switch rawType {
+		case "TINYINT":
+			prec = 1
+		case "SMALLINT", "INT2":
+			prec = 2
+		case "BIGINT", "INT8":
+			prec = 8
+		default:
+			prec = 4
+		}
 	} else {
 		prec = 0
 		scale = 0

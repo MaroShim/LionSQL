@@ -1789,8 +1789,12 @@ func (a *AggregateIterator) computeTupleGroupHash(tuple Tuple, mask uint64) uint
 			} else if v.Type == storage.TypeVarChar {
 				h = hashUint64(h, 2)
 				h = hashStringVal(h, v.SVal, isCS)
-			} else if v.Type == storage.TypeFloat {
-				h = hashUint64(hashUint64(h, 3), math.Float64bits(v.FVal))
+			} else if v.Type == storage.TypeFloat || v.Type == storage.TypeReal {
+				f := v.FVal
+				if f == 0.0 {
+					f = 0.0
+				}
+				h = hashUint64(hashUint64(h, 3), math.Float64bits(f))
 			} else if v.Type == storage.TypeBool {
 				var bVal uint64
 				if v.BVal {
@@ -1825,9 +1829,17 @@ func (a *AggregateIterator) computeTupleGroupHash(tuple Tuple, mask uint64) uint
 			h = hashUint64(h, 2)
 			h = hashStringVal(h, v, isCS)
 		case float64:
-			h = hashUint64(hashUint64(h, 3), math.Float64bits(v))
+			f := v
+			if f == 0.0 {
+				f = 0.0
+			}
+			h = hashUint64(hashUint64(h, 3), math.Float64bits(f))
 		case float32:
-			h = hashUint64(hashUint64(h, 3), math.Float64bits(float64(v)))
+			f := float64(v)
+			if f == 0.0 {
+				f = 0.0
+			}
+			h = hashUint64(hashUint64(h, 3), math.Float64bits(f))
 		case bool:
 			var bVal uint64
 			if v {

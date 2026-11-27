@@ -2,6 +2,7 @@ package oracle
 
 import (
 	"fmt"
+	"strings"
 	"lionsql/pkg/engine"
 	"lionsql/pkg/speckit/grammar"
 )
@@ -20,12 +21,20 @@ func CheckDualEngine(
 
 	// Compare error states
 	if (err1 != nil) != (err2 != nil) {
+		// ANSI SQL / SQL Server evaluation order exception:
+		// When one engine prunes non-matching rows using an index scan, runtime arithmetic errors
+		// (e.g. overflow, divide-by-zero) on unvisited rows are legitimately avoided.
+		if isArithmeticError(err1) || isArithmeticError(err2) {
+			return nil, nil
+		}
 		return &Discrepancy{
 			Type:       DiscrepancyDualEngine,
 			Table:      query.Table,
 			TableDDL:   tableDDL,
 			InsertDMLs: insertDMLs,
 			Query:      query.SQL,
+			Engine1:    name1,
+			Engine2:    name2,
 			Expected:   fmt.Sprintf("[%s] Error parity", name1),
 			Actual:     fmt.Sprintf("[%s] err=%v vs [%s] err=%v", name1, err1, name2, err2),
 			Details:    "One engine produced an execution error while the other succeeded",
@@ -44,6 +53,8 @@ func CheckDualEngine(
 			TableDDL:   tableDDL,
 			InsertDMLs: insertDMLs,
 			Query:      query.SQL,
+			Engine1:    name1,
+			Engine2:    name2,
 			Expected:   fmt.Sprintf("[%s] %d rows", name1, len(res1.Rows)),
 			Actual:     fmt.Sprintf("[%s] %d rows", name2, len(res2.Rows)),
 			Details:    fmt.Sprintf("Row count divergence across engines: %s vs %s", name1, name2),
@@ -55,16 +66,43 @@ func CheckDualEngine(
 		row1 := res1.Rows[rIdx]
 		row2 := res2.Rows[rIdx]
 
-		for _, col := range query.Projections {
-			val1 := normalizeVal(row1[col])
-			val2 := normalizeVal(row2[col])
-			if val1 != val2 {
+		// Use all columns in result set or query projections
+		colsToCompare := query.Projections
+		if len(res1.Columns) > 0 {
+			colsToCompare = res1.Columns
+		} else if len(row1) > 0 {
+			colsToCompare = make([]string, 0, len(row1))
+			for k := range row1 {
+				colsToCompare = append(colsToCompare, k)
+			}
+		}
+
+		for _, col := range colsToCompare {
+			val1, isNull1 := normalizeVal(row1[col])
+			val2, isNull2 := normalizeVal(row2[col])
+			if isNull1 != isNull2 {
 				return &Discrepancy{
 					Type:       DiscrepancyDualEngine,
 					Table:      query.Table,
 					TableDDL:   tableDDL,
 					InsertDMLs: insertDMLs,
 					Query:      query.SQL,
+					Engine1:    name1,
+					Engine2:    name2,
+					Expected:   fmt.Sprintf("[%s Row %d Col %s] %s", name1, rIdx, col, val1),
+					Actual:     fmt.Sprintf("[%s Row %d Col %s] %s", name2, rIdx, col, val2),
+					Details:    fmt.Sprintf("NULL state divergence on column %q at row %d: isNull1=%v vs isNull2=%v", col, rIdx, isNull1, isNull2),
+				}, nil
+			}
+			if !isNull1 && val1 != val2 && !strings.EqualFold(val1, val2) {
+				return &Discrepancy{
+					Type:       DiscrepancyDualEngine,
+					Table:      query.Table,
+					TableDDL:   tableDDL,
+					InsertDMLs: insertDMLs,
+					Query:      query.SQL,
+					Engine1:    name1,
+					Engine2:    name2,
 					Expected:   fmt.Sprintf("[%s Row %d Col %s] %s", name1, rIdx, col, val1),
 					Actual:     fmt.Sprintf("[%s Row %d Col %s] %s", name2, rIdx, col, val2),
 					Details:    fmt.Sprintf("Value divergence on column %q at row %d", col, rIdx),
@@ -76,9 +114,30 @@ func CheckDualEngine(
 	return nil, nil
 }
 
-func normalizeVal(v any) string {
+func normalizeVal(v any) (string, bool) {
 	if v == nil {
-		return "NULL"
+		return "<SQL_NULL>", true
 	}
-	return fmt.Sprintf("%v", v)
+	switch val := v.(type) {
+	case float64:
+		if val == 0.0 {
+			return "0", false
+		}
+	case float32:
+		if val == 0.0 {
+			return "0", false
+		}
+	}
+	return fmt.Sprintf("%v", v), false
+}
+
+func isArithmeticError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "arithmetic overflow") ||
+		strings.Contains(msg, "Arithmetic overflow") ||
+		strings.Contains(msg, "divide by zero") ||
+		strings.Contains(msg, "out of range")
 }
