@@ -32,6 +32,7 @@ type MergeJoinIterator struct {
 	opened        bool
 	closed        bool
 	closeOnce     sync.Once
+	closeErr      error
 
 	// Mark & Restore buffer for duplicate keys on the right relation
 	bufferedRight []Tuple
@@ -389,24 +390,31 @@ func (m *MergeJoinIterator) Next(ctx context.Context) (Tuple, error) {
 	}
 }
 
+// EarlyAbort propagates the short-circuit termination to both left and right children.
+func (m *MergeJoinIterator) EarlyAbort() {
+	if a, ok := m.left.(EarlyAbortable); ok {
+		a.EarlyAbort()
+	}
+	if a, ok := m.right.(EarlyAbortable); ok {
+		a.EarlyAbort()
+	}
+}
+
 func (m *MergeJoinIterator) Close() error {
-	var firstErr error
 	m.closeOnce.Do(func() {
 		m.closed = true
 		m.bufferedRight = nil
 		m.bufMemory = 0
+		var errLeft, errRight error
 		if m.left != nil {
-			if err := m.left.Close(); err != nil && firstErr == nil {
-				firstErr = err
-			}
+			errLeft = m.left.Close()
 		}
 		if m.right != nil {
-			if err := m.right.Close(); err != nil && firstErr == nil {
-				firstErr = err
-			}
+			errRight = m.right.Close()
 		}
+		m.closeErr = errors.Join(errLeft, errRight)
 	})
-	return firstErr
+	return m.closeErr
 }
 
 func (m *MergeJoinIterator) Schema() []string {

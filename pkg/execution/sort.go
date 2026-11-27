@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"lionsql/pkg/planner"
@@ -114,6 +115,8 @@ type SortIterator struct {
 	singleIntDesc  bool
 	singleIntNulls *bool
 	childIndexMap  *ColumnIndexMap
+	closeOnce      sync.Once
+	closeErr       error
 }
 
 // SetArena configures an optional memory arena for sort buffer and tuple allocations.
@@ -800,7 +803,10 @@ func (s *SortIterator) spillRun() error {
 	} else {
 		s.spillBytes += s.peakMemory
 	}
-	_ = f.Close()
+	if err := f.Close(); err != nil {
+		_ = os.Remove(f.Name())
+		return fmt.Errorf("failed to close sort spill file: %w", err)
+	}
 
 	s.runFiles = append(s.runFiles, f.Name())
 	s.spillCount++
@@ -1127,18 +1133,28 @@ func (s *SortIterator) Next(ctx context.Context) (Tuple, error) {
 	return t, nil
 }
 
-func (s *SortIterator) Close() error {
-	s.tuples = nil
-	s.idx = 0
-	s.outChunk.Reset()
-	s.outIdx = 0
-
+// EarlyAbort immediately releases any disk spill runs and propagates the early termination to its child.
+func (s *SortIterator) EarlyAbort() {
 	s.releaseSpillResources()
-
-	if s.child != nil {
-		return s.child.Close()
+	if a, ok := s.child.(EarlyAbortable); ok {
+		a.EarlyAbort()
 	}
-	return nil
+}
+
+func (s *SortIterator) Close() error {
+	s.closeOnce.Do(func() {
+		s.tuples = nil
+		s.idx = 0
+		s.outChunk.Reset()
+		s.outIdx = 0
+
+		s.releaseSpillResources()
+
+		if s.child != nil {
+			s.closeErr = s.child.Close()
+		}
+	})
+	return s.closeErr
 }
 
 // releaseSpillResources closes open run-file handles and removes all temporary run files.

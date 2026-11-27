@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -1050,6 +1051,16 @@ func (h *HashJoinIterator) Next(ctx context.Context) (Tuple, error) {
 	return t, nil
 }
 
+// EarlyAbort propagates the short-circuit termination to both left and right children.
+func (h *HashJoinIterator) EarlyAbort() {
+	if a, ok := h.left.(EarlyAbortable); ok {
+		a.EarlyAbort()
+	}
+	if a, ok := h.right.(EarlyAbortable); ok {
+		a.EarlyAbort()
+	}
+}
+
 func (h *HashJoinIterator) Close() error {
 	h.parallelProbeActive = false
 	h.hashTable = nil
@@ -1085,10 +1096,7 @@ func (h *HashJoinIterator) Close() error {
 	if h.right != nil {
 		errRight = h.right.Close()
 	}
-	if errLeft != nil {
-		return errLeft
-	}
-	return errRight
+	return errors.Join(errLeft, errRight)
 }
 
 func (h *HashJoinIterator) Schema() []string {
