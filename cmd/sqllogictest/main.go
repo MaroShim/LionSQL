@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
 	"sort"
 	"strings"
 	"sync"
@@ -87,7 +88,6 @@ func runSingleFile(file string, engineType string, mode string, verbose bool, op
 
 	switch strings.ToLower(mode) {
 	case "inproc", "direct":
-		coord.SetSessionDialect("slt_default", engine.DialectSQLite)
 		exec = slt.NewCoordinatorExecutor(coord)
 	case "pgwire", "wire", "tcp":
 		wireSrv = wire.NewServer("127.0.0.1:0", cat, eng)
@@ -165,7 +165,22 @@ func main() {
 	modeFlag := flag.String("mode", "inproc", "Execution mode (inproc, pgwire)")
 	parallelFlag := flag.Int("parallel", 1, "Number of concurrent SLT file workers")
 	targetFlag := flag.String("target", "mssql,lionsql", "Comma-separated target database dialect tags for onlyif/skipif directives")
+	cpuprofile := flag.String("cpuprofile", "", "Write cpu profile to file")
 	flag.Parse()
+
+	if *cpuprofile != "" {
+		f, err := os.Create(*cpuprofile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "could not create CPU profile: %v\n", err)
+			os.Exit(1)
+		}
+		defer f.Close()
+		if err := pprof.StartCPUProfile(f); err != nil {
+			fmt.Fprintf(os.Stderr, "could not start CPU profile: %v\n", err)
+			os.Exit(1)
+		}
+		defer pprof.StopCPUProfile()
+	}
 
 	var targetDialects []string
 	for _, t := range strings.Split(*targetFlag, ",") {

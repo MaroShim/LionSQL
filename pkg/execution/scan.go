@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"lionsql/pkg/proc"
+	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
 
@@ -48,6 +49,11 @@ func (s *SeqScanIterator) SetRequiredCols(cols []int) {
 func (s *SeqScanIterator) SetFilterCond(cond string) {
 	s.filterCond = strings.TrimSpace(cond)
 	if s.filterCond != "" {
+		if sqlutil.ContainsKeyword(s.filterCond, "SELECT", true) || sqlutil.ContainsKeyword(s.filterCond, "EXISTS", true) {
+			s.filterCond = ""
+			s.filterExpr = nil
+			return
+		}
 		p := proc.NewParser(proc.NewLexer(s.filterCond))
 		if expr := p.ParseExpr(); expr != nil && len(p.Errors()) == 0 {
 			s.filterExpr = proc.FoldConstants(expr)
@@ -429,6 +435,11 @@ func (s *IndexScanIterator) SetRequiredCols(cols []int) {
 func (s *IndexScanIterator) SetFilterCond(cond string) {
 	s.filterCond = strings.TrimSpace(cond)
 	if s.filterCond != "" {
+		if sqlutil.ContainsKeyword(s.filterCond, "SELECT", true) || sqlutil.ContainsKeyword(s.filterCond, "EXISTS", true) {
+			s.filterCond = ""
+			s.filterExpr = nil
+			return
+		}
 		p := proc.NewParser(proc.NewLexer(s.filterCond))
 		if expr := p.ParseExpr(); expr != nil && len(p.Errors()) == 0 {
 			s.filterExpr = proc.FoldConstants(expr)

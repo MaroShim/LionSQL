@@ -2,7 +2,6 @@ package execution
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"lionsql/pkg/planner"
@@ -465,29 +464,7 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 }
 
 func isColumnIdent(s string) bool {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return false
-	}
-	// String literal
-	if (strings.HasPrefix(s, "'") && strings.HasSuffix(s, "'")) ||
-		(strings.HasPrefix(s, "N'") && strings.HasSuffix(s, "'")) {
-		return false
-	}
-	// Numeric literal
-	if _, err := strconv.ParseFloat(s, 64); err == nil {
-		return false
-	}
-	// Boolean/NULL literals
-	lower := strings.ToLower(s)
-	if lower == "null" || lower == "true" || lower == "false" {
-		return false
-	}
-	// Operator characters that indicate an expression rather than an identifier
-	if strings.ContainsAny(s, "+*/%^") {
-		return false
-	}
-	return true
+	return sqlutil.IsColumnIdent(s)
 }
 
 // ParseJoinCond extracts left and right join keys from an equijoin condition expression.

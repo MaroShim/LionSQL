@@ -84,14 +84,7 @@ func hasColRef(expr proc.Expr) bool {
 }
 
 func isNullExpr(expr proc.Expr) bool {
-	if expr == nil {
-		return true
-	}
-	if lit, ok := expr.(*proc.LiteralExpr); ok && lit.Val.IsNull {
-		return true
-	}
-	s := strings.TrimSpace(expr.String())
-	return strings.EqualFold(s, "NULL")
+	return proc.IsLiteralNull(expr)
 }
 
 // parseASTComparison parses a single condition string using the Pratt AST parser

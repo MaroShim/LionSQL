@@ -140,7 +140,16 @@ func (p *Planner) decorrelateIn(q *QueryInfo, tableExists func(string) bool) err
 		if len(fields) == 0 {
 			break
 		}
-		outerCol := fields[0]
+		var outerCol string
+		for _, f := range fields {
+			if !strings.EqualFold(f, "NOT") {
+				outerCol = f
+				break
+			}
+		}
+		if outerCol == "" {
+			break
+		}
 
 		subProj, subTbl, subAlias, subWhere, ok := parseInnerSelectWithProj(innerSQL)
 		if !ok || subTbl == "" || subProj == "" {
@@ -298,11 +307,17 @@ func findInSubqueryParen(s string) (matchStart int, matchEnd int, prefixStr stri
 	for i := 0; i < len(tokens); i++ {
 		if strings.EqualFold(tokens[i].text, "IN") && i+1 < len(tokens) && tokens[i+1].text == "(" {
 			colTokIdx := i - 1
+			hasPostNot := false
 			if colTokIdx >= 0 && strings.EqualFold(tokens[colTokIdx].text, "NOT") {
+				hasPostNot = true
 				colTokIdx--
 			}
 			if colTokIdx >= 0 && isIdent(tokens[colTokIdx].text) {
-				return extractBalancedParen(s, tokens[colTokIdx].start, tokens[i+1].start)
+				startIdx := tokens[colTokIdx].start
+				if !hasPostNot && colTokIdx > 0 && strings.EqualFold(tokens[colTokIdx-1].text, "NOT") {
+					startIdx = tokens[colTokIdx-1].start
+				}
+				return extractBalancedParen(s, startIdx, tokens[i+1].start)
 			}
 		}
 	}
@@ -457,6 +472,17 @@ func removeClause(where string, start, end int) string {
 	after = strings.TrimSpace(after)
 
 	if before != "" && after != "" {
+		if strings.HasSuffix(before, "(") || strings.HasPrefix(after, ")") {
+			res := strings.TrimSpace(before + " " + after)
+			for strings.Contains(res, "()") {
+				res = strings.ReplaceAll(res, "()", "")
+				res = trimKeywordSuffix(strings.TrimSpace(res), "AND")
+				res = trimKeywordPrefix(strings.TrimSpace(res), "AND")
+				res = trimKeywordSuffix(strings.TrimSpace(res), "OR")
+				res = trimKeywordPrefix(strings.TrimSpace(res), "OR")
+			}
+			return strings.TrimSpace(res)
+		}
 		return before + " AND " + after
 	}
 	if before != "" {
@@ -480,10 +506,11 @@ func isInsideOrBranch(where string, start, end int) bool {
 		return true
 	}
 
-	// 2. Find enclosing parenthesis boundaries and nesting depth of [start, end]
+	// 2. Find enclosing parenthesis boundaries, nesting depth, and negation scopes of [start, end]
 	depthAtStart := 0
 	scopeStart := 0
 	inQuote := false
+	var parenNegated []bool
 
 	for i := 0; i < start; i++ {
 		c := where[i]
@@ -501,14 +528,34 @@ func isInsideOrBranch(where string, start, end int) bool {
 		if c == '(' {
 			depthAtStart++
 			scopeStart = i + 1
+			isNeg := false
+			if len(parenNegated) > 0 && parenNegated[len(parenNegated)-1] {
+				isNeg = true
+			} else {
+				beforeParen := strings.TrimRight(where[:i], " \t\r\n")
+				if strings.HasSuffix(strings.ToUpper(beforeParen), "NOT") {
+					notIdx := len(beforeParen) - 3
+					if notIdx == 0 || !sqlutil.IsIdentChar(beforeParen[notIdx-1]) {
+						isNeg = true
+					}
+				}
+			}
+			parenNegated = append(parenNegated, isNeg)
 		} else if c == ')' {
 			if depthAtStart > 0 {
 				depthAtStart--
+				if len(parenNegated) > 0 {
+					parenNegated = parenNegated[:len(parenNegated)-1]
+				}
 				if depthAtStart == 0 {
 					scopeStart = 0
 				}
 			}
 		}
+	}
+
+	if len(parenNegated) > 0 && parenNegated[len(parenNegated)-1] {
+		return true // Subquery is enclosed inside a negated NOT (...) context; cannot decorrelate to SEMI/ANTI join
 	}
 
 	scopeEnd := len(where)

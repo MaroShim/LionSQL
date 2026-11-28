@@ -446,7 +446,7 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 			} else if c, ok := e.Right.(*CollateExpr); ok {
 				collate = c.Collation
 			}
-			return evalRowBinaryOpWithCollation(e.Op, leftVal, rightVal, collate, isSQLiteCompat(row), isPostgresCompat(row))
+			return evalRowBinaryOpWithCollation(e.Op, leftVal, rightVal, collate, isPostgresCompat(row))
 		}
 
 	case *InExpr:
@@ -459,6 +459,17 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 		}
 		if isNullVal(val) {
 			return nil, nil
+		}
+
+		// Fast-Path: Materialized In-Memory Subquery HashSet ($O(1)$)
+		if len(e.List) == 1 {
+			if colRef, ok := e.List[0].(*ColumnRefExpr); ok && sqlutil.IsSubqueryHashSetToken(colRef.Name) {
+				if set, found := LookupSubqueryHashSet(colRef.Name); found {
+					normKey, isNull := NormalizeSubqueryKey(val)
+					res := set.Evaluate(normKey, isNull, e.Not)
+					return res, nil
+				}
+			}
 		}
 		found := false
 		hasNull := false
@@ -523,6 +534,9 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 		return e.Not, nil
 
 	case *BetweenExpr:
+		if IsLiteralNull(e.Low) && IsLiteralNull(e.High) {
+			return nil, nil
+		}
 		val, err := EvalRowExpr(e.Expr, row, execSubquery)
 		if err != nil || isNullVal(val) {
 			val = nil
@@ -1120,18 +1134,6 @@ func typeOfVal(v any) string {
 	}
 }
 
-func isSQLiteCompat(row map[string]any) bool {
-	if row == nil {
-		return false
-	}
-	if v, ok := row["__sqlite_compat__"]; ok {
-		if b, bOk := v.(bool); bOk {
-			return b
-		}
-	}
-	return false
-}
-
 func isPostgresCompat(row map[string]any) bool {
 	if row == nil {
 		return false
@@ -1144,8 +1146,8 @@ func isPostgresCompat(row map[string]any) bool {
 	return false
 }
 
-func evalRowBinaryOpWithCollation(op TokenType, left, right any, collate string, isSQLite bool, isPostgres ...bool) (any, error) {
-	isPG := len(isPostgres) > 0 && isPostgres[0]
+func evalRowBinaryOpWithCollation(op TokenType, left, right any, collate string, isPostgres bool) (any, error) {
+	isPG := isPostgres
 	if collate != "" && sqlutil.IsCaseSensitiveCollation(collate) {
 		switch op {
 		case TokenEq:
@@ -1168,15 +1170,15 @@ func evalRowBinaryOpWithCollation(op TokenType, left, right any, collate string,
 			}
 		}
 	}
-	return evalRowBinaryOpWithContext(op, left, right, isSQLite, isPG)
+	return evalRowBinaryOpWithContext(op, left, right, isPG)
 }
 
 func evalRowBinaryOp(op TokenType, left, right any) (any, error) {
-	return evalRowBinaryOpWithContext(op, left, right, false, false)
+	return evalRowBinaryOpWithContext(op, left, right, false)
 }
 
-func evalRowBinaryOpWithContext(op TokenType, left, right any, isSQLite bool, isPostgres ...bool) (any, error) {
-	isPG := len(isPostgres) > 0 && isPostgres[0]
+func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool) (any, error) {
+	isPG := isPostgres
 	if isNullVal(left) || isNullVal(right) {
 		switch op {
 		case TokenPlus, TokenMinus, TokenAsterisk, TokenSlash, TokenDiv, TokenPercent:
@@ -1197,7 +1199,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isSQLite bool, is
 				return nil, fmt.Errorf("tuple length mismatch: %d vs %d", len(lSlice), len(rSlice))
 			}
 			for i := range lSlice {
-				res, err := evalRowBinaryOpWithContext(TokenEq, lSlice[i], rSlice[i], isSQLite, isPG)
+				res, err := evalRowBinaryOpWithContext(TokenEq, lSlice[i], rSlice[i], isPG)
 				if err != nil {
 					return nil, err
 				}
@@ -1249,9 +1251,6 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isSQLite bool, is
 					return d1.Mul(d2), nil
 				case TokenSlash, TokenDiv:
 					if d2.IsZero() {
-						if isSQLite {
-							return nil, nil
-						}
 						return nil, fmt.Errorf("division by zero: divide by zero error encountered")
 					}
 					scale := d1.Scale()
@@ -1406,7 +1405,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isSQLite bool, is
 		}
 		if i1, isInt1 := isInteger(left); isInt1 {
 			if i2, isInt2 := isInteger(right); isInt2 {
-				if !isSQLite && isInt32Val(left) && isInt32Val(right) {
+				if !isPG && isInt32Val(left) && isInt32Val(right) {
 					res := i1 + i2
 					if res < math.MinInt32 || res > math.MaxInt32 {
 						return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
@@ -1436,7 +1435,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isSQLite bool, is
 		}
 		if i1, isInt1 := isInteger(left); isInt1 {
 			if i2, isInt2 := isInteger(right); isInt2 {
-				if !isSQLite && isInt32Val(left) && isInt32Val(right) {
+				if !isPG && isInt32Val(left) && isInt32Val(right) {
 					res := i1 - i2
 					if res < math.MinInt32 || res > math.MaxInt32 {
 						return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
@@ -1466,7 +1465,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isSQLite bool, is
 		}
 		if i1, isInt1 := isInteger(left); isInt1 {
 			if i2, isInt2 := isInteger(right); isInt2 {
-				if !isSQLite && isInt32Val(left) && isInt32Val(right) {
+				if !isPG && isInt32Val(left) && isInt32Val(right) {
 					res := i1 * i2
 					if i1 != 0 && res/i1 != i2 || res < math.MinInt32 || res > math.MaxInt32 {
 						return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
@@ -1504,9 +1503,6 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isSQLite bool, is
 		if i1, isInt1 := isInteger(left); isInt1 {
 			if i2, isInt2 := isInteger(right); isInt2 {
 				if i2 == 0 {
-					if isSQLite {
-						return nil, nil
-					}
 					return nil, fmt.Errorf("division by zero: divide by zero error encountered")
 				}
 				if i1 == math.MinInt64 && i2 == -1 {
@@ -1519,9 +1515,6 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isSQLite bool, is
 		n2, isNum2 := toArithmeticFloat(right)
 		if isNum1 && isNum2 {
 			if n2 == 0 {
-				if isSQLite {
-					return nil, nil
-				}
 				return nil, fmt.Errorf("division by zero: divide by zero error encountered")
 			}
 			div := n1 / n2
@@ -1541,7 +1534,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isSQLite bool, is
 		if isNum1 && isNum2 {
 			i2 := int64(n2)
 			if i2 == 0 {
-				return nil, nil
+				return nil, fmt.Errorf("division by zero: divide by zero error encountered")
 			}
 			if int64(n1) == math.MinInt64 && i2 == -1 {
 				return nil, fmt.Errorf("arithmetic overflow error encountered")
@@ -2550,5 +2543,29 @@ func parseDateTimeByStyle(s string, style int) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("unknown date style: %d", style)
 	}
 	return time.Parse(layout, s)
+}
+
+// IsLiteralNull reports whether expr statically resolves to a literal NULL.
+func IsLiteralNull(expr Expr) bool {
+	if expr == nil {
+		return true
+	}
+	if u, ok := expr.(*UnaryExpr); ok && (u.Op == TokenMinus || u.Op == TokenPlus) {
+		return IsLiteralNull(u.Expr)
+	}
+	if c, ok := expr.(*CastExpr); ok {
+		return IsLiteralNull(c.Expr)
+	}
+	if lit, ok := expr.(*LiteralExpr); ok {
+		return lit.Val.IsNull
+	}
+	if b, ok := expr.(*BinaryExpr); ok {
+		switch b.Op {
+		case TokenPlus, TokenMinus, TokenAsterisk, TokenSlash, TokenDiv, TokenPercent,
+			TokenBitwiseAnd, TokenBitwiseOr, TokenBitwiseXor:
+			return IsLiteralNull(b.Left) || IsLiteralNull(b.Right)
+		}
+	}
+	return false
 }
 

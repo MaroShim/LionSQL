@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"lionsql/pkg/proc"
+	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
 
@@ -124,6 +125,11 @@ func (g *GatherIterator) SetRequiredCols(cols []int) {
 func (g *GatherIterator) SetFilterCond(cond string) {
 	g.filterCond = strings.TrimSpace(cond)
 	if g.filterCond != "" {
+		if sqlutil.ContainsKeyword(g.filterCond, "SELECT", true) || sqlutil.ContainsKeyword(g.filterCond, "EXISTS", true) {
+			g.filterCond = ""
+			g.filterExpr = nil
+			return
+		}
 		p := proc.NewParser(proc.NewLexer(g.filterCond))
 		if expr := p.ParseExpr(); expr != nil && len(p.Errors()) == 0 {
 			g.filterExpr = proc.FoldConstants(expr)

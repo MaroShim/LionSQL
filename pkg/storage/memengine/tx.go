@@ -104,6 +104,15 @@ func (s *Session) BeginTx(opts storage.TxOptions) (storage.Transaction, error) {
 			clear(tx.local)
 		}
 
+		if tx.localUnique == nil {
+			tx.localUnique = make(map[string]map[string]string, 4)
+		} else {
+			for _, m := range tx.localUnique {
+				clear(m)
+			}
+			clear(tx.localUnique)
+		}
+
 		if tx.deleted == nil {
 			tx.deleted = make(map[string]map[string]bool, 4)
 		} else {
@@ -207,6 +216,7 @@ type Transaction struct {
 	commitLSN         int64
 	commitTimestamp   int64
 	local             map[string]map[string]storage.Row // tableName -> key -> row
+	localUnique       map[string]map[string]string      // tableName -> "idxName:keyVal" -> pkKey
 	baseVers          map[string]map[string]int64       // tableName -> key -> baseVersion
 	deleted           map[string]map[string]bool        // tableName -> key -> bool
 	changes           map[string]rowChange              // "table:key" -> rowChange
@@ -249,6 +259,11 @@ func (tx *Transaction) resetForPoolLocked() {
 		clear(m)
 	}
 	clear(tx.local)
+
+	for _, m := range tx.localUnique {
+		clear(m)
+	}
+	clear(tx.localUnique)
 
 	for _, m := range tx.deleted {
 		clear(m)
@@ -795,22 +810,37 @@ func (tx *Transaction) insertLocked(tableName string, record storage.Record) err
 	}
 	td.mu.RUnlock()
 
-	if localRows, ok := tx.local[tableName]; ok {
-		for epk, locRow := range localRows {
-			if epk != pkKey && !tx.isLocallyDeleted(tableName, epk) {
-				for _, idx := range schema.Indexes {
-					if idx.Disabled {
-						continue
-					}
-					if idx.Unique {
-						keyVal := extractIndexKeyFromRecord(record, &idx)
-						locVal := extractIndexKeyFromRowWithSchema(&schema, locRow, &idx)
-						if !keyVal.ContainsNull() && !locVal.ContainsNull() && keyVal.Equal(locVal) {
-							return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, keyVal.String(), idx.Name)
-						}
-					}
-				}
+	hasUniqueIndex := false
+	for _, idx := range schema.Indexes {
+		if idx.Unique && !idx.Disabled {
+			hasUniqueIndex = true
+			break
+		}
+	}
+
+	if hasUniqueIndex {
+		if tx.localUnique == nil {
+			tx.localUnique = make(map[string]map[string]string, 4)
+		}
+		tableUnique, ok := tx.localUnique[tableName]
+		if !ok {
+			tableUnique = make(map[string]string)
+			tx.localUnique[tableName] = tableUnique
+		}
+
+		for _, idx := range schema.Indexes {
+			if idx.Disabled || !idx.Unique {
+				continue
 			}
+			keyVal := extractIndexKeyFromRecord(record, &idx)
+			if keyVal.ContainsNull() {
+				continue
+			}
+			idxKey := idx.Name + "\x00" + keyVal.String()
+			if epk, exists := tableUnique[idxKey]; exists && epk != pkKey && !tx.isLocallyDeleted(tableName, epk) {
+				return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, keyVal.String(), idx.Name)
+			}
+			tableUnique[idxKey] = pkKey
 		}
 	}
 
@@ -1172,22 +1202,37 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 	}
 	td.mu.RUnlock()
 
-	if localRows, ok := tx.local[tableName]; ok {
-		for epk, locRow := range localRows {
-			if epk != pkKey && !tx.isLocallyDeleted(tableName, epk) {
-				for _, idx := range schema.Indexes {
-					if idx.Disabled {
-						continue
-					}
-					if idx.Unique {
-						keyVal := extractIndexKeyFromRecord(updated, &idx)
-						locVal := extractIndexKeyFromRowWithSchema(&schema, locRow, &idx)
-						if !keyVal.ContainsNull() && !locVal.ContainsNull() && keyVal.Equal(locVal) {
-							return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, keyVal.String(), idx.Name)
-						}
-					}
-				}
+	hasUniqueUpdateIndex := false
+	for _, idx := range schema.Indexes {
+		if idx.Unique && !idx.Disabled {
+			hasUniqueUpdateIndex = true
+			break
+		}
+	}
+
+	if hasUniqueUpdateIndex {
+		if tx.localUnique == nil {
+			tx.localUnique = make(map[string]map[string]string, 4)
+		}
+		tableUnique, ok := tx.localUnique[tableName]
+		if !ok {
+			tableUnique = make(map[string]string)
+			tx.localUnique[tableName] = tableUnique
+		}
+
+		for _, idx := range schema.Indexes {
+			if idx.Disabled || !idx.Unique {
+				continue
 			}
+			keyVal := extractIndexKeyFromRecord(updated, &idx)
+			if keyVal.ContainsNull() {
+				continue
+			}
+			idxKey := idx.Name + "\x00" + keyVal.String()
+			if epk, exists := tableUnique[idxKey]; exists && epk != pkKey && !tx.isLocallyDeleted(tableName, epk) {
+				return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, keyVal.String(), idx.Name)
+			}
+			tableUnique[idxKey] = pkKey
 		}
 	}
 

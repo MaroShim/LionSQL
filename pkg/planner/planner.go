@@ -289,6 +289,21 @@ func splitASTAndExpr(expr proc.Expr) []proc.Expr {
 	return []proc.Expr{expr}
 }
 
+// hasColumnRef checks whether expr contains at least one column reference AST node.
+func hasColumnRef(expr proc.Expr) bool {
+	if expr == nil {
+		return false
+	}
+	found := false
+	_ = WalkAST(expr, func(node proc.Expr) error {
+		if _, ok := node.(*proc.ColumnRefExpr); ok {
+			found = true
+		}
+		return nil
+	})
+	return found
+}
+
 // FromAST converts a GeneralSelectStmt AST into a QueryInfo for cost-based planning.
 func FromAST(stmt *proc.GeneralSelectStmt) *QueryInfo {
 	if stmt == nil {
@@ -339,7 +354,7 @@ func FromAST(stmt *proc.GeneralSelectStmt) *QueryInfo {
 		if j.On != nil {
 			onParts := splitASTAndExpr(j.On)
 			for _, part := range onParts {
-				if bin, ok := part.(*proc.BinaryExpr); ok && bin.Op == proc.TokenEq && leftKey == "" {
+				if bin, ok := part.(*proc.BinaryExpr); ok && bin.Op == proc.TokenEq && leftKey == "" && hasColumnRef(bin.Left) && hasColumnRef(bin.Right) {
 					leftKey = bin.Left.String()
 					rightKey = bin.Right.String()
 				} else {
@@ -853,10 +868,15 @@ func parseFromAndJoins(fromClause string) (string, string, []*JoinInfo, error) {
 		}
 
 		var leftKey, rightKey string
+		var onFilter string
 		if onPart != "" {
 			l, r := sqlutil.SplitJoinCond(onPart)
-			leftKey = cleanIdent(l)
-			rightKey = cleanIdent(r)
+			if l != "" && r != "" && sqlutil.IsColumnIdent(l) && sqlutil.IsColumnIdent(r) {
+				leftKey = cleanIdent(l)
+				rightKey = cleanIdent(r)
+			} else {
+				onFilter = onPart
+			}
 		}
 
 		joins = append(joins, &JoinInfo{
@@ -865,6 +885,7 @@ func parseFromAndJoins(fromClause string) (string, string, []*JoinInfo, error) {
 			Alias:    rAlias,
 			LeftKey:  leftKey,
 			RightKey: rightKey,
+			Filter:   onFilter,
 		})
 	}
 
@@ -2820,6 +2841,14 @@ func optimizeJoinOrderDP(
 				oriented, ok := checkAndOrientJoinKeys(cand.orig, prevEntry.tables, cand.schema, allSchemas)
 				if !ok {
 					copyJ := *cand.orig
+					if copyJ.LeftKey != "" && copyJ.RightKey != "" {
+						cond := fmt.Sprintf("(%s = %s)", copyJ.LeftKey, copyJ.RightKey)
+						if copyJ.Filter != "" {
+							copyJ.Filter = "(" + copyJ.Filter + ") AND " + cond
+						} else {
+							copyJ.Filter = cond
+						}
+					}
 					copyJ.LeftKey = ""
 					copyJ.RightKey = ""
 					copyJ.Type = "CROSS"
@@ -2911,6 +2940,14 @@ func optimizeJoinOrderGreedy(
 		if bestIdx == -1 {
 			bestIdx = 0
 			copyJ := *remaining[0]
+			if copyJ.LeftKey != "" && copyJ.RightKey != "" {
+				cond := fmt.Sprintf("(%s = %s)", copyJ.LeftKey, copyJ.RightKey)
+				if copyJ.Filter != "" {
+					copyJ.Filter = "(" + copyJ.Filter + ") AND " + cond
+				} else {
+					copyJ.Filter = cond
+				}
+			}
 			copyJ.LeftKey = ""
 			copyJ.RightKey = ""
 			copyJ.Type = "CROSS"

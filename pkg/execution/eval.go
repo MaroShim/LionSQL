@@ -348,6 +348,9 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		return nil, false
 
 	case *proc.BetweenExpr:
+		if proc.IsLiteralNull(e.Low) && proc.IsLiteralNull(e.High) {
+			return nil, true
+		}
 		val, ok := EvalTupleExprWithContext(t, e.Expr, execSubquery, sessionVars)
 		if err, isErr := val.(error); isErr {
 			return err, true
@@ -358,6 +361,10 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		if sv, ok := val.(storage.Value); ok && sv.IsNull {
 			val = nil
 		}
+		if val == nil {
+			return nil, true
+		}
+
 		low, okL := EvalTupleExprWithContext(t, e.Low, execSubquery, sessionVars)
 		if err, isErr := low.(error); isErr {
 			return err, true
@@ -368,6 +375,15 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		if sv, ok := low.(storage.Value); ok && sv.IsNull {
 			low = nil
 		}
+
+		if low != nil && CompareValues(val, low) < 0 {
+			res := false
+			if e.Not {
+				res = true
+			}
+			return res, true
+		}
+
 		high, okH := EvalTupleExprWithContext(t, e.High, execSubquery, sessionVars)
 		if err, isErr := high.(error); isErr {
 			return err, true
@@ -415,7 +431,7 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 
 		// Fast-Path: Materialized In-Memory Subquery HashSet ($O(1)$)
 		if len(e.List) == 1 {
-			if colRef, ok := e.List[0].(*proc.ColumnRefExpr); ok && strings.HasPrefix(colRef.Name, "__subq_hashset_") && strings.HasSuffix(colRef.Name, "__") {
+			if colRef, ok := e.List[0].(*proc.ColumnRefExpr); ok && sqlutil.IsSubqueryHashSetToken(colRef.Name) {
 				if set, found := proc.LookupSubqueryHashSet(colRef.Name); found {
 					normKey, isNull := proc.NormalizeSubqueryKey(val)
 					res := set.Evaluate(normKey, isNull, e.Not)
@@ -724,11 +740,11 @@ func evalTupleBinaryExprWithSubquery(t Tuple, e *proc.BinaryExpr, execSubquery p
 	return evalTupleBinaryExprWithContext(t, e, execSubquery, nil)
 }
 
-func isSQLiteCompat(sessionVars map[string]any) bool {
+func isPostgresCompat(sessionVars map[string]any) bool {
 	if sessionVars == nil {
 		return false
 	}
-	if v, ok := sessionVars["__sqlite_compat__"]; ok {
+	if v, ok := sessionVars["__postgres_compat__"]; ok {
 		if b, ok := v.(bool); ok {
 			return b
 		}
@@ -738,6 +754,17 @@ func isSQLiteCompat(sessionVars map[string]any) bool {
 
 // evalTupleBinaryExprWithContext evaluates binary operations with optional SubqueryExecutor and session variables.
 func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery proc.SubqueryExecutor, sessionVars map[string]any) (any, bool) {
+	// Fast-Path: In SQL 3-Valued Logic, any arithmetic or comparison with a statically known NULL literal
+	// yields NULL (UNKNOWN) without evaluating the other branch, short-circuiting overflow errors.
+	if proc.IsLiteralNull(e.Left) || proc.IsLiteralNull(e.Right) {
+		switch e.Op {
+		case proc.TokenPlus, proc.TokenMinus, proc.TokenAsterisk, proc.TokenSlash, proc.TokenDiv, proc.TokenPercent,
+			proc.TokenBitwiseAnd, proc.TokenBitwiseOr, proc.TokenBitwiseXor,
+			proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte:
+			return nil, true
+		}
+	}
+
 	// Logical AND/OR short-circuiting with SQL 3-Valued Logic (NULL = UNKNOWN)
 	if e.Op == proc.TokenAnd {
 		leftVal, okL := EvalTupleExprWithContext(t, e.Left, execSubquery, sessionVars)
@@ -804,15 +831,31 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 	}
 
 	left, okL := EvalTupleExprWithContext(t, e.Left, execSubquery, sessionVars)
-	right, okR := EvalTupleExprWithContext(t, e.Right, execSubquery, sessionVars)
 	if errL, isErr := left.(error); isErr {
 		return errL, true
 	}
+	if !okL {
+		return nil, false
+	}
+	if isNullVal(left) {
+		switch e.Op {
+		case proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte:
+			return nil, true
+		}
+	}
+
+	right, okR := EvalTupleExprWithContext(t, e.Right, execSubquery, sessionVars)
 	if errR, isErr := right.(error); isErr {
 		return errR, true
 	}
-	if !okL || !okR {
+	if !okR {
 		return nil, false
+	}
+	if isNullVal(right) {
+		switch e.Op {
+		case proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte:
+			return nil, true
+		}
 	}
 	if left == nil || right == nil {
 		return nil, true
@@ -889,17 +932,11 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 					return lF * rF, true
 				case proc.TokenSlash:
 					if rF == 0 {
-						if isSQLiteCompat(sessionVars) {
-							return nil, true
-						}
 						return fmt.Errorf("division by zero: divide by zero error encountered"), true
 					}
 					return lF / rF, true
 				case proc.TokenPercent:
 					if int64(rF) == 0 {
-						if isSQLiteCompat(sessionVars) {
-							return nil, true
-						}
 						return fmt.Errorf("division by zero: divide by zero error encountered"), true
 					}
 					return int64(lF) % int64(rF), true
@@ -911,7 +948,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		lInt, lOk := toInt64(left)
 		rInt, rOk := toInt64(right)
 		if lOk && rOk {
-			if isInt32Val(left) && isInt32Val(right) {
+			if !isPostgresCompat(sessionVars) && isInt32Val(left) && isInt32Val(right) {
 				switch e.Op {
 				case proc.TokenPlus:
 					res := lInt + rInt
@@ -953,9 +990,6 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 				return lInt * rInt, true
 			case proc.TokenSlash, proc.TokenDiv:
 				if rInt == 0 {
-					if isSQLiteCompat(sessionVars) {
-						return nil, true
-					}
 					return fmt.Errorf("division by zero: divide by zero error encountered"), true
 				}
 				if lInt == math.MinInt64 && rInt == -1 {
@@ -964,9 +998,6 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 				return lInt / rInt, true
 			case proc.TokenPercent:
 				if rInt == 0 {
-					if isSQLiteCompat(sessionVars) {
-						return nil, true
-					}
 					return fmt.Errorf("division by zero: divide by zero error encountered"), true
 				}
 				if lInt == math.MinInt64 && rInt == -1 {
@@ -990,9 +1021,6 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 				return lF * rF, true
 			case proc.TokenSlash:
 				if rF == 0 {
-					if isSQLiteCompat(sessionVars) {
-						return nil, true
-					}
 					return fmt.Errorf("division by zero: divide by zero error encountered"), true
 				}
 				return lF / rF, true

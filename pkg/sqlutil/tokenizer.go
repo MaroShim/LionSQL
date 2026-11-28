@@ -2,6 +2,7 @@ package sqlutil
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -1882,6 +1883,42 @@ func isValidCastType(t string) bool {
 // IsWordBoundary returns true if ch represents a word boundary separator in SQL.
 func IsWordBoundary(ch byte) bool {
 	return isWordBoundary(ch)
+}
+
+// IsSubqueryHashSetToken reports whether s matches the synthetic materialized subquery token pattern (__subq_hashset_<id>__).
+func IsSubqueryHashSetToken(s string) bool {
+	return strings.HasPrefix(s, "__subq_hashset_") && strings.HasSuffix(s, "__")
+}
+
+// IsColumnIdent checks whether s represents a potential column identifier rather than a literal constant,
+// boolean/NULL literal, or arithmetic/operator expression.
+func IsColumnIdent(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return false
+	}
+	if IsSubqueryHashSetToken(s) {
+		return false
+	}
+	// String literal
+	if (strings.HasPrefix(s, "'") && strings.HasSuffix(s, "'")) ||
+		(strings.HasPrefix(s, "N'") && strings.HasSuffix(s, "'")) {
+		return false
+	}
+	// Numeric literal (positive, negative, float)
+	if _, err := strconv.ParseFloat(s, 64); err == nil {
+		return false
+	}
+	// Boolean/NULL literals
+	lower := strings.ToLower(s)
+	if lower == "null" || lower == "true" || lower == "false" {
+		return false
+	}
+	// Operator characters that indicate an expression rather than an identifier
+	if strings.ContainsAny(s, "+*/%^") {
+		return false
+	}
+	return true
 }
 
 // IsIdentChar returns true if ch is a valid character inside an unquoted SQL identifier.

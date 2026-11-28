@@ -1098,6 +1098,9 @@ func (s *TableScope) ResolveUnqualifiedColumn(raw string, allowProjectionAlias b
 	if s == nil || !s.HasSchemas() {
 		return ResolveIndeterminate, nil
 	}
+	if sqlutil.IsSubqueryHashSetToken(raw) {
+		return ResolveDefinite, nil
+	}
 	cleanCol := strings.ToLower(sqlutil.CleanIdentifier(raw))
 
 	matchCount := 0
@@ -1211,6 +1214,9 @@ func (s *TableScope) validateExprInternal(expr proc.Expr, allowProjectionAlias b
 			return nil
 		}
 		if strings.HasPrefix(raw, "@") {
+			return nil
+		}
+		if sqlutil.IsSubqueryHashSetToken(raw) {
 			return nil
 		}
 		if proc.IsBuiltinFunction(raw) {
@@ -1638,7 +1644,8 @@ func validateConstantBounds(expr proc.Expr, inConditional bool) error {
 
 	// 1. Division or modulo by literal zero in unconditional constant expressions (SQLSTATE 22012).
 	// Conditional expressions (CASE branches, COALESCE/IIF/NULLIF fallbacks, OR/AND right operands)
-	// defer evaluation to runtime so short-circuiting never produces false positive planning errors.
+	// and expressions referencing table columns defer evaluation to runtime so short-circuiting
+	// and row filtering (WHERE false) never produce false positive planning errors.
 	if !inConditional {
 		if bin, ok := expr.(*proc.BinaryExpr); ok {
 			if bin.Op == proc.TokenSlash || bin.Op == proc.TokenPercent {

@@ -1545,7 +1545,7 @@ func (c *Compiler) compileExpr(expr Expr) (int32, error) {
 
 	case *InExpr:
 		if len(e.List) == 1 {
-			if colRef, ok := e.List[0].(*ColumnRefExpr); ok && strings.HasPrefix(colRef.Name, "__subq_hashset_") {
+			if colRef, ok := e.List[0].(*ColumnRefExpr); ok && sqlutil.IsSubqueryHashSetToken(colRef.Name) {
 				valReg, err := c.compileExpr(e.Expr)
 				if err != nil {
 					return 0, err

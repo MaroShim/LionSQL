@@ -552,6 +552,9 @@ func (b *Binder) ResolveColumn(raw string) (*BoundColumnRef, error) {
 	}
 
 	// Unqualified reference: e.g. "salary"
+	if sqlutil.IsSubqueryHashSetToken(raw) {
+		return &BoundColumnRef{Name: raw, ColumnIdx: -1, TupleSlot: -1, DataType: storage.TypeUnknown}, nil
+	}
 	colName := sqlutil.CleanIdentifier(trimmed)
 	type matchInfo struct {
 		outerLevel int

@@ -174,9 +174,6 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 		for k, v := range cs.Vars {
 			opts.SessionVars[k] = v
 		}
-		if cs.IsSQLite() {
-			opts.SessionVars["__sqlite_compat__"] = true
-		}
 		if cs.IsPostgres() {
 			opts.SessionVars["__postgres_compat__"] = true
 		}
@@ -1293,9 +1290,6 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 			for k, v := range cs.Vars {
 				varRow[k] = v
 			}
-			if cs.IsSQLite() {
-				varRow["__sqlite_compat__"] = true
-			}
 			if cs.IsPostgres() {
 				varRow["__postgres_compat__"] = true
 			}
@@ -1502,9 +1496,6 @@ func (s *Coordinator) execScalarSelect(query string, start time.Time, cs *Client
 					varRow = make(map[string]any, len(cs.Vars)+2)
 					for k, v := range cs.Vars {
 						varRow[k] = v
-					}
-					if cs.IsSQLite() {
-						varRow["__sqlite_compat__"] = true
 					}
 					if cs.IsPostgres() {
 						varRow["__postgres_compat__"] = true
@@ -1982,9 +1973,6 @@ func (s *Coordinator) execVDBESelect(cleaned string, start time.Time, cs *Client
 		}
 		if cs.IsPostgres() {
 			params["__postgres_compat__"] = true
-		}
-		if cs.IsSQLite() {
-			params["__sqlite_compat__"] = true
 		}
 		cs.Mu.Unlock()
 	}

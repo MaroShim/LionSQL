@@ -837,6 +837,30 @@ func evaluateWhereCondition(rec storage.Record, whereStr string) bool {
 	return evaluateWhereConditionWithSubquery(rec, whereStr, nil)
 }
 
+func evaluateWhereConditionWithSession(rec storage.Record, whereStr string, cs *ClientSession) bool {
+	whereStr = strings.TrimSpace(whereStr)
+	if whereStr == "" || whereStr == "1=1" || whereStr == "1 = 1" || strings.EqualFold(whereStr, "NOT 1=0") || strings.EqualFold(whereStr, "NOT 1 = 0") {
+		return true
+	}
+	if whereStr == "1=0" || whereStr == "1 = 0" || strings.EqualFold(whereStr, "NOT 1=1") || strings.EqualFold(whereStr, "NOT 1 = 1") {
+		return false
+	}
+
+	rMap := make(map[string]any, len(rec)+2)
+	for k, v := range rec {
+		rMap[k] = formatStorageValue(v)
+	}
+	if cs != nil {
+		cs.Mu.Lock()
+		if cs.IsPostgres() {
+			rMap["__postgres_compat__"] = true
+		}
+		cs.Mu.Unlock()
+	}
+	b, _ := evaluateWhereConditionMapWithSubqueryErr(rMap, whereStr, nil)
+	return b
+}
+
 func evaluateWhereConditionWithSubquery(rec storage.Record, whereStr string, execSubquery proc.SubqueryExecutor) bool {
 	b, _ := evaluateWhereConditionWithSubqueryErr(rec, whereStr, execSubquery)
 	return b
@@ -1375,6 +1399,11 @@ func (s *Coordinator) execIndexSelect(qInfo *planner.QueryInfo, tableName string
 				// Complex expression or aliased projection: delegate to Volcano engine
 				return nil, false
 			}
+			colClean := cleanIdentifier(pTrim)
+			if _, _, found := schema.FindColumn(colClean); !found {
+				// Not a physical table column (e.g. literal constant like "13"): delegate to Volcano engine
+				return nil, false
+			}
 		}
 	}
 	var selectedCols []string
@@ -1395,7 +1424,7 @@ func (s *Coordinator) execIndexSelect(qInfo *planner.QueryInfo, tableName string
 			return nil, false
 		}
 		// Post-filter: apply full WHERE clause to handle non-indexed conditions.
-		if !evaluateWhereCondition(rec, whereClause) {
+		if !evaluateWhereConditionWithSession(rec, whereClause, cs) {
 			continue
 		}
 		row := make(map[string]any, len(selectedCols))

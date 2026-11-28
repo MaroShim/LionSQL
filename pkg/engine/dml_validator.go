@@ -130,7 +130,8 @@ func ValidateInsertValueExpr(valStr string) error {
 		name := col.Name
 		if strings.HasPrefix(name, "@") || proc.IsBuiltinFunction(name) ||
 			strings.EqualFold(name, "NULL") || strings.EqualFold(name, "DEFAULT") ||
-			strings.EqualFold(name, "TRUE") || strings.EqualFold(name, "FALSE") {
+			strings.EqualFold(name, "TRUE") || strings.EqualFold(name, "FALSE") ||
+			sqlutil.IsSubqueryHashSetToken(name) {
 			return nil
 		}
 		return fmt.Errorf("column %q does not exist", name)

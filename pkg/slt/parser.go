@@ -62,7 +62,7 @@ type ParseOptions struct {
 // DefaultParseOptions returns the standard target dialects for LionSQL.
 func DefaultParseOptions() ParseOptions {
 	return ParseOptions{
-		TargetDialects: []string{"sqlite", "lionsql"},
+		TargetDialects: []string{"postgresql", "mssql", "lionsql"},
 	}
 }
 

@@ -1513,19 +1513,8 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 						Messages:   []string{"SET: dialect set to mysql."},
 						DurationUS: time.Since(start).Microseconds(),
 					}, nil
-				case "sqlite":
-					cs.Mu.Lock()
-					cs.Dialect = DialectSQLite
-					cs.Vars["dialect"] = "sqlite"
-					cs.Mu.Unlock()
-					return &QueryResult{
-						Success:    true,
-						Command:    "SET",
-						Messages:   []string{"SET: dialect set to sqlite."},
-						DurationUS: time.Since(start).Microseconds(),
-					}, nil
 				default:
-					return nil, fmt.Errorf("ERROR 22023: invalid dialect %q (supported: tsql, postgres, mysql, sqlite)", valStr)
+					return nil, fmt.Errorf("ERROR 22023: invalid dialect %q (supported: tsql, postgres, mysql)", valStr)
 				}
 			}
 			if param == "work_mem" {
@@ -1683,8 +1672,6 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 						valStr = "postgres"
 					case DialectMySQL:
 						valStr = "mysql"
-					case DialectSQLite:
-						valStr = "sqlite"
 					default:
 						valStr = "tsql"
 					}
