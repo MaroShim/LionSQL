@@ -94,10 +94,19 @@ func CoerceBinaryValues(a, b Value) (Value, Value, bool) {
 	return a, b, false
 }
 
-// CompareFloatEpsilon compares two float64 numbers with IEEE-754 epsilon precision (1e-9).
+// CompareFloatEpsilon compares two float64 numbers with IEEE-754 semantics.
 func CompareFloatEpsilon(f1, f2 float64) int {
-	if f1 == f2 || math.Abs(f1-f2) < 1e-9 {
+	if f1 == f2 {
 		return 0
+	}
+	if math.IsNaN(f1) && math.IsNaN(f2) {
+		return 0
+	}
+	if math.IsNaN(f1) {
+		return -1
+	}
+	if math.IsNaN(f2) {
+		return 1
 	}
 	if f1 < f2 {
 		return -1

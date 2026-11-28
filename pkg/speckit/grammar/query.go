@@ -221,6 +221,36 @@ func GenerateSubquery(rng *rand.Rand, multi MultiTableSchema) SelectQuery {
 	}
 }
 
+// AlgebraicDualityPair contains two algebraically equivalent queries across a multi-table topology (e.g. IN vs EXISTS).
+type AlgebraicDualityPair struct {
+	Table       TableSchema
+	QueryA      string // IN subquery
+	QueryB      string // EXISTS subquery
+	Projections []string
+}
+
+// GenerateAlgebraicDualityPair generates a pair of queries that are mathematically guaranteed to be equivalent.
+func GenerateAlgebraicDualityPair(rng *rand.Rand, multi MultiTableSchema) AlgebraicDualityPair {
+	p := multi.Primary
+	s := multi.Secondary
+
+	pCol := p.Columns[rng.Intn(len(p.Columns))].Name
+	projs := []string{"id", pCol}
+
+	queryA := fmt.Sprintf("SELECT id, %s FROM %s WHERE id IN (SELECT %s FROM %s WHERE %s IS NOT NULL) ORDER BY id;",
+		pCol, p.Name, multi.JoinColSecondary, s.Name, multi.JoinColSecondary)
+
+	queryB := fmt.Sprintf("SELECT id, %s FROM %s WHERE EXISTS (SELECT 1 FROM %s WHERE %s.%s = %s.id) ORDER BY id;",
+		pCol, p.Name, s.Name, s.Name, multi.JoinColSecondary, p.Name)
+
+	return AlgebraicDualityPair{
+		Table:       p,
+		QueryA:      queryA,
+		QueryB:      queryB,
+		Projections: projs,
+	}
+}
+
 // GenerateMutationDML generates a mutating DML statement, optionally enclosed in a transaction with ROLLBACK.
 func GenerateMutationDML(rng *rand.Rand, table TableSchema) (dml string, isTx bool, isRollback bool) {
 	pk := table.PKColumn()

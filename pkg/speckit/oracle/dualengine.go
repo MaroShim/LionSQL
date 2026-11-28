@@ -15,8 +15,12 @@ func CheckDualEngine(
 	engine2DDL ...string,
 ) (*Discrepancy, error) {
 	var extraDDL2 string
+	var extraDDL1 string
 	if len(engine2DDL) > 0 {
 		extraDDL2 = engine2DDL[0]
+	}
+	if len(engine2DDL) > 1 {
+		extraDDL1 = engine2DDL[1]
 	}
 
 	// Execute on Engine 1
@@ -41,6 +45,7 @@ func CheckDualEngine(
 			Query:      query.SQL,
 			Engine1:    name1,
 			Engine2:    name2,
+			Engine1DDL: extraDDL1,
 			Engine2DDL: extraDDL2,
 			Expected:   fmt.Sprintf("[%s] Error parity", name1),
 			Actual:     fmt.Sprintf("[%s] err=%v vs [%s] err=%v", name1, err1, name2, err2),
@@ -62,6 +67,7 @@ func CheckDualEngine(
 			Query:      query.SQL,
 			Engine1:    name1,
 			Engine2:    name2,
+			Engine1DDL: extraDDL1,
 			Engine2DDL: extraDDL2,
 			Expected:   fmt.Sprintf("[%s] %d rows", name1, len(res1.Rows)),
 			Actual:     fmt.Sprintf("[%s] %d rows", name2, len(res2.Rows)),
@@ -97,7 +103,8 @@ func CheckDualEngine(
 					Query:      query.SQL,
 					Engine1:    name1,
 					Engine2:    name2,
-					Engine2DDL: extraDDL2,
+					Engine1DDL: extraDDL1,
+			Engine2DDL: extraDDL2,
 					Expected:   fmt.Sprintf("[%s Row %d Col %s] %s", name1, rIdx, col, val1),
 					Actual:     fmt.Sprintf("[%s Row %d Col %s] %s", name2, rIdx, col, val2),
 					Details:    fmt.Sprintf("NULL state divergence on column %q at row %d: isNull1=%v vs isNull2=%v", col, rIdx, isNull1, isNull2),
@@ -112,7 +119,8 @@ func CheckDualEngine(
 					Query:      query.SQL,
 					Engine1:    name1,
 					Engine2:    name2,
-					Engine2DDL: extraDDL2,
+					Engine1DDL: extraDDL1,
+			Engine2DDL: extraDDL2,
 					Expected:   fmt.Sprintf("[%s Row %d Col %s] %s", name1, rIdx, col, val1),
 					Actual:     fmt.Sprintf("[%s Row %d Col %s] %s", name2, rIdx, col, val2),
 					Details:    fmt.Sprintf("Value divergence on column %q at row %d", col, rIdx),

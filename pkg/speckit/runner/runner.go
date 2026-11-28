@@ -185,6 +185,82 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 					continue
 				}
 
+				// Duality Dimensions 1~4: Asymmetric Secondary Indexing Configuration
+				var eng1IndexDDL string
+				var eng2IndexDDL string
+				var eng1IndexPreDML bool
+				var eng2IndexPreDML bool
+
+				if (cfg.Hardcore || cfg.AsymmetricIndex) && len(table.Columns) > 1 {
+					// Duality 1: Target Inversion (0: Engine 1 only, 1: Engine 2 only, 2: Both engines)
+					targetChoice := rng.Intn(3)
+					hasEng1 := (targetChoice == 0 || targetChoice == 2)
+					hasEng2 := (targetChoice == 1 || targetChoice == 2) && coord2 != nil
+
+					// Helper to generate index DDL with Duality 3 (Direction) & Duality 4 (Covering/Composite)
+					genIdxDDL := func(engineTag string, forceDir string) string {
+						col1 := table.Columns[1].Name
+						dir := forceDir
+						if dir == "" {
+							if rng.Float64() < 0.35 {
+								dir = " DESC"
+							} else if rng.Float64() < 0.70 {
+								dir = " ASC"
+							}
+						} else {
+							dir = " " + dir
+						}
+
+						idxName := fmt.Sprintf("idx_%s_%s_%s", table.Name, col1, engineTag)
+						if len(table.Columns) >= 3 {
+							col2 := table.Columns[2].Name
+							choice := rng.Intn(3)
+							if choice == 1 {
+								// Composite index: (col1 [ASC|DESC], col2)
+								return fmt.Sprintf("CREATE INDEX %s ON %s(%s%s, %s);", idxName, table.Name, col1, dir, col2)
+							} else if choice == 2 {
+								// Covering index: (col1 [ASC|DESC]) INCLUDE (col2)
+								return fmt.Sprintf("CREATE INDEX %s ON %s(%s%s) INCLUDE (%s);", idxName, table.Name, col1, dir, col2)
+							}
+						}
+						// Uncovered single-column index
+						return fmt.Sprintf("CREATE INDEX %s ON %s(%s%s);", idxName, table.Name, col1, dir)
+					}
+
+					// Duality 2: Timing Duality (Pre-DML vs Post-DML)
+					if hasEng1 && hasEng2 {
+						// Pits Incremental Insertion (Pre-DML) against Bulk Build (Post-DML)
+						if rng.Float64() < 0.5 {
+							eng1IndexPreDML = true
+							eng2IndexPreDML = false
+						} else {
+							eng1IndexPreDML = false
+							eng2IndexPreDML = true
+						}
+						// Duality 3: Direction Inversion (ASC vs DESC)
+						eng1IndexDDL = genIdxDDL("eng1", "ASC")
+						eng2IndexDDL = genIdxDDL("eng2", "DESC")
+					} else {
+						if hasEng1 {
+							eng1IndexPreDML = rng.Float64() < 0.5
+							eng1IndexDDL = genIdxDDL("eng1", "")
+						}
+						if hasEng2 {
+							eng2IndexPreDML = rng.Float64() < 0.5
+							eng2IndexDDL = genIdxDDL("eng2", "")
+						}
+					}
+				}
+
+				// Execute Pre-DML Indexes
+				if eng1IndexDDL != "" && eng1IndexPreDML {
+					_, _ = coord.ExecuteSessionSQL(sessID, eng1IndexDDL)
+				}
+				if eng2IndexDDL != "" && eng2IndexPreDML && coord2 != nil {
+					_, _ = coord2.ExecuteSessionSQL(sessID2, eng2IndexDDL)
+				}
+
+				// Execute DMLs
 				for _, dml := range allDMLs {
 					_, _ = coord.ExecuteSessionSQL(sessID, dml)
 					if coord2 != nil {
@@ -192,18 +268,12 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 					}
 				}
 
-				// Asymmetric Secondary Indexing on Engine 2 (stresses index scan vs table scan)
-				var eng2IndexDDL string
-				if (cfg.Hardcore || cfg.AsymmetricIndex) && coord2 != nil && len(table.Columns) > 1 {
-					var idxCols string
-					if len(table.Columns) >= 3 && rng.Float64() < 0.4 {
-						idxCols = fmt.Sprintf("%s, %s", table.Columns[1].Name, table.Columns[2].Name)
-					} else {
-						idxCols = table.Columns[1].Name
-					}
-					idxSQL := fmt.Sprintf("CREATE INDEX idx_%s_%s ON %s(%s);", table.Name, table.Columns[1].Name, table.Name, idxCols)
-					_, _ = coord2.ExecuteSessionSQL(sessID2, idxSQL)
-					eng2IndexDDL = idxSQL
+				// Execute Post-DML Indexes
+				if eng1IndexDDL != "" && !eng1IndexPreDML {
+					_, _ = coord.ExecuteSessionSQL(sessID, eng1IndexDDL)
+				}
+				if eng2IndexDDL != "" && !eng2IndexPreDML && coord2 != nil {
+					_, _ = coord2.ExecuteSessionSQL(sessID2, eng2IndexDDL)
 				}
 
 				// 2. Generate and Evaluate Queries
@@ -284,16 +354,30 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 					if disc == nil {
 						mode := cfg.OracleType
 						if mode == "all" {
-							modes := []string{"norec", "tlp", "pqs", "dualengine"}
+							modes := []string{"norec", "tlp", "pqs", "dualengine", "algebraic"}
 							mode = modes[rng.Intn(len(modes))]
 						}
 
-						// If multi-table, prefer dualengine testing for joins and subqueries
+						// If multi-table, prefer dualengine testing or algebraic duality
 						if isMultiTable && (mode == "norec" || mode == "tlp" || mode == "pqs") {
-							mode = "dualengine"
+							if rng.Float64() < 0.4 {
+								mode = "algebraic"
+							} else {
+								mode = "dualengine"
+							}
 						}
 
 						switch mode {
+						case "algebraic":
+							if isMultiTable {
+								pair := grammar.GenerateAlgebraicDualityPair(rng, multi)
+								queryCount.Add(2)
+								disc, err = oracle.CheckAlgebraic(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
+							} else {
+								pair := grammar.GenerateNoRECPair(rng, table, cfg.MaxDepth)
+								queryCount.Add(2)
+								disc, err = oracle.CheckNoREC(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
+							}
 						case "dualengine":
 							var q grammar.SelectQuery
 							if isMultiTable {
@@ -310,7 +394,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 							queryCount.Add(2)
 							if coord2 != nil {
-								disc, err = oracle.CheckDualEngine(coord, sessID, engine1Name, coord2, sessID2, engine2Name, q, strings.Join(allDDLs, "\n"), allDMLs, eng2IndexDDL)
+								disc, err = oracle.CheckDualEngine(coord, sessID, engine1Name, coord2, sessID2, engine2Name, q, strings.Join(allDDLs, "\n"), allDMLs, eng2IndexDDL, eng1IndexDDL)
 							}
 						case "tlp":
 							pair := grammar.GenerateTLPPair(rng, table, cfg.MaxDepth)

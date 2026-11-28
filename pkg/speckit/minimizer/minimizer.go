@@ -233,6 +233,10 @@ func %s(t *testing.T) {
 	}
 
 	if d.Type == oracle.DiscrepancyDualEngine {
+		var extraDDL1 string
+		if d.Engine1DDL != "" {
+			extraDDL1 = fmt.Sprintf("\t_, _ = coord1.ExecuteSessionSQL(sessID, %q)\n", d.Engine1DDL)
+		}
 		var extraDDL2 string
 		if d.Engine2DDL != "" {
 			extraDDL2 = fmt.Sprintf("\t_, _ = coord2.ExecuteSessionSQL(sessID, %q)\n", d.Engine2DDL)
@@ -290,7 +294,7 @@ func %s(t *testing.T) {
 	if err1 != nil || err2 != nil {
 		t.Fatalf("setup DDL failed: eng1=%%v, eng2=%%v", err1, err2)
 	}
-%s
+%s%s
 	inserts := []string{
 %s
 	}
@@ -315,7 +319,7 @@ func %s(t *testing.T) {
 		t.Fatalf("TDD RED DualEngine Result Discrepancy: eng1=%%v vs eng2=%%v", res1.Rows, res2.Rows)
 	}
 }
-`, pkgName, testName, d.Type, d.Details, testName, defectID, testName, d.TableDDL, d.TableDDL, extraDDL2, formatInserts(d.InsertDMLs), d.Query, d.Query)
+`, pkgName, testName, d.Type, d.Details, testName, defectID, testName, d.TableDDL, d.TableDDL, extraDDL1, extraDDL2, formatInserts(d.InsertDMLs), d.Query, d.Query)
 		}
 
 		return fmt.Sprintf(`package %s
@@ -360,7 +364,7 @@ func %s(t *testing.T) {
 	if err1 != nil || err2 != nil {
 		t.Fatalf("setup DDL failed: eng1=%%v, eng2=%%v", err1, err2)
 	}
-%s
+%s%s
 	inserts := []string{
 %s
 	}
@@ -385,7 +389,66 @@ func %s(t *testing.T) {
 		t.Fatalf("TDD RED DualEngine Result Discrepancy: eng1=%%v vs eng2=%%v", res1.Rows, res2.Rows)
 	}
 }
-`, pkgName, testName, d.Type, d.Details, testName, defectID, testName, d.TableDDL, d.TableDDL, extraDDL2, formatInserts(d.InsertDMLs), d.Query, d.Query)
+`, pkgName, testName, d.Type, d.Details, testName, defectID, testName, d.TableDDL, d.TableDDL, extraDDL1, extraDDL2, formatInserts(d.InsertDMLs), d.Query, d.Query)
+	}
+
+	if d.Type == oracle.DiscrepancyAlgebraic {
+		return fmt.Sprintf(`package %s
+
+import (
+	"fmt"
+	"testing"
+	"lionsql/pkg/catalog"
+	"lionsql/pkg/engine"
+	"lionsql/pkg/storage/memengine"
+)
+
+// %s verifies the spec discrepancy:
+// Discrepancy Type: %s
+// Details: %s
+func %s(t *testing.T) {
+	if testing.Short() {
+		t.Skip("TDD RED: %s - pending resolution sprint")
+	}
+
+	eng := memengine.New()
+	_ = eng.Open("")
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.Config{})
+
+	sessID := "%s_sess"
+	_, _ = coord.GetOrCreateSession(sessID)
+	defer coord.CloseSession(sessID)
+
+	// Setup Schema & Data
+	_, err := coord.ExecuteSessionSQL(sessID, %q)
+	if err != nil {
+		t.Fatalf("setup DDL failed: %%v", err)
+	}
+
+	inserts := []string{
+%s
+	}
+	for _, dml := range inserts {
+		if _, err := coord.ExecuteSessionSQL(sessID, dml); err != nil {
+			t.Fatalf("insert failed: %%v", err)
+		}
+	}
+
+	resA, errA := coord.ExecuteSessionSQL(sessID, %q)
+	resB, errB := coord.ExecuteSessionSQL(sessID, %q)
+	if (errA != nil) != (errB != nil) {
+		t.Fatalf("TDD RED Algebraic Error Discrepancy: errA=%%v vs errB=%%v", errA, errB)
+	}
+	if errA != nil {
+		return
+	}
+	if fmt.Sprintf("%%v", resA.Rows) != fmt.Sprintf("%%v", resB.Rows) {
+		t.Fatalf("TDD RED Algebraic Result Discrepancy: QueryA=%%v vs QueryB=%%v", resA.Rows, resB.Rows)
+	}
+}
+`, pkgName, testName, d.Type, d.Details, testName, defectID, testName, d.TableDDL, formatInserts(d.InsertDMLs), d.Query, d.EquivalentQuery)
 	}
 
 	return fmt.Sprintf(`package %s

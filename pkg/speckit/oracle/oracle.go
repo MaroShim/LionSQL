@@ -17,6 +17,7 @@ const (
 	DiscrepancyErrorDiff  DiscrepancyType = "ErrorDifferential"
 	DiscrepancyTLP        DiscrepancyType = "TLP"
 	DiscrepancyPQS        DiscrepancyType = "PQS"
+	DiscrepancyAlgebraic  DiscrepancyType = "Algebraic"
 )
 
 // Discrepancy represents a detected behavioral anomaly between expected and actual results.
@@ -31,7 +32,8 @@ type Discrepancy struct {
 	PivotID         int64    // For PQS
 	Engine1         string   // For DualEngine: Name of engine 1 (e.g. "MemEngine")
 	Engine2         string   // For DualEngine: Name of engine 2 (e.g. "WiredTiger")
-	Engine2DDL      string   // For DualEngine: Asymmetric DDL executed only on engine 2
+	Engine1DDL      string   // For DualEngine: Asymmetric DDL executed on engine 1
+	Engine2DDL      string   // For DualEngine: Asymmetric DDL executed on engine 2
 	Expected        string
 	Actual          string
 	Details         string
@@ -48,6 +50,12 @@ func (d *Discrepancy) GenerateReproSQL() string {
 	sb.WriteString(fmt.Sprintf("-- [DISCREPANCY: %s]\n", d.Type))
 	sb.WriteString(fmt.Sprintf("-- Details: %s\n\n", d.Details))
 	sb.WriteString(d.TableDDL + "\n")
+	if d.Engine1DDL != "" {
+		sb.WriteString(fmt.Sprintf("-- Asymmetric Engine1 DDL:\n%s\n", d.Engine1DDL))
+	}
+	if d.Engine2DDL != "" {
+		sb.WriteString(fmt.Sprintf("-- Asymmetric Engine2 DDL:\n%s\n", d.Engine2DDL))
+	}
 	for _, dml := range d.InsertDMLs {
 		sb.WriteString(dml + "\n")
 	}

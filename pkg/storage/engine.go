@@ -1428,7 +1428,7 @@ func (v Value) String() string {
 	case TypeVarChar, TypeJSON:
 		return v.SVal
 	case TypeFloat:
-		return fmt.Sprintf("%f", v.FVal)
+		return strconv.FormatFloat(v.FVal, 'g', -1, 64)
 	case TypeReal:
 		return strconv.FormatFloat(v.FVal, 'g', -1, 32)
 	case TypeDecimal:
@@ -1498,7 +1498,7 @@ func (v Value) Equal(other Value) bool {
 	case TypeJSON:
 		return v.SVal == other.SVal
 	case TypeFloat, TypeReal:
-		return v.FVal == other.FVal || math.Abs(v.FVal-other.FVal) < 1e-9
+		return v.FVal == other.FVal
 	case TypeDecimal:
 		return v.Decimal().Equal(other.Decimal())
 	case TypeBool:

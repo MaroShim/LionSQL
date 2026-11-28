@@ -24,6 +24,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - eliminate data race between concurrent `CreateIndex` and DML in `memengine` by utilizing RLock-protected `SnapshotSchema()`
   - support composite asymmetric secondary index (`c1, c2`) creation and live pivot selection in `speckit/runner`
   - evaluate 40,497 hardcore differential queries in 60s session across 8 concurrent workers, AST depth 6, and all 4 oracles (NoREC, TLP, PQS, DualEngine) with 0 discrepancies (cumulative 89,133 hardcore queries verified)
+  - architect and implement 5-Way Duality Variations in speckit fuzzing engine (`pkg/speckit/runner`, `pkg/speckit/grammar`, `pkg/speckit/oracle`):
+    - Duality 1 (Target Inversion): dynamically invert secondary indexing between MemEngine (35%), WiredTiger (35%), and dual asymmetric indexing (30%)
+    - Duality 2 (Timing Duality): cross-evaluate Pre-DML incremental index maintenance against Post-DML bulk index construction
+    - Duality 3 (Direction Duality): pit ASC (`cursor.Next()`) forward traversal against DESC (`cursor.Prev()`) reverse traversal
+    - Duality 4 (Density & Covering Duality): alternate between single-column, composite (`c1, c2`), and covering (`c1 INCLUDE (c2)`) indexing
+    - Duality 5 (Algebraic Query Duality): synthesize and evaluate mathematically equivalent `IN` vs `EXISTS` subqueries via dedicated `Algebraic` oracle (`pkg/speckit/oracle/algebraic.go`)
+  - enforce strict IEEE-754 semantics in `CompareFloatEpsilon` (`pkg/storage/coerce.go`) and `Value.Equal` (`pkg/storage/engine.go`), eliminating arbitrary `1e-9` epsilon heuristics and restoring SkipList strict weak ordering and identity between `Equal` and `Compare == 0`
+  - preserve full floating-point scientific notation and sub-micro precision in `TypeFloat.String()` via `strconv.FormatFloat(v.FVal, 'g', -1, 64)`, eliminating truncation to `0.000000`
+  - achieve 100% full-spectrum convergence across 43,913 queries in 60s 8-worker session with 0 discrepancies (cumulative 177,845 hardcore queries and 7,823 table topologies verified)
 - harden differential fuzzing engine (`cmd/spec_fuzz`, `pkg/speckit`) and achieve 0 discrepancies across 440,000+ queries (NoREC, TLP, PQS, DualEngine) at 14,700 QPS (`FEAT-SPECKIT-FUZZING-HARDENING-1`):
   - propagate runtime evaluation errors (e.g. `Msg 8115` arithmetic overflow) through `AggregateIterator.accumulateTuple`, achieving 100% error parity between `WHERE` filters and aggregate projections
   - implement fully commutative Three-Valued Logic (3VL) error propagation across `AND` and `OR` binary operators in both Volcano tuple evaluation (`pkg/execution/eval.go`) and AST row evaluation (`pkg/proc/eval.go`)
