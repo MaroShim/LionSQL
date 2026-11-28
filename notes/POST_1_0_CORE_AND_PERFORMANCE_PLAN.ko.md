@@ -49,23 +49,23 @@ flowchart TD
 
 ## 2. 통합 과제 종합 매트릭스 (Summary Matrix)
 
-| 트랙 | 식별자 | 과제명 | 난이도 | 영향 범위 | ROI 및 시스템 기대 효과 |
-| :---: | :--- | :--- | :---: | :---: | :--- |
-| **A** | **`TX-SAVEPOINT-BOUND-1`** | 세이브포인트 스택 무제한 누적 방어 상한선 가드 | **하 (★☆☆)** | 트랜잭션 | **코드 10줄**. 세션당 최대 128개 세이브포인트 상한으로 DoS성 힙 남용 원천 방어 (`[RULE:BoundedBuffers]`) |
-| **A** | **`TX-SESSION-TIMEOUT-1`** | 세션 비정상 단절 시 1.5초 롤백 타임아웃 강제 | **하 (★☆☆)** | 세션 수명주기 | **코드 10줄**. 스토리지 I/O 블로킹 시 롤백 세션 고루틴 영구 잔류 방어 (`[RULE:CleanTeardown]`) |
-| **A** | **`WIRE-PREP-LRU-1`** | Prepared Statement 세션 캐시 LRU 상한선 (Max 256) | **하 (★☆☆)** | 와이어 계층 | **코드 30줄**. 장기 커넥션 풀에서의 동적 쿼리 준비 구문 메모리 누수 방지 |
-| **A** | **`VALID-WINDOW-FRAME-1`** | 윈도우 함수 프레임 스펙(RANGE/ROWS) 사전 컴파일 차단 | **하 (★☆☆)** | 플래너 검증기 | **코드 40줄**. 음수 오프셋 및 비스칼라 RANGE 키의 Fail-Closed 사전 차단 |
-| **A** | **`TX-XACT-ABORT-STRICT-1`**| `SET XACT_ABORT ON` 모드 전역 Doomed Tx 상태 전이 | **중 (★★☆)** | 세션 / 트랜잭션 | 제약조건 위반 시 전체 트랜잭션 즉시 강제 무효화 (`XACT_STATE = -1`, `25P02`) |
-| **A** | **`BINDER-CORR-SUBQ-1`** | 다중 중첩 상관 서브쿼리 정적 렉시컬 스코프 체인화 | **중 (★★☆)** | 플래너 바인더 | 3단계 이상 중첩 서브쿼리의 심볼 바인딩 엄밀화 및 섀도잉 규칙 확립 |
-| **A** | **`STORAGE-WAL-PRUNE-1`** | `memengine` WAL 자동 체크포인트 및 로그 회전 데몬 | **중 (★★☆)** | 메모리 스토리지 | 장기 가동 시 디스크 공간 무한 누적 방지 및 구 세그먼트 원자적 절삭 (`[RULE:HandleHygiene]`) |
-| **B** | **`PERF-STORAGE-SCAN-1`** | **[Step 1]** 스토리지 원시 바이트 레벨 조기 필터 푸시다운 | **하 (★☆☆)** | 스토리지 코덱 | **가성비 최고 (150줄 내외)**. 불일치 행 전체 역직렬화 스킵으로 Wide Table 스캔 CPU 30~50% 절감 |
-| **B** | **`PERF-EXPR-BYTECODE-1`** | **[Step 2]** 수식 표현식 바이트코드 평탄화 및 무할당화 | **중 (★★☆)** | 플래너 / 실행기 | AST 재귀 트리 순회 제거, 단일 `for` 루프 레지스터 연산화로 수식 평가 40~60% 가속 (Zero-Alloc) |
-| **B** | **`EXEC-SPILL-HASH-JOIN-1`**| **[Step 3]** 16-버킷 Simplified Spill Hash Join | **중 (★★☆)** | 실행 엔진 | `work_mem` 초과 시 디스크 16버킷 분할로 OOM 크래시 방어 및 병렬 조인 기반 확립 |
-| **B** | **`PERF-MORSEL-JOIN-1`** | **[Step 4]** Morsel-Driven 멀티코어 병렬 해시 조인 | **상 (★★★)** | 실행 엔진 | 분할 버킷 기반 멀티코어 동시 프로브 & 트리 리덕션 머지로 초대형 조인 속도 극대화 |
-| **B** | **`BINDER-EVOL-PHASE-5`** | `BoundAST` $O(1)$ 정수 슬롯 Volcano 전면 직결 | **중 (★★☆)** | 실행 엔진 | 실행 계층 컬럼명 문자열 맵 검색 및 방어용 `if` 문 100% 영구 제거 |
-| **B** | **`PERF-WT-CGO-BATCH-1`** | WiredTiger B-Tree 스캔 CGO 커서 배치 프리페치 | **중 (★★☆)** | 스토리지 CGO | 64개 단위 배치 페치로 CGO 런타임 스위칭 오버헤드 80% 감축 |
-| **B** | **`PERF-WT-ROW-DIRECT-1`** | WiredTiger `InsertRow` 중간 맵 우회 직접 인코딩 | **중 (★★☆)** | 스토리지 인코더 | 중간 `map[string]any` 생성 제거 및 V2 바이너리 튜플 1단계 직렬화 |
-| **B** | **`WIRE-CHUNK-STREAM-1`** | 대량 조회 결과 32KB 단위 소켓 다이렉트 플러시 | **중 (★★☆)** | 와이어 계층 | 결과셋 전체 메모리 상주 방지 및 버퍼 풀 제로카피 직결 |
+| 트랙 | 식별자 | 과제명 | 마일스톤 | 난이도 | 영향 범위 | ROI 및 시스템 기대 효과 |
+| :---: | :--- | :--- | :---: | :---: | :---: | :--- |
+| **A** | **`TX-SAVEPOINT-BOUND-1`** | 세이브포인트 스택 무제한 누적 방어 상한선 가드 | **`v0.96.0` (Fast-Track)** | **하 (★☆☆)** | 트랜잭션 | **코드 10줄**. 세션당 최대 128개 세이브포인트 상한으로 DoS성 힙 남용 원천 방어 (`[RULE:BoundedBuffers]`) |
+| **A** | **`TX-SESSION-TIMEOUT-1`** | 세션 비정상 단절 시 1.5초 롤백 타임아웃 강제 | **`v0.96.0` (Fast-Track)** | **하 (★☆☆)** | 세션 수명주기 | **코드 10줄**. 스토리지 I/O 블로킹 시 롤백 세션 고루틴 영구 잔류 방어 (`[RULE:CleanTeardown]`) |
+| **A** | **`WIRE-PREP-LRU-1`** | Prepared Statement 세션 캐시 LRU 상한선 (Max 256) | **`v0.94.0` (기완료)** | **하 (★☆☆)** | 와이어 계층 | **완료**. PGWire/TDS 모두 DefaultMaxPreparedPerSession=256 Bounded LRU 적용 완료 |
+| **A** | **`VALID-WINDOW-FRAME-1`** | 윈도우 함수 프레임 스펙(RANGE/ROWS) 사전 컴파일 차단 | `Post-1.0` | **하 (★☆☆)** | 플래너 검증기 | **코드 40줄**. 음수 오프셋 및 비스칼라 RANGE 키의 Fail-Closed 사전 차단 |
+| **A** | **`TX-XACT-ABORT-STRICT-1`**| `SET XACT_ABORT ON` 모드 전역 Doomed Tx 상태 전이 | `Post-1.0` | **중 (★★☆)** | 세션 / 트랜잭션 | 제약조건 위반 시 전체 트랜잭션 즉시 강제 무효화 (`XACT_STATE = -1`, `25P02`) |
+| **A** | **`BINDER-CORR-SUBQ-1`** | 다중 중첩 상관 서브쿼리 정적 렉시컬 스코프 체인화 | `Post-1.0` | **중 (★★☆)** | 플래너 바인더 | 3단계 이상 중첩 서브쿼리의 심볼 바인딩 엄밀화 및 섀도잉 규칙 확립 |
+| **A** | **`STORAGE-WAL-PRUNE-1`** | `memengine` WAL 자동 체크포인트 및 로그 회전 데몬 | `Post-1.0` | **중 (★★☆)** | 메모리 스토리지 | 장기 가동 시 디스크 공간 무한 누적 방지 및 구 세그먼트 원자적 절삭 (`[RULE:HandleHygiene]`) |
+| **B** | **`PERF-STORAGE-SCAN-1`** | **[Step 1]** 스토리지 원시 바이트 레벨 조기 필터 푸시다운 | `Post-1.0` | **하 (★☆☆)** | 스토리지 코덱 | **가성비 최고 (150줄 내외)**. 불일치 행 전체 역직렬화 스킵으로 Wide Table 스캔 CPU 30~50% 절감 |
+| **B** | **`PERF-EXPR-BYTECODE-1`** | **[Step 2]** 수식 표현식 바이트코드 평탄화 및 무할당화 | `Post-1.0` | **중 (★★☆)** | 플래너 / 실행기 | AST 재귀 트리 순회 제거, 단일 `for` 루프 레지스터 연산화로 수식 평가 40~60% 가속 (Zero-Alloc) |
+| **B** | **`EXEC-SPILL-HASH-JOIN-1`**| **[Step 3]** 16-버킷 Simplified Spill Hash Join | `Post-1.0` | **중 (★★☆)** | 실행 엔진 | `work_mem` 초과 시 디스크 16버킷 분할로 OOM 크래시 방어 및 병렬 조인 기반 확립 |
+| **B** | **`PERF-MORSEL-JOIN-1`** | **[Step 4]** Morsel-Driven 멀티코어 병렬 해시 조인 | `Post-1.0` | **상 (★★★)** | 실행 엔진 | 분할 버킷 기반 멀티코어 동시 프로브 & 트리 리덕션 머지로 초대형 조인 속도 극대화 |
+| **B** | **`BINDER-EVOL-PHASE-5`** | `BoundAST` $O(1)$ 정수 슬롯 Volcano 전면 직결 | `Post-1.0` | **중 (★★☆)** | 실행 엔진 | 실행 계층 컬럼명 문자열 맵 검색 및 방어용 `if` 문 100% 영구 제거 |
+| **B** | **`PERF-WT-CGO-BATCH-1`** | WiredTiger B-Tree 스캔 CGO 커서 배치 프리페치 | `Post-1.0` | **중 (★★☆)** | 스토리지 CGO | 64개 단위 배치 페치로 CGO 런타임 스위칭 오버헤드 80% 감축 |
+| **B** | **`PERF-WT-ROW-DIRECT-1`** | WiredTiger `InsertRow` 중간 맵 우회 직접 인코딩 | `Post-1.0` | **중 (★★☆)** | 스토리지 인코더 | 중간 `map[string]any` 생성 제거 및 V2 바이너리 튜플 1단계 직렬화 |
+| **B** | **`WIRE-CHUNK-STREAM-1`** | 대량 조회 결과 32KB 단위 소켓 다이렉트 플러시 | `Post-1.0` | **중 (★★☆)** | 와이어 계층 | 결과셋 전체 메모리 상주 방지 및 버퍼 풀 제로카피 직결 |
 
 ---
 
