@@ -911,6 +911,22 @@ func (cs *ClientSession) IsTSQL() bool {
 	return cs.Dialect == DialectTSQL || cs.Dialect == DialectDefault
 }
 
+// IsArithAbortOff reports whether ARITHABORT has been explicitly disabled for the session (via SET ARITHABORT OFF).
+// When disabled, arithmetic overflow and divide-by-zero errors in T-SQL return NULL instead of failing.
+func (cs *ClientSession) IsArithAbortOff() bool {
+	if cs == nil {
+		return false
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if v, ok := cs.Vars["arithabort"]; ok {
+		if b, bOk := v.(bool); bOk && !b {
+			return true
+		}
+	}
+	return false
+}
+
 // ExecuteProgram executes a compiled program in the session's active transaction if present,
 // or in an autocommit session. Mutex synchronization, transaction failure flags, and session
 // life cycles are completely encapsulated within this method.

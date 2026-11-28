@@ -201,12 +201,21 @@ func ValidateQueryAST(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.
 	return ValidateQueryASTWithParent(stmt, schemas, nil)
 }
 
-// ValidateQueryASTWithParent validates semantic rules and column references for a query within an optional parent scope.
-func ValidateQueryASTWithParent(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema, parentScope *TableScope) error {
-	return validateQueryASTInternal(stmt, schemas, parentScope, 0)
+// ValidateQueryASTWithArithAbort validates an AST with explicit ARITHABORT option awareness.
+func ValidateQueryASTWithArithAbort(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema, arithAbortOff bool) error {
+	return validateQueryASTInternal(stmt, schemas, nil, 0, arithAbortOff)
 }
 
-func validateQueryASTInternal(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema, parentScope *TableScope, depth int) error {
+// ValidateQueryASTWithParent validates semantic rules and column references for a query within an optional parent scope.
+func ValidateQueryASTWithParent(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema, parentScope *TableScope) error {
+	arithOff := false
+	if parentScope != nil {
+		arithOff = parentScope.arithAbortOff
+	}
+	return validateQueryASTInternal(stmt, schemas, parentScope, 0, arithOff)
+}
+
+func validateQueryASTInternal(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema, parentScope *TableScope, depth int, arithAbortOff bool) error {
 	if stmt == nil {
 		return nil
 	}
@@ -223,6 +232,9 @@ func validateQueryASTInternal(stmt *proc.GeneralSelectStmt, schemas map[string]*
 	scope, err := setupTableScopeAndValidateJoins(stmt, schemas, parentScope)
 	if err != nil {
 		return err
+	}
+	if scope != nil {
+		scope.arithAbortOff = arithAbortOff
 	}
 
 	// 3. WHERE Clause Validation
@@ -257,7 +269,7 @@ func validateQueryASTInternal(stmt *proc.GeneralSelectStmt, schemas map[string]*
 	// 8. Recursive Subquery AST Validation
 	childSubqueries := collectSubqueriesFromQuery(stmt)
 	for _, sub := range childSubqueries {
-		if err := validateQueryASTInternal(sub, schemas, scope, depth+1); err != nil {
+		if err := validateQueryASTInternal(sub, schemas, scope, depth+1, arithAbortOff); err != nil {
 			return err
 		}
 	}
@@ -568,7 +580,11 @@ func validateWhereClause(where proc.Expr, scope *TableScope, schemas map[string]
 	if err := ValidateCommonFilterExprWithParent(where, ScopeWhere, schemas, scope); err != nil {
 		return err
 	}
-	if err := ValidateConstantDomainBounds(where); err != nil {
+	arithOff := false
+	if scope != nil {
+		arithOff = scope.arithAbortOff
+	}
+	if err := ValidateConstantDomainBoundsWithArithAbort(where, arithOff); err != nil {
 		return err
 	}
 	if scope != nil && scope.HasSchemas() {
@@ -584,11 +600,15 @@ func validateGroupByClause(stmt *proc.GeneralSelectStmt, scope *TableScope, sche
 		return nil, nil
 	}
 
+	arithOff := false
+	if scope != nil {
+		arithOff = scope.arithAbortOff
+	}
 	for _, g := range stmt.GroupBy {
 		if err := CheckDisallowedExprs(g, ScopeGroupBy); err != nil {
 			return nil, err
 		}
-		if err := ValidateConstantDomainBounds(g); err != nil {
+		if err := ValidateConstantDomainBoundsWithArithAbort(g, arithOff); err != nil {
 			return nil, err
 		}
 		if err := ValidateNoNestedAggregates(g); err != nil {
@@ -702,11 +722,15 @@ func validateHavingClause(having proc.Expr, resolvedGroupBy []proc.Expr, hasGrou
 }
 
 func validateProjections(projections []proc.Projection, resolvedGroupBy []proc.Expr, hasGroupBy bool, hasHavingOnly bool, scope *TableScope, schemas map[string]*storage.TableSchema) error {
+	arithOff := false
+	if scope != nil {
+		arithOff = scope.arithAbortOff
+	}
 	for _, p := range projections {
 		if p.Expr == nil {
 			continue
 		}
-		if err := ValidateConstantDomainBounds(p.Expr); err != nil {
+		if err := ValidateConstantDomainBoundsWithArithAbort(p.Expr, arithOff); err != nil {
 			return err
 		}
 		if err := ValidateNoNestedAggregates(p.Expr); err != nil {
@@ -756,11 +780,15 @@ func validateOrderByClause(orderBy []proc.OrderByItem, projections []proc.Projec
 		}
 	}
 
+	arithOff := false
+	if scope != nil {
+		arithOff = scope.arithAbortOff
+	}
 	for _, ob := range orderBy {
 		if ob.Expr == nil {
 			continue
 		}
-		if err := ValidateConstantDomainBounds(ob.Expr); err != nil {
+		if err := ValidateConstantDomainBoundsWithArithAbort(ob.Expr, arithOff); err != nil {
 			return err
 		}
 		if err := ValidateNoNestedAggregates(ob.Expr); err != nil {
@@ -843,6 +871,7 @@ type TableScope struct {
 	instances         []TableInstance
 	projectionAliases map[string]bool
 	openTables        map[string]bool
+	arithAbortOff     bool
 }
 
 func findSchemaFromMap(schemas map[string]*storage.TableSchema, name string) *storage.TableSchema {
@@ -1339,7 +1368,11 @@ func ValidateCommonFilterExprWithParent(expr proc.Expr, scope ClauseScope, schem
 	if err := ValidateNoNestedWindowFunctions(expr); err != nil {
 		return err
 	}
-	if err := ValidateConstantDomainBounds(expr); err != nil {
+	arithOff := false
+	if parentScope != nil {
+		arithOff = parentScope.arithAbortOff
+	}
+	if err := ValidateConstantDomainBoundsWithArithAbort(expr, arithOff); err != nil {
 		return err
 	}
 	return ValidateSubqueryExprsWithParent(expr, schemas, parentScope)
@@ -1634,10 +1667,15 @@ func ValidateDistinctOrderBy(projections []proc.Projection, orderBy []proc.Order
 // ValidateConstantDomainBounds checks constant argument bounds for functions such as NTILE and PERCENTILE_CONT,
 // division or modulo by literal zero in unconditional constant expressions, and semantic type invariants on expressions like CASE.
 func ValidateConstantDomainBounds(expr proc.Expr) error {
-	return validateConstantBounds(expr, false)
+	return validateConstantBounds(expr, false, false)
 }
 
-func validateConstantBounds(expr proc.Expr, inConditional bool) error {
+// ValidateConstantDomainBoundsWithArithAbort checks constant argument bounds with explicit ARITHABORT option awareness.
+func ValidateConstantDomainBoundsWithArithAbort(expr proc.Expr, arithAbortOff bool) error {
+	return validateConstantBounds(expr, false, arithAbortOff)
+}
+
+func validateConstantBounds(expr proc.Expr, inConditional bool, arithAbortOff bool) error {
 	if expr == nil {
 		return nil
 	}
@@ -1646,7 +1684,7 @@ func validateConstantBounds(expr proc.Expr, inConditional bool) error {
 	// Conditional expressions (CASE branches, COALESCE/IIF/NULLIF fallbacks, OR/AND right operands)
 	// and expressions referencing table columns defer evaluation to runtime so short-circuiting
 	// and row filtering (WHERE false) never produce false positive planning errors.
-	if !inConditional {
+	if !inConditional && !arithAbortOff {
 		if bin, ok := expr.(*proc.BinaryExpr); ok {
 			if bin.Op == proc.TokenSlash || bin.Op == proc.TokenPercent {
 				if isLiteralZero(bin.Right) {
@@ -1693,18 +1731,18 @@ func validateConstantBounds(expr proc.Expr, inConditional bool) error {
 				}
 			}
 		}
-		if err := validateConstantBounds(caseNode.Operand, inConditional); err != nil {
+		if err := validateConstantBounds(caseNode.Operand, inConditional, arithAbortOff); err != nil {
 			return err
 		}
 		for _, w := range caseNode.Whens {
-			if err := validateConstantBounds(w.Condition, inConditional); err != nil {
+			if err := validateConstantBounds(w.Condition, inConditional, arithAbortOff); err != nil {
 				return err
 			}
-			if err := validateConstantBounds(w.Result, true); err != nil {
+			if err := validateConstantBounds(w.Result, true, arithAbortOff); err != nil {
 				return err
 			}
 		}
-		if err := validateConstantBounds(caseNode.Else, true); err != nil {
+		if err := validateConstantBounds(caseNode.Else, true, arithAbortOff); err != nil {
 			return err
 		}
 		return nil
@@ -1751,35 +1789,35 @@ func validateConstantBounds(expr proc.Expr, inConditional bool) error {
 		}
 		if upperName == "COALESCE" || upperName == "ISNULL" || upperName == "IFNULL" || upperName == "NVL" {
 			for i, arg := range fn.Args {
-				if err := validateConstantBounds(arg, inConditional || i > 0); err != nil {
+				if err := validateConstantBounds(arg, inConditional || i > 0, arithAbortOff); err != nil {
 					return err
 				}
 			}
 			return nil
 		}
 		if upperName == "IIF" && len(fn.Args) == 3 {
-			if err := validateConstantBounds(fn.Args[0], inConditional); err != nil {
+			if err := validateConstantBounds(fn.Args[0], inConditional, arithAbortOff); err != nil {
 				return err
 			}
-			if err := validateConstantBounds(fn.Args[1], true); err != nil {
+			if err := validateConstantBounds(fn.Args[1], true, arithAbortOff); err != nil {
 				return err
 			}
-			if err := validateConstantBounds(fn.Args[2], true); err != nil {
+			if err := validateConstantBounds(fn.Args[2], true, arithAbortOff); err != nil {
 				return err
 			}
 			return nil
 		}
 		if upperName == "NULLIF" && len(fn.Args) == 2 {
-			if err := validateConstantBounds(fn.Args[0], inConditional); err != nil {
+			if err := validateConstantBounds(fn.Args[0], inConditional, arithAbortOff); err != nil {
 				return err
 			}
-			if err := validateConstantBounds(fn.Args[1], true); err != nil {
+			if err := validateConstantBounds(fn.Args[1], true, arithAbortOff); err != nil {
 				return err
 			}
 			return nil
 		}
 		for _, arg := range fn.Args {
-			if err := validateConstantBounds(arg, inConditional); err != nil {
+			if err := validateConstantBounds(arg, inConditional, arithAbortOff); err != nil {
 				return err
 			}
 		}
@@ -1789,59 +1827,59 @@ func validateConstantBounds(expr proc.Expr, inConditional bool) error {
 	// 5. Binary expressions (AND / OR)
 	if bin, ok := expr.(*proc.BinaryExpr); ok {
 		if bin.Op == proc.TokenAnd || bin.Op == proc.TokenOr {
-			if err := validateConstantBounds(bin.Left, inConditional); err != nil {
+			if err := validateConstantBounds(bin.Left, inConditional, arithAbortOff); err != nil {
 				return err
 			}
-			return validateConstantBounds(bin.Right, true)
+			return validateConstantBounds(bin.Right, true, arithAbortOff)
 		}
-		if err := validateConstantBounds(bin.Left, inConditional); err != nil {
+		if err := validateConstantBounds(bin.Left, inConditional, arithAbortOff); err != nil {
 			return err
 		}
-		return validateConstantBounds(bin.Right, inConditional)
+		return validateConstantBounds(bin.Right, inConditional, arithAbortOff)
 	}
 
 	// 6. Other recursive expressions
 	if wg, ok := expr.(*proc.WithinGroupExpr); ok {
 		if wg.Function != nil {
-			if err := validateConstantBounds(wg.Function, inConditional); err != nil {
+			if err := validateConstantBounds(wg.Function, inConditional, arithAbortOff); err != nil {
 				return err
 			}
 		}
 		if wg.OrderBy != nil {
-			if err := validateConstantBounds(wg.OrderBy, inConditional); err != nil {
+			if err := validateConstantBounds(wg.OrderBy, inConditional, arithAbortOff); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
 	if u, ok := expr.(*proc.UnaryExpr); ok {
-		return validateConstantBounds(u.Expr, inConditional)
+		return validateConstantBounds(u.Expr, inConditional, arithAbortOff)
 	}
 	if c, ok := expr.(*proc.CastExpr); ok {
-		return validateConstantBounds(c.Expr, inConditional)
+		return validateConstantBounds(c.Expr, inConditional, arithAbortOff)
 	}
 	if isN, ok := expr.(*proc.IsNullExpr); ok {
-		return validateConstantBounds(isN.Expr, inConditional)
+		return validateConstantBounds(isN.Expr, inConditional, arithAbortOff)
 	}
 	if inE, ok := expr.(*proc.InExpr); ok {
-		if err := validateConstantBounds(inE.Expr, inConditional); err != nil {
+		if err := validateConstantBounds(inE.Expr, inConditional, arithAbortOff); err != nil {
 			return err
 		}
 		for _, itm := range inE.List {
-			if err := validateConstantBounds(itm, inConditional); err != nil {
+			if err := validateConstantBounds(itm, inConditional, arithAbortOff); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
 	if b, ok := expr.(*proc.BetweenExpr); ok {
-		if err := validateConstantBounds(b.Expr, inConditional); err != nil {
+		if err := validateConstantBounds(b.Expr, inConditional, arithAbortOff); err != nil {
 			return err
 		}
-		if err := validateConstantBounds(b.Low, inConditional); err != nil {
+		if err := validateConstantBounds(b.Low, inConditional, arithAbortOff); err != nil {
 			return err
 		}
-		return validateConstantBounds(b.High, inConditional)
+		return validateConstantBounds(b.High, inConditional, arithAbortOff)
 	}
 	return nil
 }

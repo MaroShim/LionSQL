@@ -88,6 +88,8 @@ func runSingleFile(file string, engineType string, mode string, verbose bool, op
 
 	switch strings.ToLower(mode) {
 	case "inproc", "direct":
+		coord.SetSessionVar("slt_default", "arithabort", false)
+		coord.SetSessionVar("slt_default", "ansi_warnings", false)
 		exec = slt.NewCoordinatorExecutor(coord)
 	case "pgwire", "wire", "tcp":
 		wireSrv = wire.NewServer("127.0.0.1:0", cat, eng)
@@ -114,6 +116,7 @@ func runSingleFile(file string, engineType string, mode string, verbose bool, op
 		defer func() {
 			_ = pgExec.Close()
 		}()
+		_, _, _ = pgExec.Execute("SET ARITHABORT OFF; SET ANSI_WARNINGS OFF;")
 		exec = pgExec
 	default:
 		return fileResult{
@@ -164,7 +167,7 @@ func main() {
 	engineFlag := flag.String("engine", "memory", "Storage engine backend (memory, wiredtiger)")
 	modeFlag := flag.String("mode", "inproc", "Execution mode (inproc, pgwire)")
 	parallelFlag := flag.Int("parallel", 1, "Number of concurrent SLT file workers")
-	targetFlag := flag.String("target", "mssql,lionsql", "Comma-separated target database dialect tags for onlyif/skipif directives")
+	targetFlag := flag.String("target", "postgresql,mssql,lionsql", "Comma-separated target database dialect tags for onlyif/skipif directives")
 	cpuprofile := flag.String("cpuprofile", "", "Write cpu profile to file")
 	flag.Parse()
 

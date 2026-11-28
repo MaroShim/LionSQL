@@ -529,7 +529,7 @@ func ValidateSelectScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchem
 		}
 		p := proc.NewParser(proc.NewLexer(exprPart))
 		if expr := p.ParseExpr(); expr != nil {
-			if err := planner.ValidateConstantDomainBounds(expr); err != nil {
+			if err := planner.ValidateConstantDomainBoundsWithArithAbort(expr, qInfo.ArithAbortOff); err != nil {
 				return err
 			}
 			if len(qInfo.GroupByCols) == 0 && qInfo.HavingClause != "" {
@@ -846,16 +846,22 @@ func evaluateWhereConditionWithSession(rec storage.Record, whereStr string, cs *
 		return false
 	}
 
-	rMap := make(map[string]any, len(rec)+2)
-	for k, v := range rec {
-		rMap[k] = formatStorageValue(v)
-	}
+	var rMap map[string]any
 	if cs != nil {
 		cs.Mu.Lock()
+		rMap = make(map[string]any, len(rec)+len(cs.Vars)+2)
+		for k, v := range cs.Vars {
+			rMap[k] = v
+		}
 		if cs.IsPostgres() {
 			rMap["__postgres_compat__"] = true
 		}
 		cs.Mu.Unlock()
+	} else {
+		rMap = make(map[string]any, len(rec))
+	}
+	for k, v := range rec {
+		rMap[k] = formatStorageValue(v)
 	}
 	b, _ := evaluateWhereConditionMapWithSubqueryErr(rMap, whereStr, nil)
 	return b

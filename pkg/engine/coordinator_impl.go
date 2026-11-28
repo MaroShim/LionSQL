@@ -419,6 +419,17 @@ func (c *Coordinator) newPlanner() *planner.Planner {
 	return p
 }
 
+func (c *Coordinator) newPlannerForSession(cs *ClientSession) *planner.Planner {
+	p := c.newPlanner()
+	if cs != nil {
+		p.ArithAbortOff = cs.IsArithAbortOff()
+		if cs.IsPostgres() {
+			p.Dialect = int(DialectPostgres)
+		}
+	}
+	return p
+}
+
 // Pool returns the underlying session pool.
 func (c *Coordinator) Pool() *SessionPool {
 	return c.pool
@@ -944,12 +955,26 @@ func (c *Coordinator) SetSessionDialect(id string, dialect Dialect) {
 	if id == "" || id == "default" {
 		return
 	}
-	c.sessMu.RLock()
-	cs, exists := c.sessions[id]
-	c.sessMu.RUnlock()
-	if exists && cs != nil {
+	cs, err := c.GetOrCreateSession(id)
+	if err == nil && cs != nil {
 		cs.Mu.Lock()
 		cs.Dialect = dialect
+		cs.Mu.Unlock()
+	}
+}
+
+// SetSessionVar sets a session-level configuration variable on the specified session.
+func (c *Coordinator) SetSessionVar(id, name string, val any) {
+	if id == "" {
+		return
+	}
+	cs, err := c.GetOrCreateSession(id)
+	if err == nil && cs != nil {
+		cs.Mu.Lock()
+		if cs.Vars == nil {
+			cs.Vars = make(map[string]any)
+		}
+		cs.Vars[strings.ToLower(name)] = val
 		cs.Mu.Unlock()
 	}
 }

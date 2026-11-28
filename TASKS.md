@@ -683,7 +683,6 @@
 | `DONE` | **`SSMS-OE-SUBFOLDERS`** | `1.0-GA` | Ecosystem | P2 | SSMS 테이블 하위 폴더(Columns/Keys/Indexes/Triggers)용 MSSQL_SysColumnsJoinedTypes 가상 카탈로그 구축 | [`notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md`](notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md) |  |
 | `PENDING` | **`TDS-COMPAT-6`** | `v1.99.0` | Wire | P2 | TDS 7.x/8.0 MARS (Multiple Active Result Sets) 스트리밍 | [`notes/POST_1.0_CANDIDATES.ko.md`](notes/POST_1.0_CANDIDATES.ko.md) |  |
 | `DONE` | **`TDS-MOD-1`** |  | Architecture | P3 | TDS 대규모 파일 모듈 분할 기각 (Spec-Out) | [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md) |  |
-| `IN_PROGRESS` | **`TEST-530M-POSTGRES-SLT-MIGRATION-1`** |  | testing | P2 | Migrate SQLLogicTest to 5.3M CockroachDB PostgreSQL oracle and rollback SQLite dialect branches | [`notes/5_3M_POSTGRES_SLT_MIGRATION_AND_SQLITE_CLEANUP_PLAN.ko.md`](notes/5_3M_POSTGRES_SLT_MIGRATION_AND_SQLITE_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`TEST-BABELFISH-GROUND-TRUTH-ANSWERS-1`** | `1.0-GA` | Testing | P2 | Populate value-verified expected answers for Babelfish Oracle suites | [`notes/plans/BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md`](notes/plans/BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md) |  |
 | `DONE` | **`TEST-DURA-CRASHTEST-ROUND-50-1`** | `v0.95.0` | Durability | P1 | WiredTiger 및 Pure Binary WAL 50라운드 불시 사살(SIGKILL) 복구 정합성 검증 |  |  |
 | `DONE` | **`TEST-E2E-SERVICES-1`** | `1.0-GA` | Test | P1 | E2E Enterprise Services & GUI Tools (DBeaver/Beekeeper) Dual-Engine Regression Suite | [`notes/E2E_SERVICE_REGRESSION_SUITE_PLAN.ko.md`](notes/E2E_SERVICE_REGRESSION_SUITE_PLAN.ko.md) |  |
@@ -698,6 +697,7 @@
 | `DONE` | **`TEST-TDS-MSSQL-JDBC-ORACLE-1`** | `1.0-GA` | Protocol | P1 | microsoft/mssql-jdbc 공식 테스트 스위트(200개 파일, 2,641개 @Test, datatypes/callablestatement/preparedStatement/databasemetadata) 핵심 T-SQL 및 카탈로그 오라클 수확 | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`TEST-TDS-PYMSSQL-ORACLE-1`** | `1.0-GA` | Protocol | P1 | pymssql 공식 테스트 스위트(test_sprocs.py 17개 고정/가변 타입 OUTPUT 프로시저, test_types.py, test_queries.py 등 ~200케이스) TDS/Gate 5 오라클 포팅 및 검증 | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`TEST-TDS-TEDIOUS-ORACLE-1`** | `1.0-GA` | Protocol | P1 | tediousjs/tedious 통합 테스트(datatypes-in-results, parameterised-statements, rpc-test, prepare-execute, transactions 등 971개 케이스) TDS/엔진 오라클 포팅 | [`1.0-GA`](1.0-GA) |  |
+| `DONE` | **`TEST-TSQL-ARITHABORT-SLT-1`** | `1.0-GA` | testing | P1 | Implement T-SQL SET ARITHABORT & ANSI_WARNINGS session semantics and achieve 100% SLT conformance across 90 canonical files | [`notes/TSQL_ARITHABORT_AND_SLT_CONFORMANCE_PLAN.ko.md`](notes/TSQL_ARITHABORT_AND_SLT_CONFORMANCE_PLAN.ko.md) |  |
 | `PENDING` | **`TSQL-FUNC-AT-TIME-ZONE`** | `v1.10.0` | Engine | P2 | AT TIME ZONE 시간대 변환 구문 및 함수 (IANA/Windows Timezone) | [`notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md`](notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md) |  |
 | `DONE` | **`TSQL-FUNC-COMPRESS`** | `1.0-GA` | Engine | P2 | COMPRESS 및 DECOMPRESS GZIP 바이너리 압축/해제 내장 함수 | [`notes/TSQL_COMPATIBILITY_MATRIX.ko.md`](notes/TSQL_COMPATIBILITY_MATRIX.ko.md) |  |
 | `PENDING` | **`TSQL-FUNC-PARSE`** | `v1.10.0` | Engine | P2 | PARSE 및 TRY_PARSE 문화권(Culture) 기반 문자열 파싱 함수 | [`notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md`](notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md) |  |
@@ -6370,12 +6370,6 @@ SSMS Object Explorer 테이블 하위 트리(Columns, Keys, Indexes, Triggers) �
 
 ---
 
-### [IN_PROGRESS] Migrate SQLLogicTest to 5.3M CockroachDB PostgreSQL oracle and rollback SQLite dialect branches `TEST-530M-POSTGRES-SLT-MIGRATION-1`
-- **Domain**: testing | **Priority**: P2 | **Updated**: 2026-11-28 08:31:47
-- **Plan Doc**: [`notes/5_3M_POSTGRES_SLT_MIGRATION_AND_SQLITE_CLEANUP_PLAN.ko.md`](notes/5_3M_POSTGRES_SLT_MIGRATION_AND_SQLITE_CLEANUP_PLAN.ko.md)
-
----
-
 ### [DONE] Populate value-verified expected answers for Babelfish Oracle suites `TEST-BABELFISH-GROUND-TRUTH-ANSWERS-1`
 - **Domain**: Testing | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
 - **Milestone**: `1.0-GA`
@@ -6466,6 +6460,13 @@ SSMS Object Explorer 테이블 하위 트리(Columns, Keys, Indexes, Triggers) �
 - **Domain**: Protocol | **Priority**: P1 | **Updated**: 2026-11-16 14:21:04
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`1.0-GA`](1.0-GA)
+
+---
+
+### [DONE] Implement T-SQL SET ARITHABORT & ANSI_WARNINGS session semantics and achieve 100% SLT conformance across 90 canonical files `TEST-TSQL-ARITHABORT-SLT-1`
+- **Domain**: testing | **Priority**: P1 | **Updated**: 2026-11-28 11:41:19
+- **Milestone**: `1.0-GA`
+- **Plan Doc**: [`notes/TSQL_ARITHABORT_AND_SLT_CONFORMANCE_PLAN.ko.md`](notes/TSQL_ARITHABORT_AND_SLT_CONFORMANCE_PLAN.ko.md)
 
 ---
 

@@ -621,6 +621,10 @@ vmLoop:
 				(vc.Precision == 4 || (vc.Precision == 0 && vc.IVal >= math.MinInt32 && vc.IVal <= math.MaxInt32)) {
 				res := vb.IVal + vc.IVal
 				if res < math.MinInt32 || res > math.MaxInt32 {
+					if f.arithAbortOff {
+						f.regs[inst.A] = storage.NullValue(storage.TypeInt)
+						continue vmLoop
+					}
 					if catchErr := f.handleCatch(fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."), &pc); catchErr != nil {
 						return nil, catchErr
 					}
@@ -630,6 +634,10 @@ vmLoop:
 				continue vmLoop
 			}
 			if (vc.IVal > 0 && vb.IVal > math.MaxInt64-vc.IVal) || (vc.IVal < 0 && vb.IVal < math.MinInt64-vc.IVal) {
+				if f.arithAbortOff {
+					f.regs[inst.A] = storage.NullValue(storage.TypeInt)
+					continue vmLoop
+				}
 				if catchErr := f.handleCatch(fmt.Errorf("arithmetic overflow error: bigint out of range"), &pc); catchErr != nil {
 					return nil, catchErr
 				}
@@ -654,6 +662,10 @@ vmLoop:
 				(vc.Precision == 4 || (vc.Precision == 0 && vc.IVal >= math.MinInt32 && vc.IVal <= math.MaxInt32)) {
 				res := vb.IVal - vc.IVal
 				if res < math.MinInt32 || res > math.MaxInt32 {
+					if f.arithAbortOff {
+						f.regs[inst.A] = storage.NullValue(storage.TypeInt)
+						continue vmLoop
+					}
 					if catchErr := f.handleCatch(fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."), &pc); catchErr != nil {
 						return nil, catchErr
 					}
@@ -663,6 +675,10 @@ vmLoop:
 				continue vmLoop
 			}
 			if (vc.IVal < 0 && vb.IVal > math.MaxInt64+vc.IVal) || (vc.IVal > 0 && vb.IVal < math.MinInt64+vc.IVal) {
+				if f.arithAbortOff {
+					f.regs[inst.A] = storage.NullValue(storage.TypeInt)
+					continue vmLoop
+				}
 				if catchErr := f.handleCatch(fmt.Errorf("arithmetic overflow error: bigint out of range"), &pc); catchErr != nil {
 					return nil, catchErr
 				}
@@ -681,6 +697,10 @@ vmLoop:
 				(vc.Precision == 4 || (vc.Precision == 0 && vc.IVal >= math.MinInt32 && vc.IVal <= math.MaxInt32)) {
 				res := vb.IVal * vc.IVal
 				if vb.IVal != 0 && res/vb.IVal != vc.IVal || res < math.MinInt32 || res > math.MaxInt32 {
+					if f.arithAbortOff {
+						f.regs[inst.A] = storage.NullValue(storage.TypeInt)
+						continue vmLoop
+					}
 					if catchErr := f.handleCatch(fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."), &pc); catchErr != nil {
 						return nil, catchErr
 					}
@@ -691,6 +711,10 @@ vmLoop:
 			}
 			if vb.IVal != 0 && vc.IVal != 0 {
 				if (vb.IVal == -1 && vc.IVal == math.MinInt64) || (vc.IVal == -1 && vb.IVal == math.MinInt64) || (vb.IVal*vc.IVal)/vc.IVal != vb.IVal {
+					if f.arithAbortOff {
+						f.regs[inst.A] = storage.NullValue(storage.TypeInt)
+						continue vmLoop
+					}
 					if catchErr := f.handleCatch(fmt.Errorf("arithmetic overflow error: bigint out of range"), &pc); catchErr != nil {
 						return nil, catchErr
 					}
@@ -705,6 +729,10 @@ vmLoop:
 	case proc.OpDiv:
 		res, err := storageDiv(f.regs[inst.B], f.regs[inst.C])
 		if err != nil {
+			if f.arithAbortOff && (errors.Is(err, storage.ErrDivisionByZero) || strings.Contains(err.Error(), "division by zero") || strings.Contains(err.Error(), "divide by zero") || strings.Contains(err.Error(), "overflow")) {
+				f.regs[inst.A] = storage.NullValue(storage.TypeFloat)
+				continue vmLoop
+			}
 			if catchErr := f.handleCatch(err, &pc); catchErr != nil {
 				return nil, catchErr
 			}
@@ -715,6 +743,10 @@ vmLoop:
 	case proc.OpIntDiv:
 		res, err := storageIntDiv(f.regs[inst.B], f.regs[inst.C])
 		if err != nil {
+			if f.arithAbortOff && (errors.Is(err, storage.ErrDivisionByZero) || strings.Contains(err.Error(), "division by zero") || strings.Contains(err.Error(), "divide by zero") || strings.Contains(err.Error(), "overflow")) {
+				f.regs[inst.A] = storage.NullValue(storage.TypeInt)
+				continue vmLoop
+			}
 			if catchErr := f.handleCatch(err, &pc); catchErr != nil {
 				return nil, catchErr
 			}
@@ -725,6 +757,10 @@ vmLoop:
 	case proc.OpMod:
 		res, err := storageMod(f.regs[inst.B], f.regs[inst.C])
 		if err != nil {
+			if f.arithAbortOff && (errors.Is(err, storage.ErrDivisionByZero) || strings.Contains(err.Error(), "division by zero") || strings.Contains(err.Error(), "divide by zero") || strings.Contains(err.Error(), "overflow")) {
+				f.regs[inst.A] = storage.NullValue(storage.TypeInt)
+				continue vmLoop
+			}
 			if catchErr := f.handleCatch(err, &pc); catchErr != nil {
 				return nil, catchErr
 			}

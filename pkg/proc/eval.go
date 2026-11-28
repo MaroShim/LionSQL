@@ -446,7 +446,7 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 			} else if c, ok := e.Right.(*CollateExpr); ok {
 				collate = c.Collation
 			}
-			return evalRowBinaryOpWithCollation(e.Op, leftVal, rightVal, collate, isPostgresCompat(row))
+			return evalRowBinaryOpWithCollation(e.Op, leftVal, rightVal, collate, isPostgresCompat(row), isArithAbortOff(row))
 		}
 
 	case *InExpr:
@@ -1146,7 +1146,22 @@ func isPostgresCompat(row map[string]any) bool {
 	return false
 }
 
-func evalRowBinaryOpWithCollation(op TokenType, left, right any, collate string, isPostgres bool) (any, error) {
+func isArithAbortOff(row map[string]any) bool {
+	if row == nil {
+		return false
+	}
+	if v, ok := row["arithabort"]; ok {
+		if b, bOk := v.(bool); bOk && !b {
+			return true
+		}
+		if s, sOk := v.(string); sOk && strings.EqualFold(s, "off") {
+			return true
+		}
+	}
+	return false
+}
+
+func evalRowBinaryOpWithCollation(op TokenType, left, right any, collate string, isPostgres bool, arithAbortOff bool) (any, error) {
 	isPG := isPostgres
 	if collate != "" && sqlutil.IsCaseSensitiveCollation(collate) {
 		switch op {
@@ -1170,14 +1185,14 @@ func evalRowBinaryOpWithCollation(op TokenType, left, right any, collate string,
 			}
 		}
 	}
-	return evalRowBinaryOpWithContext(op, left, right, isPG)
+	return evalRowBinaryOpWithContext(op, left, right, isPG, arithAbortOff)
 }
 
 func evalRowBinaryOp(op TokenType, left, right any) (any, error) {
-	return evalRowBinaryOpWithContext(op, left, right, false)
+	return evalRowBinaryOpWithContext(op, left, right, false, false)
 }
 
-func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool) (any, error) {
+func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, arithAbortOff bool) (any, error) {
 	isPG := isPostgres
 	if isNullVal(left) || isNullVal(right) {
 		switch op {
@@ -1199,7 +1214,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool) 
 				return nil, fmt.Errorf("tuple length mismatch: %d vs %d", len(lSlice), len(rSlice))
 			}
 			for i := range lSlice {
-				res, err := evalRowBinaryOpWithContext(TokenEq, lSlice[i], rSlice[i], isPG)
+				res, err := evalRowBinaryOpWithContext(TokenEq, lSlice[i], rSlice[i], isPG, arithAbortOff)
 				if err != nil {
 					return nil, err
 				}
@@ -1251,6 +1266,9 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool) 
 					return d1.Mul(d2), nil
 				case TokenSlash, TokenDiv:
 					if d2.IsZero() {
+						if arithAbortOff {
+							return nil, nil
+						}
 						return nil, fmt.Errorf("division by zero: divide by zero error encountered")
 					}
 					scale := d1.Scale()
@@ -1408,11 +1426,17 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool) 
 				if !isPG && isInt32Val(left) && isInt32Val(right) {
 					res := i1 + i2
 					if res < math.MinInt32 || res > math.MaxInt32 {
+						if arithAbortOff {
+							return nil, nil
+						}
 						return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
 					}
 					return storage.Value{Type: storage.TypeInt, IVal: res, Precision: 4}, nil
 				}
 				if (i2 > 0 && i1 > math.MaxInt64-i2) || (i2 < 0 && i1 < math.MinInt64-i2) {
+					if arithAbortOff {
+						return nil, nil
+					}
 					return nil, fmt.Errorf("arithmetic overflow error: bigint out of range")
 				}
 				return i1 + i2, nil
@@ -1438,11 +1462,17 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool) 
 				if !isPG && isInt32Val(left) && isInt32Val(right) {
 					res := i1 - i2
 					if res < math.MinInt32 || res > math.MaxInt32 {
+						if arithAbortOff {
+							return nil, nil
+						}
 						return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
 					}
 					return storage.Value{Type: storage.TypeInt, IVal: res, Precision: 4}, nil
 				}
 				if (i2 < 0 && i1 > math.MaxInt64+i2) || (i2 > 0 && i1 < math.MinInt64+i2) {
+					if arithAbortOff {
+						return nil, nil
+					}
 					return nil, fmt.Errorf("arithmetic overflow error: bigint out of range")
 				}
 				return i1 - i2, nil
@@ -1468,16 +1498,25 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool) 
 				if !isPG && isInt32Val(left) && isInt32Val(right) {
 					res := i1 * i2
 					if i1 != 0 && res/i1 != i2 || res < math.MinInt32 || res > math.MaxInt32 {
+						if arithAbortOff {
+							return nil, nil
+						}
 						return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
 					}
 					return storage.Value{Type: storage.TypeInt, IVal: res, Precision: 4}, nil
 				}
 				if i1 != 0 && i2 != 0 {
 					if (i1 == -1 && i2 == math.MinInt64) || (i2 == -1 && i1 == math.MinInt64) {
+						if arithAbortOff {
+							return nil, nil
+						}
 						return nil, fmt.Errorf("arithmetic overflow error: bigint out of range")
 					}
 					res := i1 * i2
 					if res/i2 != i1 {
+						if arithAbortOff {
+							return nil, nil
+						}
 						return nil, fmt.Errorf("arithmetic overflow error: bigint out of range")
 					}
 					return res, nil
@@ -1503,9 +1542,15 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool) 
 		if i1, isInt1 := isInteger(left); isInt1 {
 			if i2, isInt2 := isInteger(right); isInt2 {
 				if i2 == 0 {
+					if arithAbortOff {
+						return nil, nil
+					}
 					return nil, fmt.Errorf("division by zero: divide by zero error encountered")
 				}
 				if i1 == math.MinInt64 && i2 == -1 {
+					if arithAbortOff {
+						return nil, nil
+					}
 					return nil, fmt.Errorf("arithmetic overflow error: bigint out of range")
 				}
 				return i1 / i2, nil
@@ -1515,6 +1560,9 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool) 
 		n2, isNum2 := toArithmeticFloat(right)
 		if isNum1 && isNum2 {
 			if n2 == 0 {
+				if arithAbortOff {
+					return nil, nil
+				}
 				return nil, fmt.Errorf("division by zero: divide by zero error encountered")
 			}
 			div := n1 / n2
@@ -1534,9 +1582,15 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool) 
 		if isNum1 && isNum2 {
 			i2 := int64(n2)
 			if i2 == 0 {
+				if arithAbortOff {
+					return nil, nil
+				}
 				return nil, fmt.Errorf("division by zero: divide by zero error encountered")
 			}
 			if int64(n1) == math.MinInt64 && i2 == -1 {
+				if arithAbortOff {
+					return nil, nil
+				}
 				return nil, fmt.Errorf("arithmetic overflow error encountered")
 			}
 			return int64(n1) / i2, nil
@@ -1553,6 +1607,9 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool) 
 			i1 := int64(n1)
 			i2 := int64(n2)
 			if i2 == 0 {
+				if arithAbortOff {
+					return nil, nil
+				}
 				return nil, ErrDivisionByZero
 			}
 			if i1 == math.MinInt64 && i2 == -1 {

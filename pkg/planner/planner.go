@@ -208,6 +208,7 @@ type QueryInfo struct {
 	QueryHints    []string
 	AST           *proc.GeneralSelectStmt
 	BoundAST      *BoundSelectStmt
+	ArithAbortOff bool
 }
 
 // Clone creates a shallow copy of QueryInfo so variable substitution can safely modify WhereClause.
@@ -222,6 +223,8 @@ func (q *QueryInfo) Clone() *QueryInfo {
 // Planner constructs and optimizes execution plans for SQL queries.
 type Planner struct {
 	PartitionGetter func(table string) []string
+	Dialect         int
+	ArithAbortOff   bool
 }
 
 // NewPlanner creates a new query planner instance.
@@ -306,14 +309,20 @@ func hasColumnRef(expr proc.Expr) bool {
 
 // FromAST converts a GeneralSelectStmt AST into a QueryInfo for cost-based planning.
 func FromAST(stmt *proc.GeneralSelectStmt) *QueryInfo {
+	return FromASTWithArithAbort(stmt, false)
+}
+
+// FromASTWithArithAbort converts a GeneralSelectStmt AST into a QueryInfo with explicit ARITHABORT option awareness.
+func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *QueryInfo {
 	if stmt == nil {
 		return nil
 	}
 
-	if err := ValidateQueryAST(stmt, nil); err != nil {
+	if err := ValidateQueryASTWithArithAbort(stmt, nil, arithAbortOff); err != nil {
 		return &QueryInfo{
-			Err:      err,
-			RawQuery: stmt.RawSQL,
+			Err:           err,
+			RawQuery:      stmt.RawSQL,
+			ArithAbortOff: arithAbortOff,
 		}
 	}
 
@@ -536,6 +545,7 @@ func FromAST(stmt *proc.GeneralSelectStmt) *QueryInfo {
 		IsAnalyze:     stmt.IsAnalyze,
 		QueryHints:    stmt.QueryHints,
 		AST:           stmt,
+		ArithAbortOff: arithAbortOff,
 	}
 }
 
@@ -553,11 +563,16 @@ func (p *Planner) ParseSelect(query string) (*QueryInfo, error) {
 	if !ok {
 		return nil, fmt.Errorf("statement is not a SELECT statement: %q", cleaned)
 	}
-	qInfo := FromAST(sel)
+	arithOff := false
+	if p != nil {
+		arithOff = p.ArithAbortOff
+	}
+	qInfo := FromASTWithArithAbort(sel, arithOff)
 	if qInfo != nil && qInfo.Err != nil {
 		return nil, qInfo.Err
 	}
 	qInfo.RawQuery = query
+	qInfo.ArithAbortOff = arithOff
 	return qInfo, nil
 }
 

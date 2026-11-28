@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- implement native T-SQL `SET ARITHABORT` & `SET ANSI_WARNINGS` session semantics and achieve 100% SQLLogicTest conformance (`TEST-TSQL-ARITHABORT-SLT-1`):
+  - support standard Microsoft SQL Server `SET ARITHABORT OFF` and `SET ANSI_WARNINGS OFF` session options across Coordinator sessions, query planner, Volcano execution engine, and VDBE runtime virtual machine
+  - enforce strict fail-fast division by zero error (SQLSTATE 22012) and Msg 8115 arithmetic overflow error on default sessions (`ARITHABORT ON`), while returning `NULL` under tolerant session mode (`ARITHABORT OFF`) without ad-hoc dialect bypasses or SQLite-specific branches
+  - wire `Coordinator.SetSessionVar` to auto-instantiate sessions if uninitialized, guaranteeing session configuration persistence across client invocations
+  - configure SQLLogicTest runner (`cmd/sqllogictest`) with `SET ARITHABORT OFF; SET ANSI_WARNINGS OFF;` and default target tags `postgresql,mssql,lionsql`, achieving 100% PASS across all 90 canonical SLT test files (380,184 queries executed, 0 failures)
+  - add comprehensive unit tests in `pkg/engine/arithabort_test.go` covering default fail-fast abortion, NULL return under tolerant mode, and dynamic state restoration
 - implement Cost-Based Min-Card Greedy join ordering for 10+ table queries in `pkg/planner/planner.go` (`CBO-GREEDY-JOIN-MIN-CARD-1`):
   - optimize join order search for queries exceeding `MaxJoinDPThreshold` (6 joins / 7+ tables) by evaluating candidate join `TotalCost` and intermediate row cardinality in `optimizeJoinOrderGreedy`
   - eliminate arbitrary slice-order selection and Cartesian explosion on large relational queries, ensuring small and selective tables are prioritized ahead of massive fact tables

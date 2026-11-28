@@ -752,6 +752,21 @@ func isPostgresCompat(sessionVars map[string]any) bool {
 	return false
 }
 
+func isArithAbortOff(sessionVars map[string]any) bool {
+	if sessionVars == nil {
+		return false
+	}
+	if v, ok := sessionVars["arithabort"]; ok {
+		if b, ok := v.(bool); ok && !b {
+			return true
+		}
+		if s, ok := v.(string); ok && strings.EqualFold(s, "off") {
+			return true
+		}
+	}
+	return false
+}
+
 // evalTupleBinaryExprWithContext evaluates binary operations with optional SubqueryExecutor and session variables.
 func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery proc.SubqueryExecutor, sessionVars map[string]any) (any, bool) {
 	// Fast-Path: In SQL 3-Valued Logic, any arithmetic or comparison with a statically known NULL literal
@@ -932,11 +947,17 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 					return lF * rF, true
 				case proc.TokenSlash:
 					if rF == 0 {
+						if isArithAbortOff(sessionVars) {
+							return nil, true
+						}
 						return fmt.Errorf("division by zero: divide by zero error encountered"), true
 					}
 					return lF / rF, true
 				case proc.TokenPercent:
 					if int64(rF) == 0 {
+						if isArithAbortOff(sessionVars) {
+							return nil, true
+						}
 						return fmt.Errorf("division by zero: divide by zero error encountered"), true
 					}
 					return int64(lF) % int64(rF), true
@@ -953,18 +974,27 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 				case proc.TokenPlus:
 					res := lInt + rInt
 					if res < math.MinInt32 || res > math.MaxInt32 {
+						if isArithAbortOff(sessionVars) {
+							return nil, true
+						}
 						return fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."), true
 					}
 					return res, true
 				case proc.TokenMinus:
 					res := lInt - rInt
 					if res < math.MinInt32 || res > math.MaxInt32 {
+						if isArithAbortOff(sessionVars) {
+							return nil, true
+						}
 						return fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."), true
 					}
 					return res, true
 				case proc.TokenAsterisk:
 					res := lInt * rInt
 					if (lInt != 0 && res/lInt != rInt) || res < math.MinInt32 || res > math.MaxInt32 {
+						if isArithAbortOff(sessionVars) {
+							return nil, true
+						}
 						return fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."), true
 					}
 					return res, true
@@ -973,23 +1003,35 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 			switch e.Op {
 			case proc.TokenPlus:
 				if (rInt > 0 && lInt > math.MaxInt64-rInt) || (rInt < 0 && lInt < math.MinInt64-rInt) {
+					if isArithAbortOff(sessionVars) {
+						return nil, true
+					}
 					return fmt.Errorf("arithmetic overflow error: bigint out of range"), true
 				}
 				return lInt + rInt, true
 			case proc.TokenMinus:
 				if (rInt < 0 && lInt > math.MaxInt64+rInt) || (rInt > 0 && lInt < math.MinInt64+rInt) {
+					if isArithAbortOff(sessionVars) {
+						return nil, true
+					}
 					return fmt.Errorf("arithmetic overflow error: bigint out of range"), true
 				}
 				return lInt - rInt, true
 			case proc.TokenAsterisk:
 				if lInt != 0 && rInt != 0 {
 					if (lInt == -1 && rInt == math.MinInt64) || (rInt == -1 && lInt == math.MinInt64) || lInt*rInt/rInt != lInt {
+						if isArithAbortOff(sessionVars) {
+							return nil, true
+						}
 						return fmt.Errorf("arithmetic overflow error: bigint out of range"), true
 					}
 				}
 				return lInt * rInt, true
 			case proc.TokenSlash, proc.TokenDiv:
 				if rInt == 0 {
+					if isArithAbortOff(sessionVars) {
+						return nil, true
+					}
 					return fmt.Errorf("division by zero: divide by zero error encountered"), true
 				}
 				if lInt == math.MinInt64 && rInt == -1 {
@@ -998,6 +1040,9 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 				return lInt / rInt, true
 			case proc.TokenPercent:
 				if rInt == 0 {
+					if isArithAbortOff(sessionVars) {
+						return nil, true
+					}
 					return fmt.Errorf("division by zero: divide by zero error encountered"), true
 				}
 				if lInt == math.MinInt64 && rInt == -1 {
@@ -1021,6 +1066,9 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 				return lF * rF, true
 			case proc.TokenSlash:
 				if rF == 0 {
+					if isArithAbortOff(sessionVars) {
+						return nil, true
+					}
 					return fmt.Errorf("division by zero: divide by zero error encountered"), true
 				}
 				return lF / rF, true

@@ -626,6 +626,7 @@ type VMFrame struct {
 	lastErrorLine   int
 	callDepth       int
 	isPostgres      bool
+	arithAbortOff   bool
 	ctx             context.Context
 }
 
@@ -633,6 +634,13 @@ func (f *VMFrame) bindParams(params map[string]any) {
 	if pgAny, ok := params["__postgres_compat__"]; ok {
 		if b, ok := pgAny.(bool); ok {
 			f.isPostgres = b
+		}
+	}
+	if abAny, ok := params["arithabort"]; ok {
+		if b, ok := abAny.(bool); ok {
+			f.arithAbortOff = !b
+		} else if s, ok := abAny.(string); ok && strings.EqualFold(s, "off") {
+			f.arithAbortOff = true
 		}
 	}
 	if sttAny, ok := params["__session_temp_tables__"]; ok {
@@ -1741,6 +1749,7 @@ func (f *VMFrame) fireTriggers(tableName, event string, inserted, deleted []map[
 	for _, trg := range trgs {
 		subFrame := f.executor.newFrame(trg.Program, f.tx)
 		subFrame.callDepth = f.callDepth + 1
+		subFrame.arithAbortOff = f.arithAbortOff
 		subFrame.session = f.session
 		subFrame.ctx = f.ctx
 		subFrame.tranCount = f.tranCount
@@ -2143,6 +2152,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 
 		subFrame := f.executor.newFrame(prog, f.tx)
 		subFrame.callDepth = f.callDepth + 1
+		subFrame.arithAbortOff = f.arithAbortOff
 		subFrame.session = f.session
 		subFrame.ctx = f.ctx
 		subFrame.tranCount = f.tranCount
@@ -3573,6 +3583,7 @@ func (f *VMFrame) callUDF(fnName string, argRegs []int32) (storage.Value, error)
 
 	subFrame := f.executor.newFrame(udf.Program, f.tx)
 	subFrame.callDepth = f.callDepth + 1
+	subFrame.arithAbortOff = f.arithAbortOff
 	subFrame.lastIdentity = f.lastIdentity
 	if childTransients := f.transientTablesForChild(); childTransients != nil {
 		for k, v := range childTransients {
