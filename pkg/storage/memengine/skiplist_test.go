@@ -256,6 +256,51 @@ func TestSkipList_ConcurrentReadWriteRace(t *testing.T) {
 	}
 }
 
+func TestSkipList_CaseInsensitiveCollationDeduplicationAndDelete(t *testing.T) {
+	// 1. Non-unique index: "A" and "a" must resolve to the same SkipList node under CI collation
+	sl := NewSkipList(false)
+	if err := sl.Insert(storage.StringValue("A"), "pk_2"); err != nil {
+		t.Fatalf("insert A failed: %v", err)
+	}
+	if err := sl.Insert(storage.StringValue("a"), "pk_10"); err != nil {
+		t.Fatalf("insert a failed: %v", err)
+	}
+
+	if sl.Len() != 1 {
+		t.Fatalf("expected 1 unique key node for 'A' and 'a', got %d", sl.Len())
+	}
+
+	pks, found := sl.Search(storage.StringValue("a"))
+	if !found || len(pks) != 2 {
+		t.Fatalf("expected 2 PKs under key 'a', got %v (found=%v)", pks, found)
+	}
+
+	// 2. Delete "A" with pk_2: pk_2 should be removed, pk_10 should remain
+	sl.Delete(storage.StringValue("A"), "pk_2")
+	if sl.Len() != 1 {
+		t.Fatalf("expected 1 unique key node after deleting 1 PK, got %d", sl.Len())
+	}
+	pksAfter, foundAfter := sl.Search(storage.StringValue("A"))
+	if !foundAfter || len(pksAfter) != 1 || pksAfter[0] != "pk_10" {
+		t.Fatalf("expected remaining PK 'pk_10' under key 'A', got %v", pksAfter)
+	}
+
+	// 3. Delete "a" with pk_10: node should be completely unlinked
+	sl.Delete(storage.StringValue("a"), "pk_10")
+	if sl.Len() != 0 {
+		t.Fatalf("expected 0 keys in skiplist after deleting all PKs, got %d", sl.Len())
+	}
+
+	// 4. Unique index: inserting "a" when "A" exists must return ErrUniqueViolation
+	slUnique := NewSkipList(true)
+	if err := slUnique.Insert(storage.StringValue("A"), "pk_1"); err != nil {
+		t.Fatalf("insert unique A failed: %v", err)
+	}
+	if err := slUnique.Insert(storage.StringValue("a"), "pk_2"); err == nil {
+		t.Fatalf("expected unique violation inserting 'a' when 'A' exists, got nil")
+	}
+}
+
 func BenchmarkSkipList_Insert(b *testing.B) {
 	sl := NewSkipList(false)
 	b.ResetTimer()

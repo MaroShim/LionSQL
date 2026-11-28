@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-11-27
+> - **Last Synced**: 2026-11-28
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -665,6 +665,7 @@
 | `DONE` | **`SLT-DUALITY-TSQL-WIRE-1`** | `1.0-GA` | Test | P2 | Duality SLT Scenario D: T-SQL Stored Procedure 30 Core Suites Wire Duality (TDS :1433 vs In-Proc) | [`doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md`](doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md) |  |
 | `DONE` | **`SLT-DUALITY-WIRE-1`** | `1.0-GA` | Test | P2 | Duality SLT Scenario A: Dual-Wire Differential SQLLogicTest Runner | [`doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md`](doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md) |  |
 | `COMPLETED` | **`SPEC-FUZZ-EXTREME-HARDCORE-1`** | `1.0-GA` | Test | P1 | Spec-Driven Extreme Hardcore Fuzzing Architecture & Overhaul | [`notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md`](notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md) |  |
+| `DONE` | **`SPEC-FUZZ-EXTREME-HARDCORE-5`** |  | Test | P2 | 11th Session 5 Apex Extreme Dimensions Fuzzing & SkipList Collation Parity | [`notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md`](notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md) |  |
 | `DONE` | **`SQL-GOOSE-IDENTITY-1`** |  | Durability | P2 | PostgreSQL `GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY` 지원 및 goose 마이그레이션 호환 |  |  |
 | `DONE` | **`SQL-WRITABLE-CTE-1`** |  | Durability | P2 | PostgreSQL Writable CTE (`WITH ... INSERT/UPDATE/DELETE ... RETURNING`) 및 `::type[]` 캐스트 지원 |  |  |
 | `DONE` | **`SSMS-OE-3PART-TOP`** | `1.0-GA` | Ecosystem | P2 | SSMS 테이블 우클릭 Select Top 1000 / Edit Top 200 3-Part 이름 정규화 및 실행 검증 | [`notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md`](notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md) |  |
@@ -6202,6 +6203,12 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ### [COMPLETED] Spec-Driven Extreme Hardcore Fuzzing Architecture & Overhaul `SPEC-FUZZ-EXTREME-HARDCORE-1`
 - **Domain**: Test | **Priority**: P1 | **Updated**: 2026-11-27 12:43:04
 - **Milestone**: `1.0-GA`
+- **Plan Doc**: [`notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md`](notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md)
+
+---
+
+### [DONE] 11th Session 5 Apex Extreme Dimensions Fuzzing & SkipList Collation Parity `SPEC-FUZZ-EXTREME-HARDCORE-5`
+- **Domain**: Test | **Priority**: P2 | **Updated**: 2026-11-28 03:39:04
 - **Plan Doc**: [`notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md`](notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md)
 
 ---

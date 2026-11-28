@@ -577,4 +577,106 @@ func GenerateFibonacciCTEDualityPair(rng *rand.Rand, table TableSchema) Algebrai
 	}
 }
 
+// GenerateDeMorganDualityPair compares De Morgan's laws under 3VL logic (Session 11 Dimension 2).
+func GenerateDeMorganDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	pk := table.PKColumn()
+	pred1 := GeneratePredicate(rng, table, 0, 2)
+	pred2 := GeneratePredicate(rng, table, 0, 2)
+
+	var qA, qB string
+	if rng.Intn(2) == 0 {
+		// NOT (p1 AND p2) == (NOT p1) OR (NOT p2)
+		qA = fmt.Sprintf("SELECT %s FROM %s WHERE NOT ((%s) AND (%s)) ORDER BY %s ASC;",
+			pk.Name, table.Name, pred1, pred2, pk.Name)
+		qB = fmt.Sprintf("SELECT %s FROM %s WHERE ((NOT (%s)) OR (NOT (%s))) ORDER BY %s ASC;",
+			pk.Name, table.Name, pred1, pred2, pk.Name)
+	} else {
+		// NOT (p1 OR p2) == (NOT p1) AND (NOT p2)
+		qA = fmt.Sprintf("SELECT %s FROM %s WHERE NOT ((%s) OR (%s)) ORDER BY %s ASC;",
+			pk.Name, table.Name, pred1, pred2, pk.Name)
+		qB = fmt.Sprintf("SELECT %s FROM %s WHERE ((NOT (%s)) AND (NOT (%s))) ORDER BY %s ASC;",
+			pk.Name, table.Name, pred1, pred2, pk.Name)
+	}
+
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name},
+	}
+}
+
+// GenerateSetOpDualityPair compares Set Operations (UNION, EXCEPT, INTERSECT)
+// with relational subquery formulations (Session 11 Dimension 1).
+func GenerateSetOpDualityPair(rng *rand.Rand, multi MultiTableSchema) AlgebraicDualityPair {
+	t1 := multi.Primary.Name
+	t2 := multi.Secondary.Name
+
+	choice := rng.Intn(3)
+	switch choice {
+	case 0:
+		// EXCEPT vs NOT IN:
+		qA := fmt.Sprintf("(SELECT id FROM %s WHERE id IS NOT NULL) EXCEPT (SELECT t1_id AS id FROM %s WHERE t1_id IS NOT NULL) ORDER BY id ASC;", t1, t2)
+		qB := fmt.Sprintf("SELECT DISTINCT id FROM %s WHERE id IS NOT NULL AND id NOT IN (SELECT t1_id FROM %s WHERE t1_id IS NOT NULL) ORDER BY id ASC;", t1, t2)
+		return AlgebraicDualityPair{
+			Table:       multi.Primary,
+			QueryA:      qA,
+			QueryB:      qB,
+			Projections: []string{"id"},
+		}
+	case 1:
+		// INTERSECT vs IN:
+		qA := fmt.Sprintf("(SELECT id FROM %s WHERE id IS NOT NULL) INTERSECT (SELECT t1_id AS id FROM %s WHERE t1_id IS NOT NULL) ORDER BY id ASC;", t1, t2)
+		qB := fmt.Sprintf("SELECT DISTINCT id FROM %s WHERE id IS NOT NULL AND id IN (SELECT t1_id FROM %s WHERE t1_id IS NOT NULL) ORDER BY id ASC;", t1, t2)
+		return AlgebraicDualityPair{
+			Table:       multi.Primary,
+			QueryA:      qA,
+			QueryB:      qB,
+			Projections: []string{"id"},
+		}
+	default:
+		// UNION vs UNION ALL + DISTINCT:
+		qA := fmt.Sprintf("(SELECT id FROM %s) UNION (SELECT id FROM %s) ORDER BY id ASC;", t1, t2)
+		qB := fmt.Sprintf("SELECT DISTINCT id FROM (SELECT id FROM %s UNION ALL SELECT id FROM %s) AS u ORDER BY id ASC;", t1, t2)
+		return AlgebraicDualityPair{
+			Table:       multi.Primary,
+			QueryA:      qA,
+			QueryB:      qB,
+			Projections: []string{"id"},
+		}
+	}
+}
+
+// GenerateNestedDerivedTopDualityPair compares 3-level nested bidirectional TOP with direct TOP (Session 11 Dimension 3).
+func GenerateNestedDerivedTopDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	pk := table.PKColumn()
+	limit := 3 + rng.Intn(4) // 3 to 6
+	qA := fmt.Sprintf("SELECT %s FROM (SELECT TOP %d %s FROM (SELECT TOP %d %s FROM %s ORDER BY %s ASC) AS s1 ORDER BY %s DESC) AS s2 ORDER BY %s ASC;",
+		pk.Name, limit, pk.Name, limit, pk.Name, table.Name, pk.Name, pk.Name, pk.Name)
+	qB := fmt.Sprintf("SELECT TOP %d %s FROM %s ORDER BY %s ASC;",
+		limit, pk.Name, table.Name, pk.Name)
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name},
+	}
+}
+
+// GenerateSemiJoinDualityPair compares correlated semi-join (EXISTS) with equi-join DISTINCT (Session 11 Dimension 5).
+func GenerateSemiJoinDualityPair(rng *rand.Rand, multi MultiTableSchema) AlgebraicDualityPair {
+	t1 := multi.Primary.Name
+	t2 := multi.Secondary.Name
+	qA := fmt.Sprintf("SELECT t1.id FROM %s t1 WHERE EXISTS (SELECT 1 FROM %s t2 WHERE t2.t1_id = t1.id) ORDER BY t1.id ASC;", t1, t2)
+	qB := fmt.Sprintf("SELECT DISTINCT t1.id FROM %s t1 INNER JOIN %s t2 ON t1.id = t2.t1_id ORDER BY t1.id ASC;", t1, t2)
+	return AlgebraicDualityPair{
+		Table:       multi.Primary,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{"id"},
+	}
+}
+
+
+
 

@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- implement 11th session 5 Apex Extreme Dimensions fuzzing and resolve SkipList collation parity and concurrency sync defects (`SPEC-FUZZ-EXTREME-HARDCORE-5`):
+  - Dimension 1 (Set Operations Duality): synthesize and evaluate relational set operations (`EXCEPT`, `INTERSECT`, `UNION`) against equivalent relational algebra subquery formulations (`NOT IN`, `IN`, `UNION ALL + DISTINCT`)
+  - Dimension 2 (De Morgan's Laws in 3VL Kleene Logic Duality): verify De Morgan's duality $\neg (A \land B) \equiv (\neg A \lor \neg B)$ and $\neg (A \lor B) \equiv (\neg A \land \neg B)$ under 3VL `UNKNOWN`/`NULL` truth conditions
+  - Dimension 3 (Nested Derived Bidirectional TOP Duality): evaluate 3-level nested bidirectional TOP ordering buffers (`TOP K ... ORDER BY id DESC` over inner `TOP M ... ORDER BY id ASC`) against direct TOP bounds
+  - Dimension 4 (Optimistic Concurrency Retry Resilience Duality): synthesize concurrent multi-worker transaction conflicts with exponential backoff retry loops, verifying eventual commit atomicity and recording finalized DMLs to `allDMLs`
+  - Dimension 5 (Equi-Join vs Correlated Semi-Join Duality): evaluate correlated semi-joins (`WHERE EXISTS (SELECT 1 FROM t2 ...)`) against equivalent equi-joins with duplicate elimination (`SELECT DISTINCT t1.* FROM t1 JOIN t2 ...`)
+  - resolve SkipList collation parity defect in `pkg/storage/memengine/skiplist.go` and `pkg/storage/engine.go` by unifying string equality (`Equal`) to case-insensitive folding (`strings.EqualFold`) and aligning SkipList node matching strictly with `Compare == 0`, preventing orphan secondary index keys when updating case-variant strings (`'A'` vs `'a'`)
+  - add hermetic unit regression test `TestSkipList_CaseInsensitiveCollationDeduplicationAndDelete` in `pkg/storage/memengine/skiplist_test.go`
+  - achieve 100% full-spectrum convergence across 19,243 queries in 60s 8-worker session with 0 discrepancies (cumulative 238,247 hardcore queries and 10,499 table topologies verified)
 - implement 10th session 5 Deep Core Extreme Dimensions fuzzing and resolve CTE alias replacement/deadlock rollback defects (`SPEC-FUZZ-EXTREME-HARDCORE-4`):
   - Dimension 1 (Multi-Session Deadlock & Concurrency Conflict): induce 3-way transaction lock cycles ($T_1 \to R_1 \to R_2$, $T_2 \to R_2 \to R_3$, $T_3 \to R_3 \to R_1$) across concurrent worker sessions, validating victim abort recovery and surviving transaction atomicity
   - Dimension 2 (Multi-Column Recursive Fibonacci CTE Duality): evaluate multi-column recursive CTE state tracking (`b, a + b`) against closed-form Fibonacci constants

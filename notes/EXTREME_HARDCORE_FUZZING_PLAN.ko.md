@@ -231,7 +231,8 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
 | **8차** | 61.71s | 8 | 476개 | 10,918건 | 176.9 QPS | **0건** | **DDL 진화/중첩 세이브포인트/대수 집계/OCC 충돌/WT 크래시 5대 직교 가압 100% 수렴** |
 | **9차** | 61.17s | 8 | 477개 | 10,815건 | 176.8 QPS | **0건** | **TOAST LOB 8KB/윈도우 대수/재귀 CTE/스냅샷 격리/복합 Collation 5대 프론티어 100% 수렴** |
 | **10차** | 60.54s | 8 | 875개 | 19,426건 | 320.9 QPS | **0건** | **3방향 데드락/다열 Fibonacci CTE/벌크 B-Tree 분할/슬라이딩 윈도우 러닝 토탈 100% 수렴** |
-| **총계** | **465.68s** | **최대 8** | **9,651개** | **219,004건** | **평균 470.3 QPS** | **총 23종 완치** | **0 Data Races, 100% 완전 무결성 수렴 (누적 22만 회 극한 질의 무결성 증명)** |
+| **11차** | 60.58s | 8 | 848개 | 19,243건 | 317.6 QPS | **0건** | **집합 연산자(EXCEPT/INTERSECT/UNION)/3VL 드모르간/중첩 역방향 TOP/동시성 재시도 100% 수렴** |
+| **총계** | **526.26s** | **최대 8** | **10,499개** | **238,247건** | **평균 452.7 QPS** | **총 25종 완치** | **0 Data Races, 100% 완전 무결성 수렴 (누적 23.8만 회 극한 질의 무결성 증명)** |
 
 ---
 
@@ -514,6 +515,55 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
   - 평가 쿼리: **19,426건 (320.9 QPS)**
   - 카오스 조건: 8개 동시성 워커 포화, 3방향 데드락 순환 그래프 및 희생자 선정, 다열 재귀 Fibonacci CTE 대수 동치성, 대규모 벌크 데이터 B-Tree 노드 분할 및 SkipList 타워 승격 스트레스, 슬라이딩 윈도우 러닝 토탈 vs 상관 서브쿼리 대수 동치성, 스키마 진화 및 세이브포인트 복합 DDL 롤백 전 영역 동시 가압
   - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% Next-Gen 5 Deep Core Dimensions 완전 수렴 달성)**
+
+---
+
+### 4.11 11차 5대 극한 정점 영역 가압 계획 (Session 11 5 Apex Extreme Dimensions Plan)
+
+- **일자**: 2026-11-28
+- **목적 및 설계 방침**:
+  10차까지 누적 21.9만 회의 극한 질의를 통과하며 확립된 견고성을 기반으로, 관계대수의 최상위 정점 영역인 **집합 연산자(EXCEPT/INTERSECT/UNION) 대수적 동치성, 삼가 논리(3VL) 드모르간 법칙, 중첩 유도 서브쿼리 역방향 TOP 슬라이싱, 낙관적 트랜잭션 동시성 재시도 완결성, 비등가 상관 세미 조인**의 5대 정점 영역을 가압합니다.
+
+#### 5대 극한 정점 영역 아키텍처
+1. **차원 1: 집합 연산자(Set Operations) 대수적 쌍대성 (Set Operation Algebra Duality)**:
+   - `(SELECT c1 FROM t1) EXCEPT (SELECT c1 FROM t2)` 대 `(SELECT DISTINCT c1 FROM t1 WHERE c1 NOT IN (SELECT c1 FROM t2 WHERE c1 IS NOT NULL) AND c1 IS NOT NULL)`
+   - `(SELECT c1 FROM t1) INTERSECT (SELECT c1 FROM t2)` 대 `(SELECT DISTINCT c1 FROM t1 WHERE c1 IN (SELECT c1 FROM t2 WHERE c1 IS NOT NULL))`
+   - `(SELECT c1 FROM t1) UNION (SELECT c1 FROM t2)` 대 `SELECT DISTINCT c1 FROM ((SELECT c1 FROM t1) UNION ALL (SELECT c1 FROM t2)) u`
+   - SetOp 노드 트리와 관계대수 서브쿼리 간 100% 결과 정합성 검증.
+2. **차원 2: 삼치 논리(3VL Kleene) 드모르간 법칙 대수적 쌍대성 (De Morgan's Laws in 3VL Kleene Logic Duality)**:
+   - `WHERE NOT (pred1 AND pred2)` 대 `WHERE (NOT (pred1) OR NOT (pred2))`
+   - `WHERE NOT (pred1 OR pred2)` 대 `WHERE (NOT (pred1) AND NOT (pred2))`
+   - NULL 삼가 상태(`UNKNOWN`)가 포함된 복합 술어에서 드모르간 쌍대성 100% 보존 검증.
+3. **차원 3: 중첩 유도 서브쿼리 양방향 정렬 및 TOP 슬라이싱 쌍대성 (Nested Derived Bidirectional TOP Duality)**:
+   - `SELECT TOP K c1, c2 FROM (SELECT TOP M c1, c2 FROM tbl ORDER BY c1 ASC) sub ORDER BY c1 DESC`
+   - 3단계 중첩 정렬 버퍼 스필과 외부 쿼리 역방향 슬라이싱의 대수적 정합성 검증.
+4. **차원 4: 낙관적 트랜잭션 충돌 재시도 루프 완결성 쌍대성 (Optimistic Concurrency Retry Resilience Duality)**:
+   - 동시성 충돌(`serialization failure: concurrent update conflict` / `WT_ROLLBACK`) 발생 시 지수 백오프로 최대 3회 재시도하여 최종 커밋을 완수하는 회복 탄력성 오라클 검증.
+5. **차원 5: 복합 조건 해시 조인 대 상관 세미 조인 대수적 쌍대성 (Equi-Join vs Correlated Semi-Join Duality)**:
+   - `SELECT t1.id, t1.c1 FROM t1 WHERE EXISTS (SELECT 1 FROM t2 WHERE t2.c1 = t1.c1)` 대 `SELECT DISTINCT t1.id, t1.c1 FROM t1 JOIN t2 ON t1.c1 = t2.c1`
+   - CBO 플래너의 세미 조인 비상관화 무결성 검증.
+
+#### 11차 실행 결과 및 결함 조치 내역 (Session 11 Execution & Remediation)
+
+- **검출 결함 및 근본 원인 조치 (2건)**:
+  1. **[NoREC / DualEngine] SkipList 및 Value.Equal 대소문자 미폴딩으로 인한 인덱스 고아 노드 잔존 결함 (`pkg/storage/memengine/skiplist.go`, `pkg/storage/engine.go`)**:
+     - **원인**: `Value.Compare`는 SQL Server 표준 CI Collation에 따라 문자열 대소문자를 구분하지 않고(`Compare("A", "a") == 0`) 정렬하지만, `Value.Equal`은 `strings.TrimRight(v.SVal, " ") == strings.TrimRight(other.SVal, " ")`로 대소문자를 엄격히 구분함에 따라, 대소문자 혼합 문자열(`'A'`, `'a'`) 삽입 후 업데이트 시 `sl.Delete`가 노드를 탐색하지 못해 구 인덱스 키가 삭제되지 않고 고아 노드로 잔존. 이후 보조 인덱스 레인지 스캔 시 동일 행이 중복 반환되어 NoREC 오라클 불일치(`WHERE count (5) != SUM(CASE WHEN ...) (4)`) 유발.
+     - **조치**: `pkg/storage/engine.go`의 `Equal`을 `strings.EqualFold`로 통일하고, `pkg/storage/memengine/skiplist.go`의 `Insert`, `Delete`, `Search` 동치성 검사 기준을 `Compare == 0`으로 통일하여 고아 인덱스 키 잔존 원천 차단.
+  2. **[Concurrency] 동시성 충돌 재시도 루프 후 세션 변경사항 DML 누락 (`pkg/speckit/runner/runner.go`)**:
+     - **원인**: 낙관적 재시도 루프 후 `allDMLs`에 최종 커밋된 갱신 DML이 기록되지 않아, 이후 레인지 쿼리 검증 시 불일치 발생.
+     - **조치**: 재시도 완료 후 확정된 DML을 `allDMLs`에 동기화하여 엔진 간/오라클 간 정합성 보장.
+
+#### 11차 최종 재가압 검증 (100% 완전 수렴 입증)
+- **실행 명령**:
+  ```bash
+  ./bin/spec_fuzz -duration 60s -workers 8 -depth 6 -mutations 0.30 -oracle all -hardcore -output test/spec_defects_session11
+  ```
+- **최종 검증 메트릭**:
+  - 탐색 시간: 1m0.582s
+  - 평가 테이블: 848개
+  - 평가 쿼리: **19,243건 (317.6 QPS)**
+  - 카오스 조건: 8개 동시성 워커 포화, 집합 연산자(EXCEPT/INTERSECT/UNION) 대수적 동치성, 삼치 논리(3VL Kleene) 드모르간 법칙, 중첩 유도 서브쿼리 양방향 정렬 및 TOP 슬라이싱, 낙관적 트랜잭션 충돌 재시도 루프 완결성, 비등가 상관 세미 조인 전 영역 동시 가압
+  - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% Next-Gen 5 Apex Dimensions 완전 수렴 달성)**
 
 ---
 

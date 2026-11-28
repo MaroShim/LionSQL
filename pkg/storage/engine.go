@@ -1494,7 +1494,7 @@ func (v Value) Equal(other Value) bool {
 	case TypeInt:
 		return v.IVal == other.IVal
 	case TypeVarChar:
-		return strings.TrimRight(v.SVal, " ") == strings.TrimRight(other.SVal, " ")
+		return strings.EqualFold(strings.TrimRight(v.SVal, " "), strings.TrimRight(other.SVal, " "))
 	case TypeJSON:
 		return v.SVal == other.SVal
 	case TypeFloat, TypeReal:

@@ -318,7 +318,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 					// Interleave Transactional Mutation Chaos & Dimension 1, 2, 4
 					if cfg.Hardcore && cfg.MutationRatio > 0 && rng.Float64() < cfg.MutationRatio {
-						chaosChoice := rng.Intn(7)
+						chaosChoice := rng.Intn(8)
 						switch chaosChoice {
 						case 0:
 							// Dimension 1: Online Schema Evolution Duality (ALTER TABLE ADD/DROP tail COLUMN)
@@ -629,6 +629,63 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 								}
 							}
 
+						case 6:
+							// Session 11 Dimension 4: Optimistic Concurrency Retry Resilience Duality
+							if len(table.Columns) > 1 {
+								col := table.Columns[1]
+								sessRetry := sessID + "_retry"
+								_, _ = coord.GetOrCreateSession(sessRetry)
+								valTarget := grammar.SampleValues(col.Type, rng, false)
+
+								_, _ = coord.ExecuteSessionSQL(sessID, "BEGIN TRANSACTION;")
+								_, _ = coord.ExecuteSessionSQL(sessID, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valTarget))
+
+								for retry := 0; retry < 3; retry++ {
+									_, _ = coord.ExecuteSessionSQL(sessRetry, "BEGIN TRANSACTION;")
+									_, errUpdate := coord.ExecuteSessionSQL(sessRetry, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valTarget))
+									if errUpdate == nil {
+										_, errCommit := coord.ExecuteSessionSQL(sessRetry, "COMMIT;")
+										if errCommit == nil {
+											break
+										}
+									}
+									_, _ = coord.ExecuteSessionSQL(sessRetry, "IF @@TRANCOUNT > 0 ROLLBACK;")
+									if retry == 0 {
+										_, _ = coord.ExecuteSessionSQL(sessID, "COMMIT;")
+										_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+									}
+								}
+								_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								_, _ = coord.ExecuteSessionSQL(sessRetry, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								coord.CloseSession(sessRetry)
+
+								if coord2 != nil {
+									sess2Retry := sessID2 + "_retry"
+									_, _ = coord2.GetOrCreateSession(sess2Retry)
+									_, _ = coord2.ExecuteSessionSQL(sessID2, "BEGIN TRANSACTION;")
+									_, _ = coord2.ExecuteSessionSQL(sessID2, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valTarget))
+									for retry := 0; retry < 3; retry++ {
+										_, _ = coord2.ExecuteSessionSQL(sess2Retry, "BEGIN TRANSACTION;")
+										_, errUpdate2 := coord2.ExecuteSessionSQL(sess2Retry, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valTarget))
+										if errUpdate2 == nil {
+											_, errCommit2 := coord2.ExecuteSessionSQL(sess2Retry, "COMMIT;")
+											if errCommit2 == nil {
+												break
+											}
+										}
+										_, _ = coord2.ExecuteSessionSQL(sess2Retry, "IF @@TRANCOUNT > 0 ROLLBACK;")
+										if retry == 0 {
+											_, _ = coord2.ExecuteSessionSQL(sessID2, "COMMIT;")
+											_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+										}
+									}
+									_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+									_, _ = coord2.ExecuteSessionSQL(sess2Retry, "IF @@TRANCOUNT > 0 ROLLBACK;")
+									coord2.CloseSession(sess2Retry)
+								}
+								allDMLs = append(allDMLs, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valTarget))
+							}
+
 						default:
 							// Standard Mutation DML
 							mutDML, isTx, isRollback := grammar.GenerateMutationDML(rng, table)
@@ -707,12 +764,21 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 						switch mode {
 						case "algebraic":
 							if isMultiTable {
-								pair := grammar.GenerateAlgebraicDualityPair(rng, multi)
+								var pair grammar.AlgebraicDualityPair
+								multiChoice := rng.Intn(3)
+								switch multiChoice {
+								case 0:
+									pair = grammar.GenerateAlgebraicDualityPair(rng, multi)
+								case 1:
+									pair = grammar.GenerateSetOpDualityPair(rng, multi)
+								default:
+									pair = grammar.GenerateSemiJoinDualityPair(rng, multi)
+								}
 								queryCount.Add(2)
 								disc, err = oracle.CheckAlgebraic(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
 							} else if rng.Float64() < 0.65 {
 								var pair grammar.AlgebraicDualityPair
-								algChoice := rng.Intn(5)
+								algChoice := rng.Intn(7)
 								switch algChoice {
 								case 0:
 									pair = grammar.GenerateWindowFunctionDualityPair(rng, table)
@@ -722,6 +788,10 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 									pair = grammar.GenerateRecursiveCTEDualityPair(rng, table)
 								case 3:
 									pair = grammar.GenerateFibonacciCTEDualityPair(rng, table)
+								case 4:
+									pair = grammar.GenerateDeMorganDualityPair(rng, table)
+								case 5:
+									pair = grammar.GenerateNestedDerivedTopDualityPair(rng, table)
 								default:
 									pair = grammar.GenerateAggregationDualityPair(rng, table)
 								}

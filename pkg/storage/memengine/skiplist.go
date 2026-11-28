@@ -82,7 +82,7 @@ func (sl *SkipList) Insert(key storage.Value, pk string, incVals ...[]storage.Va
 	curr = curr.forward[0]
 
 	// Key already exists in SkipList
-	if curr != nil && curr.Key.Equal(key) {
+	if curr != nil && curr.Key.Compare(key) == 0 {
 		if sl.unique && !key.ContainsNull() && len(curr.Items) > 0 {
 			for i := range curr.Items {
 				if curr.Items[i].PK == pk {
@@ -147,7 +147,7 @@ func (sl *SkipList) Delete(key storage.Value, pk string) {
 	}
 
 	curr = curr.forward[0]
-	if curr == nil || !curr.Key.Equal(key) {
+	if curr == nil || curr.Key.Compare(key) != 0 {
 		return
 	}
 
@@ -200,7 +200,7 @@ func (sl *SkipList) Search(key storage.Value) ([]string, bool) {
 	}
 
 	curr = curr.forward[0]
-	if curr != nil && curr.Key.Equal(key) {
+	if curr != nil && curr.Key.Compare(key) == 0 {
 		result := make([]string, len(curr.Items))
 		for i, it := range curr.Items {
 			result[i] = it.PK
