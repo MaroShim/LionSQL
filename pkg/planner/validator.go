@@ -25,13 +25,6 @@ const (
 	ScopeUpdateSet
 )
 
-// Dialect constants for dialect-aware semantic validation.
-const (
-	DialectDefault = 0
-	DialectSQLite  = 1
-	DialectPostgres = 2
-)
-
 func scopeName(scope ClauseScope) string {
 	switch scope {
 	case ScopeWhere:
@@ -208,21 +201,12 @@ func ValidateQueryAST(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.
 	return ValidateQueryASTWithParent(stmt, schemas, nil)
 }
 
-// ValidateQueryASTWithDialect validates semantic invariants with explicit client dialect awareness.
-func ValidateQueryASTWithDialect(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema, dialect int) error {
-	return validateQueryASTInternalWithDialect(stmt, schemas, nil, 0, dialect)
-}
-
 // ValidateQueryASTWithParent validates semantic rules and column references for a query within an optional parent scope.
 func ValidateQueryASTWithParent(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema, parentScope *TableScope) error {
 	return validateQueryASTInternal(stmt, schemas, parentScope, 0)
 }
 
 func validateQueryASTInternal(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema, parentScope *TableScope, depth int) error {
-	return validateQueryASTInternalWithDialect(stmt, schemas, parentScope, depth, DialectDefault)
-}
-
-func validateQueryASTInternalWithDialect(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema, parentScope *TableScope, depth int, dialect int) error {
 	if stmt == nil {
 		return nil
 	}
@@ -236,18 +220,18 @@ func validateQueryASTInternalWithDialect(stmt *proc.GeneralSelectStmt, schemas m
 	}
 
 	// 2. FROM and JOIN Clauses Validation & TableScope Initialization
-	scope, err := setupTableScopeAndValidateJoins(stmt, schemas, parentScope, dialect)
+	scope, err := setupTableScopeAndValidateJoins(stmt, schemas, parentScope)
 	if err != nil {
 		return err
 	}
 
 	// 3. WHERE Clause Validation
-	if err := validateWhereClause(stmt.Where, scope, schemas, dialect); err != nil {
+	if err := validateWhereClause(stmt.Where, scope, schemas); err != nil {
 		return err
 	}
 
 	// 4. GROUP BY Clause Validation (with Table Column Primacy)
-	resolvedGroupBy, err := validateGroupByClause(stmt, scope, schemas, dialect)
+	resolvedGroupBy, err := validateGroupByClause(stmt, scope, schemas)
 	if err != nil {
 		return err
 	}
@@ -256,24 +240,24 @@ func validateQueryASTInternalWithDialect(stmt *proc.GeneralSelectStmt, schemas m
 	hasHavingOnly := !hasGroupBy && stmt.Having != nil
 
 	// 5. HAVING Clause Validation (with unaggregated column validation)
-	if err := validateHavingClause(stmt.Having, resolvedGroupBy, hasGroupBy, hasHavingOnly, scope, schemas, stmt.Projections, dialect); err != nil {
+	if err := validateHavingClause(stmt.Having, resolvedGroupBy, hasGroupBy, hasHavingOnly, scope, schemas, stmt.Projections); err != nil {
 		return err
 	}
 
 	// 6. PROJECTIONS Clause Validation
-	if err := validateProjections(stmt.Projections, resolvedGroupBy, hasGroupBy, hasHavingOnly, scope, schemas, dialect); err != nil {
+	if err := validateProjections(stmt.Projections, resolvedGroupBy, hasGroupBy, hasHavingOnly, scope, schemas); err != nil {
 		return err
 	}
 
 	// 7. ORDER BY Clause Validation
-	if err := validateOrderByClause(stmt.OrderBy, stmt.Projections, stmt.Distinct, resolvedGroupBy, hasGroupBy, hasHavingOnly, scope, schemas, dialect); err != nil {
+	if err := validateOrderByClause(stmt.OrderBy, stmt.Projections, stmt.Distinct, resolvedGroupBy, hasGroupBy, hasHavingOnly, scope, schemas); err != nil {
 		return err
 	}
 
 	// 8. Recursive Subquery AST Validation
 	childSubqueries := collectSubqueriesFromQuery(stmt)
 	for _, sub := range childSubqueries {
-		if err := validateQueryASTInternalWithDialect(sub, schemas, scope, depth+1, dialect); err != nil {
+		if err := validateQueryASTInternal(sub, schemas, scope, depth+1); err != nil {
 			return err
 		}
 	}
@@ -462,11 +446,7 @@ func deriveSubquerySchema(alias string, subquery *proc.GeneralSelectStmt, schema
 	}, isOpen
 }
 
-func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema, parentScope *TableScope, dialect ...int) (*TableScope, error) {
-	d := DialectDefault
-	if len(dialect) > 0 {
-		d = dialect[0]
-	}
+func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema, parentScope *TableScope) (*TableScope, error) {
 	// Base Structural Invariant: Subqueries in FROM or JOIN must have an alias (SQLSTATE 42601)
 	if stmt.From.Subquery != nil && strings.TrimSpace(stmt.From.Alias) == "" {
 		return nil, fmt.Errorf("subquery in FROM must have an alias (SQLSTATE 42601)")
@@ -559,7 +539,7 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 				}
 			}
 			if j.On != nil {
-				if err := ValidateCommonFilterExprWithParent(j.On, ScopeJoinOn, schemas, joinScope, d); err != nil {
+				if err := ValidateCommonFilterExprWithParent(j.On, ScopeJoinOn, schemas, joinScope); err != nil {
 					return nil, err
 				}
 				if err := joinScope.ValidateExpr(j.On); err != nil {
@@ -571,7 +551,7 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 		// Non-catalog syntactic verification for JOIN ON
 		for _, j := range stmt.Joins {
 			if j.On != nil {
-				if err := ValidateCommonFilterExprWithParent(j.On, ScopeJoinOn, schemas, scope, d); err != nil {
+				if err := ValidateCommonFilterExprWithParent(j.On, ScopeJoinOn, schemas, scope); err != nil {
 					return nil, err
 				}
 			}
@@ -581,18 +561,14 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 	return scope, nil
 }
 
-func validateWhereClause(where proc.Expr, scope *TableScope, schemas map[string]*storage.TableSchema, dialect ...int) error {
+func validateWhereClause(where proc.Expr, scope *TableScope, schemas map[string]*storage.TableSchema) error {
 	if where == nil {
 		return nil
 	}
-	d := DialectDefault
-	if len(dialect) > 0 {
-		d = dialect[0]
-	}
-	if err := ValidateCommonFilterExprWithParent(where, ScopeWhere, schemas, scope, d); err != nil {
+	if err := ValidateCommonFilterExprWithParent(where, ScopeWhere, schemas, scope); err != nil {
 		return err
 	}
-	if err := ValidateConstantDomainBoundsWithDialect(where, d); err != nil {
+	if err := ValidateConstantDomainBounds(where); err != nil {
 		return err
 	}
 	if scope != nil && scope.HasSchemas() {
@@ -603,20 +579,16 @@ func validateWhereClause(where proc.Expr, scope *TableScope, schemas map[string]
 	return nil
 }
 
-func validateGroupByClause(stmt *proc.GeneralSelectStmt, scope *TableScope, schemas map[string]*storage.TableSchema, dialect ...int) ([]proc.Expr, error) {
+func validateGroupByClause(stmt *proc.GeneralSelectStmt, scope *TableScope, schemas map[string]*storage.TableSchema) ([]proc.Expr, error) {
 	if len(stmt.GroupBy) == 0 {
 		return nil, nil
-	}
-	d := DialectDefault
-	if len(dialect) > 0 {
-		d = dialect[0]
 	}
 
 	for _, g := range stmt.GroupBy {
 		if err := CheckDisallowedExprs(g, ScopeGroupBy); err != nil {
 			return nil, err
 		}
-		if err := ValidateConstantDomainBoundsWithDialect(g, d); err != nil {
+		if err := ValidateConstantDomainBounds(g); err != nil {
 			return nil, err
 		}
 		if err := ValidateNoNestedAggregates(g); err != nil {
@@ -705,15 +677,11 @@ func validateGroupByClause(stmt *proc.GeneralSelectStmt, scope *TableScope, sche
 	return resolvedGroupBy, nil
 }
 
-func validateHavingClause(having proc.Expr, resolvedGroupBy []proc.Expr, hasGroupBy bool, hasHavingOnly bool, scope *TableScope, schemas map[string]*storage.TableSchema, projections []proc.Projection, dialect ...int) error {
+func validateHavingClause(having proc.Expr, resolvedGroupBy []proc.Expr, hasGroupBy bool, hasHavingOnly bool, scope *TableScope, schemas map[string]*storage.TableSchema, projections []proc.Projection) error {
 	if having == nil {
 		return nil
 	}
-	d := DialectDefault
-	if len(dialect) > 0 {
-		d = dialect[0]
-	}
-	if err := ValidateCommonFilterExprWithParent(having, ScopeHaving, schemas, scope, d); err != nil {
+	if err := ValidateCommonFilterExprWithParent(having, ScopeHaving, schemas, scope); err != nil {
 		return err
 	}
 	if scope != nil && scope.HasSchemas() {
@@ -733,16 +701,12 @@ func validateHavingClause(having proc.Expr, resolvedGroupBy []proc.Expr, hasGrou
 	return nil
 }
 
-func validateProjections(projections []proc.Projection, resolvedGroupBy []proc.Expr, hasGroupBy bool, hasHavingOnly bool, scope *TableScope, schemas map[string]*storage.TableSchema, dialect ...int) error {
-	d := DialectDefault
-	if len(dialect) > 0 {
-		d = dialect[0]
-	}
+func validateProjections(projections []proc.Projection, resolvedGroupBy []proc.Expr, hasGroupBy bool, hasHavingOnly bool, scope *TableScope, schemas map[string]*storage.TableSchema) error {
 	for _, p := range projections {
 		if p.Expr == nil {
 			continue
 		}
-		if err := ValidateConstantDomainBoundsWithDialect(p.Expr, d); err != nil {
+		if err := ValidateConstantDomainBounds(p.Expr); err != nil {
 			return err
 		}
 		if err := ValidateNoNestedAggregates(p.Expr); err != nil {
@@ -780,13 +744,9 @@ func validateProjections(projections []proc.Projection, resolvedGroupBy []proc.E
 	return nil
 }
 
-func validateOrderByClause(orderBy []proc.OrderByItem, projections []proc.Projection, isDistinct bool, resolvedGroupBy []proc.Expr, hasGroupBy bool, hasHavingOnly bool, scope *TableScope, schemas map[string]*storage.TableSchema, dialect ...int) error {
+func validateOrderByClause(orderBy []proc.OrderByItem, projections []proc.Projection, isDistinct bool, resolvedGroupBy []proc.Expr, hasGroupBy bool, hasHavingOnly bool, scope *TableScope, schemas map[string]*storage.TableSchema) error {
 	if len(orderBy) == 0 {
 		return nil
-	}
-	d := DialectDefault
-	if len(dialect) > 0 {
-		d = dialect[0]
 	}
 
 	// 1. DISTINCT ORDER BY invariant (SQLSTATE 42P10)
@@ -800,7 +760,7 @@ func validateOrderByClause(orderBy []proc.OrderByItem, projections []proc.Projec
 		if ob.Expr == nil {
 			continue
 		}
-		if err := ValidateConstantDomainBoundsWithDialect(ob.Expr, d); err != nil {
+		if err := ValidateConstantDomainBounds(ob.Expr); err != nil {
 			return err
 		}
 		if err := ValidateNoNestedAggregates(ob.Expr); err != nil {
@@ -1360,13 +1320,9 @@ func ValidateCommonFilterExpr(expr proc.Expr, scope ClauseScope, schemas map[str
 }
 
 // ValidateCommonFilterExprWithParent performs unified semantic validation for filter expressions with an optional parent scope.
-func ValidateCommonFilterExprWithParent(expr proc.Expr, scope ClauseScope, schemas map[string]*storage.TableSchema, parentScope *TableScope, dialect ...int) error {
+func ValidateCommonFilterExprWithParent(expr proc.Expr, scope ClauseScope, schemas map[string]*storage.TableSchema, parentScope *TableScope) error {
 	if expr == nil {
 		return nil
-	}
-	d := DialectDefault
-	if len(dialect) > 0 {
-		d = dialect[0]
 	}
 	if err := CheckDisallowedExprs(expr, scope); err != nil {
 		return err
@@ -1377,7 +1333,7 @@ func ValidateCommonFilterExprWithParent(expr proc.Expr, scope ClauseScope, schem
 	if err := ValidateNoNestedWindowFunctions(expr); err != nil {
 		return err
 	}
-	if err := ValidateConstantDomainBoundsWithDialect(expr, d); err != nil {
+	if err := ValidateConstantDomainBounds(expr); err != nil {
 		return err
 	}
 	return ValidateSubqueryExprsWithParent(expr, schemas, parentScope)
@@ -1672,32 +1628,21 @@ func ValidateDistinctOrderBy(projections []proc.Projection, orderBy []proc.Order
 // ValidateConstantDomainBounds checks constant argument bounds for functions such as NTILE and PERCENTILE_CONT,
 // division or modulo by literal zero in unconditional constant expressions, and semantic type invariants on expressions like CASE.
 func ValidateConstantDomainBounds(expr proc.Expr) error {
-	return validateConstantBounds(expr, false, DialectDefault)
+	return validateConstantBounds(expr, false)
 }
 
-// ValidateConstantDomainBoundsWithDialect checks constant argument bounds with explicit client dialect awareness.
-func ValidateConstantDomainBoundsWithDialect(expr proc.Expr, dialect int) error {
-	return validateConstantBounds(expr, false, dialect)
-}
-
-func validateConstantBounds(expr proc.Expr, inConditional bool, dialect ...int) error {
+func validateConstantBounds(expr proc.Expr, inConditional bool) error {
 	if expr == nil {
 		return nil
-	}
-	d := DialectDefault
-	if len(dialect) > 0 {
-		d = dialect[0]
 	}
 
 	// 1. Division or modulo by literal zero in unconditional constant expressions (SQLSTATE 22012).
 	// Conditional expressions (CASE branches, COALESCE/IIF/NULLIF fallbacks, OR/AND right operands)
 	// defer evaluation to runtime so short-circuiting never produces false positive planning errors.
-	// In SQLite dialect, division by zero is valid and evaluates to NULL at runtime.
-	// In standard SQL, dividing NULL by zero evaluates to NULL (SQL 3VL).
-	if !inConditional && d != DialectSQLite {
+	if !inConditional {
 		if bin, ok := expr.(*proc.BinaryExpr); ok {
 			if bin.Op == proc.TokenSlash || bin.Op == proc.TokenPercent {
-				if isLiteralZero(bin.Right) && !isLiteralNull(bin.Left) {
+				if isLiteralZero(bin.Right) {
 					return fmt.Errorf("division by zero (SQLSTATE 22012)")
 				}
 			}
@@ -1741,18 +1686,18 @@ func validateConstantBounds(expr proc.Expr, inConditional bool, dialect ...int) 
 				}
 			}
 		}
-		if err := validateConstantBounds(caseNode.Operand, inConditional, d); err != nil {
+		if err := validateConstantBounds(caseNode.Operand, inConditional); err != nil {
 			return err
 		}
 		for _, w := range caseNode.Whens {
-			if err := validateConstantBounds(w.Condition, inConditional, d); err != nil {
+			if err := validateConstantBounds(w.Condition, inConditional); err != nil {
 				return err
 			}
-			if err := validateConstantBounds(w.Result, true, d); err != nil {
+			if err := validateConstantBounds(w.Result, true); err != nil {
 				return err
 			}
 		}
-		if err := validateConstantBounds(caseNode.Else, true, d); err != nil {
+		if err := validateConstantBounds(caseNode.Else, true); err != nil {
 			return err
 		}
 		return nil
@@ -1799,35 +1744,35 @@ func validateConstantBounds(expr proc.Expr, inConditional bool, dialect ...int) 
 		}
 		if upperName == "COALESCE" || upperName == "ISNULL" || upperName == "IFNULL" || upperName == "NVL" {
 			for i, arg := range fn.Args {
-				if err := validateConstantBounds(arg, inConditional || i > 0, d); err != nil {
+				if err := validateConstantBounds(arg, inConditional || i > 0); err != nil {
 					return err
 				}
 			}
 			return nil
 		}
 		if upperName == "IIF" && len(fn.Args) == 3 {
-			if err := validateConstantBounds(fn.Args[0], inConditional, d); err != nil {
+			if err := validateConstantBounds(fn.Args[0], inConditional); err != nil {
 				return err
 			}
-			if err := validateConstantBounds(fn.Args[1], true, d); err != nil {
+			if err := validateConstantBounds(fn.Args[1], true); err != nil {
 				return err
 			}
-			if err := validateConstantBounds(fn.Args[2], true, d); err != nil {
+			if err := validateConstantBounds(fn.Args[2], true); err != nil {
 				return err
 			}
 			return nil
 		}
 		if upperName == "NULLIF" && len(fn.Args) == 2 {
-			if err := validateConstantBounds(fn.Args[0], inConditional, d); err != nil {
+			if err := validateConstantBounds(fn.Args[0], inConditional); err != nil {
 				return err
 			}
-			if err := validateConstantBounds(fn.Args[1], true, d); err != nil {
+			if err := validateConstantBounds(fn.Args[1], true); err != nil {
 				return err
 			}
 			return nil
 		}
 		for _, arg := range fn.Args {
-			if err := validateConstantBounds(arg, inConditional, d); err != nil {
+			if err := validateConstantBounds(arg, inConditional); err != nil {
 				return err
 			}
 		}
@@ -1837,59 +1782,59 @@ func validateConstantBounds(expr proc.Expr, inConditional bool, dialect ...int) 
 	// 5. Binary expressions (AND / OR)
 	if bin, ok := expr.(*proc.BinaryExpr); ok {
 		if bin.Op == proc.TokenAnd || bin.Op == proc.TokenOr {
-			if err := validateConstantBounds(bin.Left, inConditional, d); err != nil {
+			if err := validateConstantBounds(bin.Left, inConditional); err != nil {
 				return err
 			}
-			return validateConstantBounds(bin.Right, true, d)
+			return validateConstantBounds(bin.Right, true)
 		}
-		if err := validateConstantBounds(bin.Left, inConditional, d); err != nil {
+		if err := validateConstantBounds(bin.Left, inConditional); err != nil {
 			return err
 		}
-		return validateConstantBounds(bin.Right, inConditional, d)
+		return validateConstantBounds(bin.Right, inConditional)
 	}
 
 	// 6. Other recursive expressions
 	if wg, ok := expr.(*proc.WithinGroupExpr); ok {
 		if wg.Function != nil {
-			if err := validateConstantBounds(wg.Function, inConditional, d); err != nil {
+			if err := validateConstantBounds(wg.Function, inConditional); err != nil {
 				return err
 			}
 		}
 		if wg.OrderBy != nil {
-			if err := validateConstantBounds(wg.OrderBy, inConditional, d); err != nil {
+			if err := validateConstantBounds(wg.OrderBy, inConditional); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
 	if u, ok := expr.(*proc.UnaryExpr); ok {
-		return validateConstantBounds(u.Expr, inConditional, d)
+		return validateConstantBounds(u.Expr, inConditional)
 	}
 	if c, ok := expr.(*proc.CastExpr); ok {
-		return validateConstantBounds(c.Expr, inConditional, d)
+		return validateConstantBounds(c.Expr, inConditional)
 	}
 	if isN, ok := expr.(*proc.IsNullExpr); ok {
-		return validateConstantBounds(isN.Expr, inConditional, d)
+		return validateConstantBounds(isN.Expr, inConditional)
 	}
 	if inE, ok := expr.(*proc.InExpr); ok {
-		if err := validateConstantBounds(inE.Expr, inConditional, d); err != nil {
+		if err := validateConstantBounds(inE.Expr, inConditional); err != nil {
 			return err
 		}
 		for _, itm := range inE.List {
-			if err := validateConstantBounds(itm, inConditional, d); err != nil {
+			if err := validateConstantBounds(itm, inConditional); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
 	if b, ok := expr.(*proc.BetweenExpr); ok {
-		if err := validateConstantBounds(b.Expr, inConditional, d); err != nil {
+		if err := validateConstantBounds(b.Expr, inConditional); err != nil {
 			return err
 		}
-		if err := validateConstantBounds(b.Low, inConditional, d); err != nil {
+		if err := validateConstantBounds(b.Low, inConditional); err != nil {
 			return err
 		}
-		return validateConstantBounds(b.High, inConditional, d)
+		return validateConstantBounds(b.High, inConditional)
 	}
 	return nil
 }
@@ -1927,21 +1872,6 @@ func isLiteralZero(expr proc.Expr) bool {
 		case storage.TypeDecimal:
 			return lit.Val.DVal.IsZero()
 		}
-	}
-	return false
-}
-
-func isLiteralNull(expr proc.Expr) bool {
-	if expr == nil {
-		return true
-	}
-	switch e := expr.(type) {
-	case *proc.LiteralExpr:
-		return e.Val.IsNull
-	case *proc.UnaryExpr:
-		return isLiteralNull(e.Expr)
-	case *proc.CastExpr:
-		return isLiteralNull(e.Expr)
 	}
 	return false
 }

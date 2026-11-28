@@ -626,7 +626,6 @@ type VMFrame struct {
 	lastErrorLine   int
 	callDepth       int
 	isPostgres      bool
-	isSQLite        bool
 	ctx             context.Context
 }
 
@@ -634,11 +633,6 @@ func (f *VMFrame) bindParams(params map[string]any) {
 	if pgAny, ok := params["__postgres_compat__"]; ok {
 		if b, ok := pgAny.(bool); ok {
 			f.isPostgres = b
-		}
-	}
-	if sqAny, ok := params["__sqlite_compat__"]; ok {
-		if b, ok := sqAny.(bool); ok {
-			f.isSQLite = b
 		}
 	}
 	if sttAny, ok := params["__session_temp_tables__"]; ok {

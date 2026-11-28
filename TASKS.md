@@ -683,6 +683,7 @@
 | `DONE` | **`SSMS-OE-SUBFOLDERS`** | `1.0-GA` | Ecosystem | P2 | SSMS 테이블 하위 폴더(Columns/Keys/Indexes/Triggers)용 MSSQL_SysColumnsJoinedTypes 가상 카탈로그 구축 | [`notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md`](notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md) |  |
 | `PENDING` | **`TDS-COMPAT-6`** | `v1.99.0` | Wire | P2 | TDS 7.x/8.0 MARS (Multiple Active Result Sets) 스트리밍 | [`notes/POST_1.0_CANDIDATES.ko.md`](notes/POST_1.0_CANDIDATES.ko.md) |  |
 | `DONE` | **`TDS-MOD-1`** |  | Architecture | P3 | TDS 대규모 파일 모듈 분할 기각 (Spec-Out) | [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md) |  |
+| `IN_PROGRESS` | **`TEST-530M-POSTGRES-SLT-MIGRATION-1`** |  | testing | P2 | Migrate SQLLogicTest to 5.3M CockroachDB PostgreSQL oracle and rollback SQLite dialect branches | [`notes/5_3M_POSTGRES_SLT_MIGRATION_AND_SQLITE_CLEANUP_PLAN.ko.md`](notes/5_3M_POSTGRES_SLT_MIGRATION_AND_SQLITE_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`TEST-BABELFISH-GROUND-TRUTH-ANSWERS-1`** | `1.0-GA` | Testing | P2 | Populate value-verified expected answers for Babelfish Oracle suites | [`notes/plans/BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md`](notes/plans/BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md) |  |
 | `DONE` | **`TEST-DURA-CRASHTEST-ROUND-50-1`** | `v0.95.0` | Durability | P1 | WiredTiger 및 Pure Binary WAL 50라운드 불시 사살(SIGKILL) 복구 정합성 검증 |  |  |
 | `DONE` | **`TEST-E2E-SERVICES-1`** | `1.0-GA` | Test | P1 | E2E Enterprise Services & GUI Tools (DBeaver/Beekeeper) Dual-Engine Regression Suite | [`notes/E2E_SERVICE_REGRESSION_SUITE_PLAN.ko.md`](notes/E2E_SERVICE_REGRESSION_SUITE_PLAN.ko.md) |  |
@@ -6366,6 +6367,12 @@ SSMS Object Explorer 테이블 하위 트리(Columns, Keys, Indexes, Triggers) �
 ### [DONE] TDS 대규모 파일 모듈 분할 기각 (Spec-Out) `TDS-MOD-1`
 - **Domain**: Architecture | **Priority**: P3 | **Updated**: 2026-11-16 14:21:04
 - **Plan Doc**: [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md)
+
+---
+
+### [IN_PROGRESS] Migrate SQLLogicTest to 5.3M CockroachDB PostgreSQL oracle and rollback SQLite dialect branches `TEST-530M-POSTGRES-SLT-MIGRATION-1`
+- **Domain**: testing | **Priority**: P2 | **Updated**: 2026-11-28 08:31:47
+- **Plan Doc**: [`notes/5_3M_POSTGRES_SLT_MIGRATION_AND_SQLITE_CLEANUP_PLAN.ko.md`](notes/5_3M_POSTGRES_SLT_MIGRATION_AND_SQLITE_CLEANUP_PLAN.ko.md)
 
 ---
 

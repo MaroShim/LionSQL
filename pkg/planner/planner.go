@@ -208,7 +208,6 @@ type QueryInfo struct {
 	QueryHints    []string
 	AST           *proc.GeneralSelectStmt
 	BoundAST      *BoundSelectStmt
-	Dialect       int
 }
 
 // Clone creates a shallow copy of QueryInfo so variable substitution can safely modify WhereClause.
@@ -223,7 +222,6 @@ func (q *QueryInfo) Clone() *QueryInfo {
 // Planner constructs and optimizes execution plans for SQL queries.
 type Planner struct {
 	PartitionGetter func(table string) []string
-	Dialect         int
 }
 
 // NewPlanner creates a new query planner instance.
@@ -293,29 +291,14 @@ func splitASTAndExpr(expr proc.Expr) []proc.Expr {
 
 // FromAST converts a GeneralSelectStmt AST into a QueryInfo for cost-based planning.
 func FromAST(stmt *proc.GeneralSelectStmt) *QueryInfo {
-	return FromASTWithDialect(stmt, DialectDefault)
-}
-
-// FromAST converts a GeneralSelectStmt AST into a QueryInfo using the planner's dialect.
-func (p *Planner) FromAST(stmt *proc.GeneralSelectStmt) *QueryInfo {
-	d := DialectDefault
-	if p != nil {
-		d = p.Dialect
-	}
-	return FromASTWithDialect(stmt, d)
-}
-
-// FromASTWithDialect converts a GeneralSelectStmt AST into a QueryInfo with explicit dialect awareness.
-func FromASTWithDialect(stmt *proc.GeneralSelectStmt, dialect int) *QueryInfo {
 	if stmt == nil {
 		return nil
 	}
 
-	if err := ValidateQueryASTWithDialect(stmt, nil, dialect); err != nil {
+	if err := ValidateQueryAST(stmt, nil); err != nil {
 		return &QueryInfo{
 			Err:      err,
 			RawQuery: stmt.RawSQL,
-			Dialect:  dialect,
 		}
 	}
 
@@ -538,7 +521,6 @@ func FromASTWithDialect(stmt *proc.GeneralSelectStmt, dialect int) *QueryInfo {
 		IsAnalyze:     stmt.IsAnalyze,
 		QueryHints:    stmt.QueryHints,
 		AST:           stmt,
-		Dialect:       dialect,
 	}
 }
 
@@ -556,7 +538,7 @@ func (p *Planner) ParseSelect(query string) (*QueryInfo, error) {
 	if !ok {
 		return nil, fmt.Errorf("statement is not a SELECT statement: %q", cleaned)
 	}
-	qInfo := p.FromAST(sel)
+	qInfo := FromAST(sel)
 	if qInfo != nil && qInfo.Err != nil {
 		return nil, qInfo.Err
 	}
