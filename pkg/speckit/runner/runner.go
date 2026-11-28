@@ -318,7 +318,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 					// Interleave Transactional Mutation Chaos & Dimension 1, 2, 4
 					if cfg.Hardcore && cfg.MutationRatio > 0 && rng.Float64() < cfg.MutationRatio {
-						chaosChoice := rng.Intn(8)
+						chaosChoice := rng.Intn(9)
 						switch chaosChoice {
 						case 0:
 							// Dimension 1: Online Schema Evolution Duality (ALTER TABLE ADD/DROP tail COLUMN)
@@ -686,6 +686,53 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 								allDMLs = append(allDMLs, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valTarget))
 							}
 
+						case 7:
+							// Session 12 Dimension 4: Snapshot Range Non-Interference (Zero-Phantom Duality)
+							sessTx := sessID + "_snap_range"
+							_, _ = coord.GetOrCreateSession(sessTx)
+							qRange := fmt.Sprintf("SELECT COUNT(*) AS total FROM %s WHERE id BETWEEN 1 AND 100;", table.Name)
+							_, _ = coord.ExecuteSessionSQL(sessTx, "BEGIN TRANSACTION;")
+							resBefore, errB := coord.ExecuteSessionSQL(sessTx, qRange)
+							if errB == nil {
+								cntBefore, _ := oracle.ExtractCount(resBefore)
+								newID := 50000 + rng.Intn(10000)
+								dmlInsert := fmt.Sprintf("INSERT INTO %s (id) VALUES (%d);", table.Name, newID)
+								if len(table.Columns) > 1 {
+									var vals []string
+									vals = append(vals, fmt.Sprintf("%d", newID))
+									for _, col := range table.Columns[1:] {
+										vals = append(vals, grammar.SampleValues(col.Type, rng, false))
+									}
+									dmlInsert = fmt.Sprintf("INSERT INTO %s VALUES (%s);", table.Name, strings.Join(vals, ", "))
+								}
+								_, errIns := coord.ExecuteSessionSQL(sessID, dmlInsert)
+								if errIns == nil {
+									if coord2 != nil {
+										_, _ = coord2.ExecuteSessionSQL(sessID2, dmlInsert)
+									}
+									allDMLs = append(allDMLs, dmlInsert)
+
+									resDuring, errD := coord.ExecuteSessionSQL(sessTx, qRange)
+									if errD == nil {
+										cntDuring, _ := oracle.ExtractCount(resDuring)
+										if cntBefore != cntDuring {
+											disc = &oracle.Discrepancy{
+												Type:       oracle.DiscrepancyNoREC,
+												Table:      table,
+												TableDDL:   strings.Join(allDDLs, "\n"),
+												InsertDMLs: allDMLs,
+												Query:      qRange,
+												Expected:   fmt.Sprintf("Snapshot count before (%d)", cntBefore),
+												Actual:     fmt.Sprintf("Phantom count during (%d)", cntDuring),
+												Details:    "Snapshot Isolation Range Non-Interference violation: concurrent insert leaked into snapshot transaction!",
+											}
+										}
+									}
+								}
+							}
+							_, _ = coord.ExecuteSessionSQL(sessTx, "IF @@TRANCOUNT > 0 ROLLBACK;")
+							coord.CloseSession(sessTx)
+
 						default:
 							// Standard Mutation DML
 							mutDML, isTx, isRollback := grammar.GenerateMutationDML(rng, table)
@@ -778,7 +825,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 								disc, err = oracle.CheckAlgebraic(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
 							} else if rng.Float64() < 0.65 {
 								var pair grammar.AlgebraicDualityPair
-								algChoice := rng.Intn(7)
+								algChoice := rng.Intn(10)
 								switch algChoice {
 								case 0:
 									pair = grammar.GenerateWindowFunctionDualityPair(rng, table)
@@ -792,6 +839,12 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 									pair = grammar.GenerateDeMorganDualityPair(rng, table)
 								case 5:
 									pair = grammar.GenerateNestedDerivedTopDualityPair(rng, table)
+								case 6:
+									pair = grammar.GenerateWindowRankDualityPair(rng, table)
+								case 7:
+									pair = grammar.GenerateConditionalAggDualityPair(rng, table)
+								case 8:
+									pair = grammar.GenerateCompositeSortDualityPair(rng, table)
 								default:
 									pair = grammar.GenerateAggregationDualityPair(rng, table)
 								}

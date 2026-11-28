@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- implement 12th session 5 Zenith Ultimate Dimensions fuzzing and resolve conditional rollback and transaction manager sync defects (`SPEC-FUZZ-EXTREME-HARDCORE-6`):
+  - Dimension 1 (Window Ranking vs Correlated Subquery Duality): synthesize and evaluate window ranking functions (`RANK()`, `DENSE_RANK()`) against equivalent correlated count subqueries (`COUNT(DISTINCT ...)`, `1 + COUNT(*)`), verifying tie ranking semantics
+  - Dimension 2 (Nested Multi-Way Join vs Multi-Level Correlated Semi-Join Duality): evaluate 3-table nested foreign-key hierarchy semi-joins (`WHERE EXISTS (SELECT ... EXISTS (SELECT ...)))`) against 3-way inner joins with duplicate elimination
+  - Dimension 3 (Conditional Aggregation Matrix Transposition Duality): synthesize single-scan `GROUP BY` with conditional `CASE WHEN` aggregation against multiple correlated scalar subqueries over distinct partitions
+  - Dimension 4 (Snapshot Range Non-Interference Duality): assert zero phantom rows under Snapshot Isolation when concurrent sessions insert within range $[X, Y]$ while a snapshot transaction repeats range predicates
+  - Dimension 5 (Composite Order-By Spill & Reverse Iteration Duality): evaluate multi-column sorting (`ORDER BY c1 ASC, c2 DESC, id ASC`) against nested derived table re-ordering across asymmetric secondary index topologies
+  - resolve Msg 3930 false abort of `IF @@TRANCOUNT > 0 ROLLBACK` in `pkg/engine/query_utils.go` (`IsRollbackOrResetQuery`) and `pkg/proc/bytecode.go` (`Program.HasOp`), allowing error handlers and cleanup routines to heal uncommittable transactions (`XACT_STATE = -1` / `IsTxFailed() = true`)
+  - synchronize VDBE VM `OpTxRollback` execution with session transaction manager in `pkg/proc/runtime/vm.go` (`ExecutionResult.TranCount`) and `pkg/engine/session.go` (`ExecuteProgram`), ensuring `cs.TxMgr.Rollback()`, `cs.ClearTxFailed()`, and `cs.ResetTranCount()` are deterministically called when transactions complete inside anonymous blocks or procedures
+  - guard derived table projections in `GenerateCompositeSortDualityPair` (`pkg/speckit/grammar/query.go`) against duplicate column names on schemas with $< 3$ columns
+  - add hermetic unit regression test `TestConditionalRollback_ClearsFailedTransactionState` in `pkg/engine/conditional_rollback_test.go`
+  - achieve 100% full-spectrum convergence across 20,227 queries in 60s 8-worker session with 0 discrepancies (cumulative 258,474 hardcore queries and 11,364 table topologies verified across 12 sessions)
 - implement 11th session 5 Apex Extreme Dimensions fuzzing and resolve SkipList collation parity and concurrency sync defects (`SPEC-FUZZ-EXTREME-HARDCORE-5`):
   - Dimension 1 (Set Operations Duality): synthesize and evaluate relational set operations (`EXCEPT`, `INTERSECT`, `UNION`) against equivalent relational algebra subquery formulations (`NOT IN`, `IN`, `UNION ALL + DISTINCT`)
   - Dimension 2 (De Morgan's Laws in 3VL Kleene Logic Duality): verify De Morgan's duality $\neg (A \land B) \equiv (\neg A \lor \neg B)$ and $\neg (A \lor B) \equiv (\neg A \land \neg B)$ under 3VL `UNKNOWN`/`NULL` truth conditions

@@ -991,8 +991,11 @@ func (cs *ClientSession) ExecuteProgram(
 	cs.Mu.Lock()
 	cs.lastUsedAt = time.Now()
 	if cs.IsTxFailed() {
-		cs.Mu.Unlock()
-		return nil, true, nil
+		hasRollback := prog != nil && prog.HasOp(proc.OpTxRollback)
+		if !hasRollback {
+			cs.Mu.Unlock()
+			return nil, true, nil
+		}
 	}
 
 	if cs.Tx() != nil {
@@ -1007,7 +1010,13 @@ func (cs *ClientSession) ExecuteProgram(
 		cs.sessInUse = false
 		cs.lastUsedAt = time.Now()
 		if res != nil {
-			if cs.TxMgr != nil {
+			if res.TranCount == 0 || (res.ActiveTx == nil && tx != nil) {
+				if cs.TxMgr != nil {
+					_ = cs.TxMgr.Rollback(context.Background())
+				}
+				cs.ClearTxFailed()
+				cs.ResetTranCount()
+			} else if cs.TxMgr != nil {
 				cs.TxMgr.SetActiveStorageTx(res.ActiveTx)
 			}
 			syncIdentity(res)

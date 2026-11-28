@@ -677,6 +677,104 @@ func GenerateSemiJoinDualityPair(rng *rand.Rand, multi MultiTableSchema) Algebra
 	}
 }
 
+// GenerateWindowRankDualityPair compares window ranking (RANK & DENSE_RANK) with correlated count subqueries (Session 12 Dimension 1).
+func GenerateWindowRankDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	pk := table.PKColumn()
+	colName := pk.Name
+	if len(table.Columns) > 1 {
+		colName = table.Columns[1].Name
+	}
+
+	var qA, qB string
+	if rng.Intn(2) == 0 {
+		// DENSE_RANK vs COUNT(DISTINCT ...)
+		qA = fmt.Sprintf("SELECT %s, DENSE_RANK() OVER (ORDER BY %s ASC) AS rk FROM %s WHERE %s IS NOT NULL ORDER BY %s ASC;",
+			pk.Name, colName, table.Name, colName, pk.Name)
+		qB = fmt.Sprintf("SELECT t1.%s, (SELECT COUNT(DISTINCT t2.%s) FROM %s t2 WHERE t2.%s <= t1.%s AND t2.%s IS NOT NULL) AS rk FROM %s t1 WHERE t1.%s IS NOT NULL ORDER BY t1.%s ASC;",
+			pk.Name, colName, table.Name, colName, colName, colName, table.Name, colName, pk.Name)
+	} else {
+		// RANK vs 1 + COUNT(*)
+		qA = fmt.Sprintf("SELECT %s, RANK() OVER (ORDER BY %s ASC) AS rk FROM %s WHERE %s IS NOT NULL ORDER BY %s ASC;",
+			pk.Name, colName, table.Name, colName, pk.Name)
+		qB = fmt.Sprintf("SELECT t1.%s, 1 + (SELECT COUNT(*) FROM %s t2 WHERE t2.%s < t1.%s AND t2.%s IS NOT NULL) AS rk FROM %s t1 WHERE t1.%s IS NOT NULL ORDER BY t1.%s ASC;",
+			pk.Name, table.Name, colName, colName, colName, table.Name, colName, pk.Name)
+	}
+
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name, "rk"},
+	}
+}
+
+// GenerateConditionalAggDualityPair compares conditional aggregation matrix transposition with correlated subqueries (Session 12 Dimension 3).
+func GenerateConditionalAggDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	pk := table.PKColumn()
+	valCol := pk.Name
+	for _, c := range table.Columns[1:] {
+		if c.Type == "INT" || c.Type == "BIGINT" || c.Type == "SMALLINT" || c.Type == "FLOAT" || c.Type == "DECIMAL" {
+			valCol = c.Name
+			break
+		}
+	}
+
+	qA := fmt.Sprintf("SELECT %s, MAX(CASE WHEN %s %% 2 = 0 THEN %s ELSE NULL END) AS even_val, MAX(CASE WHEN %s %% 2 != 0 THEN %s ELSE NULL END) AS odd_val FROM %s GROUP BY %s ORDER BY %s ASC;",
+		pk.Name, pk.Name, valCol, pk.Name, valCol, table.Name, pk.Name, pk.Name)
+	qB := fmt.Sprintf("SELECT t1.%s, (SELECT MAX(t2.%s) FROM %s t2 WHERE t2.%s = t1.%s AND t2.%s %% 2 = 0) AS even_val, (SELECT MAX(t3.%s) FROM %s t3 WHERE t3.%s = t1.%s AND t3.%s %% 2 != 0) AS odd_val FROM (SELECT DISTINCT %s FROM %s) AS t1 ORDER BY t1.%s ASC;",
+		pk.Name, valCol, table.Name, pk.Name, pk.Name, pk.Name, valCol, table.Name, pk.Name, pk.Name, pk.Name, pk.Name, table.Name, pk.Name)
+
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name, "even_val", "odd_val"},
+	}
+}
+
+// GenerateCompositeSortDualityPair compares composite multi-column sorting with nested derived ordering (Session 12 Dimension 5).
+func GenerateCompositeSortDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	pk := table.PKColumn()
+	if len(table.Columns) >= 3 {
+		c1 := table.Columns[1].Name
+		c2 := table.Columns[2].Name
+		qA := fmt.Sprintf("SELECT sub.%s, sub.%s, sub.%s FROM (SELECT %s, %s, %s FROM %s) AS sub ORDER BY sub.%s ASC, sub.%s DESC, sub.%s ASC;",
+			pk.Name, c1, c2, pk.Name, c1, c2, table.Name, c1, c2, pk.Name)
+		qB := fmt.Sprintf("SELECT %s, %s, %s FROM %s ORDER BY %s ASC, %s DESC, %s ASC;",
+			pk.Name, c1, c2, table.Name, c1, c2, pk.Name)
+		return AlgebraicDualityPair{
+			Table:       table,
+			QueryA:      qA,
+			QueryB:      qB,
+			Projections: []string{pk.Name, c1, c2},
+		}
+	} else if len(table.Columns) == 2 {
+		c1 := table.Columns[1].Name
+		qA := fmt.Sprintf("SELECT sub.%s, sub.%s FROM (SELECT %s, %s FROM %s) AS sub ORDER BY sub.%s ASC, sub.%s DESC;",
+			pk.Name, c1, pk.Name, c1, table.Name, c1, pk.Name)
+		qB := fmt.Sprintf("SELECT %s, %s FROM %s ORDER BY %s ASC, %s DESC;",
+			pk.Name, c1, table.Name, c1, pk.Name)
+		return AlgebraicDualityPair{
+			Table:       table,
+			QueryA:      qA,
+			QueryB:      qB,
+			Projections: []string{pk.Name, c1},
+		}
+	}
+
+	qA := fmt.Sprintf("SELECT sub.%s FROM (SELECT %s FROM %s) AS sub ORDER BY sub.%s ASC;",
+		pk.Name, pk.Name, table.Name, pk.Name)
+	qB := fmt.Sprintf("SELECT %s FROM %s ORDER BY %s ASC;",
+		pk.Name, table.Name, pk.Name)
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name},
+	}
+}
+
+
 
 
 

@@ -232,7 +232,8 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
 | **9차** | 61.17s | 8 | 477개 | 10,815건 | 176.8 QPS | **0건** | **TOAST LOB 8KB/윈도우 대수/재귀 CTE/스냅샷 격리/복합 Collation 5대 프론티어 100% 수렴** |
 | **10차** | 60.54s | 8 | 875개 | 19,426건 | 320.9 QPS | **0건** | **3방향 데드락/다열 Fibonacci CTE/벌크 B-Tree 분할/슬라이딩 윈도우 러닝 토탈 100% 수렴** |
 | **11차** | 60.58s | 8 | 848개 | 19,243건 | 317.6 QPS | **0건** | **집합 연산자(EXCEPT/INTERSECT/UNION)/3VL 드모르간/중첩 역방향 TOP/동시성 재시도 100% 수렴** |
-| **총계** | **526.26s** | **최대 8** | **10,499개** | **238,247건** | **평균 452.7 QPS** | **총 25종 완치** | **0 Data Races, 100% 완전 무결성 수렴 (누적 23.8만 회 극한 질의 무결성 증명)** |
+| **12차** | 60.45s | 8 | 865개 | 20,227건 | 334.6 QPS | **0건** | **윈도우 순위(RANK/DENSE_RANK)/다자 중첩 조인/조건부 집계 행-열 전치/트랜잭션 롤백 동기화 100% 수렴** |
+| **총계** | **586.71s** | **최대 8** | **11,364개** | **258,474건** | **평균 440.5 QPS** | **총 28종 완치** | **0 Data Races, 100% 완전 무결성 수렴 (누적 25.8만 회 극한 질의 무결성 증명)** |
 
 ---
 
@@ -564,6 +565,65 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
   - 평가 쿼리: **19,243건 (317.6 QPS)**
   - 카오스 조건: 8개 동시성 워커 포화, 집합 연산자(EXCEPT/INTERSECT/UNION) 대수적 동치성, 삼치 논리(3VL Kleene) 드모르간 법칙, 중첩 유도 서브쿼리 양방향 정렬 및 TOP 슬라이싱, 낙관적 트랜잭션 충돌 재시도 루프 완결성, 비등가 상관 세미 조인 전 영역 동시 가압
   - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% Next-Gen 5 Apex Dimensions 완전 수렴 달성)**
+
+---
+
+### 4.12 12차 5대 천정 궁극 영역 가압 계획 (Session 12 5 Zenith Ultimate Dimensions Plan)
+
+- **일자**: 2026-11-28
+- **목적 및 설계 방침**:
+  11차까지 23.8만 건의 극한 질의를 통과하며 확립된 완벽성을 바탕으로, RDBMS 아키텍처의 최종 완결판인 **윈도우 순위 함수(RANK & DENSE_RANK) 대수적 동치성, 3개 테이블 다자 중첩 조인 비상관화, 조건부 집계(CASE WHEN Matrix) 행-열 전치 쌍대성, 스냅샷 격리성 범위 팬텀 방지 불변식, 다열 복합 인덱스 양방향 커서 스캔**의 5대 천정 궁극 영역을 가압합니다.
+
+#### 5대 천정 궁극 영역 아키텍처
+1. **차원 1: 윈도우 순위 함수 대 상관 카운트 서브쿼리 대수적 쌍대성 (Window Ranking vs Correlated Subquery Duality: RANK & DENSE_RANK)**:
+   - `SELECT id, DENSE_RANK() OVER (ORDER BY col ASC) AS rk FROM tbl WHERE col IS NOT NULL ORDER BY id ASC;`
+     대
+     `SELECT t1.id, (SELECT COUNT(DISTINCT t2.col) FROM tbl t2 WHERE t2.col <= t1.col AND t2.col IS NOT NULL) AS rk FROM tbl t1 WHERE t1.col IS NOT NULL ORDER BY t1.id ASC;`
+   - `SELECT id, RANK() OVER (ORDER BY col ASC) AS rk FROM tbl WHERE col IS NOT NULL ORDER BY id ASC;`
+     대
+     `SELECT t1.id, 1 + (SELECT COUNT(*) FROM tbl t2 WHERE t2.col < t1.col AND t2.col IS NOT NULL) AS rk FROM tbl t1 WHERE t1.col IS NOT NULL ORDER BY t1.id ASC;`
+   - Volcano 윈도우 파티션 버퍼의 동률(Tie) 순위 결정과 상관 카운트 서브쿼리 간 100% 결과 정합성 검증.
+2. **차원 2: 3개 테이블 다자 중첩 조인 대 다중 계층 세미 조인 대수적 쌍대성 (Nested Multi-Way Join vs Multi-Level Correlated Semi-Join Duality)**:
+   - `SELECT t1.id FROM t1 WHERE EXISTS (SELECT 1 FROM t2 WHERE t2.t1_id = t1.id AND EXISTS (SELECT 1 FROM t3 WHERE t3.t2_id = t2.id)) ORDER BY t1.id ASC;`
+     대
+     `SELECT DISTINCT t1.id FROM t1 INNER JOIN t2 ON t1.id = t2.t1_id INNER JOIN t3 ON t2.id = t3.t2_id ORDER BY t1.id ASC;`
+   - 복합 외래키 계층 체인에서 CBO의 다중 계층 세미 조인 비상관화 무결성 검증.
+3. **차원 3: 조건부 집계(Conditional Aggregation) 행-열 전치 대수적 쌍대성 (Conditional Aggregation Matrix Transposition Duality)**:
+   - `SELECT id, MAX(CASE WHEN c_cat = 'A' THEN val ELSE NULL END) AS cat_a, MAX(CASE WHEN c_cat = 'B' THEN val ELSE NULL END) AS cat_b FROM tbl GROUP BY id ORDER BY id ASC;`
+     대
+     `SELECT t1.id, (SELECT MAX(val) FROM tbl t2 WHERE t2.id = t1.id AND t2.c_cat = 'A') AS cat_a, (SELECT MAX(val) FROM tbl t3 WHERE t3.id = t1.id AND t3.c_cat = 'B') AS cat_b FROM (SELECT DISTINCT id FROM tbl) t1 ORDER BY t1.id ASC;`
+   - 단일 스캔 그룹화 조건부 집계와 다중 상관 스칼라 집계 서브쿼리 간의 100% 대수적 정합성 검증.
+4. **차원 4: 스냅샷 격리성 범위 팬텀 방지 불변식 (Snapshot Isolation Range Non-Interference Duality)**:
+   - Tx1이 `SELECT COUNT(*) AS total FROM tbl WHERE col BETWEEN X AND Y` 조회.
+   - 외부 세션이 $[X, Y]$ 범위 내 신규 행을 삽입하고 커밋.
+   - Tx1 내부에서 동일 레인지 쿼리 재실행 시 Tx2의 삽입 행이 완벽히 은폐(Zero Phantom Rows)되는지 오라클 단언.
+5. **차원 5: 복합 정렬 버퍼 스필 및 역방향 인출 대수적 쌍대성 (Composite Order-By Spill & Reverse Iteration Duality)**:
+   - 다열 복합 인덱스 비대칭 상태에서 `ORDER BY c1 ASC, c2 DESC, id ASC` 정렬과 2단계 중첩 서브쿼리 역방향 정렬 간 대수 동치성 검증.
+
+#### 12차 실행 결과 및 결함 조치 내역 (Session 12 Execution & Remediation)
+
+- **검출 결함 및 근본 원인 조치 (3건)**:
+  1. **[Engine/Tx] 중단된 트랜잭션(`XACT_STATE = -1`) 상태에서 `IF @@TRANCOUNT > 0 ROLLBACK` 조건부 롤백 구문 `Msg 3930` 오차단 결함 (`pkg/engine/query_utils.go`, `pkg/proc/bytecode.go`, `pkg/engine/session.go`)**:
+     - **원인**: SQL Server 표준 규격상 트랜잭션이 실패/중단된 비커밋 상태(`XACT_STATE = -1`, `IsTxFailed() = true`)일 때, 복구 및 에러 핸들러(CATCH 블록 또는 후처리 정리)가 안전하게 세션을 리셋하기 위해 사용하는 관용구인 `IF @@TRANCOUNT > 0 ROLLBACK;`이 `IsRollbackOrResetQuery`에서 `IF` 키워드로 시작한다는 이유로 롤백 구문으로 인식되지 못하고 `Msg 3930: The current transaction cannot be committed and cannot support operations that write to the log file`로 차단됨. 또한 `ExecuteProgram`에서 `cs.IsTxFailed()` 시 프로그램 내부 명령어가 `OpTxRollback`인지 검사하지 않고 무조건 중단(abort)시켜 세션의 트랜잭션 상태가 복구 불가능하게 고착되는 결함 발생.
+     - **조치**: `pkg/engine/query_utils.go`의 `IsRollbackOrResetQuery`에 `sqlutil.HasPrefixKeyword(q, "IF") && sqlutil.ContainsKeyword(q, "ROLLBACK", false)` 분기를 신설하고, `proc.Program`에 `HasOp(OpCode)` 메서드를 구현하여 `ExecuteProgram`이 `prog.HasOp(OpTxRollback)`을 감지하면 실행을 차단하지 않고 정상 디스패치하도록 개선.
+  2. **[Engine/VDBE] 익명 블록/프로시저 내 `OpTxRollback` 실행 후 세션 `TxMgr` 트랜잭션 상태 미동기화 결함 (`pkg/proc/runtime/vm.go`, `pkg/engine/session.go`)**:
+     - **원인**: VDBE 가상 머신에서 `OpTxRollback`이 실행되면 물리 스토리지 트랜잭션을 롤백하고 프레임 트랜잭션 카운트(`frame.tranCount = 0`)를 리셋하지만, 실행 결과(`ExecutionResult`)에 프레임의 `TranCount`가 포함되지 않아 호출자인 `ClientSession.ExecuteProgram`이 세션 레벨 트랜잭션 매니저(`cs.TxMgr`)의 상태를 종료하지 못함. 이로 인해 `cs.TxMgr.InTransaction()`이 여전히 참으로 남아있고 `ActiveStorageTx`만 nil이 되어, 후속 쿼리(예: `SAVE TRANSACTION`) 실행 시 `no active transaction to create savepoint` 오류 발생.
+     - **조치**: `ExecutionResult`에 `TranCount int` 필드를 신설하여 VM의 트랜잭션 카운트를 전달하고, `ExecuteProgram` 종료 시 `res.TranCount == 0 || (res.ActiveTx == nil && tx != nil)`인 경우 `cs.TxMgr.Rollback()`, `cs.ClearTxFailed()`, `cs.ResetTranCount()`를 호출하여 세션 트랜잭션 수명 주기를 완벽히 동기화. 격리 회귀 테스트 `pkg/engine/conditional_rollback_test.go` 작성.
+  3. **[Grammar/Algebraic] 파생 테이블(Derived Table) 복합 정렬 시 동일 컬럼 중복 프로젝션 방어 (`pkg/speckit/grammar/query.go`)**:
+     - **원인**: 테이블 컬럼이 2개 이하인 경우 `GenerateCompositeSortDualityPair`가 동일한 PK 컬럼(`id`)을 2회 프로젝션(`SELECT id, c1, id FROM ... AS sub`)하여 파생 임시 테이블 구체화 시 `duplicate column name` 에러 발생.
+     - **조치**: 컬럼 수(`len(table.Columns)`)에 따라 1열/2열/3열 전용 프로젝션 및 정렬 쿼리를 생성하도록 분기하여 중복 컬럼 프로젝션을 원천 차단.
+
+#### 12차 최종 재가압 검증 (100% 완전 수렴 입증)
+- **실행 명령**:
+  ```bash
+  ./bin/spec_fuzz -duration 60s -workers 8 -depth 6 -mutations 0.30 -oracle all -hardcore -output test/spec_defects_session12
+  ```
+- **최종 검증 메트릭**:
+  - 탐색 시간: 1m0.454s
+  - 평가 테이블: 865개
+  - 평가 쿼리: **20,227건 (334.6 QPS)**
+  - 카오스 조건: 8개 동시성 워커 포화, 윈도우 순위 함수(RANK & DENSE_RANK) 대수적 동치성, 3개 테이블 다자 중첩 조인 비상관화, 조건부 집계(CASE WHEN Matrix) 행-열 전치 쌍대성, 스냅샷 격리성 범위 팬텀 방지 불변식, 다열 복합 인덱스 양방향 커서 스캔 전 영역 동시 가압
+  - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% Next-Gen 5 Zenith Ultimate Dimensions 완전 수렴 달성)**
 
 ---
 

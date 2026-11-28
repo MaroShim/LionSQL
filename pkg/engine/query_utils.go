@@ -373,7 +373,13 @@ func TrimAnyPrefix(upper, original string, prefixes ...string) (string, bool) {
 // IsRollbackOrResetQuery reports whether query is a transaction rollback or session reset command.
 func IsRollbackOrResetQuery(q string) bool {
 	q = StripLeadingComments(q)
-	return sqlutil.HasAnyPrefixKeyword(q, "ROLLBACK", "DISCARD", "RESET", "DEALLOCATE", "UNLISTEN")
+	if sqlutil.HasAnyPrefixKeyword(q, "ROLLBACK", "DISCARD", "RESET", "DEALLOCATE", "UNLISTEN") {
+		return true
+	}
+	if sqlutil.HasPrefixKeyword(q, "IF") && sqlutil.ContainsKeyword(q, "ROLLBACK", false) {
+		return true
+	}
+	return false
 }
 
 // ParseSessionVarValue converts a T-SQL literal string to a native Go value (bool, int64, float64, string).

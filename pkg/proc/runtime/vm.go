@@ -44,6 +44,7 @@ type ExecutionResult struct {
 	Vars          map[string]any // Final variable states after execution
 	ResultSets    []VMResultSet  // Sequential result sets for multiple SELECT queries
 	ActiveTx      storage.Transaction
+	TranCount     int
 }
 
 // TriggerEntry holds metadata and precompiled bytecode for a trigger.
@@ -941,7 +942,7 @@ func (e *Executor) ExecuteInTxWithSessionContext(ctx context.Context, prog *proc
 		if frame.tranCount > 0 {
 			activeTx = frame.tx
 		}
-		return &ExecutionResult{ActiveTx: activeTx}, err
+		return &ExecutionResult{ActiveTx: activeTx, TranCount: frame.tranCount}, err
 	}
 
 	return frame.buildExecutionResult(start, retVal), nil
@@ -1003,6 +1004,7 @@ func (frame *VMFrame) buildExecutionResult(start time.Time, retVal any) *Executi
 		Vars:          collectFrameVars(frame),
 		ResultSets:   resultSets,
 		ActiveTx:     activeTx,
+		TranCount:    frame.tranCount,
 	}
 }
 

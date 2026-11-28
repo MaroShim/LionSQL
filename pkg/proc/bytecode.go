@@ -634,6 +634,19 @@ func (p *Program) GetAux(aux uint16) any {
 	return p.AuxData[aux]
 }
 
+// HasOp reports whether the program contains at least one instruction matching the specified opcode.
+func (p *Program) HasOp(op OpCode) bool {
+	if p == nil {
+		return false
+	}
+	for i := range p.Instructions {
+		if p.Instructions[i].Op == op {
+			return true
+		}
+	}
+	return false
+}
+
 // ResultColumns inspects Program auxiliary data to find output column names if this program emits rows.
 func (p *Program) ResultColumns() []string {
 	if p == nil {
