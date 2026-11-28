@@ -640,6 +640,7 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 				return nil, err
 			}
 			opStVal := anyToStorageVal(opVal)
+			matched := false
 			if !opStVal.IsNull {
 				for _, w := range e.Whens {
 					condVal, err := EvalRowExpr(w.Condition, row, execSubquery)
@@ -649,11 +650,12 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 					condStVal := anyToStorageVal(condVal)
 					if !condStVal.IsNull && opStVal.Equal(condStVal) {
 						resultVal, resultErr = EvalRowExpr(w.Result, row, execSubquery)
+						matched = true
 						break
 					}
 				}
 			}
-			if resultVal == nil && resultErr == nil && e.Else != nil {
+			if !matched && e.Else != nil {
 				resultVal, resultErr = EvalRowExpr(e.Else, row, execSubquery)
 			}
 		} else {
