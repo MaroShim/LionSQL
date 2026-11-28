@@ -504,9 +504,18 @@ var catalogRouteTable = []RouteRule{
 		},
 	},
 	{
+		Name: "PG_ConstraintTableDetailFK",
+		Match: func(upper string, qc *proc.QueryCharacteristics) bool {
+			return strings.Contains(upper, "PG_CONSTRAINT") && strings.Contains(upper, "CONFRELID") && (strings.Contains(upper, "ONTABLE") || strings.Contains(upper, "CONDEF"))
+		},
+		Handler: func(src Source, sql string) (*Result, error) {
+			return execPgConstraintTableDetailFKSelect(src, sql)
+		},
+	},
+	{
 		Name: "PG_ForeignKeys",
 		Match: func(upper string, qc *proc.QueryCharacteristics) bool {
-			return strings.Contains(upper, "PG_CONSTRAINT") && !strings.Contains(upper, "PG_ATTRIBUTE") && (strings.Contains(upper, "SRC_TBL") || containsEq(upper, "CONTYPE", "'F'") || strings.Contains(upper, "REF_TABLE") || strings.Contains(upper, "CONFRELID"))
+			return strings.Contains(upper, "PG_CONSTRAINT") && (strings.Contains(upper, "SRC_TBL") || containsEq(upper, "CONTYPE", "'F'") || strings.Contains(upper, "REF_TABLE"))
 		},
 		Handler: func(src Source, sql string) (*Result, error) {
 			return execForeignKeySelect(src, sql)
