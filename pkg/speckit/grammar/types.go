@@ -16,9 +16,10 @@ const (
 	TypeTinyInt  SQLType = "TINYINT"
 	TypeFloat    SQLType = "FLOAT"
 	TypeDecimal  SQLType = "DECIMAL(10,2)"
-	TypeVarChar  SQLType = "VARCHAR(50)"
-	TypeBit      SQLType = "BIT"
-	TypeDateTime SQLType = "DATETIME"
+	TypeVarChar    SQLType = "VARCHAR(50)"
+	TypeVarCharMax SQLType = "VARCHAR(MAX)"
+	TypeBit        SQLType = "BIT"
+	TypeDateTime   SQLType = "DATETIME"
 )
 
 // AllSQLTypes lists all supported types for spec fuzzing.
@@ -30,6 +31,7 @@ var AllSQLTypes = []SQLType{
 	TypeFloat,
 	TypeDecimal,
 	TypeVarChar,
+	TypeVarCharMax,
 	TypeBit,
 	TypeDateTime,
 }
@@ -153,6 +155,15 @@ func SampleValues(t SQLType, rng *rand.Rand, nullable bool) string {
 			"'한글_UTF8_테스트_🚀'", "'O''Reilly'",
 		}
 		return vals[rng.Intn(len(vals))]
+	case TypeVarCharMax:
+		if rng.Float64() < 0.20 {
+			// Large LOB crossing 8,060B boundary (8,200 bytes)
+			return fmt.Sprintf("'%s'", strings.Repeat("A", 8200))
+		} else if rng.Float64() < 0.40 {
+			// Medium LOB (2,048 bytes)
+			return fmt.Sprintf("'%s'", strings.Repeat("B", 2048))
+		}
+		return "'LOB_테스트_🚀'"
 	case TypeBit:
 		vals := []string{"0", "1"}
 		return vals[rng.Intn(len(vals))]

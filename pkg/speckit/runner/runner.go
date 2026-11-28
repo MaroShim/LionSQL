@@ -302,7 +302,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 					// Interleave Transactional Mutation Chaos & Dimension 1, 2, 4
 					if cfg.Hardcore && cfg.MutationRatio > 0 && rng.Float64() < cfg.MutationRatio {
-						chaosChoice := rng.Intn(4)
+						chaosChoice := rng.Intn(5)
 						switch chaosChoice {
 						case 0:
 							// Dimension 1: Online Schema Evolution Duality (ALTER TABLE ADD/DROP tail COLUMN)
@@ -439,6 +439,82 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 								}
 							}
 
+						case 3:
+							// Frontier Dimension 4: Snapshot Isolation & Non-Blocking Read Duality
+							if len(table.Columns) > 1 {
+								col := table.Columns[1]
+								// Read current committed value of id=1
+								resPre, errPre := coord.ExecuteSessionSQL(sessID, fmt.Sprintf("SELECT %s FROM %s WHERE id = 1;", col.Name, table.Name))
+								if errPre == nil && len(resPre.Rows) > 0 {
+									preVal := fmt.Sprintf("%v", resPre.Rows[0][col.Name])
+									// Pick a new value distinct from preVal
+									var valA string
+									for attempt := 0; attempt < 5; attempt++ {
+										valA = grammar.SampleValues(col.Type, rng, false)
+										if strings.Trim(valA, "'") != preVal {
+											break
+										}
+									}
+									cleanValA := strings.Trim(valA, "'")
+									if cleanValA != preVal {
+										sessID_snap := sessID + "_snap_reader"
+										_, _ = coord.GetOrCreateSession(sessID_snap)
+
+										// Tx1 starts and mutates id=1 without committing
+										_, _ = coord.ExecuteSessionSQL(sessID, "BEGIN TRANSACTION;")
+										_, _ = coord.ExecuteSessionSQL(sessID, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valA))
+
+										// Concurrent Tx2 reads id=1: under Snapshot Isolation, uncommitted mutation must NOT be visible!
+										resSnap, errSnap := coord.ExecuteSessionSQL(sessID_snap, fmt.Sprintf("SELECT %s FROM %s WHERE id = 1;", col.Name, table.Name))
+										if errSnap == nil && len(resSnap.Rows) > 0 {
+											rawVal := fmt.Sprintf("%v", resSnap.Rows[0][col.Name])
+											if rawVal == cleanValA {
+												disc = &oracle.Discrepancy{
+													Type:       oracle.DiscrepancyDualEngine,
+													Table:      table,
+													TableDDL:   strings.Join(allDDLs, "\n"),
+													InsertDMLs: allDMLs,
+													Query:      fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1 (uncommitted) -> Concurrent SELECT", table.Name, col.Name, valA),
+													Engine1:    engine1Name,
+													Engine2:    engine2Name,
+													Expected:   fmt.Sprintf("Committed snapshot preVal=%q (zero dirty reads)", preVal),
+													Actual:     fmt.Sprintf("Dirty read leaked uncommitted value %q", rawVal),
+													Details:    "Snapshot isolation violation: uncommitted dirty read detected in concurrent session!",
+												}
+											}
+										}
+										_, _ = coord.ExecuteSessionSQL(sessID, "COMMIT;")
+
+										// Dual-engine parity check on coord2 if present
+										if coord2 != nil && disc == nil {
+											sessID2_snap := sessID2 + "_snap_reader"
+											_, _ = coord2.GetOrCreateSession(sessID2_snap)
+											_, _ = coord2.ExecuteSessionSQL(sessID2, "BEGIN TRANSACTION;")
+											_, _ = coord2.ExecuteSessionSQL(sessID2, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valA))
+											resSnap2, errSnap2 := coord2.ExecuteSessionSQL(sessID2_snap, fmt.Sprintf("SELECT %s FROM %s WHERE id = 1;", col.Name, table.Name))
+											if errSnap2 == nil && len(resSnap2.Rows) > 0 {
+												rawVal2 := fmt.Sprintf("%v", resSnap2.Rows[0][col.Name])
+												if rawVal2 == cleanValA {
+													disc = &oracle.Discrepancy{
+														Type:       oracle.DiscrepancyDualEngine,
+														Table:      table,
+														TableDDL:   strings.Join(allDDLs, "\n"),
+														InsertDMLs: allDMLs,
+														Query:      fmt.Sprintf("[%s] UPDATE %s SET %s = %s WHERE id = 1 (uncommitted) -> Concurrent SELECT", engine2Name, table.Name, col.Name, valA),
+														Engine1:    engine1Name,
+														Engine2:    engine2Name,
+														Expected:   fmt.Sprintf("Committed snapshot preVal=%q (zero dirty reads)", preVal),
+														Actual:     fmt.Sprintf("[%s] Dirty read leaked uncommitted value %q", engine2Name, rawVal2),
+														Details:    "Snapshot isolation violation on secondary engine!",
+													}
+												}
+											}
+											_, _ = coord2.ExecuteSessionSQL(sessID2, "COMMIT;")
+										}
+									}
+								}
+							}
+
 						default:
 							// Standard Mutation DML
 							mutDML, isTx, isRollback := grammar.GenerateMutationDML(rng, table)
@@ -520,8 +596,17 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 								pair := grammar.GenerateAlgebraicDualityPair(rng, multi)
 								queryCount.Add(2)
 								disc, err = oracle.CheckAlgebraic(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
-							} else if rng.Float64() < 0.6 {
-								pair := grammar.GenerateAggregationDualityPair(rng, table)
+							} else if rng.Float64() < 0.65 {
+								var pair grammar.AlgebraicDualityPair
+								algChoice := rng.Intn(3)
+								switch algChoice {
+								case 0:
+									pair = grammar.GenerateWindowFunctionDualityPair(rng, table)
+								case 1:
+									pair = grammar.GenerateRecursiveCTEDualityPair(rng, table)
+								default:
+									pair = grammar.GenerateAggregationDualityPair(rng, table)
+								}
 								queryCount.Add(2)
 								disc, err = oracle.CheckAlgebraic(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
 							} else {

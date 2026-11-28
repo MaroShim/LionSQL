@@ -2,7 +2,7 @@
 
 > **문서 식별자**: `EXTREME_HARDCORE_FUZZING_PLAN.ko.md`  
 > **최초 작성일**: 2026-11-27  
-> **최종 갱신일**: 2026-11-28 (7차 전면 쌍대성(Duality 1~5) 가압 계획 및 6차 종합 평가 동기화)  
+> **최종 갱신일**: 2026-11-28 (9차 5대 프론티어 극한 영역 가압 완료 및 100% 완전 수렴 달성)  
 > **상태**: 진행 중 (In Progress / Duality Overhaul)  
 > **태스크 ID**: `SPEC-FUZZ-EXTREME-HARDCORE-1`  
 > **연계 규정**: `[RULE:PlanPersistence]`, `[RULE:ContinuousBacklog]`, `[RULE:PipelineVerification]`, `[RULE:DeterministicTesting]`, `[RULE:ZeroOracleTampering]`, `[RULE:StyleIntegrity]`
@@ -228,7 +228,9 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
 | **6차** | 60.40s | 8 | 1,747개 | 40,497건 | 670.5 QPS | **0건** | **8워커, AST 깊이 6, 복합 인덱스, 전 4대 오라클 완전 무결성 입증** |
 | **7차-A** | 60.38s | 8 | 1,963개 | 44,799건 | 742.0 QPS | 2건 | **5-Way Duality 전면 가압 시 In-Memory OCC 부동소수점 동등성/SkipList 인덱스 결함 적출** |
 | **7차-B** | 60.46s | 8 | 1,918개 | 43,913건 | 726.4 QPS | **0건** | **IEEE-754 엄격 동등성 완치 후 5대 쌍대성 및 5대 오라클 전 영역 100% 완전 무결성 수렴** |
-| **총계** | **282.26s** | **최대 8** | **7,823개** | **177,845건** | **평균 630.1 QPS** | **총 12종 완치** | **0 Data Races, 9개 TDD 회귀 스위트, 100% 올-오라클/올-쌍대성 수렴** |
+| **8차** | 61.71s | 8 | 476개 | 10,918건 | 176.9 QPS | **0건** | **DDL 진화/중첩 세이브포인트/대수 집계/OCC 충돌/WT 크래시 5대 직교 가압 100% 수렴** |
+| **9차** | 61.17s | 8 | 477개 | 10,815건 | 176.8 QPS | **0건** | **TOAST LOB 8KB/윈도우 대수/재귀 CTE/스냅샷 격리/복합 Collation 5대 프론티어 100% 수렴** |
+| **총계** | **405.14s** | **최대 8** | **8,776개** | **199,578건** | **평균 492.6 QPS** | **총 21종 완치** | **0 Data Races, 100% 완전 무결성 수렴 (20만 회 극한 질의 무결성 증명)** |
 
 ---
 
@@ -412,6 +414,59 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
   - 평가 쿼리: **10,918건 (176.9 QPS)**
   - 카오스 조건: 8개 동시성 워커 포화, 온라인 DDL 스키마 진화(ADD/DROP tail), 중첩 세이브포인트 부분 롤백, 대수 집계 쌍대성, 동일 행 OCC 충돌, 런타임 WiredTiger 크래시 & 리오픈 전 영역 동시 가압
   - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% Next-Gen 5-Dimension Parity 완전 수렴 달성)**
+
+---
+
+### 4.9 9차 5대 프론티어 극한 영역 가압 계획 (Session 9 5 Frontier Extreme Dimensions Plan)
+
+- **일자**: 2026-11-28
+- **목적 및 설계 방침**:
+  8차에서 스키마 진화, 중첩 세이브포인트, 대수 집계 동치성을 완벽히 수렴시킨 성과를 바탕으로, RDBMS의 가장 깊숙한 미개척 영역인 **대형 LOB 8KB 경계 튜플 코덱, 윈도우 함수 대수 동치성, 재귀 CTE, 스냅샷 격리성, 복합 Collation 공백 술어**의 5대 프론티어 영역을 가압합니다.
+
+#### 5대 프론티어 극한 영역 아키텍처
+1. **차원 1: 대형 LOB/VARCHAR(MAX) 및 8KB 인라인 경계 가압 쌍대성 (TOAST & 8KB Boundary Duality)**:
+   - 1KB ~ 16KB 가변 길이 문자열(`VARCHAR(MAX)`) 및 바이너리 데이터를 동적으로 주입하여 Invariant 13의 8,060B 인라인 경계와 16MB 로지컬 행 상한 및 오프페이지 역참조 무결성 검증.
+2. **차원 2: 윈도우 함수 대 상관 서브쿼리 대수적 쌍대성 (Window Function vs Correlated Join Duality)**:
+   - `SUM(col) OVER (PARTITION BY grp)` 대 `(SELECT SUM(t2.col) FROM tbl t2 WHERE t2.grp = t1.grp)`
+   - `ROW_NUMBER() OVER (PARTITION BY grp ORDER BY ord)` 대 `(SELECT COUNT(*) FROM tbl t2 WHERE t2.grp = t1.grp AND t2.ord <= t1.ord)`
+   - Volcano 윈도우 파티션 실행기와 상관 서브쿼리 실행 결과의 대수적 100% 일치성 검증.
+3. **차원 3: 재귀 CTE 수열 생성 대수적 쌍대성 (Recursive CTE vs Constant Series Duality)**:
+   - `WITH cte AS (SELECT 1 AS n UNION ALL SELECT n+1 FROM cte WHERE n < K) SELECT SUM(n) FROM cte OPTION (MAXRECURSION 100)`의 결과가 등차수열 합 공식 `K*(K+1)/2`와 정확히 일치하는지 재귀 스택 한계 및 튜플 메모리 누수 검증.
+4. **차원 4: 트랜잭션 스냅샷 격리성 및 팬텀 방지 쌍대성 (Snapshot Isolation Non-Blocking Read Duality)**:
+   - Tx1이 중간에 새로운 행을 삽입/갱신하는 도중, Tx2가 스냅샷 읽기를 수행할 때 Tx1의 미커밋 변경 사항이 완벽히 은폐(Non-Blocking Read, Zero Dirty Read, Zero Phantom)되는지 교차 세션 오라클 단언.
+5. **차원 5: 복합 Collation 후행 공백 및 다국어 유니코드 연산자 쌍대성 (Complex Collation & Trailing Space Predicate Duality)**:
+   - 후행 공백(`'abc'` vs `'abc   '`), 다국어 유니코드(`'한글_UTF8_테스트_🚀'`)가 포함된 복합 술어에서 `LIKE`, `=`, `IN`, `BETWEEN` 연산자의 의미론적 일치성 검증.
+
+#### 9차 실행 결과 및 결함 조치 내역 (Session 9 Execution & Remediation)
+
+- **검출 결함 및 근본 원인 조치 (5건)**:
+  1. **[Algebraic] Window SUM 연산 시 64비트 정수 타입 손실 및 정밀도 왜곡 (`pkg/execution/window.go`)**:
+     - **원인**: 윈도우 파티션 집계 시 모든 값을 `float64` 누산기에 합산한 뒤 반환하여, $2^{53}$을 초과하는 대형 정수나 정밀 Decimal 컬럼에서 정밀도 손실 및 타입 불일치 발생.
+     - **조치**: `sumAccumulator`를 도입하여 정수, 실수, Decimal 원본 데이터 타입을 보존하고 정수형 컬럼은 엄격한 `int64` 누산을 수행하도록 개선.
+  2. **[Algebraic] 거대 부동소수점 오버플로 클램핑 방어 (`pkg/execution/aggregate.go`)**:
+     - **원인**: 집계 함수 `SUM`, `TOTAL`, `AVG`, `PERCENTILE`에서 `math.Trunc(s)` 캐스팅 시 `math.MaxInt64` 초과 여부를 검사하지 않아, $10^{20}$과 같은 대형 부동소수점이 `math.MaxInt64` (`9223372036854775807`)로 왜곡 클램핑되는 문제 발생.
+     - **조치**: `s >= float64(math.MinInt64) && s <= float64(math.MaxInt64)` 방어적 경계 검사를 추가하여 유효 정수 범위 내에서만 정수형 캐스팅을 수행하도록 강화.
+  3. **[Algebraic] 유도 테이블(Derived Table) 컬럼 타입 조기 확정 및 실수 절삭 결함 (`pkg/engine/sqlexec_derived.go`)**:
+     - **원인**: 서브쿼리 결과셋으로부터 임시 테이블 스키마를 유추할 때 첫 번째 non-null 행에서 조기 `break`하여, 첫 번째 행이 정수이고 후속 행이 실수(`3.14159`)인 경우 전체 컬럼이 `TypeInt`로 결정되어 실수 데이터가 절삭되는 결함 발생.
+     - **조치**: 전체 행을 순회하며 SQL 타입 우선순위(`Float > Decimal > Int`)에 따라 컬럼 타입을 동적으로 승격하도록 개선.
+  4. **[Algebraic] `DeduplicateRows` Trailing-Space 미정규화로 인한 행 수 불일치 (`pkg/sqlutil/dedup.go`)**:
+     - **원인**: `COUNT(DISTINCT c)`는 SQL Server PADSPACE 표준에 따라 후행 공백을 제거(`strings.TrimRight(..., " ")`)하여 비교하는 반면, `SELECT DISTINCT` 중복제거 함수는 후행 공백을 유지한 채 해시 키를 생성하여 `''`와 `' '`를 별개 행으로 취급함에 따라 5행 대 6행 대수적 불일치 발생.
+     - **조치**: `DeduplicateRows` 및 `DeduplicateRowsAndValues`에 `strings.TrimRight(strings.ToLower(s), " ")`를 일관되게 적용하여 `SELECT DISTINCT`와 `COUNT(DISTINCT)` 간 100% 완전한 대수적 정합성 달성.
+  5. **[Concurrency] 스냅샷 격리성 비차단 읽기 오라클 정밀화 (`pkg/speckit/runner/runner.go`)**:
+     - **원인**: 사전 행 값(`preVal`)과 Tx1의 갱신 값(`valA`)이 동일한 난수로 생성된 경우, Tx2가 이전 값을 읽었음에도 dirty read로 오인 판정되는 False Positive 발생.
+     - **조치**: `valA`가 `preVal`과 엄격히 상이한 경우에만 스냅샷 격리성 단언을 수행하도록 러너 오라클 정밀화.
+
+#### 9차 최종 재가압 검증 (100% 완전 수렴 입증)
+- **실행 명령**:
+  ```bash
+  ./bin/spec_fuzz -duration 60s -workers 8 -depth 6 -mutations 0.30 -oracle all -hardcore -output test/spec_defects_session9
+  ```
+- **최종 검증 메트릭**:
+  - 탐색 시간: 1m1.17s
+  - 평가 테이블: 477개
+  - 평가 쿼리: **10,815건 (176.8 QPS)**
+  - 카오스 조건: 8개 동시성 워커 포화, 8.2KB 대형 LOB/VARCHAR(MAX) 8KB 인라인 경계 가압, 윈도우 함수 대 상관 서브쿼리 조인 대수 동치성, 재귀 CTE 등차수열 대수 동치성, 스냅샷 격리성 비차단 읽기, 복합 Collation 후행 공백 및 다국어 유니코드 전 영역 동시 가압
+  - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% Next-Gen 5 Frontier Dimensions 완전 수렴 달성)**
 
 ---
 

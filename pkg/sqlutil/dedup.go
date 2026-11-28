@@ -36,7 +36,7 @@ func DeduplicateRows(rows []map[string]any) []map[string]any {
 			} else if nc, ok := v.(nullValueChecker); ok && nc.IsNullValue() {
 				buf.WriteString("NULL")
 			} else if s, ok := v.(string); ok {
-				buf.WriteString(strings.ToLower(s))
+				buf.WriteString(strings.TrimRight(strings.ToLower(s), " "))
 			} else {
 				fmt.Fprintf(&buf, "%v", v)
 			}
@@ -66,7 +66,7 @@ func DeduplicateRowsAndValues(rows []map[string]any, values [][]any) ([]map[stri
 				} else if nc, ok := v.(nullValueChecker); ok && nc.IsNullValue() {
 					buf.WriteString("NULL\x00")
 				} else if s, ok := v.(string); ok {
-					buf.WriteString(strings.ToLower(s))
+					buf.WriteString(strings.TrimRight(strings.ToLower(s), " "))
 					buf.WriteByte('\x00')
 				} else {
 					fmt.Fprintf(&buf, "%v\x00", v)

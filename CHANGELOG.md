@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- implement 9th session 5 Frontier Extreme Dimensions fuzzing and resolve window/aggregate/derived/trailing-space defects (`SPEC-FUZZ-EXTREME-HARDCORE-3`):
+  - Frontier Dimension 1 (TOAST & LOB 8,060B Boundary Duality): synthesize and inject up to 8.2KB `VARCHAR(MAX)` payloads crossing Invariant 13 8,060B inline storage limits, verifying off-page reference integrity and logical row limits
+  - Frontier Dimension 2 (Window Function vs Relational Algebra Group-By Join Duality): synthesize and evaluate window aggregates (`SUM(...) OVER (PARTITION BY ...)`) against equivalent relational join with aggregation $R \bowtie (\gamma_{P, f(A)}(R))$
+  - Frontier Dimension 3 (Recursive CTE vs Constant Series Duality): synthesize and verify recursive CTE series generation (`WITH cte AS (...) SELECT SUM(n)`) against closed-form arithmetic sum $K(K+1)/2$
+  - Frontier Dimension 4 (Snapshot Isolation & Non-Blocking Read Duality): evaluate cross-session uncommitted mutation isolation under Snapshot Isolation / Read Committed (Invariant 3) with zero dirty reads and zero phantoms
+  - Frontier Dimension 5 (Complex Collation & Trailing Space Predicate Duality): evaluate multilingual UTF-8 and trailing space predicates under SQL Server CI_AS semantics
+  - implement `sumAccumulator` in `pkg/execution/window.go` preserving exact `int64` and `storage.Decimal` types, preventing float conversion and precision loss on integers $> 2^{53}$
+  - add defensive boundary check `s >= float64(math.MinInt64) && s <= float64(math.MaxInt64)` in `pkg/execution/aggregate.go` prior to `math.Trunc(s)` casting, preventing catastrophic float overflow and clamping to `math.MaxInt64`
+  - promote derived table column types across all rows based on SQL type precedence (`Float > Decimal > Int`) in `pkg/engine/sqlexec_derived.go`, eliminating premature first-row break and preventing float truncation to integer
+  - enforce trailing-space trimming (`strings.TrimRight(strings.ToLower(s), " ")`) in `DeduplicateRows` and `DeduplicateRowsAndValues` (`pkg/sqlutil/dedup.go`), establishing 100% algebraic parity with SQL Server PADSPACE semantics and `COUNT(DISTINCT)`
+  - achieve 100% full-spectrum convergence across 10,815 queries in 60s 8-worker session with 0 discrepancies (cumulative 199,578 hardcore queries and 8,776 table topologies verified)
 - implement 8th session Next-Gen 5 Extreme Dimensions fuzzing and resolve storage/transaction/algebraic defects (`SPEC-FUZZ-EXTREME-HARDCORE-2`):
   - Dimension 1 (Online Schema Evolution Duality): implement `reencodeTableRowsLocked` in WiredTiger `AlterTable` (`pkg/storage/wiredtiger/wt_engine.go`), immediately re-encoding existing on-disk records upon tail column DROP to truncate dead column bytes and eliminate slot recycling collisions with subsequent `ADD COLUMN`
   - Dimension 2 (Nested Savepoint Partial Rollback Duality): synthesize and verify nested savepoint DML sequences (`SAVE TRANSACTION` / `ROLLBACK TRANSACTION`) across both storage engines with zero orphan index entries

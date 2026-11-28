@@ -121,6 +121,16 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 					val := t.Get(pCol)
 					if val == nil {
 						b.WriteString("\x00NULL\x1f")
+					} else if nc, ok := val.(interface{ IsNullValue() bool }); ok && nc.IsNullValue() {
+						b.WriteString("\x00NULL\x1f")
+					} else if s, ok := val.(string); ok {
+						b.WriteString("str:")
+						b.WriteString(strings.TrimRight(strings.ToLower(s), " "))
+						b.WriteString("\x1f")
+					} else if sv, ok := val.(storage.Value); ok && sv.Type == storage.TypeVarChar {
+						b.WriteString("str:")
+						b.WriteString(strings.TrimRight(strings.ToLower(sv.SVal), " "))
+						b.WriteString("\x1f")
 					} else {
 						fmt.Fprintf(&b, "%T:%v\x1f", val, val)
 					}
@@ -632,22 +642,15 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 				winValues[rowIdx] = cnt
 			}
 		case "SUM":
-			sum := float64(0)
-			hasVal := false
+			var acc sumAccumulator
 			for _, rowIdx := range indices {
 				if v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr); v != nil {
-					if f, ok := toFloat64(v); ok {
-						sum += f
-						hasVal = true
-					}
+					acc.add(v)
 				}
 			}
+			finalVal := acc.value()
 			for _, rowIdx := range indices {
-				if hasVal {
-					winValues[rowIdx] = sum
-				} else {
-					winValues[rowIdx] = nil
-				}
+				winValues[rowIdx] = finalVal
 			}
 		case "AVG":
 			sum := float64(0)
@@ -746,25 +749,17 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			winValues[rowIdx] = cnt
 
 		case "SUM":
-			sum := float64(0)
-			hasVal := false
+			var acc sumAccumulator
 			for k := startK; k <= endK; k++ {
 				if isExcluded(k) {
 					continue
 				}
 				kRowIdx := indices[k]
 				if v := getValFromRow(w.rows[kRowIdx], targetCol, parsedExpr); v != nil {
-					if f, ok := toFloat64(v); ok {
-						sum += f
-						hasVal = true
-					}
+					acc.add(v)
 				}
 			}
-			if hasVal {
-				winValues[rowIdx] = sum
-			} else {
-				winValues[rowIdx] = nil
-			}
+			winValues[rowIdx] = acc.value()
 
 		case "AVG":
 			sum := float64(0)
@@ -1026,4 +1021,93 @@ func coerceDefaultValue(sampleVal any, defVal any) any {
 	}
 	return defVal
 }
+
+type sumAccumulator struct {
+	intSum   int64
+	floatSum float64
+	decSum   storage.Decimal
+	hasInt   bool
+	hasFloat bool
+	hasDec   bool
+	hasVal   bool
+}
+
+func (s *sumAccumulator) add(v any) {
+	if v == nil {
+		return
+	}
+	switch val := v.(type) {
+	case storage.Decimal:
+		s.decSum = s.decSum.Add(val)
+		s.hasDec = true
+		s.hasVal = true
+	case float64:
+		s.floatSum += val
+		s.hasFloat = true
+		s.hasVal = true
+	case float32:
+		s.floatSum += float64(val)
+		s.hasFloat = true
+		s.hasVal = true
+	case int64:
+		s.intSum += val
+		s.hasInt = true
+		s.hasVal = true
+	case int:
+		s.intSum += int64(val)
+		s.hasInt = true
+		s.hasVal = true
+	case int32:
+		s.intSum += int64(val)
+		s.hasInt = true
+		s.hasVal = true
+	case int16:
+		s.intSum += int64(val)
+		s.hasInt = true
+		s.hasVal = true
+	case int8:
+		s.intSum += int64(val)
+		s.hasInt = true
+		s.hasVal = true
+	case uint, uint64, uint32, uint16, uint8:
+		if iv, ok := toInt64(v); ok {
+			s.intSum += iv
+			s.hasInt = true
+			s.hasVal = true
+		}
+	default:
+		if iv, ok := toInt64(v); ok {
+			s.intSum += iv
+			s.hasInt = true
+			s.hasVal = true
+		} else if f, ok := toFloat64(v); ok {
+			s.floatSum += f
+			s.hasFloat = true
+			s.hasVal = true
+		}
+	}
+}
+
+func (s *sumAccumulator) value() any {
+	if !s.hasVal {
+		return nil
+	}
+	if s.hasDec {
+		if s.hasFloat {
+			return s.decSum.Float64() + s.floatSum
+		}
+		if s.hasInt {
+			return s.decSum.Add(storage.NewDecimalFromInt(s.intSum, 0))
+		}
+		return s.decSum
+	}
+	if s.hasFloat {
+		return s.floatSum + float64(s.intSum)
+	}
+	if s.hasInt {
+		return s.intSum
+	}
+	return s.floatSum
+}
+
 

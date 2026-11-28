@@ -53,7 +53,7 @@ func GeneratePredicate(rng *rand.Rand, table TableSchema, depth, maxDepth int) s
 		return generateLeafPredicate(rng, table)
 	case 10: // LIKE / NOT LIKE for VARCHAR
 		for _, col := range table.Columns {
-			if col.Type == TypeVarChar {
+			if col.Type == TypeVarChar || col.Type == TypeVarCharMax {
 				patterns := []string{"'%a%'", "'%NULL%'", "'foo%'", "'%123'", "'_'", "'a%'"}
 				pat := patterns[rng.Intn(len(patterns))]
 				if rng.Intn(2) == 0 {
@@ -123,7 +123,7 @@ func GenerateScalarExpr(rng *rand.Rand, table TableSchema, depth, maxDepth int) 
 		return fmt.Sprintf("(%s %s %d)", col.Name, op, v)
 	case TypeFloat, TypeDecimal:
 		return fmt.Sprintf("ABS(%s)", col.Name)
-	case TypeVarChar:
+	case TypeVarChar, TypeVarCharMax:
 		return fmt.Sprintf("UPPER(%s)", col.Name)
 	default:
 		return col.Name

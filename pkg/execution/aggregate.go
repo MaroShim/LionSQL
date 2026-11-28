@@ -1460,7 +1460,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 					val = acc.intSums[fIdx]
 				} else {
 					s := acc.sums[fIdx]
-					if s == math.Trunc(s) {
+					if s == math.Trunc(s) && s >= float64(math.MinInt64) && s <= float64(math.MaxInt64) {
 						val = int64(s)
 					} else {
 						val = s
@@ -1471,7 +1471,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 					val = acc.intSums[fIdx]
 				} else {
 					s := acc.sums[fIdx]
-					if s == math.Trunc(s) {
+					if s == math.Trunc(s) && s >= float64(math.MinInt64) && s <= float64(math.MaxInt64) {
 						val = int64(s)
 					} else {
 						val = s
@@ -1521,7 +1521,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 						total += float64(acc.intSums[fIdx])
 					}
 					avg := total / float64(acc.counts[fIdx])
-					if avg == math.Trunc(avg) {
+					if avg == math.Trunc(avg) && avg >= float64(math.MinInt64) && avg <= float64(math.MaxInt64) {
 						val = int64(avg)
 					} else {
 						val = avg
@@ -1537,7 +1537,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				} else {
 					sort.Float64s(acc.values[fIdx])
 					res := ComputePercentileCont(acc.values[fIdx], f.percentile)
-					if res == math.Trunc(res) {
+					if res == math.Trunc(res) && res >= float64(math.MinInt64) && res <= float64(math.MaxInt64) {
 						val = int64(res)
 					} else {
 						val = res
@@ -1549,7 +1549,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				} else {
 					sort.Float64s(acc.values[fIdx])
 					res := ComputePercentileDisc(acc.values[fIdx], f.percentile)
-					if res == math.Trunc(res) {
+					if res == math.Trunc(res) && res >= float64(math.MinInt64) && res <= float64(math.MaxInt64) {
 						val = int64(res)
 					} else {
 						val = res
@@ -1567,7 +1567,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 					} else {
 						res = td.Quantile(f.percentile)
 					}
-					if res == math.Trunc(res) {
+					if res == math.Trunc(res) && res >= float64(math.MinInt64) && res <= float64(math.MaxInt64) {
 						val = int64(res)
 					} else {
 						val = res
@@ -2031,7 +2031,12 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 				set = make(map[string]struct{})
 				acc.distincts[fIdx] = set
 			}
-			dKey := fmt.Sprintf("%v", val)
+			var dKey string
+			if s, ok := val.(string); ok {
+				dKey = strings.TrimRight(strings.ToLower(s), " ")
+			} else {
+				dKey = fmt.Sprintf("%v", val)
+			}
 			if _, seen := set[dKey]; seen {
 				continue
 			}

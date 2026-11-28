@@ -441,3 +441,90 @@ func GenerateAggregationDualityPair(rng *rand.Rand, table TableSchema) Algebraic
 		}
 	}
 }
+
+// GenerateWindowFunctionDualityPair generates a pair of algebraically equivalent queries
+// comparing window function aggregations with correlated subquery aggregations (Frontier Dimension 2).
+func GenerateWindowFunctionDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	// Pick a partition column (preferably non-PK, non-bit, non-varchar, non-varchar-max)
+	var grpCol ColumnDef
+	foundGrp := false
+	for _, c := range table.Columns {
+		if c.Type != TypeBit && c.Type != TypeVarChar && c.Type != TypeVarCharMax && !c.IsPK {
+			grpCol = c
+			foundGrp = true
+			break
+		}
+	}
+	if !foundGrp {
+		grpCol = table.Columns[0] // fallback to id
+	}
+
+	pk := table.PKColumn()
+
+	choice := rng.Intn(2)
+	switch choice {
+	case 0:
+		// COUNT(*) OVER (PARTITION BY grp) vs Relational Join Group-By Duality: R ⋈ (γ_{grp, COUNT(*)}(R))
+		qA := fmt.Sprintf("SELECT %s, %s, COUNT(*) OVER (PARTITION BY %s) AS win_cnt FROM %s WHERE %s IS NOT NULL ORDER BY %s ASC;",
+			pk.Name, grpCol.Name, grpCol.Name, table.Name, grpCol.Name, pk.Name)
+		qB := fmt.Sprintf("SELECT t1.%s, t1.%s, agg.win_cnt FROM %s t1 JOIN (SELECT %s, COUNT(*) AS win_cnt FROM %s WHERE %s IS NOT NULL GROUP BY %s) agg ON agg.%s = t1.%s WHERE t1.%s IS NOT NULL ORDER BY t1.%s ASC;",
+			pk.Name, grpCol.Name, table.Name, grpCol.Name, table.Name, grpCol.Name, grpCol.Name, grpCol.Name, grpCol.Name, grpCol.Name, pk.Name)
+		return AlgebraicDualityPair{
+			Table:       table,
+			QueryA:      qA,
+			QueryB:      qB,
+			Projections: []string{pk.Name, grpCol.Name, "win_cnt"},
+		}
+	default:
+		// SUM(col) OVER (PARTITION BY grp) vs Relational Join Group-By Duality: R ⋈ (γ_{grp, SUM(col)}(R))
+		var numCol ColumnDef
+		foundNum := false
+		for _, c := range table.Columns {
+			if (c.Type == TypeInt || c.Type == TypeSmallInt || c.Type == TypeTinyInt || c.Type == TypeBigInt || c.Type == TypeFloat || c.Type == TypeDecimal) && !c.IsPK {
+				numCol = c
+				foundNum = true
+				break
+			}
+		}
+		if !foundNum {
+			numCol = pk // use pk as numeric sum target
+		}
+
+		qA := fmt.Sprintf("SELECT %s, %s, SUM(%s) OVER (PARTITION BY %s) AS win_sum FROM %s WHERE %s IS NOT NULL AND %s IS NOT NULL ORDER BY %s ASC;",
+			pk.Name, grpCol.Name, numCol.Name, grpCol.Name, table.Name, grpCol.Name, numCol.Name, pk.Name)
+		qB := fmt.Sprintf("SELECT t1.%s, t1.%s, agg.win_sum FROM %s t1 JOIN (SELECT %s, SUM(%s) AS win_sum FROM %s WHERE %s IS NOT NULL AND %s IS NOT NULL GROUP BY %s) agg ON agg.%s = t1.%s WHERE t1.%s IS NOT NULL AND t1.%s IS NOT NULL ORDER BY t1.%s ASC;",
+			pk.Name, grpCol.Name, table.Name, grpCol.Name, numCol.Name, table.Name, grpCol.Name, numCol.Name, grpCol.Name, grpCol.Name, grpCol.Name, grpCol.Name, numCol.Name, pk.Name)
+		return AlgebraicDualityPair{
+			Table:       table,
+			QueryA:      qA,
+			QueryB:      qB,
+			Projections: []string{pk.Name, grpCol.Name, "win_sum"},
+		}
+	}
+}
+
+// GenerateRecursiveCTEDualityPair generates an algebraic duality pair comparing
+// a recursive CTE generator with closed-form arithmetic calculation (Frontier Dimension 3).
+func GenerateRecursiveCTEDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	k := 3 + rng.Intn(13)
+	if rng.Intn(2) == 0 {
+		expectedSum := (k * (k + 1)) / 2
+		qA := fmt.Sprintf("WITH cte AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM cte WHERE n < %d) SELECT COALESCE(SUM(n), 0) AS total FROM cte OPTION (MAXRECURSION 100);", k)
+		qB := fmt.Sprintf("SELECT %d AS total;", expectedSum)
+		return AlgebraicDualityPair{
+			Table:       table,
+			QueryA:      qA,
+			QueryB:      qB,
+			Projections: []string{"total"},
+		}
+	}
+	qA := fmt.Sprintf("WITH cte AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM cte WHERE n < %d) SELECT COUNT(*) AS total FROM cte OPTION (MAXRECURSION 100);", k)
+	qB := fmt.Sprintf("SELECT %d AS total;", k)
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{"total"},
+	}
+}
+

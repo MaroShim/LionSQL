@@ -345,27 +345,46 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 		schema.Columns = append(schema.Columns, storage.NewSyntheticPKColumn(storage.SyntheticPKDerivedTable))
 
 		for _, colName := range innerRes.Columns {
-			colType := storage.TypeVarChar
-			if len(innerRes.Rows) > 0 {
-				for _, row := range innerRes.Rows {
-					if v, ok := row[colName]; ok && v != nil {
-						switch val := v.(type) {
-						case int, int64:
-							colType = storage.TypeInt
-						case float32, float64:
-							colType = storage.TypeFloat
-						case bool:
-							colType = storage.TypeBool
-						case storage.Decimal:
-							colType = storage.TypeDecimal
-						case string:
-							if _, err := storage.ParseDecimal(val); err == nil && strings.Contains(val, ".") {
-								colType = storage.TypeDecimal
-							}
+			hasFloat := false
+			hasDec := false
+			hasInt := false
+			hasBool := false
+			hasStr := false
+
+			for _, row := range innerRes.Rows {
+				if v, ok := row[colName]; ok && v != nil {
+					switch val := v.(type) {
+					case float32, float64:
+						hasFloat = true
+					case storage.Decimal:
+						hasDec = true
+					case int, int64, int32, int16, int8, uint, uint64, uint32, uint16, uint8:
+						hasInt = true
+					case bool:
+						hasBool = true
+					case string:
+						if _, err := storage.ParseDecimal(val); err == nil && strings.Contains(val, ".") {
+							hasDec = true
+						} else {
+							hasStr = true
 						}
-						break
+					default:
+						hasStr = true
 					}
 				}
+			}
+
+			colType := storage.TypeVarChar
+			if hasStr {
+				colType = storage.TypeVarChar
+			} else if hasFloat {
+				colType = storage.TypeFloat
+			} else if hasDec {
+				colType = storage.TypeDecimal
+			} else if hasInt {
+				colType = storage.TypeInt
+			} else if hasBool {
+				colType = storage.TypeBool
 			}
 			schema.Columns = append(schema.Columns, storage.Column{
 				Name:       colName,
