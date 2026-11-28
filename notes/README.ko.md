@@ -159,6 +159,10 @@ LionSQL 1.0 정식 릴리스 품질 완성을 위해 현재 집중 진행 중인
 
 * **[`POST_1.0_CANDIDATES.ko.md`](POST_1.0_CANDIDATES.ko.md)**
   * LionSQL Post-1.0 기술 과제 풀 (사전 기술 분석 완료 및 온디맨드 채택 대기 목록).
+* **[`POST_1_0_CORE_MODULES_REFINEMENT_PLAN.ko.md`](POST_1_0_CORE_MODULES_REFINEMENT_PLAN.ko.md)**
+  * 핵심 4대 모듈(Validator/Binder, Tx Module, Storage, Wire Protocol) 10대 정밀 튜닝 및 리소스 경계 강화 설계서.
+* **[`POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`](POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md)**
+  * 원시 바이트 필터링, 수식 평탄화, 16-버킷 스필 조인, Morsel 병렬 조인 4단계 쿼리 가속 설계서.
 * **[`MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md`](plans/MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md)**
   * Materialized View 가상 뷰 알리아스 방식 도입 설계 (Post-1.0 이관 확정, `FEAT-MATVIEW-ALIAS-1`).
 * **[`POST_1.0_VECTOR_TIMESERIES_PLAN.ko.md`](plans/POST_1.0_VECTOR_TIMESERIES_PLAN.ko.md)**

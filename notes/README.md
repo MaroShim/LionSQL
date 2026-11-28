@@ -114,6 +114,10 @@ Hard-learned operational lessons, test blind-spot analyses, and explicit evaluat
 
 * **[`POST_1.0_CANDIDATES.ko.md`](POST_1.0_CANDIDATES.ko.md)** (Korean)
   * Pool of candidates for Post-1.0 technical exploration (vetted and queued for on-demand review).
+* **[`POST_1_0_CORE_MODULES_REFINEMENT_PLAN.ko.md`](POST_1_0_CORE_MODULES_REFINEMENT_PLAN.ko.md)** (Korean)
+  * Architectural refinement plan for core 4 modules (Validator/Binder, Tx Module, Storage, Wire Protocol).
+* **[`POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`](POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md)** (Korean)
+  * 4-step extreme query acceleration architecture (byte pushdown, expr flattening, 16-bucket spill join, morsel parallel join).
 * **[`MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md`](plans/MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md)** (Korean)
   * Virtual view alias approach for Materialized Views (transferred to Post-1.0, `FEAT-MATVIEW-ALIAS-1`).
 * **[`POST_1.0_VECTOR_TIMESERIES_PLAN.ko.md`](plans/POST_1.0_VECTOR_TIMESERIES_PLAN.ko.md)** (Korean)
