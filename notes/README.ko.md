@@ -15,7 +15,7 @@
 * **[`ENGINEERING_CONTEXT.ko.md`](ENGINEERING_CONTEXT.ko.md)** (한국어)
   * **핵심 아키텍처 불변식(Core Invariants 8선)**: Dual-Parser, 인스턴스 격리, Non-Blocking MVCC/OCC, 단일 정적 바이너리, 제로 정규식 파싱 원칙.
   * **명시적 Spec-Out 철학**: 불필요한 레이어를 제거하고 YAGNI/KISS를 수호하기 위해 기각된 14대 기능과 그 이론적 배경.
-* **[`TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.ko.md`](TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.ko.md)** (한국어)
+* **[`TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.ko.md`](articles/TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.ko.md)** (한국어)
   * **사람도 AI도 믿지 않는다: 기계적 방어망(Gate)이 지탱하는 AI 시대의 초고신뢰 엔지니어링**: 생성형 AI 시대의 코드 생산성 폭증과 이에 수반되는 미세 정합성 균열(Heuristic Drift)을 방어하기 위해, 인간의 직관이나 AI의 지능 대신 15회차 극한 스펙 퍼징(33만 쿼리), 비트 단위 패리티 검증, 6대 릴리즈 게이트 등 냉혹한 기계적 방어망을 통해서만 무결성을 달성하는 엔지니어링 철학 백서.
 * **[`PITFALLS_AND_TRICKS.md`](PITFALLS_AND_TRICKS.md)**
   * **코드베이스 내 암초 지도(Landmines & Fragile Spots)**: 순환 참조 방지 SPI 패턴, 샌드박스 소켓 격리, 원자적 파일 I/O 및 Decimal JSON 무결성.
