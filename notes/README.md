@@ -15,6 +15,8 @@ Foundational engineering principles, architectural invariants, code landmines, a
 * **[`ENGINEERING_CONTEXT.ko.md`](ENGINEERING_CONTEXT.ko.md)** (Korean)
   * **Core Invariants (8 Rules)**: Dual-Parser, single catalog per process, non-blocking MVCC/OCC, single static binary, zero-regex SQL parsing.
   * **Explicit Spec-Out Decisions**: Theoretical and architectural rationales behind 14 rejected features to preserve extreme KISS/YAGNI.
+* **[`TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.ko.md`](TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.ko.md)** (Korean)
+  * **Trust Neither Humans Nor AI: How Mechanical Gates Uphold Ultra-Reliable Systems in the AI Era**: A technical essay on why rapid code generation by humans and LLMs demands cold, uncompromising automated verification gates (15-session adversarial fuzzing, bit-for-bit parity testing, and 6-stage release gates) to eradicate subtle heuristic drift and preserve absolute engine integrity.
 * **[`PITFALLS_AND_TRICKS.md`](PITFALLS_AND_TRICKS.md)**
   * **Codebase Landmines & Fragile Spots**: SPI decoupling against circular imports, sandbox network isolation, atomic file I/O, and Decimal JSON safety.
 * **[`TAXONOMY.ko.md`](TAXONOMY.ko.md)** (Korean)
