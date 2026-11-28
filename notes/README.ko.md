@@ -166,6 +166,7 @@ LionSQL 1.0 정식 릴리스 품질 완성을 위해 현재 집중 진행 중인
 * **[`BABELFISH_STORED_PROCEDURE_SLT_PLAN.ko.md`](plans/archive/BABELFISH_STORED_PROCEDURE_SLT_PLAN.ko.md)**
   * AWS Babelfish T-SQL Stored Procedure 전용 SLT 테스트 스위트 구축 계획서.
 * **공식 릴리즈 노트 아카이브 (`notes/release_notes/`)**:
+  * **[`RELEASE_NOTES_v0.95.0.ko.md`](release_notes/RELEASE_NOTES_v0.95.0.ko.md)** ([English](release_notes/RELEASE_NOTES_v0.95.0.md)): LionSQL v0.95.0 공식 릴리즈 노트 (Dedicated Semantic Binder 100% Fail-Closed 차단벽 완비, 15회차 극한 스펙 퍼징 33.6만 쿼리 0 결함 무결성 인증, TPC-C 런타임 30,000+ TPS 혁신, 2-Tier CBO 조인 지능 Selinger DP + 10+ Min-Card Greedy, Star Schema SSB 가속).
   * **[`RELEASE_NOTES_v0.94.0.ko.md`](release_notes/RELEASE_NOTES_v0.94.0.ko.md)** ([English](release_notes/RELEASE_NOTES_v0.94.0.md)): LionSQL v0.94.0 공식 릴리즈 노트 (6대 쌍대성 교차 검증 하네스 확립, 14개 라운드 라이브 엔진 전수 감사 500+ 결함 완치, 세션 트랜잭션 관리자 하드닝, Canonical sqlutil 표준화).
   * **[`RELEASE_NOTES_v0.93.0.ko.md`](release_notes/RELEASE_NOTES_v0.93.0.ko.md)** ([English](release_notes/RELEASE_NOTES_v0.93.0.md)): LionSQL v0.93.0 공식 릴리즈 노트 (Dual-AI 사전 릴리스 적대적 감사 및 22개 결함 완치, Zero-Tampering 오라클 4계층 봉인, 6대 오픈소스 드라이버 코퍼스 100% 정합성, 모델 B 논리 3단계층 공식화).
   * **[`RELEASE_NOTES_v0.92.0.ko.md`](release_notes/RELEASE_NOTES_v0.92.0.ko.md)** ([English](release_notes/RELEASE_NOTES_v0.92.0.md)): LionSQL v0.92.0 공식 릴리즈 노트 (37선 P0 전수 결함 완치, WiredTiger 고동시성 락 해제, TPC-C 역대 최고 성능).
