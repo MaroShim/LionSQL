@@ -1560,6 +1560,9 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isSQLite bool, is
 			i1 := int64(n1)
 			i2 := int64(n2)
 			if i2 == 0 {
+				if isSQLite {
+					return nil, nil
+				}
 				return nil, ErrDivisionByZero
 			}
 			if i1 == math.MinInt64 && i2 == -1 {

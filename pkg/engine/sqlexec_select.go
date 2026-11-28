@@ -23,7 +23,7 @@ import (
 )
 
 func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Time, cs *ClientSession) (*QueryResult, error) {
-	p := s.newPlanner()
+	p := s.newPlannerForSession(cs)
 	if err := p.DecorrelateSubqueries(qInfo, func(tbl string) bool {
 		_, err := s.getTable(cs, cleanIdentifier(tbl))
 		return err == nil
@@ -2323,7 +2323,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		return s.execOpenJsonSelect(cleaned, start, cs)
 	}
 
-	p := s.newPlanner()
+	p := s.newPlannerForSession(cs)
 	qInfo, parseErr := p.ParseSelect(cleaned)
 	if parseErr == nil && qInfo != nil {
 		if err := p.DecorrelateSubqueries(qInfo, func(tbl string) bool {

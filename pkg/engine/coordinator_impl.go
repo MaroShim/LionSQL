@@ -419,6 +419,18 @@ func (c *Coordinator) newPlanner() *planner.Planner {
 	return p
 }
 
+func (c *Coordinator) newPlannerForSession(cs *ClientSession) *planner.Planner {
+	p := c.newPlanner()
+	if cs != nil {
+		if cs.IsSQLite() {
+			p.Dialect = planner.DialectSQLite
+		} else if cs.IsPostgres() {
+			p.Dialect = planner.DialectPostgres
+		}
+	}
+	return p
+}
+
 // Pool returns the underlying session pool.
 func (c *Coordinator) Pool() *SessionPool {
 	return c.pool

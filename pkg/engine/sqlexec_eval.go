@@ -529,7 +529,7 @@ func ValidateSelectScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchem
 		}
 		p := proc.NewParser(proc.NewLexer(exprPart))
 		if expr := p.ParseExpr(); expr != nil {
-			if err := planner.ValidateConstantDomainBounds(expr); err != nil {
+			if err := planner.ValidateConstantDomainBoundsWithDialect(expr, qInfo.Dialect); err != nil {
 				return err
 			}
 			if len(qInfo.GroupByCols) == 0 && qInfo.HavingClause != "" {

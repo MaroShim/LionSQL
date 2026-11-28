@@ -616,7 +616,7 @@ vmLoop:
 	case proc.OpAdd, proc.OpAddInt:
 		vb, vc := f.regs[inst.B], f.regs[inst.C]
 		if vb.Type == storage.TypeInt && vc.Type == storage.TypeInt && !vb.IsNull && !vc.IsNull {
-			if (vb.Precision == 4 || (vb.Precision == 0 && vb.IVal >= math.MinInt32 && vb.IVal <= math.MaxInt32)) &&
+			if !f.isSQLite && (vb.Precision == 4 || (vb.Precision == 0 && vb.IVal >= math.MinInt32 && vb.IVal <= math.MaxInt32)) &&
 				(vc.Precision == 4 || (vc.Precision == 0 && vc.IVal >= math.MinInt32 && vc.IVal <= math.MaxInt32)) {
 				res := vb.IVal + vc.IVal
 				if res < math.MinInt32 || res > math.MaxInt32 {
@@ -648,7 +648,7 @@ vmLoop:
 	case proc.OpSub, proc.OpSubInt:
 		vb, vc := f.regs[inst.B], f.regs[inst.C]
 		if vb.Type == storage.TypeInt && vc.Type == storage.TypeInt && !vb.IsNull && !vc.IsNull {
-			if (vb.Precision == 4 || (vb.Precision == 0 && vb.IVal >= math.MinInt32 && vb.IVal <= math.MaxInt32)) &&
+			if !f.isSQLite && (vb.Precision == 4 || (vb.Precision == 0 && vb.IVal >= math.MinInt32 && vb.IVal <= math.MaxInt32)) &&
 				(vc.Precision == 4 || (vc.Precision == 0 && vc.IVal >= math.MinInt32 && vc.IVal <= math.MaxInt32)) {
 				res := vb.IVal - vc.IVal
 				if res < math.MinInt32 || res > math.MaxInt32 {
@@ -674,7 +674,7 @@ vmLoop:
 	case proc.OpMul, proc.OpMulInt:
 		vb, vc := f.regs[inst.B], f.regs[inst.C]
 		if vb.Type == storage.TypeInt && vc.Type == storage.TypeInt && !vb.IsNull && !vc.IsNull {
-			if (vb.Precision == 4 || (vb.Precision == 0 && vb.IVal >= math.MinInt32 && vb.IVal <= math.MaxInt32)) &&
+			if !f.isSQLite && (vb.Precision == 4 || (vb.Precision == 0 && vb.IVal >= math.MinInt32 && vb.IVal <= math.MaxInt32)) &&
 				(vc.Precision == 4 || (vc.Precision == 0 && vc.IVal >= math.MinInt32 && vc.IVal <= math.MaxInt32)) {
 				res := vb.IVal * vc.IVal
 				if vb.IVal != 0 && res/vb.IVal != vc.IVal || res < math.MinInt32 || res > math.MaxInt32 {
@@ -700,6 +700,13 @@ vmLoop:
 		}
 
 	case proc.OpDiv:
+		if f.isSQLite {
+			vc := f.regs[inst.C]
+			if (vc.Type == storage.TypeInt && vc.IVal == 0) || (vc.Type == storage.TypeFloat && vc.FVal == 0) || (vc.Type == storage.TypeDecimal && vc.Decimal().IsZero()) {
+				f.regs[inst.A] = storage.NullValue(storage.TypeUnknown)
+				continue vmLoop
+			}
+		}
 		res, err := storageDiv(f.regs[inst.B], f.regs[inst.C])
 		if err != nil {
 			if catchErr := f.handleCatch(err, &pc); catchErr != nil {
@@ -710,6 +717,13 @@ vmLoop:
 		f.regs[inst.A] = res
 
 	case proc.OpIntDiv:
+		if f.isSQLite {
+			vc := f.regs[inst.C]
+			if (vc.Type == storage.TypeInt && vc.IVal == 0) || (vc.Type == storage.TypeFloat && vc.FVal == 0) || (vc.Type == storage.TypeDecimal && vc.Decimal().IsZero()) {
+				f.regs[inst.A] = storage.NullValue(storage.TypeUnknown)
+				continue vmLoop
+			}
+		}
 		res, err := storageIntDiv(f.regs[inst.B], f.regs[inst.C])
 		if err != nil {
 			if catchErr := f.handleCatch(err, &pc); catchErr != nil {
@@ -720,6 +734,13 @@ vmLoop:
 		f.regs[inst.A] = res
 
 	case proc.OpMod:
+		if f.isSQLite {
+			vc := f.regs[inst.C]
+			if (vc.Type == storage.TypeInt && vc.IVal == 0) || (vc.Type == storage.TypeFloat && vc.FVal == 0) || (vc.Type == storage.TypeDecimal && vc.Decimal().IsZero()) {
+				f.regs[inst.A] = storage.NullValue(storage.TypeUnknown)
+				continue vmLoop
+			}
+		}
 		res, err := storageMod(f.regs[inst.B], f.regs[inst.C])
 		if err != nil {
 			if catchErr := f.handleCatch(err, &pc); catchErr != nil {
