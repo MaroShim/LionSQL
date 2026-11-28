@@ -105,27 +105,34 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 			var sessID2 string
 			var engine1Name = "MemEngine"
 			var engine2Name = "MemEngine2"
+			var wtEng *wiredtiger.Engine
+			var wtDir string
+			var cat2 *catalog.Catalog
 
 			if cfg.OracleType == "dualengine" || cfg.OracleType == "all" {
 				// Try WiredTiger first for true heterogeneous differential testing
-				wtDir := filepath.Join(os.TempDir(), fmt.Sprintf("wt_spec_fuzz_%d_%d", wid, time.Now().UnixNano()))
+				wtDir = filepath.Join(os.TempDir(), fmt.Sprintf("wt_spec_fuzz_%d_%d", wid, time.Now().UnixNano()))
 				_ = os.MkdirAll(wtDir, 0755)
-				wtEng := wiredtiger.New()
+				wtEng = wiredtiger.New()
 				if err := wtEng.Open(wtDir); err == nil {
-					cat2 := catalog.New(wtEng)
+					cat2 = catalog.New(wtEng)
 					coord2 = engine.NewCoordinator(cat2, wtEng, engine.Config{})
 					engine2Name = "WiredTiger"
 					defer func() {
-						_ = wtEng.Close()
+						if wtEng != nil {
+							_ = wtEng.Close()
+						}
 						_ = os.RemoveAll(wtDir)
 					}()
 				} else {
 					// Fallback to second MemEngine instance if WiredTiger is not compiled
 					_ = os.RemoveAll(wtDir)
+					wtDir = ""
+					wtEng = nil
 					eng2 := memengine.New()
 					_ = eng2.Open("")
 					defer eng2.Close()
-					cat2 := catalog.New(eng2)
+					cat2 = catalog.New(eng2)
 					coord2 = engine.NewCoordinator(cat2, eng2, engine.Config{})
 					engine2Name = "MemEngine2"
 				}
@@ -293,61 +300,201 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 					var disc *oracle.Discrepancy
 					var err error
 
-					// Interleave Transactional Mutation Chaos
+					// Interleave Transactional Mutation Chaos & Dimension 1, 2, 4
 					if cfg.Hardcore && cfg.MutationRatio > 0 && rng.Float64() < cfg.MutationRatio {
-						mutDML, isTx, isRollback := grammar.GenerateMutationDML(rng, table)
-						_, err1 := coord.ExecuteSessionSQL(sessID, mutDML)
-						var err2 error
-						if coord2 != nil {
-							_, err2 = coord2.ExecuteSessionSQL(sessID2, mutDML)
-							if (err1 != nil) != (err2 != nil) {
-								disc = &oracle.Discrepancy{
-									Type:       oracle.DiscrepancyDualEngine,
-									Table:      table,
-									TableDDL:   strings.Join(allDDLs, "\n"),
-									InsertDMLs: allDMLs,
-									Query:      mutDML,
-									Engine1:    engine1Name,
-									Engine2:    engine2Name,
-									Expected:   "Mutation error parity",
-									Actual:     fmt.Sprintf("[%s] err=%v vs [%s] err=%v", engine1Name, err1, engine2Name, err2),
-									Details:    "Transactional mutation error divergence between engines",
+						chaosChoice := rng.Intn(4)
+						switch chaosChoice {
+						case 0:
+							// Dimension 1: Online Schema Evolution Duality (ALTER TABLE ADD/DROP tail COLUMN)
+							if !isMultiTable {
+								evoDDL, updatedTable, ok := grammar.GenerateSchemaEvolutionDDL(rng, table)
+								if ok {
+									_, err1 := coord.ExecuteSessionSQL(sessID, evoDDL)
+									var err2 error
+									if coord2 != nil {
+										_, err2 = coord2.ExecuteSessionSQL(sessID2, evoDDL)
+										if (err1 != nil) != (err2 != nil) {
+											disc = &oracle.Discrepancy{
+												Type:       oracle.DiscrepancyDualEngine,
+												Table:      table,
+												TableDDL:   strings.Join(allDDLs, "\n"),
+												InsertDMLs: allDMLs,
+												Query:      evoDDL,
+												Engine1:    engine1Name,
+												Engine2:    engine2Name,
+												Expected:   "Schema evolution error parity",
+												Actual:     fmt.Sprintf("[%s] err=%v vs [%s] err=%v", engine1Name, err1, engine2Name, err2),
+												Details:    "Schema evolution (ALTER TABLE) error divergence between engines",
+											}
+										}
+									}
+									if err1 == nil && (coord2 == nil || err2 == nil) {
+										table = updatedTable
+										allDMLs = append(allDMLs, evoDDL)
+										if coord2 != nil && disc == nil {
+											qC := fmt.Sprintf("SELECT COUNT(*) AS total FROM %s;", table.Name)
+											res1, _ := coord.ExecuteSessionSQL(sessID, qC)
+											res2, _ := coord2.ExecuteSessionSQL(sessID2, qC)
+											c1, _ := oracle.ExtractCount(res1)
+											c2, _ := oracle.ExtractCount(res2)
+											if c1 != c2 {
+												disc = &oracle.Discrepancy{
+													Type:       oracle.DiscrepancyDualEngine,
+													Table:      table,
+													TableDDL:   strings.Join(allDDLs, "\n"),
+													InsertDMLs: allDMLs,
+													Query:      evoDDL + " -> " + qC,
+													Engine1:    engine1Name,
+													Engine2:    engine2Name,
+													Expected:   fmt.Sprintf("[%s] %d rows", engine1Name, c1),
+													Actual:     fmt.Sprintf("[%s] %d rows", engine2Name, c2),
+													Details:    "Schema evolution row count divergence after ALTER TABLE!",
+												}
+											}
+										}
+									}
 								}
 							}
-						}
 
-						if isTx && (err1 != nil || (coord2 != nil && err2 != nil)) {
-							_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+						case 1:
+							// Dimension 2: Nested Savepoint Partial Rollback Duality
+							spSQL := grammar.GenerateSavepointDMLSequence(rng, table)
+							_, err1 := coord.ExecuteSessionSQL(sessID, spSQL)
+							var err2 error
 							if coord2 != nil {
-								_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
-							}
-						}
-
-						// If rollback, check that row count matches pre-existing rows (Zero-Phantom Invariant)
-						if isRollback && disc == nil {
-							qCheck := fmt.Sprintf("SELECT COUNT(*) AS total FROM %s;", table.Name)
-							resM1, _ := coord.ExecuteSessionSQL(sessID, qCheck)
-							if coord2 != nil {
-								resM2, _ := coord2.ExecuteSessionSQL(sessID2, qCheck)
-								cnt1, _ := oracle.ExtractCount(resM1)
-								cnt2, _ := oracle.ExtractCount(resM2)
-								if cnt1 != cnt2 {
+								_, err2 = coord2.ExecuteSessionSQL(sessID2, spSQL)
+								if (err1 != nil) != (err2 != nil) {
 									disc = &oracle.Discrepancy{
 										Type:       oracle.DiscrepancyDualEngine,
 										Table:      table,
 										TableDDL:   strings.Join(allDDLs, "\n"),
 										InsertDMLs: allDMLs,
-										Query:      mutDML + " -> " + qCheck,
+										Query:      spSQL,
 										Engine1:    engine1Name,
 										Engine2:    engine2Name,
-										Expected:   fmt.Sprintf("[%s] %d rows after ROLLBACK", engine1Name, cnt1),
-										Actual:     fmt.Sprintf("[%s] %d rows after ROLLBACK", engine2Name, cnt2),
-										Details:    "Zero-Phantom violation: ROLLBACK resulted in divergent row count!",
+										Expected:   "Savepoint sequence error parity",
+										Actual:     fmt.Sprintf("[%s] err=%v vs [%s] err=%v", engine1Name, err1, engine2Name, err2),
+										Details:    "Nested savepoint execution error divergence",
 									}
 								}
 							}
-						} else if !isRollback && err1 == nil && (coord2 == nil || err2 == nil) {
-							allDMLs = append(allDMLs, mutDML)
+							if err1 == nil && (coord2 == nil || err2 == nil) && disc == nil {
+								allDMLs = append(allDMLs, spSQL)
+								if coord2 != nil {
+									qC := fmt.Sprintf("SELECT COUNT(*) AS total FROM %s;", table.Name)
+									res1, _ := coord.ExecuteSessionSQL(sessID, qC)
+									res2, _ := coord2.ExecuteSessionSQL(sessID2, qC)
+									c1, _ := oracle.ExtractCount(res1)
+									c2, _ := oracle.ExtractCount(res2)
+									if c1 != c2 {
+										disc = &oracle.Discrepancy{
+											Type:       oracle.DiscrepancyDualEngine,
+											Table:      table,
+											TableDDL:   strings.Join(allDDLs, "\n"),
+											InsertDMLs: allDMLs,
+											Query:      spSQL + " -> " + qC,
+											Engine1:    engine1Name,
+											Engine2:    engine2Name,
+											Expected:   fmt.Sprintf("[%s] %d rows after Savepoint Rollback", engine1Name, c1),
+											Actual:     fmt.Sprintf("[%s] %d rows after Savepoint Rollback", engine2Name, c2),
+											Details:    "Nested savepoint partial rollback row count divergence!",
+										}
+									}
+								}
+							}
+
+						case 2:
+							// Dimension 4: Concurrent Row-Level OCC Conflict Duality
+							if len(table.Columns) > 1 {
+								sessID_occ := sessID + "_occ"
+								_, _ = coord.GetOrCreateSession(sessID_occ)
+								col := table.Columns[1]
+								valA := grammar.SampleValues(col.Type, rng, false)
+								valB := grammar.SampleValues(col.Type, rng, false)
+
+								// Tx1 starts and writes id=1
+								_, _ = coord.ExecuteSessionSQL(sessID, "BEGIN TRANSACTION;")
+								_, _ = coord.ExecuteSessionSQL(sessID, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valA))
+
+								// Tx2 concurrently attempts to write id=1
+								_, _ = coord.ExecuteSessionSQL(sessID_occ, "BEGIN TRANSACTION;")
+								_, _ = coord.ExecuteSessionSQL(sessID_occ, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valB))
+
+								// Tx1 commits
+								_, _ = coord.ExecuteSessionSQL(sessID, "COMMIT;")
+
+								// Tx2 clean up
+								_, _ = coord.ExecuteSessionSQL(sessID_occ, "IF @@TRANCOUNT > 0 ROLLBACK;")
+
+								// Same concurrency pattern on coord2 if present
+								if coord2 != nil {
+									sessID2_occ := sessID2 + "_occ"
+									_, _ = coord2.GetOrCreateSession(sessID2_occ)
+									_, _ = coord2.ExecuteSessionSQL(sessID2, "BEGIN TRANSACTION;")
+									_, _ = coord2.ExecuteSessionSQL(sessID2, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valA))
+									_, _ = coord2.ExecuteSessionSQL(sessID2_occ, "BEGIN TRANSACTION;")
+									_, _ = coord2.ExecuteSessionSQL(sessID2_occ, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valB))
+									_, _ = coord2.ExecuteSessionSQL(sessID2, "COMMIT;")
+									_, _ = coord2.ExecuteSessionSQL(sessID2_occ, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								}
+							}
+
+						default:
+							// Standard Mutation DML
+							mutDML, isTx, isRollback := grammar.GenerateMutationDML(rng, table)
+							_, err1 := coord.ExecuteSessionSQL(sessID, mutDML)
+							var err2 error
+							if coord2 != nil {
+								_, err2 = coord2.ExecuteSessionSQL(sessID2, mutDML)
+								if (err1 != nil) != (err2 != nil) {
+									disc = &oracle.Discrepancy{
+										Type:       oracle.DiscrepancyDualEngine,
+										Table:      table,
+										TableDDL:   strings.Join(allDDLs, "\n"),
+										InsertDMLs: allDMLs,
+										Query:      mutDML,
+										Engine1:    engine1Name,
+										Engine2:    engine2Name,
+										Expected:   "Mutation error parity",
+										Actual:     fmt.Sprintf("[%s] err=%v vs [%s] err=%v", engine1Name, err1, engine2Name, err2),
+										Details:    "Transactional mutation error divergence between engines",
+									}
+								}
+							}
+
+							if isTx && (err1 != nil || (coord2 != nil && err2 != nil)) {
+								_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								if coord2 != nil {
+									_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								}
+							}
+
+							// If rollback, check that row count matches pre-existing rows (Zero-Phantom Invariant)
+							if isRollback && disc == nil {
+								qCheck := fmt.Sprintf("SELECT COUNT(*) AS total FROM %s;", table.Name)
+								resM1, _ := coord.ExecuteSessionSQL(sessID, qCheck)
+								if coord2 != nil {
+									resM2, _ := coord2.ExecuteSessionSQL(sessID2, qCheck)
+									cnt1, _ := oracle.ExtractCount(resM1)
+									cnt2, _ := oracle.ExtractCount(resM2)
+									if cnt1 != cnt2 {
+										disc = &oracle.Discrepancy{
+											Type:       oracle.DiscrepancyDualEngine,
+											Table:      table,
+											TableDDL:   strings.Join(allDDLs, "\n"),
+											InsertDMLs: allDMLs,
+											Query:      mutDML + " -> " + qCheck,
+											Engine1:    engine1Name,
+											Engine2:    engine2Name,
+											Expected:   fmt.Sprintf("[%s] %d rows after ROLLBACK", engine1Name, cnt1),
+											Actual:     fmt.Sprintf("[%s] %d rows after ROLLBACK", engine2Name, cnt2),
+											Details:    "Zero-Phantom violation: ROLLBACK resulted in divergent row count!",
+										}
+									}
+								}
+							} else if !isRollback && err1 == nil && (coord2 == nil || err2 == nil) {
+								allDMLs = append(allDMLs, mutDML)
+							}
 						}
 					}
 
@@ -371,6 +518,10 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 						case "algebraic":
 							if isMultiTable {
 								pair := grammar.GenerateAlgebraicDualityPair(rng, multi)
+								queryCount.Add(2)
+								disc, err = oracle.CheckAlgebraic(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
+							} else if rng.Float64() < 0.6 {
+								pair := grammar.GenerateAggregationDualityPair(rng, table)
 								queryCount.Add(2)
 								disc, err = oracle.CheckAlgebraic(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
 							} else {
@@ -433,6 +584,36 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 							pair := grammar.GenerateNoRECPair(rng, table, cfg.MaxDepth)
 							queryCount.Add(2)
 							disc, err = oracle.CheckNoREC(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
+						}
+					}
+
+					// Dimension 5: Crash & Reopen Duality (WiredTiger Runtime Engine Reopen)
+					if disc == nil && coord2 != nil && engine2Name == "WiredTiger" && wtEng != nil && wtDir != "" && rng.Float64() < 0.05 {
+						_ = wtEng.Close()
+						wtEng = wiredtiger.New()
+						if errOpen := wtEng.Open(wtDir); errOpen == nil {
+							cat2 = catalog.New(wtEng)
+							coord2 = engine.NewCoordinator(cat2, wtEng, engine.Config{})
+							_, _ = coord2.GetOrCreateSession(sessID2)
+							qV := fmt.Sprintf("SELECT COUNT(*) AS total FROM %s;", table.Name)
+							r1, _ := coord.ExecuteSessionSQL(sessID, qV)
+							r2, _ := coord2.ExecuteSessionSQL(sessID2, qV)
+							c1, _ := oracle.ExtractCount(r1)
+							c2, _ := oracle.ExtractCount(r2)
+							if c1 != c2 {
+								disc = &oracle.Discrepancy{
+									Type:       oracle.DiscrepancyDualEngine,
+									Table:      table,
+									TableDDL:   strings.Join(allDDLs, "\n"),
+									InsertDMLs: allDMLs,
+									Query:      "Crash & Reopen Parity -> " + qV,
+									Engine1:    engine1Name,
+									Engine2:    engine2Name,
+									Expected:   fmt.Sprintf("[%s] %d rows", engine1Name, c1),
+									Actual:     fmt.Sprintf("[%s] %d rows after WiredTiger Reopen", engine2Name, c2),
+									Details:    "Durable crash recovery mismatch between memory state and re-opened WiredTiger B-Tree",
+								}
+							}
 						}
 					}
 

@@ -349,7 +349,7 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 			if len(innerRes.Rows) > 0 {
 				for _, row := range innerRes.Rows {
 					if v, ok := row[colName]; ok && v != nil {
-						switch v.(type) {
+						switch val := v.(type) {
 						case int, int64:
 							colType = storage.TypeInt
 						case float32, float64:
@@ -358,6 +358,10 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 							colType = storage.TypeBool
 						case storage.Decimal:
 							colType = storage.TypeDecimal
+						case string:
+							if _, err := storage.ParseDecimal(val); err == nil && strings.Contains(val, ".") {
+								colType = storage.TypeDecimal
+							}
 						}
 						break
 					}

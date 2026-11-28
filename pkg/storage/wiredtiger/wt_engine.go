@@ -1779,6 +1779,16 @@ func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.Table
 				}
 			}
 		}
+
+		// [Invariant 13 Defense: Re-encode rows on tail DROP COLUMN]
+		// When tail columns are dropped from a non-empty table, re-encode all rows on disk
+		// to truncate the dropped column bytes. This prevents subsequent ADD COLUMN from colliding
+		// with old encodedCols slots and misinterpreting dead bytes as newly added columns.
+		if e.tableHasRowsLocked(t) {
+			if err := e.reencodeTableRowsLocked(t, &trialSchema); err != nil {
+				return fmt.Errorf("failed to re-encode rows on DROP COLUMN: %w", err)
+			}
+		}
 	}
 
 	e.evictAllCursors(t.Name)
@@ -1798,6 +1808,86 @@ func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.Table
 			Table:  tableName,
 			Schema: &walSchema,
 		}})
+	}
+	return nil
+}
+
+func (e *Engine) reencodeTableRowsLocked(oldSchema, newSchema *storage.TableSchema) error {
+	var sess *C.WT_SESSION
+	if ret := C.go_wt_open_session(e.conn, &sess); ret != 0 {
+		return wtOpError("open_session during alter table reencode", int(ret))
+	}
+	defer C.go_wt_session_close(sess)
+
+	uri := C.CString(oldSchema.TableURI())
+	defer C.free(unsafe.Pointer(uri))
+
+	var cur *C.WT_CURSOR
+	if ret := C.go_wt_open_cursor(sess, uri, &cur); ret != 0 {
+		return wtOpError("open_cursor during alter table reencode", int(ret))
+	}
+	defer C.go_wt_cursor_close(cur)
+
+	type rowUpdate struct {
+		pk   string
+		data []byte
+	}
+	var updates []rowUpdate
+
+	for {
+		nret := C.go_wt_cursor_next(cur)
+		if nret != 0 {
+			if nret != C.WT_NOTFOUND {
+				return wtOpError("cursor_next during alter table reencode", int(nret))
+			}
+			break
+		}
+		var pKey *C.char
+		if kret := C.go_wt_cursor_get_key(cur, &pKey); kret != 0 || pKey == nil {
+			return wtOpError("cursor_get_key during alter table reencode", int(kret))
+		}
+		pkStr := C.GoString(pKey)
+
+		var pData unsafe.Pointer
+		var sz C.size_t
+		if vret := C.go_wt_cursor_get_val_raw(cur, &pData, &sz); vret != 0 || pData == nil {
+			return wtOpError("cursor_get_val during alter table reencode", int(vret))
+		}
+		rec, err := decodeRecord(oldSchema, unsafe.Slice((*byte)(pData), int(sz)))
+		if err != nil {
+			return fmt.Errorf("alter table reencode decode pk %s: %w", pkStr, err)
+		}
+
+		newBytes, err := storage.EncodeTuple(newSchema, rec)
+		if err != nil {
+			return fmt.Errorf("alter table reencode encode pk %s: %w", pkStr, err)
+		}
+		updates = append(updates, rowUpdate{pk: pkStr, data: newBytes})
+	}
+
+	C.go_wt_cursor_reset(cur)
+
+	if len(updates) > 0 {
+		if ret := C.go_wt_session_begin(sess, nil); ret != 0 {
+			return wtOpError("begin_transaction during alter table reencode", int(ret))
+		}
+		for _, up := range updates {
+			cKey := C.CString(up.pk)
+			var pData unsafe.Pointer
+			if len(up.data) > 0 {
+				pData = unsafe.Pointer(&up.data[0])
+			}
+			ret := C.go_wt_cursor_update_raw(cur, cKey, pData, C.size_t(len(up.data)))
+			C.free(unsafe.Pointer(cKey))
+			if ret != 0 {
+				_ = C.go_wt_session_rollback(sess, nil)
+				return wtOpError("cursor_update during alter table reencode", int(ret))
+			}
+		}
+		if ret := C.go_wt_session_commit(sess, nil); ret != 0 {
+			_ = C.go_wt_session_rollback(sess, nil)
+			return wtOpError("commit_transaction during alter table reencode", int(ret))
+		}
 	}
 	return nil
 }

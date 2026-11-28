@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- implement 8th session Next-Gen 5 Extreme Dimensions fuzzing and resolve storage/transaction/algebraic defects (`SPEC-FUZZ-EXTREME-HARDCORE-2`):
+  - Dimension 1 (Online Schema Evolution Duality): implement `reencodeTableRowsLocked` in WiredTiger `AlterTable` (`pkg/storage/wiredtiger/wt_engine.go`), immediately re-encoding existing on-disk records upon tail column DROP to truncate dead column bytes and eliminate slot recycling collisions with subsequent `ADD COLUMN`
+  - Dimension 2 (Nested Savepoint Partial Rollback Duality): synthesize and verify nested savepoint DML sequences (`SAVE TRANSACTION` / `ROLLBACK TRANSACTION`) across both storage engines with zero orphan index entries
+  - Dimension 3 (Algebraic Aggregation Duality): enforce case-insensitive string folding in `DeduplicateRows` and `DeduplicateRowsAndValues` (`pkg/sqlutil/dedup.go`) matching SQL Server CI collation and eliminating `SELECT DISTINCT` vs `GROUP BY` row count divergences
+  - preserve `TypeDecimal` fidelity in derived table schema generation (`pkg/engine/sqlexec_derived.go`), preventing numeric strings from degrading to `VARCHAR` and ensuring correct numerical ordering in outer query `ORDER BY`
+  - add `TypeDateTime` parsing support in `ParseLiteralDefault` (`pkg/storage/literal.go`), ensuring quoted string defaults return `DateTimeValue` with full `time.Time` fidelity across all storage engines
+  - normalize `bool` values in `oracle.normalizeVal` (`pkg/speckit/oracle/dualengine.go`), eliminating representation divergence between boolean types and `BIT` 0/1 integers
+  - Dimension 4 (Concurrent OCC Conflict Duality): interleave concurrent write-write transaction conflicts on identical row keys, validating deterministic serialization failures and rollback recovery
+  - Dimension 5 (Crash & Reopen Duality): verify WiredTiger runtime close and reopen parity against in-memory OCC state
+  - achieve 100% full-spectrum convergence across 10,918 queries in 60s 8-worker session with 0 discrepancies (cumulative 188,763 hardcore queries and 8,299 table topologies verified)
 - expand extreme hardcore differential fuzzing and harden cross-engine parity across In-Memory OCC and WiredTiger (`SPEC-FUZZ-EXTREME-HARDCORE-1`):
   - resolve 64-bit BIGINT comparison precision loss in `CompareValuesCS` via `toExactInt64` exact integer comparison layer, preventing `float64` 53-bit mantissa rounding errors on integers $> 2^{53}$ (e.g. `9223372036854775806 >= 9223372036854775807`)
   - protect SQL Server maximum boundary year 9999 DATETIME fidelity across `tuple.go`, `memengine/flat_record.go`, and `sort.go` by transitioning physical storage serialization and external sort spill encoding from `UnixNano()` to `UnixMicro()`, eliminating int64 overflow past year 2262

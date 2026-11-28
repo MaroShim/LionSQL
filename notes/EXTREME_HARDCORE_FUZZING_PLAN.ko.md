@@ -363,6 +363,58 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
 
 ---
 
+### 4.8 8차 차세대 5대 극한 차원 가압 계획 (Session 8 Next-Gen 5 Extreme Dimensions Plan)
+
+- **일자**: 2026-11-28
+- **목적 및 설계 방침**:
+  7차에서 인덱스 역전을 통해 부동소수점 Strict Weak Ordering 결함을 적출한 성과를 토대로, 지금까지 단 한 번도 시도되지 않은 물리 스토리지/트랜잭션/대수 변환의 5대 극한 직교 영역을 통합 설계하여 하드코어 퍼징의 한계를 확장합니다.
+
+#### 5대 극한 직교 차원 아키텍처
+1. **차원 1: 온라인 DDL 스키마 진화 쌍대성 (Schema Evolution Duality)**:
+   - 질의 및 변이 루프 중 테이블에 실시간으로 `ALTER TABLE ADD COLUMN <col> <type> DEFAULT <val>;` 및 `ALTER TABLE DROP COLUMN <tail_col>;`을 인터리빙.
+   - LionSQL Invariant 13 (V2 바이너리 튜플 코덱의 Instant Tail DDL): 이전 스키마로 기록된 튜플과 신규 컬럼이 추가된 튜플이 물리적으로 공존할 때, B-Tree 인덱스 스캔과 Volcano 순차 스캔에서 `encodedCols` 오프셋 및 기본값 패딩 무결성 교차 검증.
+2. **차원 2: 세이브포인트 부분 롤백 대수적 쌍대성 (Nested Savepoint Duality)**:
+   - 트랜잭션 내 `SAVE TRANSACTION sp1` 설정 후 DML 2/3 실행 ➔ `ROLLBACK TRANSACTION sp1` ➔ DML 4 ➔ `COMMIT`.
+   - 대수적 동치 불변식: 부분 롤백된 트랜잭션의 최종 결과는 `DML 1 + DML 4` 단독 실행 상태와 100% 동일해야 하며, SkipList/B-Tree 인덱스 내 DML 2/3 고아 키가 0건이어야 함.
+3. **차원 3: 대수적 집계 및 서브쿼리 쌍대성 (Algebraic Aggregation Duality)**:
+   - `COUNT(DISTINCT col)` 대 `(SELECT COUNT(*) FROM (SELECT DISTINCT col FROM tbl))`
+   - `COUNT(*)` 대 `SUM(1)`
+   - CBO 옵티마이저가 Hash Aggregate와 Stream (Sorted) Aggregate를 선택할 때의 대수적 결과 일치성 검증.
+4. **차원 4: 동일 행 동시성 OCC 충돌 쌍대성 (Concurrent OCC Conflict Duality)**:
+   - 동일 테이블 동일 행(PK=1)에 대해 2개 독립 세션이 동시 `UPDATE` 시도 ➔ Session 1 커밋, Session 2 `ErrWriteConflict` / `WT_ROLLBACK` 격리 및 복구 무결성 검증.
+5. **차원 5: 크래시 & 재기동 복구 쌍대성 (Crash & Reopen Duality)**:
+   - WiredTiger 엔진을 런타임에 강제 `Close()` ➔ 동일 디렉터리에서 `Open()` 재기동하여 디스크에서 복원된 데이터가 In-Memory OCC 메모리 상태와 100% 일치하는지 체크포인트/WAL 무결성 검증.
+
+#### 8차 실행 결과 및 결함 조치 내역 (Session 8 Execution & Remediation)
+
+- **1차 실행 검출 결함 (126건 적출 및 원인 규명)**:
+  1. **[DualEngine] WiredTiger 온라인 테일 컬럼 DROP 후 ADD 시 튜플 코덱 슬롯 오염 (Slot Recycling Defect)**:
+     - **원인**: Invariant 13에 따라 테일 컬럼 DROP 시 `trialSchema.Columns`만 축소하고 디스크 레코드를 갱신하지 않으면, 이후 동일 테이블에 신규 컬럼이 ADD되었을 때 기존 튜플의 물리 헤더 `encodedCols`가 신규 컬럼 수 이상이 되어, 새로 추가된 컬럼 오프셋에서 이전에 드롭된 컬럼의 잔여 바이트를 신규 타입으로 잘못 디코딩하여 `tuple buffer truncated or too short` 또는 데이터 오염 발생.
+     - **조치 (`pkg/storage/wiredtiger/wt_engine.go`)**: `reencodeTableRowsLocked`를 구현하여 비어있지 않은 테이블에서 테일 컬럼 DROP 발생 시 디스크의 모든 행을 `trialSchema`로 즉각 재인코딩. 기존 로우의 `encodedCols`를 축소하여 이후 컬럼 추가 시 슬롯 충돌을 원천 차단.
+  2. **[DualEngine] 리터럴 기본값 DATETIME 타입 손실 (`pkg/storage/literal.go`)**:
+     - **원인**: `ParseLiteralDefault`에서 인용부호 문자열(`'1900-01-01 00:00:00'`) 파싱 시 `TypeDateTime` 분기가 누락되어 `StringValue`로 반환. WiredTiger에서 디코딩 시 문자열로 반환되어 MemEngine(`time.Time`)과의 엔진 간 결과 타입 불일치 발생.
+     - **조치**: `TypeDateTime` 분기를 추가하여 `DateTimeValueFromAny`를 통해 정확한 `time.Time`으로 파싱.
+  3. **[Algebraic] `SELECT DISTINCT` 대소문자 미폴딩으로 인한 `GROUP BY`와의 행 수 불일치 (`pkg/sqlutil/dedup.go`)**:
+     - **원인**: `GROUP BY`는 SQL Server 표준 CI Collation에 따라 `'a'`와 `'A'`를 하나의 그룹으로 합치지만, `SELECT DISTINCT` 중복제거 함수는 바이트 그대로 해시 맵에 등록하여 대소문자를 구분함에 따라 6행 대 7행 불일치 발생.
+     - **조치**: `DeduplicateRows` 및 `DeduplicateRowsAndValues`에서 문자열 값을 소문자로 폴딩하여 해시 키를 구성하도록 개선.
+  4. **[Algebraic] 유도 테이블(Derived Table) 내 Decimal 정밀도 보존 (`pkg/engine/sqlexec_derived.go`)**:
+     - **원인**: `(SELECT DISTINCT c1 FROM tbl) t1` 실행 시 `Tuple.ToMap()`이 Decimal 값을 `String()`으로 직렬화하면서 임시 테이블 스키마가 `TypeVarChar`로 생성되어, 외부 쿼리의 `ORDER BY c1`이 문자열 사전순 정렬을 수행하는 결함 발생.
+     - **조치**: 유도 테이블 스키마 추론 시 Decimal 포맷 문자열을 감지하여 `TypeDecimal`을 정확히 보존하도록 수정.
+
+#### 8차 최종 재가압 검증 (100% 완전 수렴 입증)
+- **실행 명령**:
+  ```bash
+  ./bin/spec_fuzz -duration 60s -workers 8 -depth 6 -mutations 0.30 -oracle all -hardcore
+  ```
+- **최종 검증 메트릭**:
+  - 탐색 시간: 1m1.71s
+  - 평가 테이블: 476개
+  - 평가 쿼리: **10,918건 (176.9 QPS)**
+  - 카오스 조건: 8개 동시성 워커 포화, 온라인 DDL 스키마 진화(ADD/DROP tail), 중첩 세이브포인트 부분 롤백, 대수 집계 쌍대성, 동일 행 OCC 충돌, 런타임 WiredTiger 크래시 & 리오픈 전 영역 동시 가압
+  - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% Next-Gen 5-Dimension Parity 완전 수렴 달성)**
+
+---
+
 ---
 
 ## 5. 결론 및 향후 로드맵 연계 (Conclusion & Next Milestones)

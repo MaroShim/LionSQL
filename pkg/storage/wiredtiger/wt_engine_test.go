@@ -1865,6 +1865,78 @@ func TestWTCursor_RawTupleBuffer(t *testing.T) {
 	}
 }
 
+func TestWiredTiger_TailDropColumnAndAddColumn_Reencode(t *testing.T) {
+	tmpDir := filepath.Join(t.TempDir(), "wt_drop_add_test")
+	eng := New()
+	if err := eng.Open(tmpDir); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer func() {
+		_ = eng.Close()
+		_ = os.RemoveAll(tmpDir)
+	}()
+
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.Config{})
+	sess := "test_evo_sess"
+	_, _ = coord.GetOrCreateSession(sess)
+	defer coord.CloseSession(sess)
+
+	// 1. Create initial table with 3 columns (id, c1, c2)
+	_, err := coord.ExecuteSessionSQL(sess, "CREATE TABLE t_evo (id INT PRIMARY KEY, c1 DECIMAL(10,2), c2 TINYINT);")
+	if err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+
+	// 2. Insert row with 3 columns
+	_, err = coord.ExecuteSessionSQL(sess, "INSERT INTO t_evo VALUES (1, 99.99, 254);")
+	if err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+
+	// 3. Drop tail column c2
+	_, err = coord.ExecuteSessionSQL(sess, "ALTER TABLE t_evo DROP COLUMN c2;")
+	if err != nil {
+		t.Fatalf("ALTER TABLE DROP COLUMN failed: %v", err)
+	}
+
+	// 4. Add new tail column c_evo_2 DATETIME
+	_, err = coord.ExecuteSessionSQL(sess, "ALTER TABLE t_evo ADD c_evo_2 DATETIME DEFAULT '2024-02-29 23:59:59';")
+	if err != nil {
+		t.Fatalf("ALTER TABLE ADD COLUMN failed: %v", err)
+	}
+
+	// 5. Select and verify decoding parity
+	res, err := coord.ExecuteSessionSQL(sess, "SELECT id, c1, c_evo_2 FROM t_evo WHERE id = 1;")
+	if err != nil {
+		t.Fatalf("SELECT after DROP and ADD failed: %v", err)
+	}
+	if len(res.Rows) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(res.Rows))
+	}
+	row := res.Rows[0]
+	if fmt.Sprintf("%v", row["id"]) != "1" {
+		t.Errorf("expected id=1, got %v", row["id"])
+	}
+	if fmt.Sprintf("%v", row["c1"]) != "99.99" {
+		t.Errorf("expected c1=99.99, got %v", row["c1"])
+	}
+
+	// 6. Execute UPDATE on evolved table
+	_, err = coord.ExecuteSessionSQL(sess, "UPDATE t_evo SET c1 = 123.45 WHERE id = 1;")
+	if err != nil {
+		t.Fatalf("UPDATE on evolved table failed: %v", err)
+	}
+
+	resUp, err := coord.ExecuteSessionSQL(sess, "SELECT c1 FROM t_evo WHERE id = 1;")
+	if err != nil {
+		t.Fatalf("SELECT after UPDATE failed: %v", err)
+	}
+	if fmt.Sprintf("%v", resUp.Rows[0]["c1"]) != "123.45" {
+		t.Errorf("expected updated c1=123.45, got %v", resUp.Rows[0]["c1"])
+	}
+}
+
 
 
 

@@ -193,6 +193,11 @@ func ParseLiteralDefault(s string, targetType DataType) Value {
 		if targetType == TypeUUID {
 			return UUIDValue(strVal)
 		}
+		if targetType == TypeDateTime {
+			if dt, err := DateTimeValueFromAny(StringValue(strVal)); err == nil {
+				return dt
+			}
+		}
 		if targetType == TypeDate {
 			return DateValueFromString(strVal)
 		}

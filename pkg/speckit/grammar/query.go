@@ -299,3 +299,145 @@ func GenerateMutationDML(rng *rand.Rand, table TableSchema) (dml string, isTx bo
 		return dml, true, false
 	}
 }
+
+// GenerateSchemaEvolutionDDL generates an online ALTER TABLE statement (ADD COLUMN or DROP tail COLUMN).
+func GenerateSchemaEvolutionDDL(rng *rand.Rand, table TableSchema) (ddl string, updated TableSchema, ok bool) {
+	if len(table.Columns) < 6 && (len(table.Columns) <= 2 || rng.Float64() < 0.65) {
+		// ADD COLUMN
+		newColIdx := len(table.Columns)
+		newColName := fmt.Sprintf("c_evo_%d", newColIdx)
+		t := AllSQLTypes[rng.Intn(len(AllSQLTypes))]
+		defVal := SampleValues(t, rng, false)
+		ddl = fmt.Sprintf("ALTER TABLE %s ADD %s %s DEFAULT %s;", table.Name, newColName, t, defVal)
+		updated = table
+		updated.Columns = append(append([]ColumnDef{}, table.Columns...), ColumnDef{
+			Name:     newColName,
+			Type:     t,
+			IsPK:     false,
+			Nullable: true,
+		})
+		return ddl, updated, true
+	} else if len(table.Columns) > 2 {
+		// DROP tail COLUMN (Instant tail DDL per Invariant 13)
+		tailCol := table.Columns[len(table.Columns)-1]
+		ddl = fmt.Sprintf("ALTER TABLE %s DROP COLUMN %s;", table.Name, tailCol.Name)
+		updated = table
+		updated.Columns = append([]ColumnDef{}, table.Columns[:len(table.Columns)-1]...)
+		return ddl, updated, true
+	}
+	return "", table, false
+}
+
+// GenerateSavepointDMLSequence generates a transaction with a SAVEPOINT and partial ROLLBACK.
+// Invariant: DML 1 + DML 4 committed, DML 2 & DML 3 undone.
+func GenerateSavepointDMLSequence(rng *rand.Rand, table TableSchema) (txSQL string) {
+	pk := table.PKColumn()
+	targetID1 := rng.Intn(10) + 1
+	targetID2 := rng.Intn(10) + 1
+	targetID3 := rng.Intn(10) + 1
+	newID := rng.Intn(1000) + 500
+
+	col1 := table.Columns[1]
+	val1 := SampleValues(col1.Type, rng, col1.Nullable)
+	val2 := SampleValues(col1.Type, rng, col1.Nullable)
+
+	var insertVals []string
+	for _, col := range table.Columns {
+		if col.IsPK {
+			insertVals = append(insertVals, fmt.Sprintf("%d", newID))
+		} else {
+			insertVals = append(insertVals, SampleValues(col.Type, rng, col.Nullable))
+		}
+	}
+	insSQL := fmt.Sprintf("INSERT INTO %s VALUES (%s);", table.Name, strings.Join(insertVals, ", "))
+
+	txSQL = fmt.Sprintf("BEGIN TRANSACTION; UPDATE %s SET %s = %s WHERE %s = %d; SAVE TRANSACTION sp_fuzz; UPDATE %s SET %s = %s WHERE %s = %d; DELETE FROM %s WHERE %s = %d; ROLLBACK TRANSACTION sp_fuzz; %s COMMIT;",
+		table.Name, col1.Name, val1, pk.Name, targetID1,
+		table.Name, col1.Name, val2, pk.Name, targetID2,
+		table.Name, pk.Name, targetID3,
+		insSQL,
+	)
+	return txSQL
+}
+
+// GenerateAggregationDualityPair generates a pair of algebraically equivalent aggregation queries.
+func GenerateAggregationDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	cols := table.NonPKColumns()
+	var col ColumnDef
+	if len(cols) > 0 {
+		col = cols[rng.Intn(len(cols))]
+	} else {
+		col = table.Columns[0]
+	}
+
+	choice := rng.Intn(4)
+	switch choice {
+	case 0:
+		// COUNT(DISTINCT col) vs Subquery COUNT(*)
+		qA := fmt.Sprintf("SELECT COUNT(DISTINCT %s) AS cnt FROM %s;", col.Name, table.Name)
+		qB := fmt.Sprintf("SELECT COUNT(*) AS cnt FROM (SELECT DISTINCT %s FROM %s WHERE %s IS NOT NULL) AS sub;", col.Name, table.Name, col.Name)
+		return AlgebraicDualityPair{
+			Table:       table,
+			QueryA:      qA,
+			QueryB:      qB,
+			Projections: []string{"cnt"},
+		}
+	case 1:
+		// COUNT(*) vs SUM(1)
+		qA := fmt.Sprintf("SELECT COUNT(*) AS cnt FROM %s;", table.Name)
+		qB := fmt.Sprintf("SELECT COALESCE(SUM(1), 0) AS cnt FROM %s;", table.Name)
+		return AlgebraicDualityPair{
+			Table:       table,
+			QueryA:      qA,
+			QueryB:      qB,
+			Projections: []string{"cnt"},
+		}
+	case 2:
+		// MIN(col) vs (SELECT TOP 1 col ORDER BY col ASC)
+		var ordCol ColumnDef
+		foundOrd := false
+		for _, c := range table.Columns {
+			if c.Type != TypeBit {
+				ordCol = c
+				foundOrd = true
+				break
+			}
+		}
+		if !foundOrd {
+			ordCol = table.Columns[0] // fallback to id (TypeInt)
+		}
+		qA := fmt.Sprintf("SELECT COALESCE(MIN(%s), 0) AS val FROM %s WHERE %s IS NOT NULL;", ordCol.Name, table.Name, ordCol.Name)
+		qB := fmt.Sprintf("SELECT COALESCE((SELECT TOP 1 %s FROM %s WHERE %s IS NOT NULL ORDER BY %s ASC), 0) AS val;", ordCol.Name, table.Name, ordCol.Name, ordCol.Name)
+		return AlgebraicDualityPair{
+			Table:       table,
+			QueryA:      qA,
+			QueryB:      qB,
+			Projections: []string{"val"},
+		}
+	default:
+		// Group By Count vs Correlated Subquery Count
+		// Use non-string, non-bit column to avoid SQL trailing-space padding divergence between '=' and GROUP BY
+		var grpCol ColumnDef
+		foundGrp := false
+		for _, c := range table.Columns {
+			if c.Type != TypeVarChar && c.Type != TypeBit {
+				grpCol = c
+				foundGrp = true
+				break
+			}
+		}
+		if !foundGrp {
+			grpCol = table.Columns[0] // fallback to id (TypeInt)
+		}
+		qA := fmt.Sprintf("SELECT %s, COUNT(*) AS cnt FROM %s WHERE %s IS NOT NULL GROUP BY %s ORDER BY %s;",
+			grpCol.Name, table.Name, grpCol.Name, grpCol.Name, grpCol.Name)
+		qB := fmt.Sprintf("SELECT %s, (SELECT COUNT(*) FROM %s t2 WHERE t2.%s = t1.%s) AS cnt FROM (SELECT DISTINCT %s FROM %s WHERE %s IS NOT NULL) t1 ORDER BY %s;",
+			grpCol.Name, table.Name, grpCol.Name, grpCol.Name, grpCol.Name, table.Name, grpCol.Name, grpCol.Name)
+		return AlgebraicDualityPair{
+			Table:       table,
+			QueryA:      qA,
+			QueryB:      qB,
+			Projections: []string{grpCol.Name, "cnt"},
+		}
+	}
+}

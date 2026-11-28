@@ -145,6 +145,11 @@ func normalizeVal(v any) (string, bool) {
 		if val == 0.0 {
 			return "0", false
 		}
+	case bool:
+		if val {
+			return "1", false
+		}
+		return "0", false
 	}
 	return fmt.Sprintf("%v", v), false
 }
