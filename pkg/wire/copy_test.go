@@ -286,7 +286,7 @@ func TestWire_CopyFromStdinAndCopyToStdout_CSV(t *testing.T) {
 	if !strings.Contains(output, "101,Keyboard,89.5") {
 		t.Errorf("expected row 101, got:\n%s", output)
 	}
-	if !strings.Contains(output, "103,Monitor,299.0") {
+	if !strings.Contains(output, "103,Monitor,299") {
 		t.Errorf("expected row 103, got:\n%s", output)
 	}
 }

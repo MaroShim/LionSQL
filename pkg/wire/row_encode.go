@@ -204,9 +204,9 @@ func appendStorageValueText(dst []byte, v storage.Value, oid int32) ([]byte, boo
 	case storage.TypeInt:
 		return strconv.AppendInt(dst, v.IVal, 10), true, false
 	case storage.TypeReal:
-		return strconv.AppendFloat(dst, v.FVal, 'f', 6, 32), true, false
+		return strconv.AppendFloat(dst, v.FVal, 'g', -1, 32), true, false
 	case storage.TypeFloat:
-		return strconv.AppendFloat(dst, v.FVal, 'f', 6, 64), true, false
+		return strconv.AppendFloat(dst, v.FVal, 'g', -1, 64), true, false
 	case storage.TypeVarChar, storage.TypeJSON, storage.TypeUUID:
 		return append(dst, v.SVal...), true, false
 	case storage.TypeBool:
