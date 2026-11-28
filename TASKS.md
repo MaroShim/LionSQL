@@ -667,6 +667,7 @@
 | `COMPLETED` | **`SPEC-FUZZ-EXTREME-HARDCORE-1`** | `1.0-GA` | Test | P1 | Spec-Driven Extreme Hardcore Fuzzing Architecture & Overhaul | [`notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md`](notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md) |  |
 | `DONE` | **`SPEC-FUZZ-EXTREME-HARDCORE-13`** | `1` | --cat | P2 | Session 13 5 Transcendental Abyss Dimensions Fuzzing & Anti-Join Null Duality Resolution | [`--pri`](--pri) |  |
 | `DONE` | **`SPEC-FUZZ-EXTREME-HARDCORE-14`** |  | --deps | P2 | Execute Session 14 5 Uncharted Precision Dimensions Fuzzing and Remediate Subquery/Tx Defect |  |  |
+| `DONE` | **`SPEC-FUZZ-EXTREME-HARDCORE-15`** |  | 1 | P2 | Test | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`SPEC-FUZZ-EXTREME-HARDCORE-5`** |  | Test | P2 | 11th Session 5 Apex Extreme Dimensions Fuzzing & SkipList Collation Parity | [`notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md`](notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md) |  |
 | `DONE` | **`SPEC-FUZZ-EXTREME-HARDCORE-6`** |  | P1 | P2 | Implement 12th session 5 Zenith Ultimate Dimensions hardcore fuzzing and resolve transaction rollback sync defects |  |  |
 | `DONE` | **`SQL-GOOSE-IDENTITY-1`** |  | Durability | P2 | PostgreSQL `GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY` 지원 및 goose 마이그레이션 호환 |  |  |
@@ -6219,6 +6220,12 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ### [DONE] Execute Session 14 5 Uncharted Precision Dimensions Fuzzing and Remediate Subquery/Tx Defect `SPEC-FUZZ-EXTREME-HARDCORE-14`
 - **Domain**: --deps | **Priority**: P2 | **Updated**: 2026-11-28 04:55:04
+
+---
+
+### [DONE] Test `SPEC-FUZZ-EXTREME-HARDCORE-15`
+- **Domain**: 1 | **Priority**: P2 | **Updated**: 2026-11-28 05:12:05
+- **Plan Doc**: [`1.0-GA`](1.0-GA)
 
 ---
 

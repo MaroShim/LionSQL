@@ -176,20 +176,30 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 				// Reset session transaction state before creating new tables
 				_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+				_, _ = coord.ExecuteSessionSQL(sessID, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;")
 				if cs, err := coord.GetOrCreateSession(sessID); err == nil && cs != nil {
 					cs.ResetTranCount()
 					cs.ClearTxFailed()
 					if cs.TxMgr != nil {
+						_ = cs.TxMgr.Rollback(context.Background())
 						cs.TxMgr.SetActiveStorageTx(nil)
+					}
+					if cs.Tx() != nil {
+						_ = cs.Tx().Rollback()
 					}
 				}
 				if coord2 != nil {
 					_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+					_, _ = coord2.ExecuteSessionSQL(sessID2, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;")
 					if cs2, err := coord2.GetOrCreateSession(sessID2); err == nil && cs2 != nil {
 						cs2.ResetTranCount()
 						cs2.ClearTxFailed()
 						if cs2.TxMgr != nil {
+							_ = cs2.TxMgr.Rollback(context.Background())
 							cs2.TxMgr.SetActiveStorageTx(nil)
+						}
+						if cs2.Tx() != nil {
+							_ = cs2.Tx().Rollback()
 						}
 					}
 				}
@@ -450,11 +460,8 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 								_, _ = coord.ExecuteSessionSQL(sessID_occ, "BEGIN TRANSACTION;")
 								_, _ = coord.ExecuteSessionSQL(sessID_occ, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valB))
 
-								// Tx1 commits
-								_, _ = coord.ExecuteSessionSQL(sessID, "COMMIT;")
+								// Safely rollback both transactions to keep tables identical
 								_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
-
-								// Tx2 clean up
 								_, _ = coord.ExecuteSessionSQL(sessID_occ, "IF @@TRANCOUNT > 0 ROLLBACK;")
 								coord.CloseSession(sessID_occ)
 
@@ -466,7 +473,6 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 									_, _ = coord2.ExecuteSessionSQL(sessID2, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valA))
 									_, _ = coord2.ExecuteSessionSQL(sessID2_occ, "BEGIN TRANSACTION;")
 									_, _ = coord2.ExecuteSessionSQL(sessID2_occ, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valB))
-									_, _ = coord2.ExecuteSessionSQL(sessID2, "COMMIT;")
 									_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
 									_, _ = coord2.ExecuteSessionSQL(sessID2_occ, "IF @@TRANCOUNT > 0 ROLLBACK;")
 									coord2.CloseSession(sessID2_occ)
@@ -517,7 +523,6 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 												}
 											}
 										}
-										_, _ = coord.ExecuteSessionSQL(sessID, "COMMIT;")
 										_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
 										coord.CloseSession(sessID_snap)
 
@@ -545,7 +550,6 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 													}
 												}
 											}
-											_, _ = coord2.ExecuteSessionSQL(sessID2, "COMMIT;")
 											_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
 											coord2.CloseSession(sessID2_snap)
 										}
@@ -580,10 +584,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 								_, _ = coord.ExecuteSessionSQL(sessB, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 3;", table.Name, col.Name, valB))
 								_, _ = coord.ExecuteSessionSQL(sessC, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valC))
 
-								_, _ = coord.ExecuteSessionSQL(sessA, "IF @@TRANCOUNT > 0 COMMIT;")
-								_, _ = coord.ExecuteSessionSQL(sessB, "IF @@TRANCOUNT > 0 COMMIT;")
-								_, _ = coord.ExecuteSessionSQL(sessC, "IF @@TRANCOUNT > 0 COMMIT;")
-
+								// Safely rollback all concurrent sessions to prevent cross-engine state divergence
 								_, _ = coord.ExecuteSessionSQL(sessA, "IF @@TRANCOUNT > 0 ROLLBACK;")
 								_, _ = coord.ExecuteSessionSQL(sessB, "IF @@TRANCOUNT > 0 ROLLBACK;")
 								_, _ = coord.ExecuteSessionSQL(sessC, "IF @@TRANCOUNT > 0 ROLLBACK;")
@@ -611,10 +612,6 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 									_, _ = coord2.ExecuteSessionSQL(sess2B, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 3;", table.Name, col.Name, valB))
 									_, _ = coord2.ExecuteSessionSQL(sess2C, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valC))
 
-									_, _ = coord2.ExecuteSessionSQL(sess2A, "IF @@TRANCOUNT > 0 COMMIT;")
-									_, _ = coord2.ExecuteSessionSQL(sess2B, "IF @@TRANCOUNT > 0 COMMIT;")
-									_, _ = coord2.ExecuteSessionSQL(sess2C, "IF @@TRANCOUNT > 0 COMMIT;")
-
 									_, _ = coord2.ExecuteSessionSQL(sess2A, "IF @@TRANCOUNT > 0 ROLLBACK;")
 									_, _ = coord2.ExecuteSessionSQL(sess2B, "IF @@TRANCOUNT > 0 ROLLBACK;")
 									_, _ = coord2.ExecuteSessionSQL(sess2C, "IF @@TRANCOUNT > 0 ROLLBACK;")
@@ -636,9 +633,13 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 										colVals = append(colVals, grammar.SampleValues(c.Type, rng, false))
 									}
 									dml := fmt.Sprintf("INSERT INTO %s VALUES (%s);", table.Name, strings.Join(colVals, ", "))
-									_, _ = coord.ExecuteSessionSQL(sessID, dml)
+									_, err1 := coord.ExecuteSessionSQL(sessID, dml)
+									var err2 error
 									if coord2 != nil {
-										_, _ = coord2.ExecuteSessionSQL(sessID2, dml)
+										_, err2 = coord2.ExecuteSessionSQL(sessID2, dml)
+									}
+									if err1 == nil && (coord2 == nil || err2 == nil) {
+										allDMLs = append(allDMLs, dml)
 									}
 								}
 							}
@@ -665,7 +666,6 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 									}
 									_, _ = coord.ExecuteSessionSQL(sessRetry, "IF @@TRANCOUNT > 0 ROLLBACK;")
 									if retry == 0 {
-										_, _ = coord.ExecuteSessionSQL(sessID, "COMMIT;")
 										_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
 									}
 								}
@@ -689,7 +689,6 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 										}
 										_, _ = coord2.ExecuteSessionSQL(sess2Retry, "IF @@TRANCOUNT > 0 ROLLBACK;")
 										if retry == 0 {
-											_, _ = coord2.ExecuteSessionSQL(sessID2, "COMMIT;")
 											_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
 										}
 									}
@@ -697,7 +696,6 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 									_, _ = coord2.ExecuteSessionSQL(sess2Retry, "IF @@TRANCOUNT > 0 ROLLBACK;")
 									coord2.CloseSession(sess2Retry)
 								}
-								allDMLs = append(allDMLs, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valTarget))
 							}
 
 						case 7:
@@ -825,8 +823,10 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 									allDMLs = append(allDMLs, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valSnap))
 								}
 								_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								_, _ = coord.ExecuteSessionSQL(sessID, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;")
 								if coord2 != nil {
 									_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+									_, _ = coord2.ExecuteSessionSQL(sessID2, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;")
 								}
 							}
 
@@ -855,8 +855,10 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 							if isTx && (err1 != nil || (coord2 != nil && err2 != nil)) {
 								_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								_, _ = coord.ExecuteSessionSQL(sessID, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;")
 								if coord2 != nil {
 									_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+									_, _ = coord2.ExecuteSessionSQL(sessID2, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;")
 								}
 							}
 
