@@ -605,6 +605,37 @@ func execColumnMetadataSelect(src Source, sql string) (*Result, error) {
 }
 
 func execForeignKeySelect(src Source, sql string) (*Result, error) {
+	upper := strings.ToUpper(sql)
+	if strings.Contains(upper, "CONNAME") && (strings.Contains(upper, "ONTABLE") || strings.Contains(upper, "CONDEF")) {
+		columns := []string{"conname", "ontable", "condef"}
+		var allRows []map[string]any
+		tables, _ := src.ListTables()
+		var targetParent string
+		for tIdx, t := range tables {
+			toidStr := fmt.Sprintf("'%d'", tableBaseOID(tIdx))
+			if strings.Contains(sql, toidStr) {
+				targetParent = t.Name
+				break
+			}
+		}
+		for _, t := range tables {
+			for _, fk := range t.ForeignKeys {
+				if targetParent != "" && !strings.EqualFold(fk.ParentTable, targetParent) {
+					continue
+				}
+				allRows = append(allRows, map[string]any{
+					"conname": fk.Name,
+					"ontable": t.Name,
+					"condef":  fmt.Sprintf("FOREIGN KEY (%s) REFERENCES %s(%s)", strings.Join(fk.ChildColumns, ", "), fk.ParentTable, strings.Join(fk.ParentColumns, ", ")),
+				})
+			}
+		}
+		return &Result{
+			Columns: columns,
+			Rows:    allRows,
+		}, nil
+	}
+
 	targetTable := ""
 	if tbl, ok := sqlutil.ExtractEqualityFilter(sql, "src_tbl.relname", "relname", "table_name"); ok {
 		targetTable = tbl

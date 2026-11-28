@@ -160,7 +160,7 @@ func IsVirtualCatalogJoinQuery(sql string) bool {
 	if strings.Contains(upper, "INFORMATION_SCHEMA.TABLES") && strings.Contains(upper, "PG_CLASS") {
 		return true
 	}
-	if strings.Contains(upper, "PG_CONSTRAINT") && matchAny(upper, "JOIN", "UNNEST", "SRC_TBL", "CONKEY") {
+	if strings.Contains(upper, "PG_CONSTRAINT") && matchAny(upper, "JOIN", "UNNEST", "SRC_TBL", "CONKEY", "CONFRELID") {
 		return true
 	}
 	if strings.Contains(upper, "PG_INDEX") && matchAny(upper, "JOIN", "PG_NAMESPACE", "INDEX_NAME", "INDKEY") {
@@ -506,7 +506,7 @@ var catalogRouteTable = []RouteRule{
 	{
 		Name: "PG_ForeignKeys",
 		Match: func(upper string, qc *proc.QueryCharacteristics) bool {
-			return strings.Contains(upper, "PG_CONSTRAINT") && (strings.Contains(upper, "SRC_TBL") || containsEq(upper, "CONTYPE", "'F'") || strings.Contains(upper, "REF_TABLE"))
+			return strings.Contains(upper, "PG_CONSTRAINT") && !strings.Contains(upper, "PG_ATTRIBUTE") && (strings.Contains(upper, "SRC_TBL") || containsEq(upper, "CONTYPE", "'F'") || strings.Contains(upper, "REF_TABLE") || strings.Contains(upper, "CONFRELID"))
 		},
 		Handler: func(src Source, sql string) (*Result, error) {
 			return execForeignKeySelect(src, sql)
