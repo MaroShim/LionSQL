@@ -263,6 +263,7 @@
 | `DONE` | **`BUG-WT-SWEEP-1`** |  | Integrity | P2 | WiredTiger 60분 유휴 세션 경고 방지 및 세션 리셋 (WT Sweep Server Bug) |  |  |
 | `DONE` | **`BUG-WT-SWEEP-3`** |  | Integrity | P2 | SessionPool 백그라운드 TTL/스윕 루프 및 유휴 ClientSession.Session 회수 |  |  |
 | `DONE` | **`BUG-WT-UNIQUE-INDEX-UNENFORCED-1`** |  | Integrity | P2 | WiredTiger 스토리지 엔진 보조 유니크 인덱스 제약 검증 및 색인 누락 방지 (WT Unique Index Bug) |  |  |
+| `PENDING` | **`CBO-DPHYP-RESEARCH-1`** | `Post-1.0` | Planner | P3 | DPhyp(Hypergraph DP) 차세대 조인 열거 엔진 기술 검토 및 타당성 분석 | [`notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md`](notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md) |  |
 | `PENDING` | **`CBO-GREEDY-JOIN-MIN-CARD-1`** | `Post-1.0` | Planner | P1 | Cost-Based Min-Card Greedy Join Ordering for 10+ Tables | [`notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md`](notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md) |  |
 | `DONE` | **`CBO-STATS-HISTOGRAM-1`** | `v0.95.0` | Planner | P1 | CBO 64-버킷 등고선 히스토그램 및 MCV 카디널리티 엔진 | [`--priority`](--priority) |  |
 | `DONE` | **`CFG-MEMORY-COMPACT-DEFAULT-1`** |  | STORAGE | P1 | 인메모리 컴팩트(compact) 모드 4대 게이트 검증 및 기본값 공식 승격 | [`notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md`](notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md) |  |
@@ -3198,6 +3199,13 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 **Details & Resolution**:
 `insertLocked`/`updateLocked` 시 유니크 인덱스 제약 검증 및 `IndexScan`의 풀 테이블 스캔 폴백을 B-Tree 커서 검색으로 개편
+
+---
+
+### [PENDING] DPhyp(Hypergraph DP) 차세대 조인 열거 엔진 기술 검토 및 타당성 분석 `CBO-DPHYP-RESEARCH-1`
+- **Domain**: Planner | **Priority**: P3 | **Updated**: 2026-11-28 06:02:52
+- **Milestone**: `Post-1.0`
+- **Plan Doc**: [`notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md`](notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md)
 
 ---
 
