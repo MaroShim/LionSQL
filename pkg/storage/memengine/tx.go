@@ -3036,6 +3036,13 @@ func (tx *Transaction) Rollback() error {
 	return tvErr
 }
 
+// IsClosed reports whether the transaction has been committed, rolled back, or closed.
+func (tx *Transaction) IsClosed() bool {
+	tx.mu.Lock()
+	defer tx.mu.Unlock()
+	return tx.closed
+}
+
 func (tx *Transaction) commitTableVariablesLocked() error {
 	if len(tx.changes) == 0 {
 		return nil

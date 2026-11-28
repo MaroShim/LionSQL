@@ -5435,6 +5435,13 @@ func (tx *WTTx) Rollback() error {
 	return nil
 }
 
+// IsClosed reports whether the transaction has been committed, rolled back, or closed.
+func (tx *WTTx) IsClosed() bool {
+	tx.mu.Lock()
+	defer tx.mu.Unlock()
+	return tx.closed
+}
+
 func (tx *WTTx) Savepoint(name string) error {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()

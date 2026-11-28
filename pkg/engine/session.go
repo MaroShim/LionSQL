@@ -867,7 +867,15 @@ func (cs *ClientSession) Tx() storage.Transaction {
 	if cs == nil || cs.TxMgr == nil {
 		return nil
 	}
-	return cs.TxMgr.ActiveStorageTx()
+	stx := cs.TxMgr.ActiveStorageTx()
+	if stx == nil {
+		return nil
+	}
+	if checker, ok := stx.(interface{ IsClosed() bool }); ok && checker.IsClosed() {
+		cs.TxMgr.SetActiveStorageTx(nil)
+		return nil
+	}
+	return stx
 }
 
 // ActiveTx returns the active storage transaction if one is open, or nil if none.
@@ -1323,6 +1331,16 @@ func wrapSessionTx(cs *ClientSession, tx storage.Transaction) storage.Transactio
 		return tx
 	}
 	return &sessionTxWrapper{Transaction: tx, cs: cs}
+}
+
+func (w *sessionTxWrapper) IsClosed() bool {
+	if w == nil || w.Transaction == nil {
+		return true
+	}
+	if checker, ok := w.Transaction.(interface{ IsClosed() bool }); ok {
+		return checker.IsClosed()
+	}
+	return false
 }
 
 

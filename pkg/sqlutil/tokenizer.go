@@ -1306,6 +1306,181 @@ func FindAllTopLevelAnyKeywords(s string, keywords ...string) []KeywordMatch {
 	return matches
 }
 
+// HasSuffixKeyword checks whether s ends with keyword (case-insensitively),
+// ignoring trailing whitespace and comments, and ensuring a word boundary before the keyword.
+func HasSuffixKeyword(s string, keyword string) bool {
+	trimmed := strings.TrimRight(s, " \t\r\n")
+	for {
+		if strings.HasSuffix(trimmed, "*/") {
+			if idx := strings.LastIndex(trimmed, "/*"); idx != -1 {
+				trimmed = strings.TrimRight(trimmed[:idx], " \t\r\n")
+				continue
+			}
+		}
+		break
+	}
+	kwLen := len(keyword)
+	if len(trimmed) < kwLen {
+		return false
+	}
+	if !strings.EqualFold(trimmed[len(trimmed)-kwLen:], keyword) {
+		return false
+	}
+	// Check word boundary before keyword
+	beforeIdx := len(trimmed) - kwLen - 1
+	if beforeIdx >= 0 {
+		ch := trimmed[beforeIdx]
+		if IsIdentChar(ch) || ch == '@' || ch == '#' {
+			return false
+		}
+	}
+	return true
+}
+
+// HasAnySuffixKeyword checks whether s ends with any of the specified keywords.
+func HasAnySuffixKeyword(s string, keywords ...string) bool {
+	for _, kw := range keywords {
+		if HasSuffixKeyword(s, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// FindAllQueryLevelKeywords returns all starting byte indices of standalone keyword in s
+// that occur at the current query level, meaning outside single/double quotes, brackets,
+// comments, and not enclosed inside an inner subquery (e.g. (SELECT ...) or (WITH ...)).
+// Crucially, grouping parentheses like "(a = 1 AND EXISTS (...))" are traversed because
+// they do not introduce a separate query level.
+func FindAllQueryLevelKeywords(s string, keyword string) []int {
+	words := strings.Fields(keyword)
+	if len(words) == 0 {
+		return nil
+	}
+	n := len(s)
+	firstWordLen := len(words[0])
+	if n < firstWordLen {
+		return nil
+	}
+
+	var indices []int
+	subqueryDepth := 0
+	var isSubqueryParen []bool
+
+	inSingleQuote := false
+	inDoubleQuote := false
+	inBracket := false
+	inLineComment := false
+	inBlockComment := false
+
+	for i := 0; i < n; i++ {
+		ch := s[i]
+
+		if inLineComment {
+			if ch == '\n' {
+				inLineComment = false
+			}
+			continue
+		}
+		if inBlockComment {
+			if ch == '*' && i+1 < n && s[i+1] == '/' {
+				inBlockComment = false
+				i++
+			}
+			continue
+		}
+
+		if inSingleQuote {
+			if ch == '\'' {
+				if i+1 < n && s[i+1] == '\'' {
+					i++
+					continue
+				}
+				inSingleQuote = false
+			}
+			continue
+		}
+		if inDoubleQuote {
+			if ch == '"' {
+				if i+1 < n && s[i+1] == '"' {
+					i++
+					continue
+				}
+				inDoubleQuote = false
+			}
+			continue
+		}
+		if inBracket {
+			if ch == ']' {
+				if i+1 < n && s[i+1] == ']' {
+					i++
+					continue
+				}
+				inBracket = false
+			}
+			continue
+		}
+
+		if ch == '-' && i+1 < n && s[i+1] == '-' {
+			inLineComment = true
+			i++
+			continue
+		}
+		if ch == '/' && i+1 < n && s[i+1] == '*' {
+			inBlockComment = true
+			i++
+			continue
+		}
+
+		if ch == '\'' {
+			inSingleQuote = true
+			continue
+		}
+		if ch == '"' {
+			inDoubleQuote = true
+			continue
+		}
+		if ch == '[' {
+			inBracket = true
+			continue
+		}
+
+		if ch == '(' {
+			nextNonSpace := SkipWhitespaceAndComments(s, i+1)
+			isSub := false
+			if nextNonSpace < n {
+				if HasPrefixKeyword(s[nextNonSpace:], "SELECT") || HasPrefixKeyword(s[nextNonSpace:], "WITH") {
+					isSub = true
+				}
+			}
+			isSubqueryParen = append(isSubqueryParen, isSub)
+			if isSub {
+				subqueryDepth++
+			}
+			continue
+		}
+		if ch == ')' {
+			if len(isSubqueryParen) > 0 {
+				last := isSubqueryParen[len(isSubqueryParen)-1]
+				isSubqueryParen = isSubqueryParen[:len(isSubqueryParen)-1]
+				if last && subqueryDepth > 0 {
+					subqueryDepth--
+				}
+			}
+			continue
+		}
+
+		if subqueryDepth == 0 && i <= n-firstWordLen {
+			if end, ok := matchWordsAt(s, i, words); ok {
+				indices = append(indices, i)
+				i = end - 1
+			}
+		}
+	}
+
+	return indices
+}
+
 // SplitJoinCond splits a simple or parenthesized join condition (e.g. "a.id = b.id", "(a.id = b.id)")
 // by the top-level '=' operator. It returns leftKey and rightKey trimmed, or empty strings if invalid.
 func SplitJoinCond(cond string) (string, string) {

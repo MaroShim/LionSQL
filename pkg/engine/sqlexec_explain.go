@@ -432,7 +432,7 @@ func findSubqueryFromKind(s string, kind subqueryKind, startOffset int) (matchSt
 
 	switch kind {
 	case subqueryKindExists:
-		indices := sqlutil.FindAllTopLevelKeyword(sub, "EXISTS")
+		indices := sqlutil.FindAllQueryLevelKeywords(sub, "EXISTS")
 		for _, idx := range indices {
 			actualIdx := idx + startOffset
 			matchStart = actualIdx
@@ -458,7 +458,7 @@ func findSubqueryFromKind(s string, kind subqueryKind, startOffset int) (matchSt
 		}
 
 	case subqueryKindIn:
-		indices := sqlutil.FindAllTopLevelKeyword(sub, "IN")
+		indices := sqlutil.FindAllQueryLevelKeywords(sub, "IN")
 		for _, idx := range indices {
 			actualIdx := idx + startOffset
 			afterIn := s[actualIdx+2:]
@@ -521,7 +521,7 @@ func findSubqueryFromKind(s string, kind subqueryKind, startOffset int) (matchSt
 
 	case subqueryKindQuantified:
 		for _, kw := range []string{"ALL", "ANY", "SOME"} {
-			indices := sqlutil.FindAllTopLevelKeyword(sub, kw)
+			indices := sqlutil.FindAllQueryLevelKeywords(sub, kw)
 			for _, idx := range indices {
 				actualIdx := idx + startOffset
 				afterKw := s[actualIdx+len(kw):]
@@ -590,15 +590,123 @@ func findSubqueryFromKind(s string, kind subqueryKind, startOffset int) (matchSt
 		}
 
 	case subqueryKindScalar:
-		for i := startOffset; i < len(s); i++ {
-			if s[i] == '(' {
-				closeParenIdx := sqlutil.FindMatchingParen(s, i)
-				if closeParenIdx != -1 {
-					inner := strings.TrimSpace(s[i+1 : closeParenIdx])
-					if sqlutil.HasPrefixKeyword(inner, "SELECT") {
-						return i, closeParenIdx + 1, "", inner, true
+		subqueryDepth := 0
+		var isSubqueryParen []bool
+		inSingleQuote := false
+		inDoubleQuote := false
+		inBracket := false
+		inLineComment := false
+		inBlockComment := false
+		n := len(s)
+
+		for i := startOffset; i < n; i++ {
+			ch := s[i]
+
+			if inLineComment {
+				if ch == '\n' {
+					inLineComment = false
+				}
+				continue
+			}
+			if inBlockComment {
+				if ch == '*' && i+1 < n && s[i+1] == '/' {
+					inBlockComment = false
+					i++
+				}
+				continue
+			}
+			if inSingleQuote {
+				if ch == '\'' {
+					if i+1 < n && s[i+1] == '\'' {
+						i++
+						continue
+					}
+					inSingleQuote = false
+				}
+				continue
+			}
+			if inDoubleQuote {
+				if ch == '"' {
+					if i+1 < n && s[i+1] == '"' {
+						i++
+						continue
+					}
+					inDoubleQuote = false
+				}
+				continue
+			}
+			if inBracket {
+				if ch == ']' {
+					if i+1 < n && s[i+1] == ']' {
+						i++
+						continue
+					}
+					inBracket = false
+				}
+				continue
+			}
+
+			if ch == '-' && i+1 < n && s[i+1] == '-' {
+				inLineComment = true
+				i++
+				continue
+			}
+			if ch == '/' && i+1 < n && s[i+1] == '*' {
+				inBlockComment = true
+				i++
+				continue
+			}
+			if ch == '\'' {
+				inSingleQuote = true
+				continue
+			}
+			if ch == '"' {
+				inDoubleQuote = true
+				continue
+			}
+			if ch == '[' {
+				inBracket = true
+				continue
+			}
+
+			if ch == '(' {
+				nextNonSpace := sqlutil.SkipWhitespaceAndComments(s, i+1)
+				isSub := false
+				if nextNonSpace < n {
+					if sqlutil.HasPrefixKeyword(s[nextNonSpace:], "SELECT") || sqlutil.HasPrefixKeyword(s[nextNonSpace:], "WITH") {
+						isSub = true
 					}
 				}
+
+				if isSub && subqueryDepth == 0 {
+					before := strings.TrimRight(s[:i], " \t\r\n")
+					if !sqlutil.HasAnySuffixKeyword(before, "EXISTS", "IN", "ALL", "ANY", "SOME", "FROM", "JOIN", "TABLE") {
+						closeParenIdx := sqlutil.FindMatchingParen(s, i)
+						if closeParenIdx != -1 {
+							inner := strings.TrimSpace(s[i+1 : closeParenIdx])
+							if sqlutil.HasPrefixKeyword(inner, "SELECT") {
+								return i, closeParenIdx + 1, "", inner, true
+							}
+						}
+					}
+				}
+
+				isSubqueryParen = append(isSubqueryParen, isSub)
+				if isSub {
+					subqueryDepth++
+				}
+				continue
+			}
+
+			if ch == ')' {
+				if len(isSubqueryParen) > 0 {
+					last := isSubqueryParen[len(isSubqueryParen)-1]
+					isSubqueryParen = isSubqueryParen[:len(isSubqueryParen)-1]
+					if last && subqueryDepth > 0 {
+						subqueryDepth--
+					}
+				}
+				continue
 			}
 		}
 	}

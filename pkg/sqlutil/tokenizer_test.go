@@ -862,5 +862,70 @@ func TestFindLastTopLevelPgCast(t *testing.T) {
 	}
 }
 
+func TestHasSuffixKeyword(t *testing.T) {
+	tests := []struct {
+		s       string
+		keyword string
+		want    bool
+	}{
+		{"WHERE (EXISTS", "EXISTS", true},
+		{"WHERE NOT EXISTS", "EXISTS", true},
+		{"WHERE NOT EXISTS   \t\n", "EXISTS", true},
+		{"WHERE MY_EXISTS", "EXISTS", false},
+		{"WHERE t1.id < ANY", "ANY", true},
+		{"WHERE t1.id < SOME", "SOME", true},
+		{"WHERE t1.id < ALL", "ALL", true},
+		{"WHERE id IN", "IN", true},
+		{"SELECT * FROM", "FROM", true},
+		{"SELECT * FROM tbl JOIN", "JOIN", true},
+		{"WHERE id <", "EXISTS", false},
+		{"WHERE (EXISTS /* comment */", "EXISTS", true},
+	}
+
+	for _, tt := range tests {
+		got := HasSuffixKeyword(tt.s, tt.keyword)
+		if got != tt.want {
+			t.Errorf("HasSuffixKeyword(%q, %q) = %v, want %v", tt.s, tt.keyword, got, tt.want)
+		}
+	}
+
+	if !HasAnySuffixKeyword("WHERE NOT EXISTS", "IN", "EXISTS", "ALL") {
+		t.Errorf("HasAnySuffixKeyword failed to match EXISTS")
+	}
+	if HasAnySuffixKeyword("WHERE id < 5", "IN", "EXISTS", "ALL") {
+		t.Errorf("HasAnySuffixKeyword falsely matched")
+	}
+}
+
+func TestFindAllQueryLevelKeywords(t *testing.T) {
+	// Grouped parenthesized EXISTS must be found at query level
+	s1 := "(EXISTS (SELECT 1 FROM t WHERE t.id = 1) AND id < 10)"
+	idx1 := FindAllQueryLevelKeywords(s1, "EXISTS")
+	if len(idx1) != 1 || idx1[0] != 1 {
+		t.Errorf("FindAllQueryLevelKeywords failed for s1: got %v, want [1]", idx1)
+	}
+
+	// Inner EXISTS inside a subquery must NOT be matched at query level
+	s2 := "id IN (SELECT id FROM u WHERE EXISTS (SELECT 1 FROM v))"
+	idx2 := FindAllQueryLevelKeywords(s2, "EXISTS")
+	if len(idx2) != 0 {
+		t.Errorf("FindAllQueryLevelKeywords should not match inner EXISTS: got %v, want []", idx2)
+	}
+
+	// IN at query level
+	idx3 := FindAllQueryLevelKeywords(s2, "IN")
+	if len(idx3) != 1 || idx3[0] != 3 {
+		t.Errorf("FindAllQueryLevelKeywords failed for IN: got %v, want [3]", idx3)
+	}
+
+	// Deeply nested grouping parentheses without subquery
+	s3 := "((((EXISTS (SELECT 1 FROM s)))))"
+	idx4 := FindAllQueryLevelKeywords(s3, "EXISTS")
+	if len(idx4) != 1 || idx4[0] != 4 {
+		t.Errorf("FindAllQueryLevelKeywords failed for s3: got %v, want [4]", idx4)
+	}
+}
+
+
 
 

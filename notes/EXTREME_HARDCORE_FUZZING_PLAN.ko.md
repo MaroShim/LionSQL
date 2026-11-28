@@ -237,7 +237,8 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
 | **11차** | 60.58s | 8 | 848개 | 19,243건 | 317.6 QPS | **2종 적출** (2건) | **0건 (100% 수렴)** | **SkipList 및 Value.Equal 대소문자 미폴딩 고아 노드 잔존, 동시성 재시도 DML 동기화 완치** |
 | **12차** | 60.45s | 8 | 865개 | 20,227건 | 334.6 QPS | **3종 적출** (47건) | **0건 (100% 수렴)** | **실패 트랜잭션 치유 `IF @@TRANCOUNT > 0 ROLLBACK` Msg 3930 오차단 해제, VDBE OpTxRollback TxMgr 세션 동기화, 파생 테이블 중복 컬럼 프로젝션 방어 완치** |
 | **13차** | 60.38s | 8 | 866개 | 19,475건 | 322.5 QPS | **2종 적출** (138건) | **0건 (100% 수렴)** | **표준 관계대수 ANTI 조인 대수 쌍대성(`ANTI` vs `ANTI_NULL_AWARE`), 윈도우 LAG/LEAD 널 처리 정합성 완치** |
-| **총계** | **647.09s** | **최대 8** | **12,230개** | **277,949건** | **평균 429.5 QPS** | **총 29종 적출** | **전 차수 100% 수렴** | **누적 27.8만 회 극한 질의 가압, 적출된 29종 심층 결함 전원 완치, 0 Data Races** |
+| **14차** | 60.70s | 8 | 879개 | 19,474건 | 320.8 QPS | **3종 적출** (23건) | **0건 (100% 수렴)** | **괄호 감싸진 EXISTS/ANY 서브쿼리 인식(`FindAllQueryLevelKeywords`), 프로젝션 스칼라 서브쿼리(`COALESCE`) 오판정 방지, 종료된 트랜잭션 잔여 핸들 자동 프루닝(`IsClosed`) 완치** |
+| **총계** | **707.79s** | **최대 8** | **13,109개** | **297,423건** | **평균 420.2 QPS** | **총 32종 적출** | **전 차수 100% 수렴** | **누적 29.7만 회 극한 질의 가압, 적출된 32종 심층 결함 전원 완치, 0 Data Races** |
 
 ---
 
@@ -691,6 +692,60 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
   - 평가 쿼리: **19,475건 (322.5 QPS)**
   - 카오스 조건: 8개 동시성 워커 포화, 널 보존 외부 조인 대 안티 세미 조인 대수적 쌍대성, 3VL 삼치 논리 COALESCE/NULLIF 대 CASE WHEN 표현식 쌍대성, 윈도우 오프셋(LAG/LEAD) 대 상관 TOP 1 서브쿼리 쌍대성, 풀 아우터 조인 대 좌우 아우터 조인 합집합 쌍대성, 다중 계단식 세이브포인트 부분 롤백 및 부분 커밋 계층 전 영역 동시 가압
   - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% Next-Gen 5 Transcendental Abyss Dimensions 완전 수렴 달성)**
+
+---
+
+### 4.14 제14차 극한 가압: 5대 미개척 정밀 영역 (5 Uncharted Precision Dimensions Fuzzing)
+
+#### 5대 미개척 정밀 영역 아키텍처
+1. **차원 1: 한정 비교술어(ALL/ANY) 대 집계 서브쿼리 대수적 쌍대성 (Quantified Comparison ALL/ANY vs Aggregation Duality)**:
+   - `SELECT t1.id, t1.c1 FROM t1 WHERE t1.id < ANY (SELECT t2.t1_id FROM t2 WHERE t2.t1_id IS NOT NULL) ORDER BY t1.id ASC;`
+     대
+     `SELECT t1.id, t1.c1 FROM t1 WHERE (EXISTS (SELECT 1 FROM t2 WHERE t2.t1_id IS NOT NULL) AND t1.id < (SELECT MAX(t2.t1_id) FROM t2 WHERE t2.t1_id IS NOT NULL)) ORDER BY t1.id ASC;`
+   - 공집합 서브쿼리 시 `ALL ➔ TRUE`, `ANY ➔ FALSE` 3VL 경계 및 그룹화 괄호 내 `EXISTS/ANY` 대수적 동치성 검증.
+2. **차원 2: 윈도우 FIRST_VALUE 프레임 슬라이딩 대 상관 스칼라 TOP 1 대수적 쌍대성 (Window FIRST_VALUE Frame Sliding Duality)**:
+   - `SELECT id, FIRST_VALUE(val) OVER (ORDER BY id ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS f_val FROM tbl ORDER BY id ASC;`
+     대
+     `SELECT id, (SELECT TOP 1 val FROM tbl sub WHERE sub.id <= tbl.id ORDER BY sub.id ASC) AS f_val FROM tbl ORDER BY id ASC;`
+   - 프로젝션 내부 `COALESCE((SELECT TOP 1 ...), 0)` 중첩 스칼라 서브쿼리 해석 무결성 검증.
+3. **차원 3: 다중 CTE 의존성 체인 대 중첩 파생 테이블 대수적 쌍대성 (Multi-CTE Dependent Chain vs Nested Derived Tables Duality)**:
+   - `WITH cte1 AS (...), cte2 AS (...) SELECT ... FROM cte2;`
+     대
+     `SELECT ... FROM (SELECT ... FROM (...)) d;`
+   - 다단계 CTE 인라인화 및 파생 테이블 치환기 간 100% 결과 정합성 검증.
+4. **차원 4: 동적 격리수준 전환 카오스 (Dynamic Isolation Level Transition Chaos)**:
+   - 워커 세션 내 `SET TRANSACTION ISOLATION LEVEL SNAPSHOT ➔ BEGIN TRAN ➔ UPDATE ➔ COMMIT ➔ SET TRANSACTION ISOLATION LEVEL READ COMMITTED` 동적 전환.
+   - 트랜잭션 롤백 및 커밋 후 세션 핸들 잔여 트랜잭션 오염 방지 검증.
+5. **차원 5: Model B 논리 3계층 복합 식별자 대 단독 테이블 쌍대성 (Model B Logical 3-Tier Composite Identifiers Duality)**:
+   - `SELECT [SalesDB].[dbo].[tbl].* FROM [SalesDB].[dbo].[tbl];`
+     대
+     `SELECT tbl.* FROM tbl;`
+   - 단일 통합 카탈로그 내 논리 3계층 접두사 정규화 및 크로스 카탈로그 조인 무결성 검증.
+
+#### 14차 실행 결과 및 결함 조치 내역 (Session 14 Execution & Remediation)
+
+- **검출 결함 및 근본 원인 조치 (3건)**:
+  1. **[Engine/Sqlutil] 그룹화 괄호 내 `EXISTS`/`IN`/`ANY` 서브쿼리 인식 누락 및 스칼라 서브쿼리 오판정(`Msg 512`) 결함 (`pkg/sqlutil/tokenizer.go`, `pkg/engine/sqlexec_explain.go`)**:
+     - **원인**: `findSubqueryFromKind`가 `FindAllTopLevelKeyword`를 사용하여 괄호 깊이(`depth == 0`)만을 탐색함에 따라, `WHERE (EXISTS (...) AND id < ...)`와 같이 조건식 전체가 괄호로 감싸진 경우 `EXISTS`를 상위 쿼리 레벨로 인식하지 못함. 이후 4단계 `subqueryKindScalar`가 선행 키워드(`EXISTS`, `IN`, `ALL/ANY`, `FROM`, `JOIN`) 유무를 확인하지 않고 단순 `(`만으로 스칼라 서브쿼리로 오판정하여, 다중 행을 반환하는 `EXISTS` 내부 서브쿼리를 스칼라 서브쿼리로 실행하다 `Msg 512, Subquery returned more than 1 value` 에러를 발생시킴.
+     - **조치**: `pkg/sqlutil`에 `FindAllQueryLevelKeywords` 및 `HasSuffixKeyword`/`HasAnySuffixKeyword` 모듈러 추상화를 구현하여 단순 그룹화 괄호와 내부 서브쿼리 스코프를 정확히 분리(`[RULE:ModularAbstraction]`). `subqueryKindScalar`에서 선행 토큰이 `EXISTS`, `IN`, `ALL`, `ANY`, `SOME`, `FROM`, `JOIN`, `TABLE`인 경우 스칼라 서브쿼리로의 오판정을 원천 차단.
+  2. **[Engine/Sqlutil] 프로젝션 표현식 내 중첩 괄호(`COALESCE((SELECT ...))`) 서브쿼리 경계 오탐 결함 (`pkg/sqlutil/tokenizer.go`, `pkg/engine/sqlexec_explain.go`)**:
+     - **원인**: 서브쿼리 여부 판별 시 `strings.TrimLeft(..., "(")`를 적용하여, `COALESCE((SELECT TOP 1 ...), 0)`와 같이 함수 인자 괄호 뒤에 서브쿼리가 올 때 `COALESCE(`의 여는 괄호 자체를 서브쿼리로 오인하고 후행 `, 0`까지 서브쿼리로 묶어 실패 처리함으로써 결과가 `0`으로 왜곡되는 결함 발생.
+     - **조치**: 괄호 직후 공백/주석을 건너뛴 후 바로 `SELECT`나 `WITH`가 시작하는 경우에만 순수 서브쿼리 괄호로 판정하도록 교정.
+  3. **[Storage/TxMgr/Runner] 커밋/롤백 후 종료된 스토리지 트랜잭션 객체 잔류로 인한 `ErrTxClosed` 결함 (`pkg/storage/memengine/tx.go`, `pkg/storage/wiredtiger/wt_engine.go`, `pkg/engine/session.go`, `pkg/tx/manager.go`, `pkg/speckit/runner/runner.go`)**:
+     - **원인**: MemEngine 및 WiredTiger에서 트랜잭션이 종료(`tx.closed = true`)되었음에도 상위 `TxMgr` 컨텍스트가 정리되지 않은 경우, 후속 단독 DML이 `cs.Tx() != nil`을 보고 이미 닫힌 트랜잭션에 연산을 시도하다 `ErrTxClosed: transaction is already closed` 에러를 반환하는 레이스 발생.
+     - **조치**: `Transaction` 구현체에 `IsClosed() bool` 인터페이스를 제공하고 `cs.Tx()` 및 `TxMgr.ActiveStorageTx()` 호출 시 닫힌 트랜잭션을 자동 감지하여 `nil`로 프루닝하도록 방어 레이어 구축. 러너 테이블 간 세션 전환 시에도 트랜잭션 잔류 상태를 완전히 리셋.
+
+#### 14차 최종 재가압 검증 (100% 완전 수렴 입증)
+- **실행 명령**:
+  ```bash
+  ./bin/spec_fuzz -duration 60s -workers 8 -depth 6 -mutations 0.30 -oracle all -hardcore -output test/spec_defects_session14
+  ```
+- **최종 검증 메트릭**:
+  - 탐색 시간: 1m0.697s
+  - 평가 테이블: 879개
+  - 평가 쿼리: **19,474건 (320.8 QPS)**
+  - 카오스 조건: 8개 동시성 워커 포화, ALL/ANY 대 집계 서브쿼리 대수적 쌍대성, FIRST_VALUE 윈도우 슬라이딩 대 TOP 1 스칼라 서브쿼리 쌍대성, 다중 CTE 체인 대 중첩 파생 테이블 쌍대성, 동적 격리수준 전환 카오스, Model B 3계층 식별자 정규화 전 영역 동시 가압
+  - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% 5 Uncharted Precision Dimensions 완전 수렴 달성)**
 
 ---
 

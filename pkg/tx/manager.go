@@ -90,6 +90,12 @@ func (m *Manager) ActiveStorageTx() storage.Transaction {
 	if m.current == nil {
 		return nil
 	}
+	if m.current.StorageTx != nil {
+		if checker, ok := m.current.StorageTx.(interface{ IsClosed() bool }); ok && checker.IsClosed() {
+			m.current.StorageTx = nil
+			return nil
+		}
+	}
 	return m.current.StorageTx
 }
 

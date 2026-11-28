@@ -897,6 +897,102 @@ func GenerateCascadingSavepointSequence(rng *rand.Rand, table TableSchema) (txSQ
 	return txSQL
 }
 
+// GenerateQuantifiedComparisonDualityPair compares ALL/ANY quantified comparisons against MIN/MAX scalar aggregations (Session 14 Dimension 1).
+func GenerateQuantifiedComparisonDualityPair(rng *rand.Rand, multi MultiTableSchema) AlgebraicDualityPair {
+	p := multi.Primary
+	s := multi.Secondary
+	pk := p.PKColumn()
+	c1 := pk.Name
+	if len(p.Columns) > 1 {
+		c1 = p.Columns[1].Name
+	}
+
+	var qA, qB string
+	if rng.Intn(2) == 0 {
+		// ALL lookahead: x > ALL (subquery) vs empty-set or x > MAX(subquery)
+		qA = fmt.Sprintf("SELECT t1.%s, t1.%s FROM %s t1 WHERE t1.%s > ALL (SELECT t2.t1_id FROM %s t2 WHERE t2.t1_id IS NOT NULL) ORDER BY t1.%s ASC;",
+			pk.Name, c1, p.Name, pk.Name, s.Name, pk.Name)
+		qB = fmt.Sprintf("SELECT t1.%s, t1.%s FROM %s t1 WHERE (NOT EXISTS (SELECT 1 FROM %s t2 WHERE t2.t1_id IS NOT NULL) OR t1.%s > (SELECT MAX(t2.t1_id) FROM %s t2 WHERE t2.t1_id IS NOT NULL)) ORDER BY t1.%s ASC;",
+			pk.Name, c1, p.Name, s.Name, pk.Name, s.Name, pk.Name)
+	} else {
+		// ANY lookahead: x < ANY (subquery) vs non-empty-set and x < MAX(subquery)
+		qA = fmt.Sprintf("SELECT t1.%s, t1.%s FROM %s t1 WHERE t1.%s < ANY (SELECT t2.t1_id FROM %s t2 WHERE t2.t1_id IS NOT NULL) ORDER BY t1.%s ASC;",
+			pk.Name, c1, p.Name, pk.Name, s.Name, pk.Name)
+		qB = fmt.Sprintf("SELECT t1.%s, t1.%s FROM %s t1 WHERE (EXISTS (SELECT 1 FROM %s t2 WHERE t2.t1_id IS NOT NULL) AND t1.%s < (SELECT MAX(t2.t1_id) FROM %s t2 WHERE t2.t1_id IS NOT NULL)) ORDER BY t1.%s ASC;",
+			pk.Name, c1, p.Name, s.Name, pk.Name, s.Name, pk.Name)
+	}
+
+	return AlgebraicDualityPair{
+		Table:       p,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name, c1},
+	}
+}
+
+// GenerateWindowFirstLastDualityPair compares FIRST_VALUE over ROWS frames against correlated TOP 1 subqueries (Session 14 Dimension 2).
+func GenerateWindowFirstLastDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	pk := table.PKColumn()
+	c1 := pk.Name
+	if len(table.Columns) > 1 {
+		c1 = table.Columns[1].Name
+	}
+
+	qA := fmt.Sprintf("SELECT %s, %s, FIRST_VALUE(%s) OVER (ORDER BY %s ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS f_val FROM %s ORDER BY %s ASC;",
+		pk.Name, c1, c1, pk.Name, table.Name, pk.Name)
+	qB := fmt.Sprintf("SELECT t1.%s, t1.%s, (SELECT TOP 1 t2.%s FROM %s t2 WHERE t2.%s <= t1.%s ORDER BY t2.%s ASC) AS f_val FROM %s t1 ORDER BY t1.%s ASC;",
+		pk.Name, c1, c1, table.Name, pk.Name, pk.Name, pk.Name, table.Name, pk.Name)
+
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name, c1, "f_val"},
+	}
+}
+
+// GenerateMultiCTEDualityPair compares multi-CTE dependent chains against nested derived tables (Session 14 Dimension 3).
+func GenerateMultiCTEDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	pk := table.PKColumn()
+	c1 := pk.Name
+	if len(table.Columns) > 1 {
+		c1 = table.Columns[1].Name
+	}
+
+	qA := fmt.Sprintf("WITH cte1 AS (SELECT %s, %s FROM %s WHERE %s > 0), cte2 AS (SELECT %s, %s FROM cte1 WHERE %s <= 50) SELECT %s, %s FROM cte2 ORDER BY %s ASC;",
+		pk.Name, c1, table.Name, pk.Name, pk.Name, c1, pk.Name, pk.Name, c1, pk.Name)
+	qB := fmt.Sprintf("SELECT %s, %s FROM (SELECT %s, %s FROM (SELECT %s, %s FROM %s WHERE %s > 0) cte1 WHERE %s <= 50) cte2 ORDER BY %s ASC;",
+		pk.Name, c1, pk.Name, c1, pk.Name, c1, table.Name, pk.Name, pk.Name, pk.Name)
+
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name, c1},
+	}
+}
+
+// GenerateLogical3TierDualityPair compares Model B logical 3-tier composite table identifiers against bare table queries (Session 14 Dimension 5).
+func GenerateLogical3TierDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	pk := table.PKColumn()
+	c1 := pk.Name
+	if len(table.Columns) > 1 {
+		c1 = table.Columns[1].Name
+	}
+
+	qA := fmt.Sprintf("SELECT [SalesDB].[dbo].[%s].%s, [SalesDB].[dbo].[%s].%s FROM [SalesDB].[dbo].[%s] ORDER BY %s ASC;",
+		table.Name, pk.Name, table.Name, c1, table.Name, pk.Name)
+	qB := fmt.Sprintf("SELECT %s.%s, %s.%s FROM %s ORDER BY %s ASC;",
+		table.Name, pk.Name, table.Name, c1, table.Name, pk.Name)
+
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name, c1},
+	}
+}
+
 
 
 

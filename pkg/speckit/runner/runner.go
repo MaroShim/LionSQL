@@ -176,8 +176,22 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 				// Reset session transaction state before creating new tables
 				_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+				if cs, err := coord.GetOrCreateSession(sessID); err == nil && cs != nil {
+					cs.ResetTranCount()
+					cs.ClearTxFailed()
+					if cs.TxMgr != nil {
+						cs.TxMgr.SetActiveStorageTx(nil)
+					}
+				}
 				if coord2 != nil {
 					_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+					if cs2, err := coord2.GetOrCreateSession(sessID2); err == nil && cs2 != nil {
+						cs2.ResetTranCount()
+						cs2.ClearTxFailed()
+						if cs2.TxMgr != nil {
+							cs2.TxMgr.SetActiveStorageTx(nil)
+						}
+					}
 				}
 
 				// Setup Schema & Data on both engines
@@ -318,7 +332,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 					// Interleave Transactional Mutation Chaos & Dimension 1, 2, 4
 					if cfg.Hardcore && cfg.MutationRatio > 0 && rng.Float64() < cfg.MutationRatio {
-						chaosChoice := rng.Intn(10)
+						chaosChoice := rng.Intn(11)
 						switch chaosChoice {
 						case 0:
 							// Dimension 1: Online Schema Evolution Duality (ALTER TABLE ADD/DROP tail COLUMN)
@@ -782,6 +796,40 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 								}
 							}
 
+						case 9:
+							// Session 14 Dimension 4: Dynamic Isolation Level Transition Chaos
+							if len(table.Columns) > 1 {
+								col := table.Columns[1]
+								valSnap := grammar.SampleValues(col.Type, rng, false)
+								snapScript := fmt.Sprintf("SET TRANSACTION ISOLATION LEVEL SNAPSHOT; BEGIN TRANSACTION; UPDATE %s SET %s = %s WHERE id = 1; COMMIT; SET TRANSACTION ISOLATION LEVEL READ COMMITTED;", table.Name, col.Name, valSnap)
+								_, err1 := coord.ExecuteSessionSQL(sessID, snapScript)
+								var err2 error
+								if coord2 != nil {
+									_, err2 = coord2.ExecuteSessionSQL(sessID2, snapScript)
+									if (err1 != nil) != (err2 != nil) {
+										disc = &oracle.Discrepancy{
+											Type:       oracle.DiscrepancyDualEngine,
+											Table:      table,
+											TableDDL:   strings.Join(allDDLs, "\n"),
+											InsertDMLs: allDMLs,
+											Query:      snapScript,
+											Engine1:    engine1Name,
+											Engine2:    engine2Name,
+											Expected:   "Isolation level transition error parity",
+											Actual:     fmt.Sprintf("[%s] err=%v vs [%s] err=%v", engine1Name, err1, engine2Name, err2),
+											Details:    "Dynamic isolation level transition error divergence",
+										}
+									}
+								}
+								if err1 == nil && (coord2 == nil || err2 == nil) && disc == nil {
+									allDMLs = append(allDMLs, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valSnap))
+								}
+								_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								if coord2 != nil {
+									_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								}
+							}
+
 						default:
 							// Standard Mutation DML
 							mutDML, isTx, isRollback := grammar.GenerateMutationDML(rng, table)
@@ -861,7 +909,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 						case "algebraic":
 							if isMultiTable {
 								var pair grammar.AlgebraicDualityPair
-								multiChoice := rng.Intn(5)
+								multiChoice := rng.Intn(6)
 								switch multiChoice {
 								case 0:
 									pair = grammar.GenerateAlgebraicDualityPair(rng, multi)
@@ -871,14 +919,16 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 									pair = grammar.GenerateSemiJoinDualityPair(rng, multi)
 								case 3:
 									pair = grammar.GenerateAntiJoinDualityPair(rng, multi)
-								default:
+								case 4:
 									pair = grammar.GenerateFullOuterJoinDualityPair(rng, multi)
+								default:
+									pair = grammar.GenerateQuantifiedComparisonDualityPair(rng, multi)
 								}
 								queryCount.Add(2)
 								disc, err = oracle.CheckAlgebraic(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
 							} else if rng.Float64() < 0.65 {
 								var pair grammar.AlgebraicDualityPair
-								algChoice := rng.Intn(12)
+								algChoice := rng.Intn(15)
 								switch algChoice {
 								case 0:
 									pair = grammar.GenerateWindowFunctionDualityPair(rng, table)
@@ -902,6 +952,12 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 									pair = grammar.GenerateCoalesceNullifDualityPair(rng, table)
 								case 10:
 									pair = grammar.GenerateWindowOffsetDualityPair(rng, table)
+								case 11:
+									pair = grammar.GenerateWindowFirstLastDualityPair(rng, table)
+								case 12:
+									pair = grammar.GenerateMultiCTEDualityPair(rng, table)
+								case 13:
+									pair = grammar.GenerateLogical3TierDualityPair(rng, table)
 								default:
 									pair = grammar.GenerateAggregationDualityPair(rng, table)
 								}
