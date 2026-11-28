@@ -850,3 +850,78 @@ func TestCBOJoinOrderOptimization_MaxJoinDPThreshold_Boundary(t *testing.T) {
 		t.Errorf("expected 7-join Greedy fallback to finish in < 50ms, took %v", dur7)
 	}
 }
+
+func TestCBOJoinOrderOptimization_GreedyTenTables_SmallTableFirst(t *testing.T) {
+	p := planner.NewPlanner()
+
+	// 10 tables total (base orders + 9 joins).
+	// big_fact (1,000,000 rows) is written FIRST in the SQL join list.
+	// small_dim (10 rows) is written LAST in the SQL join list.
+	// Cost-Based Min-Card Greedy must prioritize small_dim over big_fact to prevent intermediate Cartesian explosion.
+	sql := `SELECT orders.id, big_fact.val, small_dim.val FROM orders
+		JOIN big_fact ON orders.id = big_fact.order_id
+		JOIN d1 ON orders.id = d1.order_id
+		JOIN d2 ON orders.id = d2.order_id
+		JOIN d3 ON orders.id = d3.order_id
+		JOIN d4 ON orders.id = d4.order_id
+		JOIN d5 ON orders.id = d5.order_id
+		JOIN d6 ON orders.id = d6.order_id
+		JOIN d7 ON orders.id = d7.order_id
+		JOIN small_dim ON orders.id = small_dim.order_id`
+
+	q, err := p.ParseSelect(sql)
+	if err != nil {
+		t.Fatalf("ParseSelect failed for 10-table query: %v", err)
+	}
+
+	schemas := make(map[string]*storage.TableSchema)
+	stats := make(map[string]*planner.TableStats)
+
+	makeTable := func(name string, rowCount int64, hasIdx bool) {
+		cols := []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "order_id", Type: storage.TypeInt},
+			{Name: "val", Type: storage.TypeVarChar},
+		}
+		var indexes []storage.IndexSchema
+		if hasIdx {
+			indexes = append(indexes, storage.IndexSchema{Name: "idx_" + name + "_order", Columns: []string{"order_id"}})
+		}
+		schemas[name] = &storage.TableSchema{Name: name, Columns: cols, Indexes: indexes}
+		stats[name] = planner.NewTableStats(name, rowCount)
+	}
+
+	makeTable("orders", 10000, false)
+	makeTable("big_fact", 1000000, false)
+	for i := 1; i <= 7; i++ {
+		makeTable(fmt.Sprintf("d%d", i), int64(100*i), false)
+	}
+	makeTable("small_dim", 10, true)
+
+	start := time.Now()
+	plan := p.BuildMultiJoinPlanWithStats(q, schemas["orders"], stats["orders"], schemas, stats)
+	dur := time.Since(start)
+
+	if plan == nil {
+		t.Fatal("expected non-nil plan for 10-table join")
+	}
+	if dur > 50*time.Millisecond {
+		t.Errorf("expected 10-table greedy planning to finish in < 50ms, took %v", dur)
+	}
+
+	// Verify plan structure: small_dim (10 rows, indexed) must be chosen before big_fact (1,000,000 rows, no index).
+	planLines := planner.FormatPlanText(plan, false)
+	planStr := strings.Join(planLines, "\n")
+
+	// Verify Left-Deep join order:
+	// small_dim (10 rows) must be joined FIRST (innermost child with orders)
+	// big_fact (1,000,000 rows) must be joined LAST (outermost join at the top)
+	if !strings.Contains(planStr, "Hash Join (hash_cond=(orders.id = small_dim.order_id))") {
+		t.Fatalf("expected small_dim to be joined directly with orders, got plan:\n%s", planStr)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(planLines[1]), "-> Hash Join (hash_cond=(orders.id = big_fact.order_id))") {
+		t.Fatalf("expected big_fact to be deferred to the outermost join, got plan:\n%s", planStr)
+	}
+
+	t.Logf("10-Table Plan successfully verified (small_dim innermost, big_fact outermost) in %v", dur)
+}

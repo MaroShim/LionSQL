@@ -2877,29 +2877,32 @@ func optimizeJoinOrderGreedy(
 	for len(remaining) > 0 {
 		bestIdx := -1
 		var bestOriented *JoinInfo
+		bestCost := math.MaxFloat64
 
-		// 1. Priority 1: Pick table with join keys connected to availableTables (prioritizing filtered tables)
+		// 1. Priority 1: Pick table with join keys connected to availableTables, minimizing TotalCost (CBO Min-Card Greedy)
 		for idx, join := range remaining {
 			rSchema := resolveRightSchema(join, rightSchemas)
 			if oriented, ok := checkAndOrientJoinKeys(join, tables, rSchema, allSchemas); ok && oriented != nil && oriented.LeftKey != "" {
-				if bestIdx == -1 || (oriented.Filter != "" && bestOriented.Filter == "") {
+				candNode, _ := buildSingleJoinNode(currentNode, currentEstimatedRows, oriented, rightSchemas, rightStats, queryHints, q)
+				if candNode != nil && (bestIdx == -1 || candNode.TotalCost < bestCost) {
 					bestIdx = idx
 					bestOriented = oriented
-					if oriented.Filter != "" {
-						break
-					}
+					bestCost = candNode.TotalCost
 				}
 			}
 		}
 
-		// 2. Priority 2: Pick candidate with LeftKey == "" (cross join)
+		// 2. Priority 2: Pick candidate with LeftKey == "" (cross join), minimizing TotalCost
 		if bestIdx == -1 {
 			for idx, join := range remaining {
 				rSchema := resolveRightSchema(join, rightSchemas)
 				if oriented, ok := checkAndOrientJoinKeys(join, tables, rSchema, allSchemas); ok && oriented != nil {
-					bestIdx = idx
-					bestOriented = oriented
-					break
+					candNode, _ := buildSingleJoinNode(currentNode, currentEstimatedRows, oriented, rightSchemas, rightStats, queryHints, q)
+					if candNode != nil && (bestIdx == -1 || candNode.TotalCost < bestCost) {
+						bestIdx = idx
+						bestOriented = oriented
+						bestCost = candNode.TotalCost
+					}
 				}
 			}
 		}
