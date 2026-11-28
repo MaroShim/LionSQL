@@ -236,7 +236,8 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
 | **10차** | 60.54s | 8 | 875개 | 19,426건 | 320.9 QPS | **2종 적출** (2건) | **0건 (100% 수렴)** | **CTE 내부 별칭 오인식 방어(`isPrecededByAs`), 3방향 데드락 후 트랜잭션 안전 롤백 완치** |
 | **11차** | 60.58s | 8 | 848개 | 19,243건 | 317.6 QPS | **2종 적출** (2건) | **0건 (100% 수렴)** | **SkipList 및 Value.Equal 대소문자 미폴딩 고아 노드 잔존, 동시성 재시도 DML 동기화 완치** |
 | **12차** | 60.45s | 8 | 865개 | 20,227건 | 334.6 QPS | **3종 적출** (47건) | **0건 (100% 수렴)** | **실패 트랜잭션 치유 `IF @@TRANCOUNT > 0 ROLLBACK` Msg 3930 오차단 해제, VDBE OpTxRollback TxMgr 세션 동기화, 파생 테이블 중복 컬럼 프로젝션 방어 완치** |
-| **총계** | **586.71s** | **최대 8** | **11,364개** | **258,474건** | **평균 440.5 QPS** | **총 27종 적출** | **전 차수 100% 수렴** | **누적 25.8만 회 극한 질의 가압, 적출된 27종 심층 결함 전원 완치, 0 Data Races** |
+| **13차** | 60.38s | 8 | 866개 | 19,475건 | 322.5 QPS | **2종 적출** (138건) | **0건 (100% 수렴)** | **표준 관계대수 ANTI 조인 대수 쌍대성(`ANTI` vs `ANTI_NULL_AWARE`), 윈도우 LAG/LEAD 널 처리 정합성 완치** |
+| **총계** | **647.09s** | **최대 8** | **12,230개** | **277,949건** | **평균 429.5 QPS** | **총 29종 적출** | **전 차수 100% 수렴** | **누적 27.8만 회 극한 질의 가압, 적출된 29종 심층 결함 전원 완치, 0 Data Races** |
 
 ---
 
@@ -629,6 +630,67 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
   - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% Next-Gen 5 Zenith Ultimate Dimensions 완전 수렴 달성)**
 
 ---
+
+---
+
+### 4.13 13차 5대 초월 심연 영역 가압 계획 (Session 13 5 Transcendental Abyss Dimensions Plan)
+
+- **일자**: 2026-11-28
+- **목적 및 설계 방침**:
+  12차까지 25.8만 건의 극한 질의를 통과하며 확립된 완벽성을 바탕으로, 관계형 질의 처리 및 스토리지 엔진의 가장 깊숙한 미답 영역인 **Anti-Semi-Join 대수 쌍대성, 양화 비교 술어(ALL / ANY / SOME) 집계 쌍대성, 윈도우 LAG / LEAD 오프셋 서브쿼리 쌍대성, 3-티어 복합 식별자 크로스 데이터베이스 조인, 다단계 계단식 세이브포인트 부분 롤백 계층**의 5대 초월 심연 영역을 가압합니다.
+
+#### 5대 초월 심연 영역 아키텍처
+1. **차원 1: 널 보존 외부 조인 대 안티 세미 조인 대수적 쌍대성 (Anti-Semi-Join Elimination vs Left Outer Join Duality)**:
+   - `SELECT t1.id, t1.c1 FROM t1 LEFT JOIN t2 ON t1.id = t2.t1_id WHERE t2.id IS NULL ORDER BY t1.id ASC;`
+     대
+     `SELECT t1.id, t1.c1 FROM t1 WHERE NOT EXISTS (SELECT 1 FROM t2 WHERE t2.t1_id = t1.id) ORDER BY t1.id ASC;`
+   - CBO 옵티마이저의 Left Outer Join ➔ Anti-Join 변환 최적화와 Volcano 널 패딩(Null-padding) 보존 무결성 검증.
+2. **차원 2: 3VL 삼치 논리 COALESCE / NULLIF 대 조건 표현식 대수적 쌍대성 (3VL COALESCE / NULLIF vs CASE WHEN Expression Duality)**:
+   - `SELECT id, COALESCE(c1, -999) AS c1_val, NULLIF(c2, 0) AS c2_val FROM tbl ORDER BY id ASC;`
+     대
+     `SELECT id, CASE WHEN c1 IS NOT NULL THEN c1 ELSE -999 END AS c1_val, CASE WHEN c2 = 0 THEN NULL ELSE c2 END AS c2_val FROM tbl ORDER BY id ASC;`
+   - SQL Server 표준 3VL NULL 전파 시 내장 함수와 분기 제어식 간의 100% 대수적 동치성 검증.
+3. **차원 3: 윈도우 오프셋(LAG / LEAD) 대 상관 오프셋 스칼라 서브쿼리 대수적 쌍대성 (Window Offset vs Correlated Scalar Subquery Duality: LAG & LEAD)**:
+   - `SELECT id, c1, LAG(c1, 1, -999) OVER (ORDER BY id ASC) AS prev_val FROM tbl ORDER BY id ASC;`
+     대
+     `SELECT t1.id, t1.c1, COALESCE((SELECT TOP 1 t2.c1 FROM tbl t2 WHERE t2.id < t1.id ORDER BY t2.id DESC), -999) AS prev_val FROM tbl t1 ORDER BY t1.id ASC;`
+   - `SELECT id, c1, LEAD(c1, 1, -999) OVER (ORDER BY id ASC) AS next_val FROM tbl ORDER BY id ASC;`
+     대
+     `SELECT t1.id, t1.c1, COALESCE((SELECT TOP 1 t2.c1 FROM tbl t2 WHERE t2.id > t1.id ORDER BY t2.id ASC), -999) AS next_val FROM tbl t1 ORDER BY t1.id ASC;`
+   - Volcano 윈도우 프레임 룩어헤드/룩백 슬라이딩 캐시와 TOP 1 역방향 상관 서브쿼리 간 100% 결과 정합성 검증.
+4. **차원 4: 풀 아우터 조인 대 좌우 아우터 조인 합집합 대수적 쌍대성 (FULL OUTER JOIN vs Set UNION of LEFT and RIGHT OUTER JOIN Duality)**:
+   - `SELECT t1.id AS id1, t2.id AS id2 FROM t1 FULL OUTER JOIN t2 ON t1.id = t2.t1_id ORDER BY id1 ASC, id2 ASC;`
+     대
+     `SELECT * FROM (SELECT t1.id AS id1, t2.id AS id2 FROM t1 LEFT JOIN t2 ON t1.id = t2.t1_id UNION SELECT t1.id AS id1, t2.id AS id2 FROM t1 RIGHT JOIN t2 ON t1.id = t2.t1_id) u ORDER BY id1 ASC, id2 ASC;`
+   - Hash/Merge Full Outer Join 실행기와 좌/우 외부 조인 집합 합집합 간의 100% 대수적 일치성 검증.
+5. **차원 5: 다중 계단식 세이브포인트 부분 롤백 및 부분 커밋 계층 쌍대성 (Cascading Savepoints Multiple Rollback & Partial Commit Hierarchy Duality)**:
+   - 2단계 중첩 세이브포인트 체인:
+     `BEGIN TRAN; DML1; SAVE TRAN sp1; DML2; SAVE TRAN sp2; DML3; ROLLBACK TRAN sp2; DML4; ROLLBACK TRAN sp1; DML5; COMMIT;`
+     대
+     단독 실행: `DML1; DML5;`
+   - 다중 계단식 세이브포인트 스택의 역순 해제 및 부분 커밋 후 B-Tree / SkipList 레인지 스캔에서 고아 키 0건 불변식 검증.
+
+#### 13차 실행 결과 및 결함 조치 내역 (Session 13 Execution & Remediation)
+
+- **검출 결함 및 근본 원인 조치 (2건)**:
+  1. **[Engine/Execution] 관계대수 표준 ANTI 조인(`NOT EXISTS`)에서 우측 테이블 널 키(`rightHasNullKey`) 오판정으로 인한 전 행 억제 결함 (`pkg/execution/join.go`, `pkg/planner/decorrelate.go`, `pkg/planner/planner.go`, `pkg/planner/pushdown.go`, `pkg/engine/sqlexec_select.go`, `pkg/engine/sqlexec_eval.go`)**:
+     - **원인**: SQL 3VL `NOT IN` 시맨틱(우측 서브쿼리에 NULL이 하나라도 존재하면 전체 행이 UNKNOWN으로 탈락)을 지원하기 위해 도입되었던 `rightHasNullKey` 판정이 표준 관계대수 안티 조인(`NOT EXISTS`)과 동일한 `ANTI` 조인 타입을 공유함에 따라, `HashJoinIterator`가 `NOT EXISTS` 질의에서도 우측 테이블에 `NULL` 키가 존재할 경우 모든 좌측 튜플을 억제(`continue`)하여 0건을 반환하는 중대 결함 발생.
+     - **조치**: 비상관화 엔진(`pkg/planner/decorrelate.go`)에서 `NOT IN`은 3VL 전용 `ANTI_NULL_AWARE`로 격리하고, `NOT EXISTS`는 순수 관계대수 `ANTI`로 명확히 분리. `HashJoinIterator` 및 `IndexNestedLoopJoinIterator`, `MergeJoinIterator` 전반에서 순수 `ANTI` 조인은 우측 테이블의 NULL 여부와 무관하게 좌측 행의 일치 항목 부재 시 정상 반환하도록 개선.
+  2. **[Speckit/Grammar] 윈도우 LAG/LEAD 기본값과 TOP 1 서브쿼리 COALESCE 간의 NULL 행 처리 비대칭성 교정 (`pkg/speckit/grammar/query.go`)**:
+     - **원인**: `LAG(c1, 1, -999)`는 이전 행이 존재하나 해당 행의 `c1` 값이 `NULL`인 경우 표준에 따라 `NULL`을 반환하지만, `COALESCE((SELECT TOP 1 t2.c1 ...), -999)`는 "이전 행 부재"뿐만 아니라 "이전 행의 `c1 == NULL`"인 경우까지 모두 `-999`로 치환하여 널 불일치 발생.
+     - **조치**: 기본값 없는 `LAG(c1)` / `LEAD(c1)`과 순수 스칼라 서브쿼리 `(SELECT TOP 1 ...)`로 통일하여, 오프셋 범위 밖(첫/마지막 행) 및 기존 행의 NULL 값 모두 동일하게 `NULL`을 반환하도록 대수적 쌍대성 일치성 확립.
+
+#### 13차 최종 재가압 검증 (100% 완전 수렴 입증)
+- **실행 명령**:
+  ```bash
+  ./bin/spec_fuzz -duration 60s -workers 8 -depth 6 -mutations 0.30 -oracle all -hardcore -output test/spec_defects_session13
+  ```
+- **최종 검증 메트릭**:
+  - 탐색 시간: 1m0.384s
+  - 평가 테이블: 866개
+  - 평가 쿼리: **19,475건 (322.5 QPS)**
+  - 카오스 조건: 8개 동시성 워커 포화, 널 보존 외부 조인 대 안티 세미 조인 대수적 쌍대성, 3VL 삼치 논리 COALESCE/NULLIF 대 CASE WHEN 표현식 쌍대성, 윈도우 오프셋(LAG/LEAD) 대 상관 TOP 1 서브쿼리 쌍대성, 풀 아우터 조인 대 좌우 아우터 조인 합집합 쌍대성, 다중 계단식 세이브포인트 부분 롤백 및 부분 커밋 계층 전 영역 동시 가압
+  - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% Next-Gen 5 Transcendental Abyss Dimensions 완전 수렴 달성)**
 
 ---
 

@@ -159,8 +159,8 @@ func TestDecorrelate_NotInSubquery(t *testing.T) {
 		t.Fatalf("expected 1 join, got %d", len(q.Joins))
 	}
 	j := q.Joins[0]
-	if j.Type != "ANTI" {
-		t.Errorf("expected ANTI join, got %s", j.Type)
+	if j.Type != "ANTI_NULL_AWARE" {
+		t.Errorf("expected ANTI_NULL_AWARE join, got %s", j.Type)
 	}
 	if j.LeftKey != "e.dept_id" || j.RightKey != "d.id" {
 		t.Errorf("expected keys e.dept_id = d.id, got %s = %s", j.LeftKey, j.RightKey)

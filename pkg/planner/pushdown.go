@@ -306,7 +306,7 @@ func PushDownPredicates(q *QueryInfo, schema *storage.TableSchema, rightSchemas 
 			joinIdx := firstTbl - 1
 			j := joinList[joinIdx]
 			// Push down to inner, semi, anti, or cross join
-			if strings.EqualFold(j.Type, "INNER") || strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") || strings.EqualFold(j.Type, "CROSS") || j.Type == "" {
+			if strings.EqualFold(j.Type, "INNER") || strings.EqualFold(j.Type, "SEMI") || strings.HasPrefix(strings.ToUpper(j.Type), "ANTI") || strings.EqualFold(j.Type, "CROSS") || j.Type == "" {
 				res.JoinConds[joinIdx] = append(res.JoinConds[joinIdx], cond)
 			} else {
 				// LEFT/RIGHT/FULL OUTER JOIN: WHERE predicates on nullable side can null-reject or alter outer join semantics

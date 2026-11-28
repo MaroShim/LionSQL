@@ -162,7 +162,7 @@ func (p *Planner) decorrelateIn(q *QueryInfo, tableExists func(string) bool) err
 
 		jType := "SEMI"
 		if isNot {
-			jType = "ANTI"
+			jType = "ANTI_NULL_AWARE"
 		}
 
 		leftKey := outerCol

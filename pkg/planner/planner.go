@@ -1289,7 +1289,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 			}
 		}
 		for _, j := range allJoins {
-			if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") ||
+			if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") || strings.EqualFold(j.Type, "ANTI_NULL_AWARE") ||
 				strings.EqualFold(j.Type, "LEFT SEMI") || strings.EqualFold(j.Type, "LEFT ANTI") {
 				continue
 			}
@@ -2975,7 +2975,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 				innerIndex = idx
 			}
 		}
-		if innerIndex == nil && leftKey != "" && join.Type != "SEMI" && join.Type != "ANTI" {
+		if innerIndex == nil && leftKey != "" && join.Type != "SEMI" && !strings.HasPrefix(strings.ToUpper(join.Type), "ANTI") {
 			tblL := extractTableQualifier(leftKey)
 			rightQual := strings.ToLower(rTable)
 			if rAlias != "" {
@@ -3005,7 +3005,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 		if joinEstRows < 1 {
 			joinEstRows = 1
 		}
-	} else if join.Type == "ANTI" {
+	} else if strings.HasPrefix(strings.ToUpper(join.Type), "ANTI") {
 		joinEstRows = int64(math.Max(1, float64(currentEstimatedRows)*0.5))
 	}
 

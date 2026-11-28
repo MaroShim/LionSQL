@@ -113,7 +113,7 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 		if rSchema := rightSchemas[j.Table]; rSchema != nil {
 			allJoinSchemas = append(allJoinSchemas, rSchema)
 		}
-		if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") {
+		if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") || strings.EqualFold(j.Type, "ANTI_NULL_AWARE") {
 			continue
 		}
 		if rSchema := rightSchemas[j.Table]; rSchema != nil {
@@ -2395,7 +2395,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 			schemas = append(schemas, tblSch)
 		}
 		for _, j := range qInfo.Joins {
-			if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") {
+			if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") || strings.EqualFold(j.Type, "ANTI_NULL_AWARE") {
 				continue
 			}
 			jSch, err := s.getTable(cs, cleanIdentifier(j.Table))
@@ -2404,7 +2404,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 			}
 			schemas = append(schemas, jSch)
 		}
-		if qInfo.Join != nil && !strings.EqualFold(qInfo.Join.Type, "SEMI") && !strings.EqualFold(qInfo.Join.Type, "ANTI") {
+		if qInfo.Join != nil && !strings.EqualFold(qInfo.Join.Type, "SEMI") && !strings.EqualFold(qInfo.Join.Type, "ANTI") && !strings.EqualFold(qInfo.Join.Type, "ANTI_NULL_AWARE") {
 			found := false
 			for _, sch := range schemas {
 				if sch != nil && strings.EqualFold(sch.Name, cleanIdentifier(qInfo.Join.Table)) {
@@ -2436,13 +2436,13 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		var allJoinSchemas []*storage.TableSchema
 		allJoinSchemas = append(allJoinSchemas, schemas...)
 		for _, j := range qInfo.Joins {
-			if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") {
+			if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") || strings.EqualFold(j.Type, "ANTI_NULL_AWARE") {
 				if jSch, err := s.getTable(cs, cleanIdentifier(j.Table)); err == nil && jSch != nil {
 					allJoinSchemas = append(allJoinSchemas, jSch)
 				}
 			}
 		}
-		if qInfo.Join != nil && (strings.EqualFold(qInfo.Join.Type, "SEMI") || strings.EqualFold(qInfo.Join.Type, "ANTI")) {
+		if qInfo.Join != nil && (strings.EqualFold(qInfo.Join.Type, "SEMI") || strings.EqualFold(qInfo.Join.Type, "ANTI") || strings.EqualFold(qInfo.Join.Type, "ANTI_NULL_AWARE")) {
 			if jSch, err := s.getTable(cs, cleanIdentifier(qInfo.Join.Table)); err == nil && jSch != nil {
 				allJoinSchemas = append(allJoinSchemas, jSch)
 			}

@@ -774,6 +774,129 @@ func GenerateCompositeSortDualityPair(rng *rand.Rand, table TableSchema) Algebra
 	}
 }
 
+// GenerateAntiJoinDualityPair compares Left Outer Join with IS NULL against NOT EXISTS (Session 13 Dimension 1).
+func GenerateAntiJoinDualityPair(rng *rand.Rand, multi MultiTableSchema) AlgebraicDualityPair {
+	p := multi.Primary
+	s := multi.Secondary
+	pk := p.PKColumn()
+	c1 := pk.Name
+	if len(p.Columns) > 1 {
+		c1 = p.Columns[1].Name
+	}
+
+	qA := fmt.Sprintf("SELECT t1.%s, t1.%s FROM %s t1 LEFT JOIN %s t2 ON t1.%s = t2.t1_id WHERE t2.id IS NULL ORDER BY t1.%s ASC;",
+		pk.Name, c1, p.Name, s.Name, pk.Name, pk.Name)
+	qB := fmt.Sprintf("SELECT t1.%s, t1.%s FROM %s t1 WHERE NOT EXISTS (SELECT 1 FROM %s t2 WHERE t2.t1_id = t1.%s) ORDER BY t1.%s ASC;",
+		pk.Name, c1, p.Name, s.Name, pk.Name, pk.Name)
+
+	return AlgebraicDualityPair{
+		Table:       p,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name, c1},
+	}
+}
+
+// GenerateCoalesceNullifDualityPair compares COALESCE and NULLIF against CASE WHEN expressions (Session 13 Dimension 2).
+func GenerateCoalesceNullifDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	pk := table.PKColumn()
+	c1 := pk.Name
+	c2 := pk.Name
+	if len(table.Columns) > 1 {
+		c1 = table.Columns[1].Name
+	}
+	if len(table.Columns) > 2 {
+		c2 = table.Columns[2].Name
+	}
+
+	qA := fmt.Sprintf("SELECT %s, COALESCE(%s, -999) AS c1_val, NULLIF(%s, 0) AS c2_val FROM %s ORDER BY %s ASC;",
+		pk.Name, c1, c2, table.Name, pk.Name)
+	qB := fmt.Sprintf("SELECT %s, CASE WHEN %s IS NOT NULL THEN %s ELSE -999 END AS c1_val, CASE WHEN %s = 0 THEN NULL ELSE %s END AS c2_val FROM %s ORDER BY %s ASC;",
+		pk.Name, c1, c1, c2, c2, table.Name, pk.Name)
+
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name, "c1_val", "c2_val"},
+	}
+}
+
+// GenerateWindowOffsetDualityPair compares window LAG / LEAD against correlated TOP 1 subqueries (Session 13 Dimension 3).
+func GenerateWindowOffsetDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	pk := table.PKColumn()
+	c1 := pk.Name
+	if len(table.Columns) > 1 {
+		c1 = table.Columns[1].Name
+	}
+
+	var qA, qB string
+	if rng.Intn(2) == 0 {
+		// LAG lookback
+		qA = fmt.Sprintf("SELECT %s, %s, LAG(%s) OVER (ORDER BY %s ASC) AS offset_val FROM %s ORDER BY %s ASC;",
+			pk.Name, c1, c1, pk.Name, table.Name, pk.Name)
+		qB = fmt.Sprintf("SELECT t1.%s, t1.%s, (SELECT TOP 1 t2.%s FROM %s t2 WHERE t2.%s < t1.%s ORDER BY t2.%s DESC) AS offset_val FROM %s t1 ORDER BY t1.%s ASC;",
+			pk.Name, c1, c1, table.Name, pk.Name, pk.Name, pk.Name, table.Name, pk.Name)
+	} else {
+		// LEAD lookahead
+		qA = fmt.Sprintf("SELECT %s, %s, LEAD(%s) OVER (ORDER BY %s ASC) AS offset_val FROM %s ORDER BY %s ASC;",
+			pk.Name, c1, c1, pk.Name, table.Name, pk.Name)
+		qB = fmt.Sprintf("SELECT t1.%s, t1.%s, (SELECT TOP 1 t2.%s FROM %s t2 WHERE t2.%s > t1.%s ORDER BY t2.%s ASC) AS offset_val FROM %s t1 ORDER BY t1.%s ASC;",
+			pk.Name, c1, c1, table.Name, pk.Name, pk.Name, pk.Name, table.Name, pk.Name)
+	}
+
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name, c1, "offset_val"},
+	}
+}
+
+// GenerateFullOuterJoinDualityPair compares FULL OUTER JOIN against Set UNION of LEFT and RIGHT OUTER JOIN (Session 13 Dimension 4).
+func GenerateFullOuterJoinDualityPair(rng *rand.Rand, multi MultiTableSchema) AlgebraicDualityPair {
+	p := multi.Primary
+	s := multi.Secondary
+
+	qA := fmt.Sprintf("SELECT t1.id AS id1, t2.id AS id2 FROM %s t1 FULL OUTER JOIN %s t2 ON t1.id = t2.t1_id ORDER BY id1 ASC, id2 ASC;",
+		p.Name, s.Name)
+	qB := fmt.Sprintf("SELECT * FROM (SELECT t1.id AS id1, t2.id AS id2 FROM %s t1 LEFT JOIN %s t2 ON t1.id = t2.t1_id UNION SELECT t1.id AS id1, t2.id AS id2 FROM %s t1 RIGHT JOIN %s t2 ON t1.id = t2.t1_id) u ORDER BY id1 ASC, id2 ASC;",
+		p.Name, s.Name, p.Name, s.Name)
+
+	return AlgebraicDualityPair{
+		Table:       p,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{"id1", "id2"},
+	}
+}
+
+// GenerateCascadingSavepointSequence generates a 2-level cascading savepoint sequence with partial rollbacks (Session 13 Dimension 5).
+func GenerateCascadingSavepointSequence(rng *rand.Rand, table TableSchema) (txSQL string) {
+	pk := table.PKColumn()
+	targetID1 := rng.Intn(10) + 1
+	targetID2 := rng.Intn(10) + 1
+	targetID3 := rng.Intn(10) + 1
+	targetID4 := rng.Intn(10) + 1
+	targetID5 := rng.Intn(10) + 1
+
+	col1 := table.Columns[1]
+	val1 := SampleValues(col1.Type, rng, col1.Nullable)
+	val2 := SampleValues(col1.Type, rng, col1.Nullable)
+	val3 := SampleValues(col1.Type, rng, col1.Nullable)
+	val4 := SampleValues(col1.Type, rng, col1.Nullable)
+	val5 := SampleValues(col1.Type, rng, col1.Nullable)
+
+	txSQL = fmt.Sprintf("BEGIN TRANSACTION; UPDATE %s SET %s = %s WHERE %s = %d; SAVE TRANSACTION sp_lvl1; UPDATE %s SET %s = %s WHERE %s = %d; SAVE TRANSACTION sp_lvl2; UPDATE %s SET %s = %s WHERE %s = %d; ROLLBACK TRANSACTION sp_lvl2; UPDATE %s SET %s = %s WHERE %s = %d; ROLLBACK TRANSACTION sp_lvl1; UPDATE %s SET %s = %s WHERE %s = %d; COMMIT;",
+		table.Name, col1.Name, val1, pk.Name, targetID1,
+		table.Name, col1.Name, val2, pk.Name, targetID2,
+		table.Name, col1.Name, val3, pk.Name, targetID3,
+		table.Name, col1.Name, val4, pk.Name, targetID4,
+		table.Name, col1.Name, val5, pk.Name, targetID5,
+	)
+	return txSQL
+}
+
 
 
 

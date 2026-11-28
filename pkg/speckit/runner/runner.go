@@ -318,7 +318,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 					// Interleave Transactional Mutation Chaos & Dimension 1, 2, 4
 					if cfg.Hardcore && cfg.MutationRatio > 0 && rng.Float64() < cfg.MutationRatio {
-						chaosChoice := rng.Intn(9)
+						chaosChoice := rng.Intn(10)
 						switch chaosChoice {
 						case 0:
 							// Dimension 1: Online Schema Evolution Duality (ALTER TABLE ADD/DROP tail COLUMN)
@@ -733,6 +733,55 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 							_, _ = coord.ExecuteSessionSQL(sessTx, "IF @@TRANCOUNT > 0 ROLLBACK;")
 							coord.CloseSession(sessTx)
 
+						case 8:
+							// Session 13 Dimension 5: Cascading Multi-Level Savepoints Partial Rollback
+							if len(table.Columns) > 1 {
+								cascadingSQL := grammar.GenerateCascadingSavepointSequence(rng, table)
+								_, err1 := coord.ExecuteSessionSQL(sessID, cascadingSQL)
+								var err2 error
+								if coord2 != nil {
+									_, err2 = coord2.ExecuteSessionSQL(sessID2, cascadingSQL)
+									if (err1 != nil) != (err2 != nil) {
+										disc = &oracle.Discrepancy{
+											Type:       oracle.DiscrepancyDualEngine,
+											Table:      table,
+											TableDDL:   strings.Join(allDDLs, "\n"),
+											InsertDMLs: allDMLs,
+											Query:      cascadingSQL,
+											Engine1:    engine1Name,
+											Engine2:    engine2Name,
+											Expected:   "Cascading savepoint error parity",
+											Actual:     fmt.Sprintf("[%s] err=%v vs [%s] err=%v", engine1Name, err1, engine2Name, err2),
+											Details:    "Cascading savepoint execution error divergence",
+										}
+									}
+								}
+								if err1 == nil && (coord2 == nil || err2 == nil) && disc == nil {
+									allDMLs = append(allDMLs, cascadingSQL)
+									if coord2 != nil {
+										qC := fmt.Sprintf("SELECT COUNT(*) AS total FROM %s;", table.Name)
+										res1, _ := coord.ExecuteSessionSQL(sessID, qC)
+										res2, _ := coord2.ExecuteSessionSQL(sessID2, qC)
+										c1, _ := oracle.ExtractCount(res1)
+										c2, _ := oracle.ExtractCount(res2)
+										if c1 != c2 {
+											disc = &oracle.Discrepancy{
+												Type:       oracle.DiscrepancyDualEngine,
+												Table:      table,
+												TableDDL:   strings.Join(allDDLs, "\n"),
+												InsertDMLs: allDMLs,
+												Query:      cascadingSQL + " -> " + qC,
+												Engine1:    engine1Name,
+												Engine2:    engine2Name,
+												Expected:   fmt.Sprintf("[%s] %d rows after Cascading Savepoint", engine1Name, c1),
+												Actual:     fmt.Sprintf("[%s] %d rows after Cascading Savepoint", engine2Name, c2),
+												Details:    "Cascading savepoint row count divergence between engines!",
+											}
+										}
+									}
+								}
+							}
+
 						default:
 							// Standard Mutation DML
 							mutDML, isTx, isRollback := grammar.GenerateMutationDML(rng, table)
@@ -812,20 +861,24 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 						case "algebraic":
 							if isMultiTable {
 								var pair grammar.AlgebraicDualityPair
-								multiChoice := rng.Intn(3)
+								multiChoice := rng.Intn(5)
 								switch multiChoice {
 								case 0:
 									pair = grammar.GenerateAlgebraicDualityPair(rng, multi)
 								case 1:
 									pair = grammar.GenerateSetOpDualityPair(rng, multi)
-								default:
+								case 2:
 									pair = grammar.GenerateSemiJoinDualityPair(rng, multi)
+								case 3:
+									pair = grammar.GenerateAntiJoinDualityPair(rng, multi)
+								default:
+									pair = grammar.GenerateFullOuterJoinDualityPair(rng, multi)
 								}
 								queryCount.Add(2)
 								disc, err = oracle.CheckAlgebraic(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
 							} else if rng.Float64() < 0.65 {
 								var pair grammar.AlgebraicDualityPair
-								algChoice := rng.Intn(10)
+								algChoice := rng.Intn(12)
 								switch algChoice {
 								case 0:
 									pair = grammar.GenerateWindowFunctionDualityPair(rng, table)
@@ -845,6 +898,10 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 									pair = grammar.GenerateConditionalAggDualityPair(rng, table)
 								case 8:
 									pair = grammar.GenerateCompositeSortDualityPair(rng, table)
+								case 9:
+									pair = grammar.GenerateCoalesceNullifDualityPair(rng, table)
+								case 10:
+									pair = grammar.GenerateWindowOffsetDualityPair(rng, table)
 								default:
 									pair = grammar.GenerateAggregationDualityPair(rng, table)
 								}

@@ -423,7 +423,7 @@ func BuildTableScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchema) *
 		if j == nil {
 			continue
 		}
-		if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") {
+		if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") || strings.EqualFold(j.Type, "ANTI_NULL_AWARE") {
 			continue
 		}
 		var jSch *storage.TableSchema
@@ -436,7 +436,7 @@ func BuildTableScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchema) *
 		}
 		scope.Register(j.Table, j.Alias, jSch)
 	}
-	if qInfo.Join != nil && !strings.EqualFold(qInfo.Join.Type, "SEMI") && !strings.EqualFold(qInfo.Join.Type, "ANTI") {
+	if qInfo.Join != nil && !strings.EqualFold(qInfo.Join.Type, "SEMI") && !strings.EqualFold(qInfo.Join.Type, "ANTI") && !strings.EqualFold(qInfo.Join.Type, "ANTI_NULL_AWARE") {
 		var jSch *storage.TableSchema
 		cleanJ := strings.ToLower(proc.CleanSchemaPrefix(qInfo.Join.Table))
 		for _, sch := range schemas {

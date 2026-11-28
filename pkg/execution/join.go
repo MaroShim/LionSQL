@@ -506,7 +506,7 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 		h.intHashTable = nil // Free map memory; flatIntTable handles 100% of probes
 	}
 
-	if h.joinType == "SEMI" || h.joinType == "ANTI" {
+	if isSemiOrAntiJoin(h.joinType) {
 		h.colIndexMap = h.left.ColIndexMap()
 	} else {
 		h.colIndexMap = MergeColumnIndexMaps(h.left.ColIndexMap(), h.right.ColIndexMap())
@@ -745,7 +745,7 @@ func (h *HashJoinIterator) nextTuple(ctx context.Context) (Tuple, error) {
 		}
 
 		// If current probe tuple has pending matches, emit next match (only for standard joins)
-		if h.joinType != "SEMI" && h.joinType != "ANTI" {
+		if !isSemiOrAntiJoin(h.joinType) {
 			for !h.currentProbe.IsNil() && h.matchIdx < len(h.currentMatches) {
 				m := h.currentMatches[h.matchIdx]
 				h.matchIdx++
@@ -903,6 +903,26 @@ func (h *HashJoinIterator) nextTuple(ctx context.Context) (Tuple, error) {
 		}
 
 		if h.joinType == "ANTI" {
+			if !hasMatch {
+				h.currentProbe = Tuple{}
+				return probeTuple, nil
+			}
+			matchedAny := false
+			for _, m := range h.currentMatches {
+				merged := h.mergeProbeAndMatch(probeTuple, m.tuple)
+				if h.evalJoinFilter(merged) {
+					matchedAny = true
+					break
+				}
+			}
+			if !matchedAny {
+				h.currentProbe = Tuple{}
+				return probeTuple, nil
+			}
+			continue
+		}
+
+		if h.joinType == "ANTI_NULL_AWARE" {
 			if h.rightHasNullKey || !found {
 				h.currentProbe = Tuple{}
 				continue
@@ -1100,7 +1120,7 @@ func (h *HashJoinIterator) Close() error {
 }
 
 func (h *HashJoinIterator) Schema() []string {
-	if h.joinType == "SEMI" || h.joinType == "ANTI" {
+	if isSemiOrAntiJoin(h.joinType) {
 		if h.left != nil {
 			return h.left.Schema()
 		}
@@ -1120,7 +1140,7 @@ func (h *HashJoinIterator) Schema() []string {
 }
 
 func (h *HashJoinIterator) ColIndexMap() *ColumnIndexMap {
-	if h.joinType == "SEMI" || h.joinType == "ANTI" {
+	if isSemiOrAntiJoin(h.joinType) {
 		if h.left != nil {
 			return h.left.ColIndexMap()
 		}
@@ -1198,7 +1218,7 @@ func (n *IndexNestedLoopJoinIterator) Open(ctx context.Context) error {
 	if n.outer != nil {
 		outerMap = n.outer.ColIndexMap()
 	}
-	if n.joinType == "SEMI" || n.joinType == "ANTI" {
+	if isSemiOrAntiJoin(n.joinType) {
 		n.colIndexMap = outerMap
 	} else {
 		n.colIndexMap = MergeColumnIndexMaps(outerMap, n.innerColIndexMap)
@@ -1263,7 +1283,7 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 					n.currentOuter = Tuple{}
 					return out, nil
 				}
-				if n.joinType == "ANTI" {
+				if isAntiJoin(n.joinType) {
 					_ = n.innerCursor.Close()
 					n.innerCursor = nil
 					n.currentOuter = Tuple{}
@@ -1277,7 +1297,7 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 				n.innerCursor = nil
 			}
 
-			if n.joinType == "ANTI" {
+			if isAntiJoin(n.joinType) {
 				if !n.hasMatch && !n.currentOuter.IsNil() {
 					out := n.currentOuter
 					n.currentOuter = Tuple{}
@@ -1381,7 +1401,7 @@ func (n *IndexNestedLoopJoinIterator) Close() error {
 }
 
 func (n *IndexNestedLoopJoinIterator) Schema() []string {
-	if n.joinType == "SEMI" || n.joinType == "ANTI" {
+	if isSemiOrAntiJoin(n.joinType) {
 		if n.outer != nil {
 			return n.outer.Schema()
 		}
@@ -1399,7 +1419,7 @@ func (n *IndexNestedLoopJoinIterator) Schema() []string {
 }
 
 func (n *IndexNestedLoopJoinIterator) ColIndexMap() *ColumnIndexMap {
-	if n.joinType == "SEMI" || n.joinType == "ANTI" {
+	if isSemiOrAntiJoin(n.joinType) {
 		if n.outer != nil {
 			return n.outer.ColIndexMap()
 		}
@@ -1791,4 +1811,14 @@ func extractIntKey(val any) (int64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func isSemiOrAntiJoin(jType string) bool {
+	u := strings.ToUpper(strings.TrimSpace(jType))
+	return u == "SEMI" || strings.HasPrefix(u, "ANTI")
+}
+
+func isAntiJoin(jType string) bool {
+	u := strings.ToUpper(strings.TrimSpace(jType))
+	return strings.HasPrefix(u, "ANTI")
 }
