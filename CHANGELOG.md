@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- implement 10th session 5 Deep Core Extreme Dimensions fuzzing and resolve CTE alias replacement/deadlock rollback defects (`SPEC-FUZZ-EXTREME-HARDCORE-4`):
+  - Dimension 1 (Multi-Session Deadlock & Concurrency Conflict): induce 3-way transaction lock cycles ($T_1 \to R_1 \to R_2$, $T_2 \to R_2 \to R_3$, $T_3 \to R_3 \to R_1$) across concurrent worker sessions, validating victim abort recovery and surviving transaction atomicity
+  - Dimension 2 (Multi-Column Recursive Fibonacci CTE Duality): evaluate multi-column recursive CTE state tracking (`b, a + b`) against closed-form Fibonacci constants
+  - Dimension 3 (Massive Bulk Splits & Tower Elevation Stress): inject high-density bulk random/reverse datasets inducing WiredTiger 32KB leaf page splits and In-Memory OCC SkipList tower elevations while maintaining bit-level secondary index parity
+  - Dimension 4 (Sliding Window Running Total Duality): synthesize and evaluate sliding window running totals (`SUM(...) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`) against equivalent correlated subqueries
+  - Dimension 5 (DDL Rollback & Savepoint State Recovery): verify schema evolution and savepoint rollback lifecycle under concurrent mutation chaos
+  - guard projection column alias definitions from false CTE name replacement in `replaceIdentOutsideQuotes` (`pkg/engine/sqlexec_explain.go`) via `isPrecededByAs`, preventing column name corruption (e.g. `AS fib` corrupted to `AS #__cte_Fib_1`)
+  - enforce proactive session transaction rollback (`IF @@TRANCOUNT > 0 ROLLBACK;`) and sub-session closure across worker loops, eliminating uncommitted transaction leakage and `Msg 3930` cascade aborts
+  - achieve 100% full-spectrum convergence across 19,426 queries in 60s 8-worker session with 0 discrepancies (cumulative 219,004 hardcore queries and 9,651 table topologies verified)
 - implement 9th session 5 Frontier Extreme Dimensions fuzzing and resolve window/aggregate/derived/trailing-space defects (`SPEC-FUZZ-EXTREME-HARDCORE-3`):
   - Frontier Dimension 1 (TOAST & LOB 8,060B Boundary Duality): synthesize and inject up to 8.2KB `VARCHAR(MAX)` payloads crossing Invariant 13 8,060B inline storage limits, verifying off-page reference integrity and logical row limits
   - Frontier Dimension 2 (Window Function vs Relational Algebra Group-By Join Duality): synthesize and evaluate window aggregates (`SUM(...) OVER (PARTITION BY ...)`) against equivalent relational join with aggregation $R \bowtie (\gamma_{P, f(A)}(R))$

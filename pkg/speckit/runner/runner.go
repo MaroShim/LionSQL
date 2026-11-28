@@ -174,6 +174,12 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 				}
 				tableCount.Add(int64(len(tblNamesToDrop)))
 
+				// Reset session transaction state before creating new tables
+				_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+				if coord2 != nil {
+					_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+				}
+
 				// Setup Schema & Data on both engines
 				setupFailed := false
 				for _, ddl := range allDDLs {
@@ -189,6 +195,16 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 					}
 				}
 				if setupFailed {
+					_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+					if coord2 != nil {
+						_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+					}
+					for _, tName := range tblNamesToDrop {
+						_, _ = coord.ExecuteSessionSQL(sessID, fmt.Sprintf("DROP TABLE IF EXISTS %s;", tName))
+						if coord2 != nil {
+							_, _ = coord2.ExecuteSessionSQL(sessID2, fmt.Sprintf("DROP TABLE IF EXISTS %s;", tName))
+						}
+					}
 					continue
 				}
 
@@ -302,7 +318,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 					// Interleave Transactional Mutation Chaos & Dimension 1, 2, 4
 					if cfg.Hardcore && cfg.MutationRatio > 0 && rng.Float64() < cfg.MutationRatio {
-						chaosChoice := rng.Intn(5)
+						chaosChoice := rng.Intn(7)
 						switch chaosChoice {
 						case 0:
 							// Dimension 1: Online Schema Evolution Duality (ALTER TABLE ADD/DROP tail COLUMN)
@@ -422,9 +438,11 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 								// Tx1 commits
 								_, _ = coord.ExecuteSessionSQL(sessID, "COMMIT;")
+								_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
 
 								// Tx2 clean up
 								_, _ = coord.ExecuteSessionSQL(sessID_occ, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								coord.CloseSession(sessID_occ)
 
 								// Same concurrency pattern on coord2 if present
 								if coord2 != nil {
@@ -435,7 +453,9 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 									_, _ = coord2.ExecuteSessionSQL(sessID2_occ, "BEGIN TRANSACTION;")
 									_, _ = coord2.ExecuteSessionSQL(sessID2_occ, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valB))
 									_, _ = coord2.ExecuteSessionSQL(sessID2, "COMMIT;")
+									_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
 									_, _ = coord2.ExecuteSessionSQL(sessID2_occ, "IF @@TRANCOUNT > 0 ROLLBACK;")
+									coord2.CloseSession(sessID2_occ)
 								}
 							}
 
@@ -484,6 +504,8 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 											}
 										}
 										_, _ = coord.ExecuteSessionSQL(sessID, "COMMIT;")
+										_, _ = coord.ExecuteSessionSQL(sessID, "IF @@TRANCOUNT > 0 ROLLBACK;")
+										coord.CloseSession(sessID_snap)
 
 										// Dual-engine parity check on coord2 if present
 										if coord2 != nil && disc == nil {
@@ -510,7 +532,99 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 												}
 											}
 											_, _ = coord2.ExecuteSessionSQL(sessID2, "COMMIT;")
+											_, _ = coord2.ExecuteSessionSQL(sessID2, "IF @@TRANCOUNT > 0 ROLLBACK;")
+											coord2.CloseSession(sessID2_snap)
 										}
+									}
+								}
+							}
+
+						case 4:
+							// Session 10 Dimension 1: Multi-Session 3-Way Deadlock / Concurrency Conflict
+							if len(table.Columns) > 1 {
+								col := table.Columns[1]
+								sessA := sessID + "_dl_a"
+								sessB := sessID + "_dl_b"
+								sessC := sessID + "_dl_c"
+								_, _ = coord.GetOrCreateSession(sessA)
+								_, _ = coord.GetOrCreateSession(sessB)
+								_, _ = coord.GetOrCreateSession(sessC)
+
+								valA := grammar.SampleValues(col.Type, rng, false)
+								valB := grammar.SampleValues(col.Type, rng, false)
+								valC := grammar.SampleValues(col.Type, rng, false)
+
+								_, _ = coord.ExecuteSessionSQL(sessA, "BEGIN TRANSACTION;")
+								_, _ = coord.ExecuteSessionSQL(sessB, "BEGIN TRANSACTION;")
+								_, _ = coord.ExecuteSessionSQL(sessC, "BEGIN TRANSACTION;")
+
+								_, _ = coord.ExecuteSessionSQL(sessA, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valA))
+								_, _ = coord.ExecuteSessionSQL(sessB, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 2;", table.Name, col.Name, valB))
+								_, _ = coord.ExecuteSessionSQL(sessC, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 3;", table.Name, col.Name, valC))
+
+								_, _ = coord.ExecuteSessionSQL(sessA, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 2;", table.Name, col.Name, valA))
+								_, _ = coord.ExecuteSessionSQL(sessB, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 3;", table.Name, col.Name, valB))
+								_, _ = coord.ExecuteSessionSQL(sessC, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valC))
+
+								_, _ = coord.ExecuteSessionSQL(sessA, "IF @@TRANCOUNT > 0 COMMIT;")
+								_, _ = coord.ExecuteSessionSQL(sessB, "IF @@TRANCOUNT > 0 COMMIT;")
+								_, _ = coord.ExecuteSessionSQL(sessC, "IF @@TRANCOUNT > 0 COMMIT;")
+
+								_, _ = coord.ExecuteSessionSQL(sessA, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								_, _ = coord.ExecuteSessionSQL(sessB, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								_, _ = coord.ExecuteSessionSQL(sessC, "IF @@TRANCOUNT > 0 ROLLBACK;")
+								coord.CloseSession(sessA)
+								coord.CloseSession(sessB)
+								coord.CloseSession(sessC)
+
+								if coord2 != nil {
+									sess2A := sessID2 + "_dl_a"
+									sess2B := sessID2 + "_dl_b"
+									sess2C := sessID2 + "_dl_c"
+									_, _ = coord2.GetOrCreateSession(sess2A)
+									_, _ = coord2.GetOrCreateSession(sess2B)
+									_, _ = coord2.GetOrCreateSession(sess2C)
+
+									_, _ = coord2.ExecuteSessionSQL(sess2A, "BEGIN TRANSACTION;")
+									_, _ = coord2.ExecuteSessionSQL(sess2B, "BEGIN TRANSACTION;")
+									_, _ = coord2.ExecuteSessionSQL(sess2C, "BEGIN TRANSACTION;")
+
+									_, _ = coord2.ExecuteSessionSQL(sess2A, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valA))
+									_, _ = coord2.ExecuteSessionSQL(sess2B, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 2;", table.Name, col.Name, valB))
+									_, _ = coord2.ExecuteSessionSQL(sess2C, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 3;", table.Name, col.Name, valC))
+
+									_, _ = coord2.ExecuteSessionSQL(sess2A, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 2;", table.Name, col.Name, valA))
+									_, _ = coord2.ExecuteSessionSQL(sess2B, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 3;", table.Name, col.Name, valB))
+									_, _ = coord2.ExecuteSessionSQL(sess2C, fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = 1;", table.Name, col.Name, valC))
+
+									_, _ = coord2.ExecuteSessionSQL(sess2A, "IF @@TRANCOUNT > 0 COMMIT;")
+									_, _ = coord2.ExecuteSessionSQL(sess2B, "IF @@TRANCOUNT > 0 COMMIT;")
+									_, _ = coord2.ExecuteSessionSQL(sess2C, "IF @@TRANCOUNT > 0 COMMIT;")
+
+									_, _ = coord2.ExecuteSessionSQL(sess2A, "IF @@TRANCOUNT > 0 ROLLBACK;")
+									_, _ = coord2.ExecuteSessionSQL(sess2B, "IF @@TRANCOUNT > 0 ROLLBACK;")
+									_, _ = coord2.ExecuteSessionSQL(sess2C, "IF @@TRANCOUNT > 0 ROLLBACK;")
+									coord2.CloseSession(sess2A)
+									coord2.CloseSession(sess2B)
+									coord2.CloseSession(sess2C)
+								}
+							}
+
+						case 5:
+							// Session 10 Dimension 3: Massive Bulk Splits & Tower Elevation Stress
+							if !isMultiTable && len(table.Columns) > 1 {
+								bulkBaseID := 10000 + rng.Intn(50000)
+								for bIdx := 0; bIdx < 10; bIdx++ {
+									rowID := bulkBaseID + bIdx
+									var colVals []string
+									colVals = append(colVals, fmt.Sprintf("%d", rowID))
+									for _, c := range table.Columns[1:] {
+										colVals = append(colVals, grammar.SampleValues(c.Type, rng, false))
+									}
+									dml := fmt.Sprintf("INSERT INTO %s VALUES (%s);", table.Name, strings.Join(colVals, ", "))
+									_, _ = coord.ExecuteSessionSQL(sessID, dml)
+									if coord2 != nil {
+										_, _ = coord2.ExecuteSessionSQL(sessID2, dml)
 									}
 								}
 							}
@@ -598,12 +712,16 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 								disc, err = oracle.CheckAlgebraic(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
 							} else if rng.Float64() < 0.65 {
 								var pair grammar.AlgebraicDualityPair
-								algChoice := rng.Intn(3)
+								algChoice := rng.Intn(5)
 								switch algChoice {
 								case 0:
 									pair = grammar.GenerateWindowFunctionDualityPair(rng, table)
 								case 1:
+									pair = grammar.GenerateSlidingWindowDualityPair(rng, table)
+								case 2:
 									pair = grammar.GenerateRecursiveCTEDualityPair(rng, table)
+								case 3:
+									pair = grammar.GenerateFibonacciCTEDualityPair(rng, table)
 								default:
 									pair = grammar.GenerateAggregationDualityPair(rng, table)
 								}

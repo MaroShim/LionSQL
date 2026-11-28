@@ -528,3 +528,53 @@ func GenerateRecursiveCTEDualityPair(rng *rand.Rand, table TableSchema) Algebrai
 	}
 }
 
+// GenerateSlidingWindowDualityPair compares a running-total sliding window frame
+// with an algebraically equivalent correlated subquery (Session 10 Dimension 4).
+func GenerateSlidingWindowDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	pk := table.PKColumn()
+	var numCol ColumnDef
+	foundNum := false
+	for _, c := range table.Columns {
+		if (c.Type == TypeInt || c.Type == TypeSmallInt || c.Type == TypeTinyInt || c.Type == TypeBigInt) && !c.IsPK {
+			numCol = c
+			foundNum = true
+			break
+		}
+	}
+	if !foundNum {
+		numCol = pk
+	}
+
+	qA := fmt.Sprintf("SELECT %s, %s, SUM(%s) OVER (ORDER BY %s ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_total FROM %s WHERE %s IS NOT NULL ORDER BY %s ASC;",
+		pk.Name, numCol.Name, numCol.Name, pk.Name, table.Name, numCol.Name, pk.Name)
+	qB := fmt.Sprintf("SELECT t1.%s, t1.%s, (SELECT COALESCE(SUM(t2.%s), 0) FROM %s t2 WHERE t2.%s <= t1.%s AND t2.%s IS NOT NULL) AS running_total FROM %s t1 WHERE t1.%s IS NOT NULL ORDER BY t1.%s ASC;",
+		pk.Name, numCol.Name, numCol.Name, table.Name, pk.Name, pk.Name, numCol.Name, table.Name, numCol.Name, pk.Name)
+
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{pk.Name, numCol.Name, "running_total"},
+	}
+}
+
+// GenerateFibonacciCTEDualityPair compares a multi-column recursive CTE tracking
+// Fibonacci state with a pre-calculated mathematical constant (Session 10 Dimension 2).
+func GenerateFibonacciCTEDualityPair(rng *rand.Rand, table TableSchema) AlgebraicDualityPair {
+	fibs := []int{1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144}
+	idx := rng.Intn(len(fibs)) // 0..11
+	n := idx + 1               // 1..12
+	expectedFib := fibs[idx]
+
+	qA := fmt.Sprintf("WITH Fib AS (SELECT 1 AS n, 0 AS a, 1 AS b UNION ALL SELECT n + 1, b, a + b FROM Fib WHERE n < %d) SELECT b AS fib FROM Fib WHERE n = %d OPTION (MAXRECURSION 100);", n, n)
+	qB := fmt.Sprintf("SELECT %d AS fib;", expectedFib)
+
+	return AlgebraicDualityPair{
+		Table:       table,
+		QueryA:      qA,
+		QueryB:      qB,
+		Projections: []string{"fib"},
+	}
+}
+
+

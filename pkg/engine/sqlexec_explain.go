@@ -1887,6 +1887,11 @@ func replaceIdentOutsideQuotes(sqlStr, oldIdent, newIdent string) string {
 		if i+oldLen <= n && (i == 0 || !isIdentChar(sqlStr[i-1])) &&
 			(i+oldLen == n || !isIdentChar(sqlStr[i+oldLen])) &&
 			strings.EqualFold(sqlStr[i:i+oldLen], oldIdent) {
+			if isPrecededByAs(sqlStr[:i]) {
+				sb.WriteString(sqlStr[i : i+oldLen])
+				i += oldLen
+				continue
+			}
 			sb.WriteString(newIdent)
 			i += oldLen
 			continue
@@ -1895,6 +1900,19 @@ func replaceIdentOutsideQuotes(sqlStr, oldIdent, newIdent string) string {
 		i++
 	}
 	return sb.String()
+}
+
+func isPrecededByAs(prefix string) bool {
+	prefix = strings.TrimRight(prefix, " \t\r\n")
+	if len(prefix) < 2 {
+		return false
+	}
+	if strings.EqualFold(prefix[len(prefix)-2:], "AS") {
+		if len(prefix) == 2 || !isIdentChar(prefix[len(prefix)-3]) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseMaxRecursion extracts the recursion limit from OPTION (MAXRECURSION <n>) if present,

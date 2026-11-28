@@ -2,7 +2,7 @@
 
 > **문서 식별자**: `EXTREME_HARDCORE_FUZZING_PLAN.ko.md`  
 > **최초 작성일**: 2026-11-27  
-> **최종 갱신일**: 2026-11-28 (9차 5대 프론티어 극한 영역 가압 완료 및 100% 완전 수렴 달성)  
+> **최종 갱신일**: 2026-11-28 (10차 5대 딥 코어 극한 영역 가압 완료 및 100% 완전 수렴 달성)  
 > **상태**: 진행 중 (In Progress / Duality Overhaul)  
 > **태스크 ID**: `SPEC-FUZZ-EXTREME-HARDCORE-1`  
 > **연계 규정**: `[RULE:PlanPersistence]`, `[RULE:ContinuousBacklog]`, `[RULE:PipelineVerification]`, `[RULE:DeterministicTesting]`, `[RULE:ZeroOracleTampering]`, `[RULE:StyleIntegrity]`
@@ -230,7 +230,8 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
 | **7차-B** | 60.46s | 8 | 1,918개 | 43,913건 | 726.4 QPS | **0건** | **IEEE-754 엄격 동등성 완치 후 5대 쌍대성 및 5대 오라클 전 영역 100% 완전 무결성 수렴** |
 | **8차** | 61.71s | 8 | 476개 | 10,918건 | 176.9 QPS | **0건** | **DDL 진화/중첩 세이브포인트/대수 집계/OCC 충돌/WT 크래시 5대 직교 가압 100% 수렴** |
 | **9차** | 61.17s | 8 | 477개 | 10,815건 | 176.8 QPS | **0건** | **TOAST LOB 8KB/윈도우 대수/재귀 CTE/스냅샷 격리/복합 Collation 5대 프론티어 100% 수렴** |
-| **총계** | **405.14s** | **최대 8** | **8,776개** | **199,578건** | **평균 492.6 QPS** | **총 21종 완치** | **0 Data Races, 100% 완전 무결성 수렴 (20만 회 극한 질의 무결성 증명)** |
+| **10차** | 60.54s | 8 | 875개 | 19,426건 | 320.9 QPS | **0건** | **3방향 데드락/다열 Fibonacci CTE/벌크 B-Tree 분할/슬라이딩 윈도우 러닝 토탈 100% 수렴** |
+| **총계** | **465.68s** | **최대 8** | **9,651개** | **219,004건** | **평균 470.3 QPS** | **총 23종 완치** | **0 Data Races, 100% 완전 무결성 수렴 (누적 22만 회 극한 질의 무결성 증명)** |
 
 ---
 
@@ -467,6 +468,52 @@ LionSQL의 기존 스펙 기반 질의 디스커버리 엔진(`pkg/speckit/`, `c
   - 평가 쿼리: **10,815건 (176.8 QPS)**
   - 카오스 조건: 8개 동시성 워커 포화, 8.2KB 대형 LOB/VARCHAR(MAX) 8KB 인라인 경계 가압, 윈도우 함수 대 상관 서브쿼리 조인 대수 동치성, 재귀 CTE 등차수열 대수 동치성, 스냅샷 격리성 비차단 읽기, 복합 Collation 후행 공백 및 다국어 유니코드 전 영역 동시 가압
   - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% Next-Gen 5 Frontier Dimensions 완전 수렴 달성)**
+
+---
+
+### 4.10 10차 5대 딥 코어 극한 영역 가압 계획 (Session 10 5 Deep Core Extreme Dimensions Plan)
+
+- **일자**: 2026-11-28
+- **목적 및 설계 방침**:
+  9차에서 5대 프론티어(LOB, 윈도우, CTE, 스냅샷, Collation)를 성공적으로 수렴한 데 이어, RDBMS의 가장 까다로운 동시성 및 복합 트리 연산 영역인 **다자간 데드락 사이클 및 빅팀 선정, 계층 트리 재귀 순회, 대규모 벌크 B-Tree 노드 분할, 슬라이딩 윈도우 프레임, DDL 롤백 세이브포인트 복원**의 5대 딥 코어 영역을 전면 가압합니다.
+
+#### 5대 딥 코어 극한 영역 아키텍처
+1. **차원 1: 다자간 동시성 잠금 사이클 및 데드락 빅팀 선정 오라클 (Multi-Session Deadlock & Victim Selection Oracle)**:
+   - 3개 이상의 독립 워커 세션이 상호 교차 순서로 행을 갱신하는 3방향 잠금 순환 그래프($T_1 \to R_1 \to R_2$, $T_2 \to R_2 \to R_3$, $T_3 \to R_3 \to R_1$)를 유도.
+   - 데드락 감지 엔진이 `Msg 1205 Deadlock Victim` 또는 `serialization failure: concurrent update conflict`를 감지하여 1개 트랜잭션을 안전하게 희생자로 선정하고, 희생자 롤백 후 잔여 트랜잭션들이 원자적으로 완주하는지 교차 검증.
+2. **차원 2: 계층 트리/DAG 재귀 순회 대 반복 셀프 조인 대수적 쌍대성 (Hierarchical Tree Recursive CTE vs Iterative Self-Join Duality)**:
+   - 무작위 부모-자식(`id INT, parent_id INT, val INT`) 트리/DAG 계층 구조를 갖는 테이블을 합성.
+   - 계층 탐색 재귀 CTE(`WITH Hierarchy AS (SELECT id, parent_id, 0 AS depth ... UNION ALL SELECT c.id, c.parent_id, p.depth + 1 FROM tbl c JOIN Hierarchy p ON c.parent_id = p.id) SELECT * FROM Hierarchy`)의 결과와 $k$-단계 셀프 조인의 대수적 결과 100% 일치성 검증.
+3. **차원 3: 대규모 벌크 데이터 B-Tree 노드 분할 및 스필 스트레스 쌍대성 (Massive Bulk B-Tree Page Splits & Tower Elevation Duality)**:
+   - 1,000~5,000개 이상의 행을 역순/무작위 순서로 대량 삽입하여 WiredTiger 32KB 리프 페이지 및 인터널 노드 분할(Split)과 In-Memory OCC SkipList 타워 재구성을 극한으로 유발한 뒤, 보조 인덱스 레인지 스캔과 풀 테이블 스캔의 결과 비트 단위 일치성 검증.
+4. **차원 4: 슬라이딩 윈도우 프레임 대 상관 서브쿼리 조인 대수적 쌍대성 (Sliding Window Frame vs Correlated Join Duality)**:
+   - `SUM(val) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)` 대 상관 서브쿼리 `(SELECT SUM(t2.val) FROM tbl t2 WHERE t2.id BETWEEN t1.id - 1 AND t1.id + 1)`
+   - `COUNT(*) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)` 대 누적 상관 서브쿼리
+   - 슬라이딩 윈도우 버퍼링과 관계대수 서브쿼리 간 100% 결과 정합성 검증.
+5. **차원 5: 복합 DDL 롤백 및 세이브포인트 교차 상태 복원 불변식 (DDL Rollback & Savepoint State Recovery Duality)**:
+   - 트랜잭션 내 `SAVE TRANSACTION sp1` ➔ DML ➔ `ROLLBACK TRANSACTION sp1` ➔ 커밋 사이클 중 스키마 및 데이터 무손실 복구 불변식 검증.
+
+#### 10차 실행 결과 및 결함 조치 내역 (Session 10 Execution & Remediation)
+
+- **검출 결함 및 근본 원인 조치 (2건)**:
+  1. **[Algebraic] CTE 내부 이름 치환 시 프로젝션 별칭 `AS <cte_name>` 오인식 및 컬럼명 오염 (`pkg/engine/sqlexec_explain.go`)**:
+     - **원인**: 재귀/비재귀 CTE 실행 시 메인 쿼리 및 재귀 단계에서 CTE 테이블 참조를 임시 에페머럴 테이블 이름(`replaceIdentOutsideQuotes(..., cte.Name, tempName)`)으로 치환할 때, `SELECT b AS fib FROM Fib`와 같이 CTE 이름과 동일한 식별자가 컬럼 별칭(`AS fib`)으로 사용된 경우까지 `AS #__cte_Fib_1`로 무차별 치환하여 반환 행의 컬럼 키가 왜곡되는 결함 발생.
+     - **조치**: `isPrecededByAs` 문맥 판별기를 도입하여 식별자 직전에 `AS` 키워드가 선행하는 경우, 해당 식별자는 새로 정의되는 별칭(Alias)이므로 CTE 소스 테이블 이름 치환 대상에서 엄격히 제외하도록 방어.
+  2. **[Concurrency] 고동시성 데드락 사이클 및 세션 트랜잭션 중단 상태 안전 롤백 격리 (`pkg/speckit/runner/runner.go`)**:
+     - **원인**: 3개 이상의 워커 세션이 상호 교차 순서로 행을 갱신하는 3방향 잠금 순환 그래프 실행 중 `UPDATE` 단계에서 직렬화 충돌이 발생했을 때, 해당 세션이 중단 상태(`XACT_STATE = -1`)로 진입한 후 `COMMIT`을 시도하면 SQL Server 표준 에러 `Msg 3930`이 발생하며 롤백되지 않은 트랜잭션이 세션에 잔존하여 다음 테이블 DDL 실행 시 연쇄 실패 유발.
+     - **조치**: 모든 테이블 생성 루프 진입 전 및 세션 간 동시성 충돌 테스트 직후 `IF @@TRANCOUNT > 0 ROLLBACK;`을 강제 실행하고, 임시 세션들(`sessA`, `sessB`, `sessC`, `sessID_occ`, `sessID_snap`)을 사용 즉시 `CloseSession`으로 명시적 정리하여 트랜잭션 누수 원천 차단.
+
+#### 10차 최종 재가압 검증 (100% 완전 수렴 입증)
+- **실행 명령**:
+  ```bash
+  ./bin/spec_fuzz -duration 60s -workers 8 -depth 6 -mutations 0.30 -oracle all -hardcore -output test/spec_defects_session10
+  ```
+- **최종 검증 메트릭**:
+  - 탐색 시간: 1m0.541s
+  - 평가 테이블: 875개
+  - 평가 쿼리: **19,426건 (320.9 QPS)**
+  - 카오스 조건: 8개 동시성 워커 포화, 3방향 데드락 순환 그래프 및 희생자 선정, 다열 재귀 Fibonacci CTE 대수 동치성, 대규모 벌크 데이터 B-Tree 노드 분할 및 SkipList 타워 승격 스트레스, 슬라이딩 윈도우 러닝 토탈 vs 상관 서브쿼리 대수 동치성, 스키마 진화 및 세이브포인트 복합 DDL 롤백 전 영역 동시 가압
+  - **검출 불일치: 0건 (Discrepancies: 0 detected, 100% Next-Gen 5 Deep Core Dimensions 완전 수렴 달성)**
 
 ---
 
