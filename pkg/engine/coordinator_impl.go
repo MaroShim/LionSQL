@@ -988,7 +988,37 @@ func (c *Coordinator) SetSessionVar(id, name string, val any) {
 		if cs.Vars == nil {
 			cs.Vars = make(map[string]any)
 		}
-		cs.Vars[strings.ToLower(name)] = val
+		normName := strings.ToLower(strings.TrimSpace(name))
+		normName = strings.ReplaceAll(normName, " ", "_")
+		cs.Vars[normName] = val
+
+		if normName == "arithabort" {
+			b := false
+			switch v := val.(type) {
+			case bool:
+				b = v
+			case string:
+				b = strings.EqualFold(v, "on") || strings.EqualFold(v, "true") || v == "1"
+			case int:
+				b = v != 0
+			case int64:
+				b = v != 0
+			}
+			cs.setArithAbortLocked(b)
+		} else if normName == "xact_abort" && cs.TxMgr != nil {
+			b := false
+			switch v := val.(type) {
+			case bool:
+				b = v
+			case string:
+				b = strings.EqualFold(v, "on") || strings.EqualFold(v, "true") || v == "1"
+			case int:
+				b = v != 0
+			case int64:
+				b = v != 0
+			}
+			cs.TxMgr.SetXactAbort(b)
+		}
 		cs.Mu.Unlock()
 	}
 }

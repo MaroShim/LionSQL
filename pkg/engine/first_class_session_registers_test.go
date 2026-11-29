@@ -144,7 +144,25 @@ func TestFirstClassSessionRegisters_AndTxOptions(t *testing.T) {
 		t.Errorf("expected session and TxMgr to be ReadOnly")
 	}
 
-	// 8. Session Reset Restores Clean State
+	// 8. Coordinator.SetSessionVar sync test
+	coord.SetSessionVar(sessID, "arithabort", false)
+	if !cs.IsArithAbortOff() || cs.IsArithAbort() {
+		t.Errorf("expected SetSessionVar(arithabort, false) to turn ARITHABORT OFF")
+	}
+	coord.SetSessionVar(sessID, "arithabort", true)
+	if cs.IsArithAbortOff() || !cs.IsArithAbort() {
+		t.Errorf("expected SetSessionVar(arithabort, true) to turn ARITHABORT ON")
+	}
+	coord.SetSessionVar(sessID, "xact_abort", true)
+	if !cs.IsXactAbortOn() || !cs.TxMgr.IsXactAbort() {
+		t.Errorf("expected SetSessionVar(xact_abort, true) to turn XACT_ABORT ON")
+	}
+	coord.SetSessionVar(sessID, "xact_abort", false)
+	if cs.IsXactAbortOn() || cs.TxMgr.IsXactAbort() {
+		t.Errorf("expected SetSessionVar(xact_abort, false) to turn XACT_ABORT OFF")
+	}
+
+	// 9. Session Reset Restores Clean State
 	if err := coord.ResetSession(sessID, true); err != nil {
 		t.Fatalf("ResetSession failed: %v", err)
 	}
