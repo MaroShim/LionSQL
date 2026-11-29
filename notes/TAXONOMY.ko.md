@@ -99,8 +99,8 @@ LionSQL 네이티브 파서 및 바이트코드 엔진에서 공식 지원하는
 
 - **액티브 백로그 및 단기 우선순위**: [`TODO.ko.md`](archive/TODO.ko.md)
 - **과거 데이터 무결성 107대 결함 조치 아카이브**: [`../BUG_ARCHIVE.ko.md`](archive/BUG_ARCHIVE.ko.md)
-- **코드 리뷰 및 감사 트래커**: [`CODE_REVIEW.ko.md`](../CODE_REVIEW.ko.md)
-- **아키텍처 추상화 및 리팩토링 명세**: [`REFACTORING.ko.md`](../REFACTORING.ko.md)
+- **코드 리뷰 및 감사 트래커**: [`CODE_REVIEW.ko.md`](archive/CODE_REVIEW.ko.md)
+- **아키텍처 추상화 및 리팩토링 명세**: [`REFACTORING.ko.md`](archive/REFACTORING.ko.md)
 - **중장기 거시 릴리즈 로드맵 (Phase 1~6)**: [`ROADMAP.md`](../ROADMAP.md)
 - **엔지니어링 불변식 및 개발 규약**: [`notes/ENGINEERING_CONTEXT.ko.md`](ENGINEERING_CONTEXT.ko.md)
 - **실전 개발 함정 및 디커플링 패턴**: [`notes/PITFALLS_AND_TRICKS.ko.md`](archive/PITFALLS_AND_TRICKS.ko.md)

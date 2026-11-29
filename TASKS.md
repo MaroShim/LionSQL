@@ -913,7 +913,7 @@
 - [x] **`REV-ENG-011`**: `ALTER TABLE` 10개 서브 커맨드 내 스토리지 엔진 에러 무시(`_ = `) 결함 전면 해소 및 에러 반환 보장 ([`RULE:ExplicitError`])
 - [x] **`REV-WIRE-010`**: PGWire `handleParse` / `handleBind` 비정상/음수/과대 슬라이스 할당 가드 적용 ([`RULE:DefensiveIndexing`], [`RULE:BoundedBuffers`])
 - [x] **`REV-CAT-003`**: 가상 카탈로그 행 필터링 잔여 정규식 제거 및 `sqlutil.ParseBinaryComparison` 일원화 (`Invariant 7`, [`RULE:ModularAbstraction`])
-- [x] **감사 대시보드 동기화**: `CODE_REVIEW.ko.md`, `CODE_REVIEW.md`, `REFACTORING.ko.md` 최신화 완료 (누적 결함 36건 100% 조치 완료)
+- [x] **감사 대시보드 동기화**: `notes/archive/CODE_REVIEW.ko.md`, `notes/archive/CODE_REVIEW.md`, `notes/archive/REFACTORING.ko.md` 최신화 완료 (누적 결함 36건 100% 조치 완료)
 
 ---
 

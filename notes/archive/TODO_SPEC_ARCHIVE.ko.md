@@ -151,4 +151,4 @@
 * **조치 이력 및 세부 내역 아카이브**:
   - 본 107대 결함 트랙은 LionSQL의 데이터 무결성 조기 안정화를 위해 추진된 중간 단계 방법론(Interim Methodology)으로 100% 조치 완료(`[x]`)되었습니다.
   - 107개 결함의 상세 파일 경로, 버그 발생 원인, 수정 코드 및 증적 일람은 별도의 독립 아카이브 문서인 [**`BUG_ARCHIVE.ko.md`**](BUG_ARCHIVE.ko.md)로 분리 이관되었습니다.
-  - 향후 결함 감사, 정적 분석 및 구조적 리팩토링은 [`CODE_REVIEW.ko.md`](../../CODE_REVIEW.ko.md) 및 [`REFACTORING.ko.md`](../../REFACTORING.ko.md)에서 지속 관리됩니다.
+  - 향후 결함 감사, 정적 분석 및 구조적 리팩토링은 [`CODE_REVIEW.ko.md`](CODE_REVIEW.ko.md) 및 [`REFACTORING.ko.md`](REFACTORING.ko.md)에서 지속 관리됩니다.

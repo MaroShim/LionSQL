@@ -1,11 +1,12 @@
-# LionSQL 코드 리뷰 및 결함 감사 트래커 (`CODE_REVIEW.ko.md`)
+# LionSQL 코드 리뷰 및 결함 감사 트래커 (`CODE_REVIEW.ko.md`) [ARCHIVED]
 
-본 문서는 LionSQL의 전체 코드베이스를 대상으로 진행되는 **정밀 정적 분석 ➔ 이슈 등록 ➔ 회귀 테스트 및 수정 ➔ 3단계 검증(Build & Race-Test & Commit)** 루프의 진행 상황과 백로그를 추적하는 전용 트래커입니다.
-
-> [!NOTE]
+> **[ARCHIVED NOTICE / 100% 조치 완료 및 영구 보존]**
+> 본 문서는 v0.92.0 이전 수행된 36건의 코드 결함 감사가 100% 해결(`[x]`)되어 `notes/archive/`로 영구 보관된 완료 기록부입니다.
+> 현재 모든 활성 태스크는 [`TASKS.md`](../../TASKS.md) 및 SQLite 스프린트 DB(`./bin/sprint`)에서 추적됩니다.
+>
 > - 영문 요약본: [`CODE_REVIEW.md`](CODE_REVIEW.md)
-> - 결함 조치 아카이브 (107건): [`notes/archive/BUG_ARCHIVE.ko.md`](notes/archive/BUG_ARCHIVE.ko.md)
-> - 모듈형 아키텍처 계획: [`notes/MODULAR_ARCHITECTURE_PLAN.ko.md`](notes/plans/archive/MODULAR_ARCHITECTURE_PLAN.ko.md)
+> - 결함 조치 아카이브 (107건): [`BUG_ARCHIVE.ko.md`](BUG_ARCHIVE.ko.md)
+> - 모듈형 아키텍처 계획: [`../plans/archive/MODULAR_ARCHITECTURE_PLAN.ko.md`](../plans/archive/MODULAR_ARCHITECTURE_PLAN.ko.md)
 
 ---
 

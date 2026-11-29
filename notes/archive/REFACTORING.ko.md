@@ -1,6 +1,8 @@
-# LionSQL 아키텍처 추상화 및 구조적 리팩토링 명세 (REFACTORING.ko.md)
+# LionSQL 아키텍처 추상화 및 구조적 리팩토링 명세 (REFACTORING.ko.md) [ARCHIVED]
 
-본 문서는 단순 대증적 패치(Whack-a-Mole)를 지양하고, 문제의 근본 원인을 제거하기 위해 추진되는 **아키텍처 추상화 계층 도입(Structural Refactoring & Deletion-First)**의 실행 계획과 검증 현황을 관리하는 전용 대시보드입니다.
+> **[ARCHIVED NOTICE / 100% 완료 및 영구 보존]**
+> 본 문서는 v0.92.0 이전 추진된 7대 핵심 구조적 추상화 과제가 100% 완료(`[x]`)되어 `notes/archive/`로 영구 보관된 완료 기록부입니다.
+> 현재 모든 활성 과제는 [`TASKS.md`](../../TASKS.md) 및 SQLite 스프린트 DB(`./bin/sprint`)에서 추적됩니다.
 
 ---
 

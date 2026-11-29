@@ -1,11 +1,12 @@
-# LionSQL Code Review & Defect Audit Tracker (`CODE_REVIEW.md`)
+# LionSQL Code Review & Defect Audit Tracker (`CODE_REVIEW.md`) [ARCHIVED]
 
-This document tracks systematic static analysis, defect auditing, regression testing, and 3-stage pipeline verifications (**Build ➔ Race-Test ➔ Commit**) across the LionSQL codebase.
-
-> [!NOTE]
+> **[ARCHIVED NOTICE / 100% Resolved & Permanently Archived]**
+> This document is a historical record of 36 defect audits conducted prior to v0.92.0, all 100% resolved (`[x]`) and permanently archived.
+> All active operational engineering tasks are tracked in [`TASKS.md`](../../TASKS.md) and the SQLite sprint DB (`./bin/sprint`).
+>
 > - Detailed Korean audit tracker: [`CODE_REVIEW.ko.md`](CODE_REVIEW.ko.md)
-> - Defect resolution archive (107 cases): [`notes/archive/BUG_ARCHIVE.ko.md`](notes/archive/BUG_ARCHIVE.ko.md)
-> - Subsystem modular architecture plan: [`notes/MODULAR_ARCHITECTURE_PLAN.ko.md`](notes/plans/archive/MODULAR_ARCHITECTURE_PLAN.ko.md)
+> - Defect resolution archive (107 cases): [`BUG_ARCHIVE.ko.md`](BUG_ARCHIVE.ko.md)
+> - Subsystem modular architecture plan: [`../plans/archive/MODULAR_ARCHITECTURE_PLAN.ko.md`](../plans/archive/MODULAR_ARCHITECTURE_PLAN.ko.md)
 
 ---
 

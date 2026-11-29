@@ -4,8 +4,8 @@
 
 > [!NOTE]
 > 중장기 아키텍처 로드맵 및 버전별 마일스톤 릴리스 계획은 [ROADMAP.md](../../ROADMAP.md)를 참조하세요.
-> 코드 리뷰 및 결함 감사 트래커는 [CODE_REVIEW.ko.md](../../CODE_REVIEW.ko.md)에서 실시간으로 추적 및 관리됩니다.
-> 구조적 아키텍처 추상화 및 리팩토링 명세는 [REFACTORING.ko.md](../../REFACTORING.ko.md)를 참조하세요.
+> 코드 리뷰 및 결함 감사 트래커는 [CODE_REVIEW.ko.md](CODE_REVIEW.ko.md)에서 실시간으로 추적 및 관리됩니다.
+> 구조적 아키텍처 추상화 및 리팩토링 명세는 [REFACTORING.ko.md](REFACTORING.ko.md)를 참조하세요.
 > 과거 107대 데이터 무결성 결함 조치 아카이브는 [BUG_ARCHIVE.ko.md](BUG_ARCHIVE.ko.md)를 참조하세요.
 > 과거 P1 세부 구현 요구사항 및 수락 기준 원문은 [notes/TODO_SPEC_ARCHIVE.ko.md](TODO_SPEC_ARCHIVE.ko.md)에 아카이빙되어 있습니다.
 > 분류 체계 및 식별 코드 규칙의 전체 명세는 [notes/TAXONOMY.ko.md](../TAXONOMY.ko.md)에 상세히 기술되어 있습니다.
@@ -90,7 +90,7 @@ LionSQL의 `v0.90.0` 릴리스 스프린트(`v0.90.0-beta0`(Feature Freeze 기�
 | 과제 코드 | 핵심 구현 과제 | 대상 패키지 | 상태 | 증적 및 기술 문서 |
 | :---: | :--- | :--- | :---: | :--- |
 | **`KISS-5`** | 코어 엔진 3갈래 쿼리 실행 경로(`sqlexec_select` vs `execution` Iterator vs VDBE) 단일화 및 2-Tier 영구 아키텍처 확정 (`ARCH-2TIER-1`) | `pkg/engine`, `pkg/execution`, `pkg/proc/runtime` | **완료 (`[x]`)** | [`doc/internal/QUERY_EXECUTION_2TIER_ARCHITECTURE.ko.md`](../../doc/internal/QUERY_EXECUTION_2TIER_ARCHITECTURE.ko.md) |
-| **`ARCH-LEX-2`** | MERGE, STRING_SPLIT, PROCS 잔여 수동 분할 루프 `sqlutil.Tokenizer` 전면 일원화 | `pkg/sqlutil`, `pkg/engine` | **완료 (`[x]`)** | [`REFACTORING.ko.md`](../../REFACTORING.ko.md) |
+| **`ARCH-LEX-2`** | MERGE, STRING_SPLIT, PROCS 잔여 수동 분할 루프 `sqlutil.Tokenizer` 전면 일원화 | `pkg/sqlutil`, `pkg/engine` | **완료 (`[x]`)** | [`REFACTORING.ko.md`](REFACTORING.ko.md) |
 | **`REFACTOR-TYPE-GUESS-1`** | 휴리스틱 타입 추론 및 임의 문자열 수치 강제변환 안티패턴 전면 제거 | `pkg/sqlutil`, `pkg/engine`, `pkg/execution`, `pkg/proc`, `pkg/wire`, `pkg/api` | **완료 (`[x]`)** | [`notes/TYPE_GUESSING_ANTI_PATTERN_ELIMINATION_PLAN.ko.md`](../plans/archive/TYPE_GUESSING_ANTI_PATTERN_ELIMINATION_PLAN.ko.md) |
 | **`REFACTOR-OVER-SPECIFICATION-1`** | T-SQL 디스패처 100% 위치 매핑, SERVERPROPERTY 하이재킹 제거 및 가상 카탈로그 도구 종속성 정돈 | `pkg/engine`, `pkg/wire/tds`, `pkg/catalog/virtual` | **완료 (`[x]`)** | [`notes/SPEC_OUT_DECISIONS.ko.md`](../../doc/SPEC_OUT_DECISIONS.ko.md) |
 | **`KISS-1`** | 미사용 구형 JS 트랜스파일러 및 `JSCode` 잔재 완전 제거 (1,169줄 순수 삭제) | `pkg/proc`, `pkg/catalog`, `cmd/` | **완료 (`[x]`)** | [`doc/FOUNDATIONAL_DESIGN_DECISIONS.md`](../../doc/FOUNDATIONAL_DESIGN_DECISIONS.md) |
@@ -236,7 +236,7 @@ LionSQL의 `v0.90.0` 릴리스 스프린트(`v0.90.0-beta0`(Feature Freeze 기�
   - 단순 OLTP 직결(Tier 1, <1µs)과 복합 Volcano CBO 반복자(Tier 2)로 2-Tier 단일화 완료.
   - 상세 결정 내역: [`doc/internal/QUERY_EXECUTION_2TIER_ARCHITECTURE.ko.md`](../../doc/internal/QUERY_EXECUTION_2TIER_ARCHITECTURE.ko.md).
 - [x] **MERGE, STRING_SPLIT, PROCS 잔여 수동 분할 루프 `sqlutil.Tokenizer` 전면 일원화 (`ARCH-LEX-2`) (2026-10-24)**:
-  - 파서 전반의 비표준 문자열 분할 루프를 공통 어휘 스캐너로 단일화 ([`REFACTORING.ko.md`](../../REFACTORING.ko.md)).
+  - 파서 전반의 비표준 문자열 분할 루프를 공통 어휘 스캐너로 단일화 ([`REFACTORING.ko.md`](REFACTORING.ko.md)).
 - [x] **In-Memory OCC 3대 핫패스 고속화 (`VPERF-17`) (2026-10-24)**:
   - `storage.IntValue`/`FloatValue` 온디맨드 지연 생성, 락 외부 사전 WAL 인코딩, 샤드 엔트리 단일 맵화로 18,037 TPS 달성.
 - [x] **Go 런타임 메모리 거버너 연동 GOGC 디폴트 최적화 (`VPERF-16`) (2026-10-24)**:

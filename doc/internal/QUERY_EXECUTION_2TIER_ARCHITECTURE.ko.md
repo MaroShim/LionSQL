@@ -7,7 +7,7 @@
 - **상태**: 승인 및 적용 완료 (`Accepted & Implemented`)
 - **결정일자**: 2026-10-24
 - **도메인**: `pkg/engine`, `pkg/execution`, `pkg/proc/runtime`
-- **관련 트래커**: `REV-ENG-008` (CODE_REVIEW.ko.md), `KISS-5` (TODO.ko.md)
+- **관련 트래커**: `REV-ENG-008` (notes/archive/CODE_REVIEW.ko.md), `KISS-5` (notes/archive/TODO.ko.md)
 
 ---
 
