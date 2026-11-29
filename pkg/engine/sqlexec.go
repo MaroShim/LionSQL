@@ -638,7 +638,12 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 					}
 				}
 				cs.Vars["error"] = errNum
-				xactAbort, _ := cs.Vars["xact_abort"].(bool)
+				var xactAbort bool
+				if cs.TxMgr != nil {
+					xactAbort = cs.TxMgr.IsXactAbort()
+				} else {
+					xactAbort, _ = cs.Vars["xact_abort"].(bool)
+				}
 				if cs.Tx() != nil && (cs.IsPostgres() || isTimeoutOrCancel || isConflict || xactAbort) {
 					cs.MarkTxFailed()
 				}
@@ -1454,8 +1459,14 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 				}
 				if strings.EqualFold(optVal, "ON") {
 					cs.Vars[optName] = true
+					if optName == "xact_abort" && cs.TxMgr != nil {
+						cs.TxMgr.SetXactAbort(true)
+					}
 				} else if strings.EqualFold(optVal, "OFF") {
 					cs.Vars[optName] = false
+					if optName == "xact_abort" && cs.TxMgr != nil {
+						cs.TxMgr.SetXactAbort(false)
+					}
 				} else {
 					cs.Vars[optName] = optVal
 				}

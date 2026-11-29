@@ -644,6 +644,7 @@
 | `DONE` | **`REFAC-STORAGE-FOREIGN-KEY-ENGINE-1`** | `v0.95.0` | Storage | P2 | 외래키 무결성 검증 및 CASCADE 전파 엔진 공통화 (ForeignKeyEngine) | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
 | `SPEC_OUT` | **`REFAC-STORAGE-INDEX-CODEC-1`** | `v0.95.0` | Storage | P2 | 보조 인덱스 키/값 포맷터 및 바이너리 인코딩 모듈화 (formatIndexKeyValue) | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
 | `SPEC_OUT` | **`REFAC-STORAGE-ROW-LOCK-MANAGER-1`** | `v0.95.0` | Storage | P2 | 행 레벨 쓰기 잠금 샤드 관리자 공통화 (RowLockManager) | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
+| `DONE` | **`REFAC-TX-XACT-ABORT-FIRST-CLASS-1`** | `v0.95.0` | Transaction | P2 | XACT_ABORT 세션 맵 참조 제거 및 pkg/tx 1급 시민 격상 리팩토링 | [`notes/plans/TX_XACT_ABORT_FIRST_CLASS_PROMOTION_PLAN.ko.md`](notes/plans/TX_XACT_ABORT_FIRST_CLASS_PROMOTION_PLAN.ko.md) |  |
 | `DONE` | **`REFAC-WIRE-RESET-SESSION-COORDINATOR-1`** | `v0.95.0` | Engine | P2 | PG/TDS 와이어 프로토콜 세션 리셋 Coordinator 단일 진입점 (ResetSession) | [`notes/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.md`](notes/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.md) |  |
 | `DONE` | **`REFACTOR-CATALOG-INTERCEPTOR-1`** |  | REFACTOR | P2 | Table-Driven Virtual Catalog Interceptor Refactoring | [`notes/plans/TOLERANT_DDL_MODE_PLAN.ko.md`](notes/plans/TOLERANT_DDL_MODE_PLAN.ko.md) |  |
 | `DONE` | **`REFACTOR-CLIENT-SESSION-TX-SSOT-1`** |  | Engine | P1 | ClientSession 트랜잭션 관리 단일 창구 통합 (tx.Manager SSOT 및 cs.Tx() 접근자 마이그레이션) | [`notes/CLIENT_SESSION_TX_REFACTOR_PLAN.ko.md`](notes/CLIENT_SESSION_TX_REFACTOR_PLAN.ko.md) |  |
@@ -6072,6 +6073,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 - **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-11-23 23:51:33
 - **Milestone**: `v0.95.0`
 - **Plan Doc**: [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md)
+
+---
+
+### [DONE] XACT_ABORT 세션 맵 참조 제거 및 pkg/tx 1급 시민 격상 리팩토링 `REFAC-TX-XACT-ABORT-FIRST-CLASS-1`
+- **Domain**: Transaction | **Priority**: P2 | **Updated**: 2026-11-29 03:14:07
+- **Milestone**: `v0.95.0`
+- **Plan Doc**: [`notes/plans/TX_XACT_ABORT_FIRST_CLASS_PROMOTION_PLAN.ko.md`](notes/plans/TX_XACT_ABORT_FIRST_CLASS_PROMOTION_PLAN.ko.md)
 
 ---
 

@@ -99,9 +99,11 @@ flowchart TD
   - `ROWS BETWEEN -1 PRECEDING`과 같은 음수 오프셋이나, `RANGE` 절에서 정렬 키가 비스칼라인 경우 실행 전 컴파일 단계에서 `ErrInvalidWindowFrame` Fail-Closed 반환.
 
 ### A-5. `SET XACT_ABORT ON` 모드 전역 Doomed Tx 상태 전이 (`TX-XACT-ABORT-STRICT-1`, 중 ★★☆)
-- **위치**: `pkg/engine/session.go`, `pkg/tx/manager.go`
+- **위치**: `pkg/engine/session.go`, `pkg/tx/manager.go`, `pkg/proc/runtime/`
 - **설계 지침**:
   - `cs.IsXactAbortOn()` 활성화 시, 단 하나의 DML 제약조건 위반이라도 즉시 `TxMgr.SetInError(err)`를 호출하여 트랜잭션 상태를 `XACT_STATE() = -1` (Doomed Tx)로 강제 전이. 후속 쓰기 쿼리를 `SQLSTATE 25P02`로 차단.
+  - T-SQL `TRY...CATCH` 블록 내 예외 포착 시 `XACT_ABORT ON` 모드에서는 CATCH 블록 내에서도 `XACT_STATE() = -1`로 고정하여 커밋을 원천 차단하고 오직 롤백만 허용.
+  - *(참고: 세션 맵 참조 제거 및 `pkg/tx` 1급 시민화는 `v0.95.0`에서 `REFAC-TX-XACT-ABORT-FIRST-CLASS-1`로 선반영 완료됨)*
 
 ### A-6. 다중 중첩 상관 서브쿼리 심볼 렉시컬 스코프 체인화 (`BINDER-CORR-SUBQ-1`, 중 ★★☆) — [Spec-Out]
 - **판정**: **영구 기각 (Spec-Out)**

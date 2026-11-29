@@ -932,6 +932,40 @@ func (cs *ClientSession) IsArithAbortOff() bool {
 	return false
 }
 
+// IsXactAbortOn reports whether XACT_ABORT is enabled for this session or its active transaction.
+func (cs *ClientSession) IsXactAbortOn() bool {
+	if cs == nil {
+		return false
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if cs.TxMgr != nil {
+		return cs.TxMgr.IsXactAbort()
+	}
+	if v, ok := cs.Vars["xact_abort"]; ok {
+		if b, bOk := v.(bool); bOk {
+			return b
+		}
+	}
+	return false
+}
+
+// SetXactAbort updates the session's XACT_ABORT configuration in both TxMgr and Vars.
+func (cs *ClientSession) SetXactAbort(enabled bool) {
+	if cs == nil {
+		return
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if cs.Vars == nil {
+		cs.Vars = make(map[string]any)
+	}
+	cs.Vars["xact_abort"] = enabled
+	if cs.TxMgr != nil {
+		cs.TxMgr.SetXactAbort(enabled)
+	}
+}
+
 // ExecuteProgram executes a compiled program in the session's active transaction if present,
 // or in an autocommit session. Mutex synchronization, transaction failure flags, and session
 // life cycles are completely encapsulated within this method.

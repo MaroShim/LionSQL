@@ -21,10 +21,11 @@ type SessionProvider interface {
 type Manager struct {
 	mu sync.Mutex
 
-	sessID   string
-	session  storage.Session
-	provider SessionProvider
-	nextXID  *atomic.Uint64
+	sessID    string
+	session   storage.Session
+	provider  SessionProvider
+	nextXID   *atomic.Uint64
+	xactAbort bool
 
 	current *Context
 }
@@ -82,6 +83,24 @@ func (m *Manager) IsInError() bool {
 		return false
 	}
 	return m.current.GetState() == StateInError
+}
+
+// IsXactAbort reports whether XACT_ABORT is enabled for this session or active transaction.
+// Caller must hold Manager.Lock() or invoke within serialized session execution.
+func (m *Manager) IsXactAbort() bool {
+	if m.current != nil {
+		return m.current.IsXactAbort()
+	}
+	return m.xactAbort
+}
+
+// SetXactAbort updates the session's and any active transaction's XACT_ABORT policy.
+// Caller must hold Manager.Lock() or invoke within serialized session execution.
+func (m *Manager) SetXactAbort(enabled bool) {
+	m.xactAbort = enabled
+	if m.current != nil {
+		m.current.SetXactAbort(enabled)
+	}
 }
 
 // ActiveStorageTx returns the active storage transaction if one exists.
@@ -174,6 +193,10 @@ func (m *Manager) Begin(ctx context.Context, opts Options) (*Context, error) {
 		return nil, fmt.Errorf("failed to start storage transaction: %w", err)
 	}
 
+	if !opts.XactAbort && m.xactAbort {
+		opts.XactAbort = true
+	}
+
 	xid := m.nextXID.Add(1)
 	m.current = NewContext(xid, sess, stx, opts, false)
 	return m.current, nil
@@ -192,6 +215,10 @@ func (m *Manager) BeginEphemeral(ctx context.Context, opts Options) (*Context, e
 	stx, sess, err := m.acquireStorageTx(opts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to start ephemeral storage transaction: %w", err)
+	}
+
+	if !opts.XactAbort && m.xactAbort {
+		opts.XactAbort = true
 	}
 
 	xid := m.nextXID.Add(1)

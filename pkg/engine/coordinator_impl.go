@@ -861,6 +861,9 @@ func (c *Coordinator) ResetSessionWithOptions(id string, opts SessionResetOption
 		cs.VarLengths = nil
 		cs.VarTypes = nil
 		cs.Database = "master"
+		if cs.TxMgr != nil {
+			cs.TxMgr.SetXactAbort(false)
+		}
 	}
 
 	// 1-6. Revert user impersonation (SETUSER / EXECUTE AS)

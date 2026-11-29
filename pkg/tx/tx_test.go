@@ -447,5 +447,66 @@ func TestTxManager_SavepointBoundLimit(t *testing.T) {
 	}
 }
 
+func TestTxManager_XactAbort_FirstClassPolicy(t *testing.T) {
+	eng := memengine.New()
+	sess, _ := eng.NewSession()
+	provider := &mockProvider{eng: eng}
+	mgr := tx.NewManager("test-xactabort-firstclass", sess, provider, nil)
+	defer eng.Close()
+	defer mgr.Close()
+
+	// 1. Default should be false
+	if mgr.IsXactAbort() {
+		t.Fatalf("expected XACT_ABORT to be false by default")
+	}
+
+	// 2. Set XACT_ABORT = true on manager
+	mgr.SetXactAbort(true)
+	if !mgr.IsXactAbort() {
+		t.Fatalf("expected XACT_ABORT to be true after SetXactAbort(true)")
+	}
+
+	// 3. Begin explicit transaction: context must inherit XACT_ABORT = true
+	ctx := context.Background()
+	txCtx, err := mgr.Begin(ctx, tx.Options{Isolation: tx.ReadCommitted})
+	if err != nil {
+		t.Fatalf("Begin failed: %v", err)
+	}
+	if !txCtx.IsXactAbort() {
+		t.Fatalf("expected transaction context to inherit XACT_ABORT = true")
+	}
+	if !mgr.IsXactAbort() {
+		t.Fatalf("expected manager to report XACT_ABORT = true during active transaction")
+	}
+
+	// 4. Dynamic change during active transaction
+	mgr.SetXactAbort(false)
+	if txCtx.IsXactAbort() || mgr.IsXactAbort() {
+		t.Fatalf("expected XACT_ABORT to be false after dynamic toggle")
+	}
+	mgr.SetXactAbort(true)
+	if !txCtx.IsXactAbort() || !mgr.IsXactAbort() {
+		t.Fatalf("expected XACT_ABORT to be true after second toggle")
+	}
+
+	// 5. Commit transaction: manager must retain session setting
+	if err := mgr.Commit(ctx); err != nil {
+		t.Fatalf("Commit failed: %v", err)
+	}
+	if !mgr.IsXactAbort() {
+		t.Fatalf("expected manager to retain XACT_ABORT = true across transactions")
+	}
+
+	// 6. BeginEphemeral: must inherit XACT_ABORT = true
+	ephCtx, err := mgr.BeginEphemeral(ctx, tx.Options{})
+	if err != nil {
+		t.Fatalf("BeginEphemeral failed: %v", err)
+	}
+	if !ephCtx.IsXactAbort() {
+		t.Fatalf("expected ephemeral context to inherit XACT_ABORT = true")
+	}
+	_ = mgr.Commit(ctx)
+}
+
 
 

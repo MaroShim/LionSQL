@@ -32,6 +32,7 @@ const (
 type Options struct {
 	Isolation IsolationLevel
 	ReadOnly  bool
+	XactAbort bool
 }
 
 // Context encapsulates the runtime state of a single physical transaction.
@@ -111,6 +112,26 @@ func (c *Context) GetError() error {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.Err
+}
+
+// IsXactAbort reports whether XACT_ABORT is enabled for this transaction.
+func (c *Context) IsXactAbort() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.Opts.XactAbort
+}
+
+// SetXactAbort updates the transaction's XACT_ABORT flag.
+func (c *Context) SetXactAbort(enabled bool) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Opts.XactAbort = enabled
 }
 
 // AddDeferredAction enqueues an action to be executed upon successful commit.
