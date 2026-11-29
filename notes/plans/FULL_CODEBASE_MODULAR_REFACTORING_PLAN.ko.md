@@ -43,7 +43,7 @@ LionSQL은 단일 정적 바이너리 엔진으로서 높은 성능과 풍부한
 |  [Phase 1: 필수] pkg/ast 분리             ---> 패키지 DAG 단방향화 (기초 공사)       |
 |  [Phase 2: 필수] ClientSession 서브시스템  ---> TempObject/Cursor/Security 캡슐화     |
 |  [Phase 3: 권장] Coordinator 점진적 분해   ---> SessionManager & DDLExecutor 독립화   |
-|  [Phase 4: 후속] BoundAST 단일 게이트키퍼  ---> 런타임 ad-hoc if 문 전면 제거         |
+|  [Phase 4: 기각] BoundAST 전면 직결        ---> [Spec-Out] 기구현 핫패스 중복 & 고위험|
 |  [Phase 5: 미래] Positional TupleStream    ---> map[string]any 제거 & Zero-Alloc 와이어|
 +---------------------------------------------------------------------------------------+
 ```
@@ -102,17 +102,16 @@ LionSQL은 단일 정적 바이너리 엔진으로서 높은 성능과 풍부한
 
 ---
 
-### Phase 4: `BoundAST` 단일 게이트키퍼 정착 및 다운스트림 ad-hoc if 문 전면 가지치기
+### Phase 4: `BoundAST` 전면 직결 및 다운스트림 ad-hoc if 문 전면 제거 — [SPEC-OUT / 영구 기각]
 
 - **내용**:
-  - `pkg/planner`에 `BoundAST` 파이프라인을 정착시키고, 바인더 통과 이후의 `execution` 및 `engine/sqlexec_*`에서 산발적인 유효성 검사(`if col == nil` 등)를 전면 삭제.
-- **장점 (Pros)**:
-  - `[RULE:RadicalKISS]` 극대화: 런타임 분기문 수백 줄을 삭제하여 실행 핫패스 속도 향상.
-  - 에러 발생 지점이 런타임 중간이 아닌 바인딩 단계로 100% 일원화.
-- **단점 및 비용 (Cons)**:
-  - T-SQL 및 Postgres의 모든 복합 쿼리 방언(서브쿼리, 윈도우, CTE, TVP)을 바인더가 완벽히 커버해야 하므로 플래너 개발 공수가 큼.
-- **판정 및 권고**: **[DEFERRED to v1.1]**
-  - 이미 `v0.95.0`에서 `ARCH-SEMANTIC-VALIDATOR-GATEKEEPER-1`으로 핵심 결함 차단이 완료되었으므로, 추가 대규모 가지치기는 1.0-GA 이후 안정기에 진행하는 것이 현명.
+  - `pkg/planner`에 `BoundAST` 전용 연산자 트리를 도입하여 Volcano 엔진 전체를 BoundAST 전용 인터페이스로 교체하고, `execution` 및 `engine/sqlexec_*`에서 산발적인 런타임 유효성 검사 분기문들을 전면 삭제하려는 시도.
+- **판정**: **영구 기각 (Spec-Out, `[RULE:RadicalKISS]` 준수)**
+- **기각 사유 (이전 논의 결론 반영)**:
+  1. **핵심 핫패스 이미 해결 완료**: 핵심 3대 연산자(`HashJoin`, `Aggregate`, `Sort`)는 이미 `Open()` 시점의 `resolveColIndex`를 통해 $O(1)$ 정수 슬롯(`GetIdx`)으로 가동 중이며, 잔여 연산자(`ProjectIterator`, `WindowIterator`) 역시 단 15줄의 `Open()` 슬롯 사전 캐싱(`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`)으로 Volcano 내 문자열 맵 검색이 사실상 100% 소멸됩니다.
+  2. **시맨틱 게이트키퍼 이미 안착 완료**: 이미 `ARCH-SEMANTIC-VALIDATOR-GATEKEEPER-1`으로 1.0-GA 수준의 엄격한 SQL 표준 Fail-Closed 시맨틱 차단이 플래너 진입 단계에서 완벽히 작동 중입니다.
+  3. **과도한 오버엔지니어링 및 회귀 위험**: 수천 줄의 Volcano 연산자 인터페이스를 BoundAST에 결합하도록 전면 재작성하고 다운스트림의 방어적 코드들을 억지로 지우는 것은, 복잡도를 폭증시키고 T-SQL 특유의 방언/서브쿼리 호환성을 깨뜨릴 위험(High Risk) 대비 실익이 극히 미미합니다.
+- **결론**: **진행하지 않음 (Spec-Out으로 배제 확정)**. 국소 연산자 15줄 캐싱(`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`)으로 대체 완료.
 
 ---
 
@@ -138,11 +137,11 @@ LionSQL은 단일 정적 바이너리 엔진으로서 높은 성능과 풍부한
 | **1위** | **Phase 1: `pkg/ast` 분리** | 0.5일 | **최저 (Low)** | 전체 코드베이스 의존성 정렬의 필수 전제조건. 단순 타입/파일 분리이므로 회귀 버그 위험 제로. |
 | **2위** | **Phase 2: `ClientSession` 서브시스템화** | 0.5일 | **최저 (Low)** | 오늘 작업한 `sysRegs`/`tx.Manager`의 자연스러운 완결. 세션 풀 오염 방어 및 락 캡슐화 완성. |
 
-### 3.2 신중히 접근하거나 1.0 이후로 미룰 것 (Nice-to-Have / Deferred)
+### 3.2 신중히 접근하거나 기각/보류된 과제 (Deferred & Spec-Out)
 
-- **Phase 3 (`Coordinator` 분해)**: 1, 2단계 완료 후 `SessionManager`부터 점진적으로 분리.
-- **Phase 4 (`BoundAST` 가지치기)**: v1.1.0 마일스톤에서 여유를 갖고 진행.
-- **Phase 5 (`TupleStream` Zero-Alloc)**: Post-1.0 전용 성능 최적화로 동결.
+- **Phase 3 (`Coordinator` 분해)**: [권장 / 점진적 진행] Phase 1, 2 완료 후 `SessionManager`부터 점진적으로 분리.
+- **Phase 4 (`BoundAST` 전면 직결)**: **[Spec-Out / 영구 기각]** 핫패스 3대 연산자 슬롯 가속 이미 완료 및 잔여 15줄 캐싱(`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`)으로 대체 완료. 런타임 전면 재작성 기각.
+- **Phase 5 (`TupleStream` Zero-Alloc)**: [Post-1.0 전용] Breaking Changes 위험으로 1.0-GA 이후로 동결.
 
 ---
 
