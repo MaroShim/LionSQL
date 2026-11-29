@@ -1,0 +1,90 @@
+name: Nightly Dual-Engine Differential Fuzzing
+
+on:
+  schedule:
+    # Runs daily at 18:00 UTC (03:00 KST / 3:00 AM KST)
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: 'Fuzzing duration (e.g. 5m, 15m, 30m)'
+        required: false
+        default: '15m'
+      workers:
+        description: 'Concurrent fuzzer workers'
+        required: false
+        default: '4'
+      oracle:
+        description: 'Oracle type (dualengine, norec, or all)'
+        required: false
+        default: 'dualengine'
+
+permissions:
+  contents: read
+
+jobs:
+  nightly-fuzz:
+    name: Dual-Engine Differential Fuzzing (${{ inputs.duration || '15m' }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          check-latest: true
+
+      - name: Install WiredTiger Development Package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwiredtiger-dev
+
+      - name: Compile Spec Fuzzer Binary
+        run: |
+          mkdir -p bin
+          CGO_ENABLED=1 go build -tags wiredtiger -buildvcs=false -o bin/spec_fuzz ./cmd/spec_fuzz
+          chmod +x bin/spec_fuzz
+
+      - name: Execute Dual-Engine Differential Fuzzing
+        run: |
+          DURATION="${{ inputs.duration || '15m' }}"
+          WORKERS="${{ inputs.workers || '4' }}"
+          ORACLE="${{ inputs.oracle || 'dualengine' }}"
+          echo "================================================================================"
+          echo " Starting Nightly Dual-Engine Fuzzing ($DURATION, $WORKERS workers, Oracle: $ORACLE)"
+          echo " Target: In-Memory OCC (memengine) vs WiredTiger B+Tree MVCC (wiredtiger)"
+          echo "================================================================================"
+          ./bin/spec_fuzz \
+            -duration "${DURATION}" \
+            -workers "${WORKERS}" \
+            -oracle "${ORACLE}" \
+            -hardcore \
+            -idx \
+            -mutations 0.20 \
+            -depth 4 \
+            -v=false \
+            -output test/spec_defects
+
+      - name: Check for Generated Defect Test Files
+        if: always()
+        run: |
+          DEFECT_COUNT=$(git status --porcelain test/spec_defects/ | grep -c . || true)
+          echo "Generated defect test files: ${DEFECT_COUNT}"
+          if [ "${DEFECT_COUNT}" -gt 0 ]; then
+            echo "DEFECTS_DETECTED=true" >> $GITHUB_ENV
+            git status -s test/spec_defects/
+          fi
+
+      - name: Upload Reproduction Test Cases (TDD Red)
+        if: env.DEFECTS_DETECTED == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-fuzz-defects-${{ github.run_id }}
+          path: test/spec_defects/
+          if-no-files-found: ignore

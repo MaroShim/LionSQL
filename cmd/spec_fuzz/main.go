@@ -85,6 +85,8 @@ func main() {
 		if len(res.TDDTestFiles) > 0 {
 			fmt.Printf("\nGenerated TDD test file: %s\n", res.TDDTestFiles[0])
 		}
+		fmt.Println("================================================================================")
+		os.Exit(1)
 	}
 	fmt.Println("================================================================================")
 }

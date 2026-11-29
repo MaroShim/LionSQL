@@ -357,6 +357,7 @@ else
     go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/tpcc-runtime ./cmd/tpcc_runtime
     go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/crashtest ./cmd/crashtest
     go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/soaktest ./cmd/soaktest
+    go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/spec_fuzz ./cmd/spec_fuzz
 
     echo -e "[Gate 1/5] Running core unit, regression, E2E parity & spec defect tests across all packages..."
     echo -e "  -> [Gate 1.1] Verifying Dedicated Semantic Binder & Arity Invariants (-race)..."
@@ -404,7 +405,9 @@ else
     echo -e "${CLR_GREEN}SQLLogicTest OK: 100% PASS (Zero relational mismatches)${CLR_RESET}"
     echo -e "  -> Running T-SQL Stored Procedure, Babelfish & External Corpora Oracle 1,289-Suite Hermetic Conformance..."
     go test -count=1 ./test/slt_proc/...
-    echo -e "${CLR_GREEN}Gate 3 OK: 100% PASS across 400k+ relational queries and 1,289 authentic procedural suites${CLR_RESET}"
+    echo -e "  -> Running Dual-Engine Differential Spec Fuzzing (5s, In-Memory vs WiredTiger)..."
+    ./bin/spec_fuzz -duration 5s -workers 4 -oracle dualengine -v=false
+    echo -e "${CLR_GREEN}Gate 3 OK: 100% PASS across 400k+ relational queries, 1,289 procedural suites, and dual-engine fuzzing${CLR_RESET}"
 
     echo -e "[Gate 4/5] Running Concurrency Chaos & Crash Durability Sentinels (Durability)..."
     echo -e "  -> Running 32-Worker Chaos Stress & 6-Stage Transaction Rigor (-race)..."
