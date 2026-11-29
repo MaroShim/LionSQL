@@ -27,10 +27,10 @@ LionSQL은 단일 정적 바이너리 엔진으로서 높은 성능과 풍부한
    - 25개 파일에 걸친 수많은 메서드가 단 하나의 `Coordinator` 구조체에 집중되어 세션 관리, DDL 변환, DML 실행, 로깅, 메트릭이 한 덩어리로 결합됨.
 3. **`ClientSession`의 비대화**:
    - 트랜잭션 옵션(`tx.Manager`)과 시스템 레지스터(`sysRegs`) 분리 후에도 임시 테이블, 커서, 보안 컨텍스트 등이 단일 구조체에 혼재.
-4. **타입 타워(Type Tower) 3중화와 `map[string]any` 힙 할당**:
-   - 스토리지(`storage.Row`) ➔ 엔진(`QueryResult []map[string]any`) ➔ 와이어(`wire`) 간 변환에서 매 쿼리마다 문자열 해시 키와 인터페이스 박싱 오버헤드 발생.
-5. **다단계 유효성 검증의 분산**:
-   - 파서, 플래너 검증기, DML 검증기, 런타임 인라인 체크가 파편화되어 핫패스에 불필요한 방어적 `if` 문이 산재.
+4. **타입 타워(Type Tower) 3중화와 `map[string]any` 논의**:
+   - 스토리지 ➔ 엔진 ➔ 와이어 간 변환의 오버헤드가 제기되었으나, 일반 OLTP 실익은 3% 미만이고 대량 조회의 경우 이미 `Values` 및 32KB 청크 스트리밍으로 해결되어 API 파괴를 동반하는 전면 재작성은 기각(Spec-Out).
+5. **다단계 유효성 검증 분산과 BoundAST 논의**:
+   - 다운스트림의 방어적 검사 제거를 위한 전면 BoundAST 도입이 검토되었으나, 핫패스 슬롯 가속 완료 및 15줄 국소 캐싱(`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`)으로 충분하여 과도한 전면 재작성은 기각(Spec-Out).
 
 ---
 
@@ -44,7 +44,7 @@ LionSQL은 단일 정적 바이너리 엔진으로서 높은 성능과 풍부한
 |  [Phase 2: 필수] ClientSession 서브시스템  ---> TempObject/Cursor/Security 캡슐화     |
 |  [Phase 3: 권장] Coordinator 점진적 분해   ---> SessionManager & DDLExecutor 독립화   |
 |  [Phase 4: 기각] BoundAST 전면 직결        ---> [Spec-Out] 기구현 핫패스 중복 & 고위험|
-|  [Phase 5: 미래] Positional TupleStream    ---> map[string]any 제거 & Zero-Alloc 와이어|
+|  [Phase 5: 기각] Positional TupleStream    ---> [Spec-Out] 공수 대비 실익 미미 & API 파괴|
 +---------------------------------------------------------------------------------------+
 ```
 
@@ -115,16 +115,23 @@ LionSQL은 단일 정적 바이너리 엔진으로서 높은 성능과 풍부한
 
 ---
 
-### Phase 5: Positional `TupleStream` 도입으로 `map[string]any` 힙 할당 제거
+### Phase 5: Positional `TupleStream` 도입으로 `map[string]any` 힙 할당 제거 — [SPEC-OUT / 영구 기각]
 
 - **내용**:
-  - `QueryResult.Rows []map[string]any`를 포기하고, 순서 기반 `[]storage.Value` 슬라이스 또는 Arena 청크 기반의 `TupleStream`으로 엔진-와이어 계층을 직결.
-- **장점 (Pros)**:
-  - 1만~10만 건 단위 대량 조회 쿼리에서 맵 생성 및 GC 회수 오버헤드 완화 (단, 1~수 행 단위 일반 OLTP 트랜잭션 TPS에 대한 기여도는 3% 미만으로 미미함).
-- **단점 및 비용 (Cons)**:
-  - 와이어 프로토콜(PGWire, TDS), Web Studio API, REST SDK, 테스트 러너 전반이 `map[string]any`를 가정하고 있어 파괴적 영향 범위(Breaking Changes)가 가장 큼.
-- **판정 및 권고**: **[POST-1.0 EXCLUSIVE]**
-  - 이미 백로그 `ARCH-UNIFIED-TUPLE-PROTOCOL-1`으로 Post-1.0에 안전하게 격리되어 있음. 1.0 출시 전에는 절대 손대지 말아야 함.
+  - `QueryResult.Rows []map[string]any`를 전면 폐기하고, 순서 기반 `[]storage.Value` 슬라이스 또는 Arena 청크 기반의 `TupleStream`으로 엔진-와이어 계층을 직결하려는 시도.
+- **판정**: **영구 기각 (Spec-Out, `[RULE:RadicalKISS]` 준수)**
+- **기각 사유 (공수 대비 실익 미미 및 파괴적 변경 위험)**:
+  1. **극히 미미한 ROI (일반 OLTP 실익 3% 미만)**:
+     - 1~수 행 단위의 정형 OLTP 쿼리에서 트랜잭션 지연시간의 95% 이상은 TCP 네트워크 소켓 I/O, CGO B-Tree 탐색, WAL fsync 디스크 쓰기, OCC 버전 충돌 검증이 차지합니다.
+     - `map[string]any` 맵 생성 및 인터페이스 박싱 오버헤드는 50~100ns에 불과하여, 전체 트랜잭션 응답시간 대비 개선율은 3% 미만으로 체감 효과가 사실상 없습니다.
+  2. **대량 조회 이득은 이미 회수 완료**:
+     - 1만~10만 행 대량 스캔/조회 시의 GC 압박 완화는 이미 `QueryResult.Values [][]any`와 와이어 계층(`writePgDataRows`, `streamQueryRows`)의 32KB 버퍼 풀 청크 스트리밍을 통해 충분히 회수된 상태입니다.
+  3. **코드베이스 전반의 파괴적 호환성 훼손 (Extreme Breaking Changes)**:
+     - Web Studio(REST API JSON 응답), CLI 드라이버, 클라이언트 SDK, 수백 개에 달하는 E2E 및 단위 테스트가 `QueryResult.Rows []map[string]any` 인터페이스를 전제로 구축되어 있습니다.
+     - 이를 순서 기반 Positional Tuple로 강제 전환할 경우, 막대한 수정 공수와 광범위한 회귀 버그 발생 위험을 초래합니다.
+  4. **Radical KISS 원칙 준수**:
+     - 실질적인 처리량 이득이 미미한 상황에서 인터페이스 계약을 파괴하는 거대 공사를 벌이는 것은 전형적인 성급한 최적화(Premature Optimization)이자 오버엔지니어링입니다.
+- **결론**: **진행하지 않음 (Spec-Out으로 배제 확정)**. 백로그 `ARCH-UNIFIED-TUPLE-PROTOCOL-1`도 영구 기각(SPEC_OUT) 처리.
 
 ---
 
@@ -137,11 +144,11 @@ LionSQL은 단일 정적 바이너리 엔진으로서 높은 성능과 풍부한
 | **1위** | **Phase 1: `pkg/ast` 분리** | 0.5일 | **최저 (Low)** | 전체 코드베이스 의존성 정렬의 필수 전제조건. 단순 타입/파일 분리이므로 회귀 버그 위험 제로. |
 | **2위** | **Phase 2: `ClientSession` 서브시스템화** | 0.5일 | **최저 (Low)** | 오늘 작업한 `sysRegs`/`tx.Manager`의 자연스러운 완결. 세션 풀 오염 방어 및 락 캡슐화 완성. |
 
-### 3.2 신중히 접근하거나 기각/보류된 과제 (Deferred & Spec-Out)
+### 3.2 신중히 접근하거나 기각/배제된 과제 (Deferred & Spec-Out)
 
-- **Phase 3 (`Coordinator` 분해)**: [권장 / 점진적 진행] Phase 1, 2 완료 후 `SessionManager`부터 점진적으로 분리.
-- **Phase 4 (`BoundAST` 전면 직결)**: **[Spec-Out / 영구 기각]** 핫패스 3대 연산자 슬롯 가속 이미 완료 및 잔여 15줄 캐싱(`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`)으로 대체 완료. 런타임 전면 재작성 기각.
-- **Phase 5 (`TupleStream` Zero-Alloc)**: [Post-1.0 전용] Breaking Changes 위험으로 1.0-GA 이후로 동결.
+- **Phase 3 (`Coordinator` 분해)**: **[권장 / 점진적 진행]** Phase 1, 2 완료 후 `SessionManager`부터 점진적으로 분리.
+- **Phase 4 (`BoundAST` 전면 직결)**: **[Spec-Out / 영구 기각]** 핫패스 3대 연산자 슬롯 가속 이미 완료 및 잔여 15줄 캐싱(`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`)으로 대체 완료. 런타임 전면 재작성 영구 기각.
+- **Phase 5 (`TupleStream` Zero-Alloc)**: **[Spec-Out / 영구 기각]** 작업량 대비 실익 미미(OLTP 3% 미만) 및 와이어/API 파괴적 변경 위험으로 영구 기각.
 
 ---
 
