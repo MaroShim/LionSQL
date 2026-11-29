@@ -428,3 +428,65 @@ func TestMergeJoin_EmptyInputs(t *testing.T) {
 		t.Fatalf("expected io.EOF on empty inputs, got %v (tuple=%v)", err, tuple)
 	}
 }
+
+func TestMergeJoinIterator_ReopenLifecycle(t *testing.T) {
+	ctx := context.Background()
+
+	leftTuples := []execution.Tuple{
+		{Values: []any{"1", "Alice"}},
+		{Values: []any{"2", "Bob"}},
+	}
+	rightTuples := []execution.Tuple{
+		{Values: []any{"1", "Engineering"}},
+		{Values: []any{"2", "HR"}},
+	}
+
+	left := newMockSortedIterator(leftTuples, "users", []string{"id", "name"})
+	right := newMockSortedIterator(rightTuples, "dept", []string{"dept_id", "dept_name"})
+
+	mj := execution.NewMergeJoinIterator(left, right, "INNER", "id", "dept_id")
+
+	// Pass 1: Open -> Next -> Close
+	if err := mj.Open(ctx); err != nil {
+		t.Fatalf("Pass 1: Open failed: %v", err)
+	}
+	var countPass1 int
+	for {
+		_, err := mj.Next(ctx)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("Pass 1: Next failed: %v", err)
+		}
+		countPass1++
+	}
+	if err := mj.Close(); err != nil {
+		t.Fatalf("Pass 1: Close failed: %v", err)
+	}
+	if countPass1 != 2 {
+		t.Fatalf("Pass 1: expected 2 rows, got %d", countPass1)
+	}
+
+	// Pass 2: Reopen -> Next -> Close
+	if err := mj.Open(ctx); err != nil {
+		t.Fatalf("Pass 2: Open failed: %v", err)
+	}
+	var countPass2 int
+	for {
+		_, err := mj.Next(ctx)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("Pass 2: Next failed: %v", err)
+		}
+		countPass2++
+	}
+	if err := mj.Close(); err != nil {
+		t.Fatalf("Pass 2: Close failed: %v", err)
+	}
+	if countPass2 != countPass1 {
+		t.Fatalf("Pass 2: expected %d rows on reopen, but got %d (iterator state not reset)", countPass1, countPass2)
+	}
+}

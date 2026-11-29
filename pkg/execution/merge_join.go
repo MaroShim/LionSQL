@@ -78,6 +78,18 @@ func (m *MergeJoinIterator) Open(ctx context.Context) error {
 		return fmt.Errorf("merge join: child iterators cannot be nil")
 	}
 
+	// Reset streaming lifecycle and close state on reopen
+	m.closed = false
+	m.closeOnce = sync.Once{}
+	m.closeErr = nil
+	m.leftEOF = false
+	m.rightEOF = false
+	m.curLeft = Tuple{}
+	m.curRight = Tuple{}
+	m.bufferedRight = nil
+	m.bufIdx = 0
+	m.bufMemory = 0
+
 	// Defensive key orientation check: if right contains leftKey and not rightKey, swap.
 	if rMap := m.right.ColIndexMap(); rMap != nil {
 		rightCol := m.rightKey
@@ -403,6 +415,7 @@ func (m *MergeJoinIterator) EarlyAbort() {
 func (m *MergeJoinIterator) Close() error {
 	m.closeOnce.Do(func() {
 		m.closed = true
+		m.opened = false
 		m.bufferedRight = nil
 		m.bufMemory = 0
 		var errLeft, errRight error
