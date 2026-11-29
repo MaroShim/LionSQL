@@ -32,6 +32,7 @@ flowchart TD
 
         subgraph TrackB [Track B: 스토리지 및 쿼리 성능 가속 (4-Step Pipeline)]
             B1["Step 1: 스토리지 원시 바이트 조기 필터링<br>(PERF-STORAGE-SCAN-FILTER-BYTE-FUSION-1)<br>난이도: 하 | 가성비 최고, 150줄 내외 즉시 이득"] --> B2["Step 2: 표현식 바이트코드 평탄화<br><b>[Spec-Out / 기각]</b>"]
+            B2 -.-> B2_Alt["Step 2-Alt: FilterIterator Open() AST 슬롯 사전 캐싱<br>(PERF-FILTER-AST-SLOT-BIND-1)"]
             B2 -.-> B3["Step 3: 16-버킷 Simplified Spill Hash Join<br><b>[Spec-Out / 기각]</b>"]
             B3 -.-> B4["Step 4: Morsel-Driven 멀티코어 병렬 조인<br><b>[Spec-Out / 기각]</b>"]
         end
@@ -60,7 +61,8 @@ flowchart TD
 | **A** | **`BINDER-CORR-SUBQ-1`** | 다중 중첩 상관 서브쿼리 정적 렉시컬 스코프 체인화 | **`Spec-Out` (기각)** | **중 (★★☆)** | 플래너 바인더 | 3단계 이상 중첩 서브쿼리의 심볼 바인딩 엄밀화 및 섀도잉 규칙 확립 |
 | **A** | **`STORAGE-WAL-PRUNE-1`** | `memengine` WAL 자동 체크포인트 및 로그 회전 데몬 | `Post-1.0` | **중 (★★☆)** | 메모리 스토리지 | 장기 가동 시 디스크 공간 무한 누적 방지 및 구 세그먼트 원자적 절삭 (`[RULE:HandleHygiene]`) |
 | **B** | **`PERF-STORAGE-SCAN-1`** | **[Step 1]** 스토리지 원시 바이트 레벨 조기 필터 푸시다운 | `Post-1.0` | **하 (★☆☆)** | 스토리지 코덱 | **가성비 최고 (150줄 내외)**. 불일치 행 전체 역직렬화 스킵으로 Wide Table 스캔 CPU 30~50% 절감 |
-| **B** | **`PERF-EXPR-BYTECODE-1`** | **[Step 2]** 수식 표현식 바이트코드 평탄화 및 무할당화 | **`Spec-Out` (기각)** | **중 (★★☆)** | 플래너 / 실행기 | AST 재귀 트리 순회 제거, 단일 `for` 루프 레지스터 연산화로 수식 평가 40~60% 가속 (Zero-Alloc) |
+| **B** | **`PERF-EXPR-BYTECODE-1`** | **[Step 2]** 수식 표현식 바이트코드 평탄화 및 무할당화 | **`Spec-Out` (기각)** | **중 (★★☆)** | 플래너 / 실행기 | 미니 VM 중복 옥상옥으로 기각, 국소 캐싱(`Step 2-Alt`)으로 대체 |
+| **B** | **`PERF-FILTER-AST-SLOT-BIND-1`** | **[Step 2-Alt]** FilterIterator Open() AST 리프 슬롯 캐싱 | `Post-1.0` | **하 (★☆☆)** | 실행 엔진 | **코드 30줄**. FilterIterator.Open() 시점 AST 리프 치환으로 필터 조건 내 문자열 검색 0회 및 GetIdx() 직결 |
 | **B** | **`EXEC-SPILL-HASH-JOIN-1`**| **[Step 3]** 16-버킷 Simplified Spill Hash Join | **`Spec-Out` (기각)** | **중 (★★☆)** | 실행 엔진 | `work_mem` 초과 시 디스크 16버킷 분할로 OOM 크래시 방어 및 병렬 조인 기반 확립 |
 | **B** | **`PERF-MORSEL-JOIN-1`** | **[Step 4]** Morsel-Driven 멀티코어 병렬 해시 조인 | **`Spec-Out` (기각)** | **상 (★★★)** | 실행 엔진 | 분할 버킷 기반 멀티코어 동시 프로브 & 트리 리덕션 머지로 초대형 조인 속도 극대화 |
 | **B** | **`BINDER-EVOL-PHASE-5`** | **[B-Aux 1]** `BoundAST` $O(1)$ 정수 슬롯 Volcano 전면 직결 | **`Spec-Out` (기각)** | **중 (★★☆)** | 실행 엔진 | 기구현 핫패스 중복 및 고위험 전면 재작성 기각, 국소 캐싱(`B-Aux 1-Alt`)으로 대체 |
@@ -127,13 +129,21 @@ flowchart TD
 - **효과**: Wide Table 스캔 시 CPU 디코딩 비용 및 GC 압박 **30~50% 즉각 절감**.
 
 #### [Step 2] 수식 표현식 바이트코드 평탄화 및 제로 얼로케이션 (`PERF-EXPR-BYTECODE-1`, 중 ★★☆) — [Spec-Out]
-- **판정**: **영구 기각 (Spec-Out)**
+- **판정**: **영구 기각 (Spec-Out, 국소 캐싱 대체)**
 - **기각 사유 (`[RULE:RadicalKISS]`, 옥상옥 방지)**: LionSQL에는 이미 Sybase/MSSQL 30년 계보의 완성된 SQLite VDBE 스타일 레지스터 VM(`pkg/proc/runtime`)이 탑재되어 있습니다. 일반 수식을 위해 별도의 `[]ExprOp` 바이트코드 컴파일러와 VM을 새로 구축하는 것은 엔진 내 옥상옥(미니 VM 중복 구현)입니다. 수식 평가 가속이 필요할 경우 별도 VM을 파지 않고 기존 VDBE VM 컴파일러로 단일화하는 원칙을 수호합니다.
 - **추진 이유**: 쿼리 필터 및 산술식 평가 루프에서 발생하는 임시 구조체 할당과 재귀 트리 순회 오버헤드 소멸.
 - **핵심 원리**:
   - WHERE 및 SELECT 수식을 VDBE 스타일의 1차원 선형 명령어 배열(`[]ExprOp`)로 사전 컴파일.
   - 단일 `for` 루프에서 CPU 레지스터 연산으로 직결.
 - **효과**: 복합 수식 평가 속도 **40~60% 향상**, Zero-Alloc 달성.
+
+#### [Step 2-Alt] FilterIterator Open() 시점 AST 리프 컬럼 정수 슬롯 인플레이스 캐싱 (`PERF-FILTER-AST-SLOT-BIND-1`, 하 ★☆☆)
+- **추진 이유**: 거대한 미니 VM(바이트코드 평탄화) 구축을 배제하고, `Open()` 시점의 1회 AST 리프 노드 치환만으로 `FilterIterator`의 런타임 문자열 해시맵 검색을 영구 소멸 (코드 30줄 내외).
+- **핵심 원리**:
+  - `FilterIterator.Open()` 시점에 조건식 AST 트리를 1회 순회(`proc.WalkExpr`).
+  - 리프 노드인 `*proc.ColumnRefExpr`를 만났을 때 자식의 `ColIndexMap`에서 인덱스(`idx`)를 찾아 `*planner.BoundColumnRef{TupleSlot: idx}`로 제자리 치환(In-place Rewrite).
+  - 런타임 `Next()` 평가 시 이미 구현되어 있는 `BoundColumnRef` 분기(`pkg/execution/eval.go:101-105`)를 타면서 `t.GetIdx(slot)`로 해시맵 검색 없이 $O(1)$ 즉시 직결.
+- **효과**: 아키텍처 대수술 없이 극소 변경만으로 복합 조인/HAVING 필터 평가 레이턴시 가속.
 
 #### [Step 3] 16-버킷 Simplified Spill Hash Join (`EXEC-SPILL-HASH-JOIN-1`, 중 ★★☆) — [Spec-Out]
 - **판정**: **영구 기각 (Spec-Out)**
