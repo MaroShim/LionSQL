@@ -2,9 +2,9 @@
 (`notes/reports/AUDIT_v0.95.0_CONSOLIDATED.ko.md`)
 
 > - **최초 작성일**: 2026-11-28
-> - **최종 갱신일**: 2026-11-28
+> - **최종 갱신일**: 2026-11-29
 > - **감사 대상 릴리스**: `v0.95.0`
-> - **감사 커밋 범위**: `v0.94.0..HEAD` (234 commits, +24,570 lines)
+> - **감사 커밋 범위**: `v0.94.0..HEAD` (271 commits, +26,800 lines)
 > - **감사 방법론**: Dual-AI Adversarial Audit Protocol (`doc/RELEASE_AUDIT_PROTOCOL.ko.md`) & 15회차 극한 스펙 퍼징 하네스 (`notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md`)
 > - **판정**: **PASS** (P0 미해결 0건, Gate 0 ~ Gate 6 전수 통과, 100% CLEAN)
 
@@ -12,16 +12,16 @@
 
 ## 1. 2중 감사 및 사전 릴리스 결함 색출 요약
 
-LionSQL `v0.95.0` 릴리스를 앞두고 `v0.94.0` 이후 누적된 234개 커밋에 대해 Dual-AI 적대적 감사 프로토콜, Round 1~5 딥 시스템 감사, 15회차 극한 스펙 퍼징(336,651개 쿼리 전수 대조), 그리고 TPC-C 고부하 런타임 검증을 완료하였습니다.
+LionSQL `v0.95.0` 릴리스를 앞두고 `v0.94.0` 이후 누적된 271개 커밋에 대해 Dual-AI 적대적 감사 프로토콜, Round 1~5 딥 시스템 감사, 15회차 극한 스펙 퍼징(336,651개 쿼리 전수 대조), T-SQL 세션 시스템 레지스터/트랜잭션 1급 시민 격상, 그리고 TPC-C 고부하 런타임 검증을 완료하였습니다.
 
-총 36건의 핵심 아키텍처 결함 및 런타임 엣지 결함이 발굴되었으며, TDD 원칙(`[RULE:PipelineVerification]`)에 따라 전수 완치되었습니다:
+총 39건의 핵심 아키텍처 결함, 세션 상태 격리 개선 및 런타임 엣지 결함이 발굴되었으며, TDD 원칙(`[RULE:PipelineVerification]`)에 따라 전수 완치되었습니다:
 
 | 구분 | 발굴 결함 수 | 완치(Fixed) 수 | 미해결(Open) 수 | 판정 |
 | :--- | :---: | :---: | :---: | :---: |
 | **P0 (치명적 데이터 무결성/트랜잭션 격리/크래시 결함)** | 12건 | 12건 | 0건 | **PASS** |
-| **P1 (시맨틱 바인더/조인 순서/프로토콜 대칭성 결함)** | 18건 | 18건 | 0건 | **PASS** |
-| **P2 (산술 경계값/리소스 정리 및 타임아웃 방어)** | 6건 | 6건 | 0건 | **PASS** |
-| **합계** | **36건** | **36건** | **0건** | **100% CLEAN** |
+| **P1 (시맨틱 바인더/조인 순서/프로토콜 대칭성 결함)** | 19건 | 19건 | 0건 | **PASS** |
+| **P2 (산술 경계값/리소스 정리/세션 레지스터 1급 시민)** | 8건 | 8건 | 0건 | **PASS** |
+| **합계** | **39건** | **39건** | **0건** | **100% CLEAN** |
 
 ---
 
@@ -117,6 +117,8 @@ LionSQL `v0.95.0` 릴리스를 앞두고 `v0.94.0` 이후 누적된 234개 커�
   - **치료**: `sys.dm_os_host_info`에서 무조건 `"Windows"`를 반환하여 SSMS 호환성 100% 확보.
 - [x] **P1-18: 복합 보조 인덱스 단일 트랜잭션 B-Tree 멀티플렉싱 완비 (Invariant 15)**:
   - **치료**: 기본 테이블과 인덱스 수정 작업을 동일 `WT_SESSION` 경계로 일원화.
+- [x] **P1-19: T-SQL `SET ARITHABORT` & `SET ANSI_WARNINGS` 세션 옵션 및 SQLLogicTest 100% 관통 (`TEST-TSQL-ARITHABORT-SLT-1`)**:
+  - **치료**: 기본 세션(`ARITHABORT ON`)의 엄격한 제로 나눗셈/산술 오버플로 Fail-Fast와 관용 세션(`ARITHABORT OFF`)의 NULL 반환을 표준적으로 분기하고, SQLLogicTest 90개 전 파일(38만 쿼리) 100% 통과 확립 (`53a067ff`).
 
 ---
 
@@ -128,6 +130,10 @@ LionSQL `v0.95.0` 릴리스를 앞두고 `v0.94.0` 이후 누적된 234개 커�
 - [x] **P2-04: WiredTiger 1024-샤드 라이터 스핀일드 락 해제 최적화 (`pkg/storage/wiredtiger/wt_engine.go`)**
 - [x] **P2-05: Transaction-Local Zero-Copy Read Cache 인메모리 재활용 (`pkg/storage/read_cache.go`)**
 - [x] **P2-06: Zero-Tampering 오라클 검증 스크립트 실행 권한 및 1,289개 해시 무결성 검증 (`scripts/verify_no_slt_mutation.sh`)**
+- [x] **P2-07: 세션 시스템 레지스터(`@@IDENTITY`, `@@ROWCOUNT`, `SCOPE_IDENTITY()`, `@@ERROR`, `@@FETCH_STATUS`) 및 트랜잭션 옵션(`tx.Manager`) 1급 시민 격상 (`REFAC-SESSION-SYSTEM-REGISTERS-AND-TX-OPTIONS-1`)**:
+  - **치료**: 동적 문자열 맵 `cs.Vars` 직접 접근을 배제하고 강타입 전용 구조체 `cs.sysRegs` 및 `tx.Manager` SSOT로 완전 격상하여 동시성 락 안전성 확보 (`5334e31e`).
+- [x] **P2-08: `XACT_ABORT` 세션 맵 참조 제거 및 `pkg/tx` 1급 시민 격상 (`REFAC-TX-XACT-ABORT-FIRST-CLASS-1`)**:
+  - **치료**: `tx.Manager` 트랜잭션 수명주기에 `xactAbort`를 강타입 불리언 필드로 내장하여 100% 원자적 직렬화 확립 (`5334e31e`).
 
 ---
 
