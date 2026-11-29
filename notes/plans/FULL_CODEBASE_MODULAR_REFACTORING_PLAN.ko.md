@@ -1,0 +1,158 @@
+# 전체 코드베이스 모듈화 리팩토링 종합 마스터 플랜 (`FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md`)
+
+- **작성일**: 2026-11-29
+- **상태**: PROPOSED (v0.95.0 ~ Post-1.0)
+- **태스크 ID**: `REFAC-CODEBASE-MODULAR-ARCHITECTURE-1` (Priority: P2)
+- **소속 도메인**: `Architecture` / `Engine` / `Refactoring`
+
+> **규칙 및 불변식 준수 (Rule Primacy)**:
+> - `[RULE:PlanPersistence]`: 계획 수립 즉시 `notes/*_PLAN.ko.md` 물리 파일로 영구 보존.
+> - `[RULE:ContinuousBacklog]`: `.sprint.db` 및 `TASKS.md` 1:1 듀얼 동기화.
+> - `[RULE:ModularAbstraction]`: 패턴이나 도메인 개념이 2곳 이상 나타나면 단일 책임의 표준 모듈로 분리 (Rule of Two).
+> - `[RULE:ModularInterface]`: 백엔드 엔진과 실행기를 엄격한 인터페이스 계약 뒤로 격리 (`[RULE:ModularInterface]`).
+> - `[RULE:RadicalKISS]`: 불필요한 레이어와 산발적 방어 코드를 걷어내는 Deletion-First 리팩토링.
+> - `[RULE:PipelineVerification]`: Build ➔ Test (-race 100% PASS) ➔ Commit (Zero Emoji) 엄수.
+
+---
+
+## 1. 개요 및 배경 (Background & Objectives)
+
+LionSQL은 단일 정적 바이너리 엔진으로서 높은 성능과 풍부한 T-SQL 호환성을 달성했습니다.
+그러나 빠른 기능 확장 과정에서 일부 핵심 패키지에 책임이 과도하게 집중되거나, 도메인 명칭과 실제 역할이 불일치하는 구조적 부채가 누적되었습니다:
+
+1. **`pkg/proc`의 이중 정체성**:
+   - 패키지명은 Stored Procedure(`proc`)이지만, 실제로는 SQL 문법 AST와 표현식 트리(`proc.Expr`)가 들어 있어 모든 상위 모듈(`planner`, `execution`, `catalog`, `engine`)이 순수 AST 참조를 위해 `proc`을 import함.
+   - `proc/runtime`이 `execution`을 참조하고, `execution`이 `proc`을 참조하는 개념적 상호의존 계층 왜곡 발생.
+2. **`Coordinator` God Object (32,800라인 단일 구조체)**:
+   - 25개 파일에 걸친 수많은 메서드가 단 하나의 `Coordinator` 구조체에 집중되어 세션 관리, DDL 변환, DML 실행, 로깅, 메트릭이 한 덩어리로 결합됨.
+3. **`ClientSession`의 비대화**:
+   - 트랜잭션 옵션(`tx.Manager`)과 시스템 레지스터(`sysRegs`) 분리 후에도 임시 테이블, 커서, 보안 컨텍스트 등이 단일 구조체에 혼재.
+4. **타입 타워(Type Tower) 3중화와 `map[string]any` 힙 할당**:
+   - 스토리지(`storage.Row`) ➔ 엔진(`QueryResult []map[string]any`) ➔ 와이어(`wire`) 간 변환에서 매 쿼리마다 문자열 해시 키와 인터페이스 박싱 오버헤드 발생.
+5. **다단계 유효성 검증의 분산**:
+   - 파서, 플래너 검증기, DML 검증기, 런타임 인라인 체크가 파편화되어 핫패스에 불필요한 방어적 `if` 문이 산재.
+
+---
+
+## 2. 5대 리팩토링 과제 상세 검토 (Phase Deep-Dive)
+
+```
++---------------------------------------------------------------------------------------+
+|                                전체 모듈화 로드맵                                     |
+|                                                                                       |
+|  [Phase 1: 필수] pkg/ast 분리             ---> 패키지 DAG 단방향화 (기초 공사)       |
+|  [Phase 2: 필수] ClientSession 서브시스템  ---> TempObject/Cursor/Security 캡슐화     |
+|  [Phase 3: 권장] Coordinator 점진적 분해   ---> SessionManager & DDLExecutor 독립화   |
+|  [Phase 4: 후속] BoundAST 단일 게이트키퍼  ---> 런타임 ad-hoc if 문 전면 제거         |
+|  [Phase 5: 미래] Positional TupleStream    ---> map[string]any 제거 & Zero-Alloc 와이어|
++---------------------------------------------------------------------------------------+
+```
+
+---
+
+### Phase 1: `pkg/ast` 신설 및 `pkg/proc`에서 AST/Expression 분리
+
+- **내용**:
+  - `pkg/proc/ast.go`, `pkg/proc/expr.go`, `pkg/proc/eval.go`를 신규 패키지 `pkg/ast`로 추출.
+  - `pkg/proc`는 순수하게 T-SQL 바이트코드 컴파일러(`compiler.go`), 명령어 셋(`bytecode.go`), VDBE 가상머신(`runtime/vm.go`)만 전담하도록 정제.
+  - `planner`, `execution`, `catalog`는 오직 `pkg/ast`만 참조하도록 마이그레이션.
+- **장점 (Pros)**:
+  - **도메인 명확성**: SQL 구문 트리(AST)와 프로시저 런타임 VM의 완벽한 분리.
+  - **패키지 의존성 계층 정상화**: `execution -> ast`, `proc/runtime -> execution`, `planner -> ast`로 완벽한 단방향 DAG(비순환 그래프) 달성.
+  - **안전성**: 로직 변경이 없는 순수 파일/타입 이동(Move & Alias)이므로 버그 발생 리스크가 0에 수렴.
+- **단점 및 비용 (Cons)**:
+  - `proc.Expr` 참조가 코드베이스 전반(약 60~80개 파일)에 걸쳐 있으므로 변경 파일 수가 많음 (기계적 일괄 치환 필요).
+- **판정 및 권고**: **[MUST-HAVE / 최우선 필수 과제]**
+  - 다른 모듈을 건드리기 전 가장 먼저 해야 하는 "기초 골조 공사".
+
+---
+
+### Phase 2: `ClientSession` 서브시스템 캡슐화
+
+- **내용**:
+  - `ClientSession` 내부의 잔여 상태들을 기능별 서브 매니저로 묶음:
+    1. `TempObjectManager`: `#temp` 테이블, `@table_var`, Ephemeral CTE의 수명주기 및 드레인(`Drain()`) 관리.
+    2. `CursorManager`: `Cursors map[string]*SessionCursor`와 OPEN/FETCH/CLOSE/RESET 수명주기 전담.
+    3. `SecurityContext`: `User`, `OriginalUser`, `ImpersonationStack`을 불변 구조체로 캡슐화.
+- **장점 (Pros)**:
+  - **높은 ROI와 안전성**: 변경 영향 범위가 `session.go`, `sqlexec_cursor.go`, `query_utils.go` 등 5~8개 파일로 극히 제한적.
+  - **세션 풀 오염 방어**: 커서 및 임시 객체 누수를 서브 매니저의 `Reset()` 메서드 하나로 원자적 정리 가능.
+  - **세션 락 경합 감소**: 커서나 임시 테이블 조작 시 세션 전체 뮤텍스(`cs.Mu`) 대신 서브시스템 락을 사용할 수 있는 확장성 확보.
+- **단점 및 비용 (Cons)**:
+  - 아키텍처적 임팩트가 Phase 1이나 Phase 3에 비해 상대적으로 국소적임.
+- **판정 및 권고**: **[MUST-HAVE / 필수 과제 2위]**
+  - 오늘 수행한 트랜잭션/시스템 레지스터 리팩토링의 직접적인 완결편. 공수 대비 품질 개선 효과가 매우 큼.
+
+---
+
+### Phase 3: `Coordinator` God Object 점진적 분해
+
+- **내용**:
+  - 3.2만 라인의 `Coordinator`에서 독립 가능한 서브시스템을 순차 분리:
+    1. `SessionManager`: 세션 맵(`sessions map`), 유휴 세션 수거 루프(`idleSessionReapLoop`), 세션 풀을 독립 구조체로 분리.
+    2. `DDLExecutor`: `sqlexec_ddl.go`(2,147라인)의 스키마 변경, 테이블/인덱스 생성 로직을 독립 분리.
+    3. `Coordinator`는 쿼리 라우팅 및 인터셉트 오케스트레이션만 담당하는 얇은 퍼사드(Facade)로 축소.
+- **장점 (Pros)**:
+  - 모듈별 단일 책임(SRP) 확립 및 단위 테스트 작성 용이.
+  - DDL 실행기와 세션 관리자의 독립적인 모의 객체(Mock) 테스트 가능.
+- **단점 및 비용 (Cons)**:
+  - `Coordinator`의 필드들(`engine`, `catalog`, `executor`)을 메서드 간에 서로 주고받는 상호 결합이 깊어, 인터페이스 설계가 정교하지 않으면 오히려 브릿지 코드가 증가할 위험.
+- **판정 및 권고**: **[RECOMMENDED / 점진적 실행]**
+  - 한 번에 대수술하지 않고, **`SessionManager` 분리 ➔ `DDLExecutor` 분리** 순으로 단계별 적용 권장.
+
+---
+
+### Phase 4: `BoundAST` 단일 게이트키퍼 정착 및 다운스트림 ad-hoc if 문 전면 가지치기
+
+- **내용**:
+  - `pkg/planner`에 `BoundAST` 파이프라인을 정착시키고, 바인더 통과 이후의 `execution` 및 `engine/sqlexec_*`에서 산발적인 유효성 검사(`if col == nil` 등)를 전면 삭제.
+- **장점 (Pros)**:
+  - `[RULE:RadicalKISS]` 극대화: 런타임 분기문 수백 줄을 삭제하여 실행 핫패스 속도 향상.
+  - 에러 발생 지점이 런타임 중간이 아닌 바인딩 단계로 100% 일원화.
+- **단점 및 비용 (Cons)**:
+  - T-SQL 및 Postgres의 모든 복합 쿼리 방언(서브쿼리, 윈도우, CTE, TVP)을 바인더가 완벽히 커버해야 하므로 플래너 개발 공수가 큼.
+- **판정 및 권고**: **[DEFERRED to v1.1]**
+  - 이미 `v0.95.0`에서 `ARCH-SEMANTIC-VALIDATOR-GATEKEEPER-1`으로 핵심 결함 차단이 완료되었으므로, 추가 대규모 가지치기는 1.0-GA 이후 안정기에 진행하는 것이 현명.
+
+---
+
+### Phase 5: Positional `TupleStream` 도입으로 `map[string]any` 힙 할당 제거
+
+- **내용**:
+  - `QueryResult.Rows []map[string]any`를 포기하고, 순서 기반 `[]storage.Value` 슬라이스 또는 Arena 청크 기반의 `TupleStream`으로 엔진-와이어 계층을 직결.
+- **장점 (Pros)**:
+  - 쿼리당 수만 번의 맵 할당 및 GC 오버헤드 100% 제거. 단일 노드 TPS 2~3배 폭증.
+- **단점 및 비용 (Cons)**:
+  - 와이어 프로토콜(PGWire, TDS), Web Studio API, REST SDK, 테스트 러너 전반이 `map[string]any`를 가정하고 있어 파괴적 영향 범위(Breaking Changes)가 가장 큼.
+- **판정 및 권고**: **[POST-1.0 EXCLUSIVE]**
+  - 이미 백로그 `ARCH-UNIFIED-TUPLE-PROTOCOL-1`으로 Post-1.0에 안전하게 격리되어 있음. 1.0 출시 전에는 절대 손대지 말아야 함.
+
+---
+
+## 3. 종합 추천 및 실행 전략 (Final Recommendation)
+
+### 3.1 당장 꼭 해야 할 것 (Must-Haves)
+
+| 순위 | 대상 과제 | 예상 공수 | 위험도 | 핵심 사유 |
+| :---: | :--- | :---: | :---: | :--- |
+| **1위** | **Phase 1: `pkg/ast` 분리** | 0.5일 | **최저 (Low)** | 전체 코드베이스 의존성 정렬의 필수 전제조건. 단순 타입/파일 분리이므로 회귀 버그 위험 제로. |
+| **2위** | **Phase 2: `ClientSession` 서브시스템화** | 0.5일 | **최저 (Low)** | 오늘 작업한 `sysRegs`/`tx.Manager`의 자연스러운 완결. 세션 풀 오염 방어 및 락 캡슐화 완성. |
+
+### 3.2 신중히 접근하거나 1.0 이후로 미룰 것 (Nice-to-Have / Deferred)
+
+- **Phase 3 (`Coordinator` 분해)**: 1, 2단계 완료 후 `SessionManager`부터 점진적으로 분리.
+- **Phase 4 (`BoundAST` 가지치기)**: v1.1.0 마일스톤에서 여유를 갖고 진행.
+- **Phase 5 (`TupleStream` Zero-Alloc)**: Post-1.0 전용 성능 최적화로 동결.
+
+---
+
+## 4. 검증 및 롤아웃 계획 (Verification & Rollout)
+
+1. **Phase 1 실행 시**:
+   - `git mv` 및 신규 패키지 `pkg/ast` 생성.
+   - 하위 호환성을 위해 `pkg/proc/ast.go`에 `type Expr = ast.Expr` 타입 별칭(Type Alias)을 일시 유지하면서 점진 치환하여 빌드 브레이크 방지.
+2. **Phase 2 실행 시**:
+   - `session_objects_lifecycle_test.go` 및 커서/임시테이블 테스트 전수 통과 확인.
+3. **파이프라인 통과 검증**:
+   - `go build -buildvcs=false -o bin/lionsql ./cmd/lionsql`
+   - `go test -race ./...` (전체 패키지 100% PASS)
