@@ -33,7 +33,7 @@ flowchart TD
         subgraph TrackB [Track B: 스토리지 및 쿼리 성능 가속 (4-Step Pipeline)]
             B1["Step 1: 스토리지 원시 바이트 조기 필터링<br>(PERF-STORAGE-SCAN-FILTER-BYTE-FUSION-1)<br>난이도: 하 | 가성비 최고, 150줄 내외 즉시 이득"] --> B2["Step 2: 표현식 바이트코드 평탄화<br><b>[Spec-Out / 기각]</b>"]
             B2 -.-> B2_Alt["Step 2-Alt: FilterIterator Open() AST 슬롯 사전 캐싱<br>(PERF-FILTER-AST-SLOT-BIND-1)"]
-            B2 -.-> B3["Step 3: 16-버킷 Simplified Spill Hash Join<br><b>[Spec-Out / 기각]</b>"]
+            B2 -.-> B3["Step 3: 16-버킷 Simplified Spill Hash Join<br>(EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1)<br>난이도: 중 | OOM 크래시 방어용 안전망"]
             B3 -.-> B4["Step 4: Morsel-Driven 멀티코어 병렬 조인<br><b>[Spec-Out / 기각]</b>"]
         end
 
@@ -63,7 +63,7 @@ flowchart TD
 | **B** | **`PERF-STORAGE-SCAN-1`** | **[Step 1]** 스토리지 원시 바이트 레벨 조기 필터 푸시다운 | `Post-1.0` | **하 (★☆☆)** | 스토리지 코덱 | **가성비 최고 (150줄 내외)**. 불일치 행 전체 역직렬화 스킵으로 Wide Table 스캔 CPU 30~50% 절감 |
 | **B** | **`PERF-EXPR-BYTECODE-1`** | **[Step 2]** 수식 표현식 바이트코드 평탄화 및 무할당화 | **`Spec-Out` (기각)** | **중 (★★☆)** | 플래너 / 실행기 | 미니 VM 중복 옥상옥으로 기각, 국소 캐싱(`Step 2-Alt`)으로 대체 |
 | **B** | **`PERF-FILTER-AST-SLOT-BIND-1`** | **[Step 2-Alt]** FilterIterator Open() AST 리프 슬롯 캐싱 | `Post-1.0` | **하 (★☆☆)** | 실행 엔진 | **코드 30줄**. FilterIterator.Open() 시점 AST 리프 치환으로 필터 조건 내 문자열 검색 0회 및 GetIdx() 직결 |
-| **B** | **`EXEC-SPILL-HASH-JOIN-1`**| **[Step 3]** 16-버킷 Simplified Spill Hash Join | **`Spec-Out` (기각)** | **중 (★★☆)** | 실행 엔진 | `work_mem` 초과 시 디스크 16버킷 분할로 OOM 크래시 방어 및 병렬 조인 기반 확립 |
+| **B** | **`EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1`**| **[Step 3]** 16-버킷 Simplified Spill Hash Join | `Post-1.0` | **중 (★★☆)** | 실행 엔진 | **OOM 방어벽**. `work_mem` 초과 시 디스크 16버킷 분할로 프로세스 사망 방지 및 안전 완료 보장 |
 | **B** | **`PERF-MORSEL-JOIN-1`** | **[Step 4]** Morsel-Driven 멀티코어 병렬 해시 조인 | **`Spec-Out` (기각)** | **상 (★★★)** | 실행 엔진 | 분할 버킷 기반 멀티코어 동시 프로브 & 트리 리덕션 머지로 초대형 조인 속도 극대화 |
 | **B** | **`BINDER-EVOL-PHASE-5`** | **[B-Aux 1]** `BoundAST` $O(1)$ 정수 슬롯 Volcano 전면 직결 | **`Spec-Out` (기각)** | **중 (★★☆)** | 실행 엔진 | 기구현 핫패스 중복 및 고위험 전면 재작성 기각, 국소 캐싱(`B-Aux 1-Alt`)으로 대체 |
 | **B** | **`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`** | **[B-Aux 1-Alt]** Project & Window 연산자 Open() 슬롯 사전 캐싱 | `Post-1.0` | **하 (★☆☆)** | 실행 엔진 | **코드 15줄**. 잔여 2개 연산자의 Open() 정수 슬롯 1회 캐싱으로 Volcano 문자열 검색 99% 소멸 |
@@ -145,13 +145,14 @@ flowchart TD
   - 런타임 `Next()` 평가 시 이미 구현되어 있는 `BoundColumnRef` 분기(`pkg/execution/eval.go:101-105`)를 타면서 `t.GetIdx(slot)`로 해시맵 검색 없이 $O(1)$ 즉시 직결.
 - **효과**: 아키텍처 대수술 없이 극소 변경만으로 복합 조인/HAVING 필터 평가 레이턴시 가속.
 
-#### [Step 3] 16-버킷 Simplified Spill Hash Join (`EXEC-SPILL-HASH-JOIN-1`, 중 ★★☆) — [Spec-Out]
-- **판정**: **영구 기각 (Spec-Out)**
-- **기각 사유 (OLAP 과잉 설계 배제, `ARCH-OLTP-BOUNDS-1`)**: 가용 RAM을 초과하는 수십 GB 테이블 간 풀 해시 조인은 OLTP 엔진의 본질을 벗어난 분석용(OLAP) 워크로드입니다. LionSQL은 이러한 대용량 분석을 위해 이미 DuckDB CDC 스트리밍 연동(`doc/CDC_DUCKDB_INTEGRATION.md`)을 표준으로 제공하고 있습니다. OLTP 코어 커널에 디스크 버킷 스필 관리자를 넣어 복잡도를 키우는 대신, OLTP 인메모리 RAM-Fit 스케일업 원칙을 영구 보존합니다.
-- **추진 이유**: **병렬 조인보다 반드시 선행되어야 하는 필수 안전망**. 물리 RAM 초과 시 프로세스가 OOM으로 사망하는 한계를 해결하고 워커 분할 기반 마련.
+#### [Step 3] 16-버킷 Simplified Spill Hash Join (`EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1`, 중 ★★☆)
+- **위상**: **Post-1.0 안전망 후보 (OOM 크래시 방어벽으로 재지정)**
+- **재지정 사유 (`[RULE:BoundedBuffers]`, `[RULE:CleanTeardown]`)**: 당초 순수 OLAP 가속 목적으로는 과잉 엔지니어링으로 보아 기각되었으나, 실무 운영 중 초대형 조인 쿼리 발생 시 **전체 DB 프로세스가 OOM으로 비정상 종료(`kill -9`)되는 치명적 중단을 방어하는 Fail-Safe 안전망**으로서의 가치를 인정하여 Post-1.0 안전 과제로 후보 복원합니다.
+- **추진 이유**: 속도 극대화가 아닌 **프로세스 생존 및 서비스 연속성 보장**. 가용 RAM 초과 시에도 쿼리가 중단되지 않고 디스크 16버킷을 통해 안전하게 끝까지 완수되도록 보장 ([`notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md`](notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md)).
 - **핵심 원리**:
-  - `work_mem` 초과 시 양측 테이블을 16개 임시 파일로 분할 스트리밍한 뒤 버킷 단위로 순차 매칭.
-- **효과**: 수억 건의 초대형 조인도 OOM 크래시 없이 100% 안전하게 완수.
+  - `work_mem`(기본 64MB) 초과 시 양측 테이블의 튜플을 해시 하위 4비트(`0~15`) 기준으로 16개 임시 파일로 분할 스트리밍 (`<datadir>/tmp_spill/`).
+  - 버킷 단위로 순차 로드하여 매칭 후 즉시 임시 파일을 원자적으로 제거 (`defer` + `sync.Once`).
+- **효과**: 예상치 못한 초대형 결합 쿼리 유입 시에도 프로세스 크래시 없이 100% 안전하게 실행 완료.
 
 #### [Step 4] Morsel-Driven 멀티코어 병렬 해시 조인 (`PERF-MORSEL-JOIN-1`, 상 ★★★) — [Spec-Out]
 - **판정**: **영구 기각 (Spec-Out)**
