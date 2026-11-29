@@ -38,7 +38,9 @@ SELECT 42
 42
 `
 
-	records, err := slt.Parse(strings.NewReader(input), "test.slt")
+	records, err := slt.ParseWithOptions(strings.NewReader(input), "test.slt", slt.ParseOptions{
+		TargetDialects: []string{"sqlite"},
+	})
 	if err != nil {
 		t.Fatalf("unexpected parse error: %v", err)
 	}
@@ -77,7 +79,9 @@ onlyif postgresql
 statement ok
 SELECT 200
 `
-	records, err := slt.Parse(strings.NewReader(input), "multi_directive.slt")
+	records, err := slt.ParseWithOptions(strings.NewReader(input), "multi_directive.slt", slt.ParseOptions{
+		TargetDialects: []string{"sqlite"},
+	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -87,6 +91,36 @@ SELECT 200
 	}
 	if !strings.Contains(records[0].SQL, "SELECT 100") {
 		t.Errorf("expected SELECT 100, got: %s", records[0].SQL)
+	}
+}
+
+func TestParser_DefaultDialects_PostgreSQL_MSSQL(t *testing.T) {
+	// LionSQL default dialects: postgresql, mssql, lionsql
+	input := `
+onlyif sqlite
+statement ok
+SELECT 100
+
+onlyif postgresql
+statement ok
+SELECT 200
+
+onlyif mssql
+statement ok
+SELECT 300
+`
+	records, err := slt.Parse(strings.NewReader(input), "default_dialects.slt")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("expected 2 records (postgresql + mssql), got %d", len(records))
+	}
+	if !strings.Contains(records[0].SQL, "SELECT 200") {
+		t.Errorf("record 0 expected SELECT 200, got: %s", records[0].SQL)
+	}
+	if !strings.Contains(records[1].SQL, "SELECT 300") {
+		t.Errorf("record 1 expected SELECT 300, got: %s", records[1].SQL)
 	}
 }
 
