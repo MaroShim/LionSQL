@@ -181,7 +181,7 @@ LionSQL `v0.95.0`은 15회차 극한 스펙 퍼징을 통한 완전한 릴레이
 - enforce savepoint stack limit (128) and session disconnect rollback timeout (1.5s) (3d4662f4)
 
 ### Fixed
-- sanitize unescaped @variable names in changelog and release workflow (427ddac7)
+- sanitize unescaped `@variable` names in changelog and release workflow (427ddac7)
 - resolve live audit round 15 defects across where silent drop, savepoint ddl, and recursive cte (41c9fd31)
 - resolve live audit round 16 defects and update consolidated audit whitepaper (9e6f8ce0)
 - abort with port conflict warning instead of killing external processes (04dc376a)
