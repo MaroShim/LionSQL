@@ -152,7 +152,10 @@ func ValidateRecordChecks(schema *storage.TableSchema, rec storage.Record) error
 			return fmt.Errorf("%w: invalid CHECK constraint (%s): %s", storage.ErrCheckViolation, checkStr, errStr)
 		}
 		val, err := EvalRowExpr(expr, rowMap, nil)
-		if err != nil || isNullVal(val) {
+		if err != nil {
+			return fmt.Errorf("%w: evaluation error in check constraint (%s): %w", storage.ErrCheckViolation, checkStr, err)
+		}
+		if isNullVal(val) {
 			return nil // SQL standard: UNKNOWN (NULL) passes CHECK constraint
 		}
 		if !isTruthyValue(val) {
