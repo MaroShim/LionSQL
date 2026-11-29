@@ -37,7 +37,8 @@ flowchart TD
         end
 
         subgraph AuxB [Track B 보조 최적화 과제]
-            B5["B-Aux 1: BoundAST O(1) 정수 슬롯 Volcano 전면 직결"]
+            B5["B-Aux 1: BoundAST O(1) 정수 슬롯 Volcano 전면 직결<br><b>[Spec-Out / 기각]</b>"]
+            B5_Alt["B-Aux 1-Alt: Project & Window 연산자 Open() 슬롯 사전 캐싱<br>(PERF-PROJ-WINDOW-SLOT-RESOLVE-1)"]
             B6["B-Aux 2: WiredTiger CGO 커서 64-Batch 프리페치<br><b>[Spec-Out / 기각]</b>"]
             B7["B-Aux 3: WiredTiger InsertRow 중간 맵 우회 직접 인코딩"]
             B8["B-Aux 4: 대량 쿼리 결과 32KB 단위 청크 소켓 스트리밍"]
@@ -62,7 +63,8 @@ flowchart TD
 | **B** | **`PERF-EXPR-BYTECODE-1`** | **[Step 2]** 수식 표현식 바이트코드 평탄화 및 무할당화 | **`Spec-Out` (기각)** | **중 (★★☆)** | 플래너 / 실행기 | AST 재귀 트리 순회 제거, 단일 `for` 루프 레지스터 연산화로 수식 평가 40~60% 가속 (Zero-Alloc) |
 | **B** | **`EXEC-SPILL-HASH-JOIN-1`**| **[Step 3]** 16-버킷 Simplified Spill Hash Join | **`Spec-Out` (기각)** | **중 (★★☆)** | 실행 엔진 | `work_mem` 초과 시 디스크 16버킷 분할로 OOM 크래시 방어 및 병렬 조인 기반 확립 |
 | **B** | **`PERF-MORSEL-JOIN-1`** | **[Step 4]** Morsel-Driven 멀티코어 병렬 해시 조인 | **`Spec-Out` (기각)** | **상 (★★★)** | 실행 엔진 | 분할 버킷 기반 멀티코어 동시 프로브 & 트리 리덕션 머지로 초대형 조인 속도 극대화 |
-| **B** | **`BINDER-EVOL-PHASE-5`** | `BoundAST` $O(1)$ 정수 슬롯 Volcano 전면 직결 | `Post-1.0` | **중 (★★☆)** | 실행 엔진 | 실행 계층 컬럼명 문자열 맵 검색 및 방어용 `if` 문 100% 영구 제거 |
+| **B** | **`BINDER-EVOL-PHASE-5`** | **[B-Aux 1]** `BoundAST` $O(1)$ 정수 슬롯 Volcano 전면 직결 | **`Spec-Out` (기각)** | **중 (★★☆)** | 실행 엔진 | 기구현 핫패스 중복 및 고위험 전면 재작성 기각, 국소 캐싱(`B-Aux 1-Alt`)으로 대체 |
+| **B** | **`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`** | **[B-Aux 1-Alt]** Project & Window 연산자 Open() 슬롯 사전 캐싱 | `Post-1.0` | **하 (★☆☆)** | 실행 엔진 | **코드 15줄**. 잔여 2개 연산자의 Open() 정수 슬롯 1회 캐싱으로 Volcano 문자열 검색 99% 소멸 |
 | **B** | **`PERF-WT-CGO-BATCH-1`** | WiredTiger B-Tree 스캔 CGO 커서 배치 프리페치 | **`Spec-Out` (기각)** | **중 (★★☆)** | 스토리지 CGO | 64개 단위 배치 페치로 CGO 런타임 스위칭 오버헤드 80% 감축 |
 | **B** | **`PERF-WT-ROW-DIRECT-1`** | WiredTiger `InsertRow` 중간 맵 우회 직접 인코딩 | `Post-1.0` | **중 (★★☆)** | 스토리지 인코더 | 중간 `map[string]any` 생성 제거 및 V2 바이너리 튜플 1단계 직렬화 |
 | **B** | **`WIRE-CHUNK-STREAM-1`** | 대량 조회 결과 32KB 단위 소켓 다이렉트 플러시 | `Post-1.0` | **중 (★★☆)** | 와이어 계층 | 결과셋 전체 메모리 상주 방지 및 버퍼 풀 제로카피 직결 |
@@ -153,8 +155,17 @@ flowchart TD
 
 ### 4.2. Track B 보조 최적화 과제 (Auxiliary Optimizations)
 
-#### [B-Aux 1] `BoundAST` $O(1)$ 정수 슬롯 Volcano 전면 직결 (`BINDER-EVOL-PHASE-5`, 중 ★★☆)
+#### [B-Aux 1] `BoundAST` $O(1)$ 정수 슬롯 Volcano 전면 직결 (`BINDER-EVOL-PHASE-5`, 중 ★★☆) — [Spec-Out]
+- **판정**: **영구 기각 (Spec-Out, 국소 캐싱 대체)**
+- **기각 사유 (`[RULE:RadicalKISS]`, 기구현 핫패스 중복)**: 핵심 핫패스 3대 연산자(`HashJoin`, `Aggregate`, `Sort`)는 이미 `Open()` 시점의 `resolveColIndex`를 통해 $O(1)$ 정수 슬롯(`GetIdx`)으로 가동 중이며(`PERF-HOTPATH-TRIO-SLOT-ACCELERATION-1`), 단순 쿼리는 VDBE VM이 전담하고 있습니다. 수천 줄의 Volcano 연산자 인터페이스 전체를 뜯어고치는 전면 재작성은 복잡도 증가 및 슬롯 오프셋 계산 오류로 인한 데이터 오염 위험 대비 실익이 극히 미미하므로 기각하고, 실속형 국소 캐싱(`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`)으로 대체합니다.
 - **핵심 원리**: `BoundColumnRef.ColumnIdx`를 Volcano 연산자에 직접 주입하여 런타임 `row.Get(colName)` 및 문자열 맵 검색 완전 제거.
+
+#### [B-Aux 1-Alt] ProjectIterator & WindowIterator Open() 정수 슬롯 사전 캐싱 (`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`, 하 ★☆☆)
+- **추진 이유**: 전면 재작성을 배제하고, `HashJoin`/`Sort`의 성공적인 국소 캐싱 패턴을 아직 미적용된 잔여 2개 연산자에 적용하여 Volcano의 모든 문자열 해시 검색을 99% 영구 소멸 (코드 15줄 내외).
+- **핵심 원리**:
+  - `ProjectIterator.Open()` 시점에 프로젝션 표현식의 컬럼 인덱스(`srcIdx`)를 사전 해석 및 캐싱.
+  - `WindowIterator.Open()` 시점에 파티션 키 및 정렬 컬럼의 인덱스(`pColIdxs`, `ordColIdxs`)를 사전 캐싱하여 평가 루프에서 `row.GetIdx(idx)` 직결.
+- **효과**: 아키텍처 리팩토링 리스크 없이 국소적 15줄 변경만으로 Volcano 반복자 내 문자열 해시 룩업을 사실상 100% 소멸.
 
 #### [B-Aux 2] WiredTiger B-Tree 스캔 CGO 커서 배치 프리페치 (`PERF-WT-CGO-BATCH-1`, 중 ★★☆) — [Spec-Out]
 - **판정**: **영구 기각 (Spec-Out)**
