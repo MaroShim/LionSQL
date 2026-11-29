@@ -1,7 +1,7 @@
 # LionSQL 공식 제한 스펙(Limits & Quotas) 아키텍처 명세서 (`doc/internal/LIONSQL_LIMITS_AND_QUOTAS_SPEC.ko.md`)
 
 - **작성일자**: 2026-11-19
-- **대상 버전**: LionSQL v0.93.0+ (WiredTiger / MemEngine)
+- **대상 버전**: LionSQL v0.95.0+ (WiredTiger / MemEngine)
 - **문서 목적**: 상용 DBMS(Microsoft SQL Server, PostgreSQL) 수준의 명확한 용량, 크기, 시간, 동시성 한도를 정의하고 실제 런타임 강제 기준을 공식화하여 시스템 무중단 고동시성 운영 및 데이터 손상 방지를 보장함.
 - **적용 규칙**: `[RULE:BoundedBuffers]`, `[RULE:ExplicitError]`, `[RULE:HermeticParity]`, `[Invariant 10]`, `[Invariant 13]`
 

@@ -276,37 +276,33 @@ Due to its lightweight embedded design, LionSQL operates smoothly even on minima
 
 LionSQL is distributed as a self-contained single static binary requiring no external shared libraries or runtime installations. Download the release archive corresponding to your operating system and architecture for immediate use.
 
-#### 1. Downloading and Installing Platform Archives
+#### 1. Downloading and Installing Platform Binaries
 * **macOS (Apple Silicon M1/M2/M3/M4, ARM64)**:
   ```bash
-  curl -LO https://github.com/your-org/lionsql/releases/download/v0.92.0/lionsql-v0.92.0-darwin-arm64.tar.gz
-  tar -xzf lionsql-v0.92.0-darwin-arm64.tar.gz
-  chmod +x lionsql
-  sudo mv lionsql /usr/local/bin/
+  curl -LO https://github.com/MaroShim/LionSQL/releases/download/v0.95.0/lionsql-darwin-arm64
+  chmod +x lionsql-darwin-arm64
+  sudo mv lionsql-darwin-arm64 /usr/local/bin/lionsql
   ```
 * **Linux (Ubuntu / Debian / RHEL / Rocky, x86_64)**:
   ```bash
-  curl -LO https://github.com/your-org/lionsql/releases/download/v0.92.0/lionsql-v0.92.0-linux-amd64.tar.gz
-  tar -xzf lionsql-v0.92.0-linux-amd64.tar.gz
-  chmod +x lionsql
-  sudo mv lionsql /usr/local/bin/
+  curl -LO https://github.com/MaroShim/LionSQL/releases/download/v0.95.0/lionsql-linux-amd64
+  chmod +x lionsql-linux-amd64
+  sudo mv lionsql-linux-amd64 /usr/local/bin/lionsql
   ```
-* **Linux (ARM64 / AWS Graviton)**:
-  ```bash
-  curl -LO https://github.com/your-org/lionsql/releases/download/v0.92.0/lionsql-v0.92.0-linux-arm64.tar.gz
-  tar -xzf lionsql-v0.92.0-linux-arm64.tar.gz
-  chmod +x lionsql
-  sudo mv lionsql /usr/local/bin/
+* **Windows (x86_64)**:
+  ```powershell
+  Invoke-WebRequest -Uri https://github.com/MaroShim/LionSQL/releases/download/v0.95.0/lionsql-windows-amd64.zip -OutFile lionsql.zip
+  Expand-Archive -Path lionsql.zip -DestinationPath C:\lionsql
   ```
 
 #### 2. Binary Integrity and Version Check
 After installation, verify proper operation by checking the version in your terminal:
 ```bash
 $ lionsql version
-LionSQL v0.92.0 (darwin/arm64) [tags: wiredtiger]
-Git Commit: 477a4cb6
+LionSQL v0.95.0 (darwin/arm64) [tags: wiredtiger]
+Git Commit: cce29b52
 Go Version: go1.26.0
-Build Date: 2026-11-09T08:30:00Z
+Build Date: 2026-11-30T07:30:00Z
 Storage Backends: WiredTiger MVCC, In-Memory OCC
 ```
 
@@ -318,8 +314,8 @@ After cloning the LionSQL repository, compile it using standard Go toolchains:
 
 ```bash
 # 1. Clone repository
-git clone https://github.com/your-org/lionsql.git
-cd lionsql
+git clone https://github.com/MaroShim/LionSQL.git
+cd LionSQL
 
 # 2. Compile static binary with persistent disk MVCC (WiredTiger) support (Recommended for Production)
 go build -tags wiredtiger -buildvcs=false -ldflags="-s -w" -o bin/lionsql ./cmd/lionsql
@@ -348,7 +344,7 @@ The terminal outputs the startup banner:
 
 ```
 ================================================================================
-  LionSQL High-Concurrency Embedded OLTP Database Server (v0.92.0)
+  LionSQL High-Concurrency Embedded OLTP Database Server (v0.95.0)
 ================================================================================
  [Engine Core]    WiredTiger Lock-Free B+Tree MVCC Storage
  [Data Directory] ./data

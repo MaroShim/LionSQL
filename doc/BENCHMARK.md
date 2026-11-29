@@ -1,8 +1,8 @@
 # LionSQL Performance Tuning & Benchmark Guide
 
 > - **Created**: 2026-09-22
-> - **Last Updated**: 2026-11-24
-> - **Engine Release**: v0.93.0 (Bulk Ingestion Pipeline & 1.0-GA Ready)
+> - **Last Updated**: 2026-11-30
+> - **Engine Release**: v0.95.0 (TPC-C 30,000+ TPS Revolution & Dedicated Semantic Binder)
 > - **한국어 문서**: [doc/BENCHMARK.ko.md](BENCHMARK.ko.md)
 > - **Historical Baseline Archive**: [doc/history/BENCHMARK_20261031.md](history/BENCHMARK_20261031.md) (v0.90.0 Baseline)
 

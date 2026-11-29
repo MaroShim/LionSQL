@@ -1,8 +1,8 @@
 # LionSQL 데이터 가져오기, 대용량 벌크 적재 및 마이그레이션 가이드
 
 > - **최초 작성일**: 2026-09-22
-> - **최종 갱신일**: 2026-11-24
-> - **엔진 릴리즈**: v0.93.0 (대용량 벌크 인서트 파이프라인 및 1.0-GA 준비)
+> - **최종 갱신일**: 2026-11-30
+> - **엔진 릴리즈**: v0.95.0 (전용 시맨틱 바인더 & 100% Fail-Closed 가드, TPC-C 30,000+ TPS)
 > - **English**: [doc/DATA_IMPORT_AND_MIGRATION.md](DATA_IMPORT_AND_MIGRATION.md)
 
 이 문서는 PostgreSQL, Microsoft SQL Server, SQLite 및 MySQL 데이터베이스로부터 스키마, 대용량 데이터 및 저장 프로시저를 LionSQL로 원활하게 마이그레이션하는 방법과 고속 대량 데이터 적재(Bulk Ingestion) 아키텍처를 안내합니다.

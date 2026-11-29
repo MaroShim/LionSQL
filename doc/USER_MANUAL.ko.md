@@ -282,37 +282,33 @@ LionSQL은 경량 임베디드 설계로 인해 매우 낮은 하드웨어 사�
 
 LionSQL은 외부 공유 라이브러리나 런타임 설치가 필요 없는 자체 완비형 단일 정적 바이너리로 배포됩니다. 운영체제 및 아키텍처에 맞는 릴리즈 아카이브를 다운로드하여 즉시 사용할 수 있습니다.
 
-#### 1. 운영체제별 아카이브 다운로드 및 설치
+#### 1. 운영체제별 바이너리 다운로드 및 설치
 * **macOS (Apple Silicon M1/M2/M3/M4, ARM64)**:
   ```bash
-  curl -LO https://github.com/your-org/lionsql/releases/download/v0.92.0/lionsql-v0.92.0-darwin-arm64.tar.gz
-  tar -xzf lionsql-v0.92.0-darwin-arm64.tar.gz
-  chmod +x lionsql
-  sudo mv lionsql /usr/local/bin/
+  curl -LO https://github.com/MaroShim/LionSQL/releases/download/v0.95.0/lionsql-darwin-arm64
+  chmod +x lionsql-darwin-arm64
+  sudo mv lionsql-darwin-arm64 /usr/local/bin/lionsql
   ```
 * **Linux (Ubuntu / Debian / RHEL / Rocky, x86_64)**:
   ```bash
-  curl -LO https://github.com/your-org/lionsql/releases/download/v0.92.0/lionsql-v0.92.0-linux-amd64.tar.gz
-  tar -xzf lionsql-v0.92.0-linux-amd64.tar.gz
-  chmod +x lionsql
-  sudo mv lionsql /usr/local/bin/
+  curl -LO https://github.com/MaroShim/LionSQL/releases/download/v0.95.0/lionsql-linux-amd64
+  chmod +x lionsql-linux-amd64
+  sudo mv lionsql-linux-amd64 /usr/local/bin/lionsql
   ```
-* **Linux (ARM64 / AWS Graviton)**:
-  ```bash
-  curl -LO https://github.com/your-org/lionsql/releases/download/v0.92.0/lionsql-v0.92.0-linux-arm64.tar.gz
-  tar -xzf lionsql-v0.92.0-linux-arm64.tar.gz
-  chmod +x lionsql
-  sudo mv lionsql /usr/local/bin/
+* **Windows (x86_64)**:
+  ```powershell
+  Invoke-WebRequest -Uri https://github.com/MaroShim/LionSQL/releases/download/v0.95.0/lionsql-windows-amd64.zip -OutFile lionsql.zip
+  Expand-Archive -Path lionsql.zip -DestinationPath C:\lionsql
   ```
 
 #### 2. 바이너리 무결성 및 버전 확인
 설치 후 터미널에서 버전을 조회하여 정상 동작 여부를 확인합니다:
 ```bash
 $ lionsql version
-LionSQL v0.92.0 (darwin/arm64) [tags: wiredtiger]
-Git Commit: 477a4cb6
+LionSQL v0.95.0 (darwin/arm64) [tags: wiredtiger]
+Git Commit: cce29b52
 Go Version: go1.26.0
-Build Date: 2026-11-09T08:30:00Z
+Build Date: 2026-11-30T07:30:00Z
 Storage Backends: WiredTiger MVCC, In-Memory OCC
 ```
 
@@ -324,8 +320,8 @@ LionSQL 저장소를 복제한 후 표준 Go 도구 체인을 사용하여 자�
 
 ```bash
 # 1. 저장소 복제
-git clone https://github.com/your-org/lionsql.git
-cd lionsql
+git clone https://github.com/MaroShim/LionSQL.git
+cd LionSQL
 
 # 2. 영속 디스크 MVCC(WiredTiger) 지원 정적 바이너리 컴파일 (프로덕션 권장)
 go build -tags wiredtiger -buildvcs=false -ldflags="-s -w" -o bin/lionsql ./cmd/lionsql
@@ -354,7 +350,7 @@ go build -tags wiredtiger -buildvcs=false -o bin/tpcc-kernel ./cmd/tpcc_kernel
 
 ```
 ================================================================================
-  LionSQL High-Concurrency Embedded OLTP Database Server (v0.92.0)
+  LionSQL High-Concurrency Embedded OLTP Database Server (v0.95.0)
 ================================================================================
  [Engine Core]    WiredTiger Lock-Free B+Tree MVCC Storage
  [Data Directory] ./data

@@ -1,6 +1,6 @@
 # LionSQL Frequently Asked Questions (FAQ) (`doc/FAQ.md`)
 
-> **Document Version**: v0.91.0  
+> **Document Version**: v0.95.0  
 > **한국어 문서**: [`doc/FAQ.ko.md`](FAQ.ko.md)  
 > **Core Architecture & Knowledge Base**: [`notes/ENGINEERING_CONTEXT.ko.md`](../notes/ENGINEERING_CONTEXT.ko.md), [`doc/ARCHITECTURE.md`](ARCHITECTURE.md)
 

@@ -1,8 +1,8 @@
 # LionSQL Data Import, Bulk Ingestion & Migration Guide
 
 > - **Created**: 2026-09-22
-> - **Last Updated**: 2026-11-24
-> - **Engine Release**: v0.93.0 (Bulk Ingestion Pipeline & 1.0-GA Ready)
+> - **Last Updated**: 2026-11-30
+> - **Engine Release**: v0.95.0 (Dedicated Semantic Binder & 100% Fail-Closed Guard, TPC-C 30,000+ TPS)
 > - **한국어 문서**: [doc/DATA_IMPORT_AND_MIGRATION.ko.md](DATA_IMPORT_AND_MIGRATION.ko.md)
 
 This comprehensive guide outlines how to migrate schemas, stream high-throughput bulk data, and port stored procedures to LionSQL from PostgreSQL, Microsoft SQL Server, SQLite, and MySQL.
