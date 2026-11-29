@@ -120,7 +120,7 @@ LionSQL은 단일 정적 바이너리 엔진으로서 높은 성능과 풍부한
 - **내용**:
   - `QueryResult.Rows []map[string]any`를 포기하고, 순서 기반 `[]storage.Value` 슬라이스 또는 Arena 청크 기반의 `TupleStream`으로 엔진-와이어 계층을 직결.
 - **장점 (Pros)**:
-  - 쿼리당 수만 번의 맵 할당 및 GC 오버헤드 100% 제거. 단일 노드 TPS 2~3배 폭증.
+  - 1만~10만 건 단위 대량 조회 쿼리에서 맵 생성 및 GC 회수 오버헤드 완화 (단, 1~수 행 단위 일반 OLTP 트랜잭션 TPS에 대한 기여도는 3% 미만으로 미미함).
 - **단점 및 비용 (Cons)**:
   - 와이어 프로토콜(PGWire, TDS), Web Studio API, REST SDK, 테스트 러너 전반이 `map[string]any`를 가정하고 있어 파괴적 영향 범위(Breaking Changes)가 가장 큼.
 - **판정 및 권고**: **[POST-1.0 EXCLUSIVE]**
