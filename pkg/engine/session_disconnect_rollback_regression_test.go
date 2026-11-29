@@ -528,4 +528,55 @@ func TestSession_Regression_DisconnectDuringActiveTransaction_InFlightDrain(t *t
 	coord.CloseSession(sess2ID)
 }
 
+// TestSession_DisconnectRollbackTimeout_RuleCleanTeardown verifies that when an abrupt
+// session disconnect occurs, checkAndDrainClosedLocked executes rollback with the bounded
+// SessionRollbackTimeout (1.5s) without hanging or leaking goroutines ([RULE:CleanTeardown]).
+func TestSession_DisconnectRollbackTimeout_RuleCleanTeardown(t *testing.T) {
+	memEng := memengine.New()
+	cat := catalog.New(memEng)
+	coord := NewCoordinator(cat, memEng, Config{})
+	defer coord.Close()
+
+	ctx := context.Background()
+	sessID := "sess-disconnect-timeout-test"
+	cs, err := coord.GetOrCreateSession(sessID)
+	if err != nil {
+		t.Fatalf("failed to create session: %v", err)
+	}
+	_ = cs
+
+	_, err = coord.ExecuteSessionSQLContext(ctx, sessID, "CREATE TABLE t_timeout (id INT PRIMARY KEY);")
+	if err != nil {
+		t.Fatalf("failed to create table: %v", err)
+	}
+
+	_, err = coord.ExecuteSessionSQLContext(ctx, sessID, "BEGIN TRANSACTION;")
+	if err != nil {
+		t.Fatalf("failed to begin transaction: %v", err)
+	}
+
+	_, err = coord.ExecuteSessionSQLContext(ctx, sessID, "INSERT INTO t_timeout VALUES (1);")
+	if err != nil {
+		t.Fatalf("failed to insert: %v", err)
+	}
+
+	start := time.Now()
+	coord.CloseSession(sessID)
+	elapsed := time.Since(start)
+
+	if elapsed > SessionRollbackTimeout+500*time.Millisecond {
+		t.Fatalf("CloseSession took %v, exceeded SessionRollbackTimeout (%v)", elapsed, SessionRollbackTimeout)
+	}
+
+	// Verify uncommitted insert was rolled back
+	res, err := coord.ExecuteSessionSQLContext(ctx, "default", "SELECT COUNT(*) AS c FROM t_timeout;")
+	if err != nil {
+		t.Fatalf("failed to count rows: %v", err)
+	}
+	if fmt.Sprintf("%v", res.Rows[0]["c"]) != "0" {
+		t.Fatalf("expected 0 rows after rollback, got %v", res.Rows[0]["c"])
+	}
+}
+
+
 

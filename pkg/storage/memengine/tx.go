@@ -3204,6 +3204,13 @@ func (tx *Transaction) Savepoint(name string) error {
 		tx.savepoints = make(map[string]savepointState)
 	}
 
+	// [RULE:BoundedBuffers] Enforce explicit savepoint count limit per transaction (MaxSavepointsPerTx = 128)
+	if len(tx.savepoints) >= storage.MaxSavepointsPerTx {
+		if _, exists := tx.savepoints[normName]; !exists {
+			return storage.ErrTooManySavepoints
+		}
+	}
+
 	state := savepointState{
 		local:       cloneLocalMap(tx.local),
 		baseVers:    cloneBaseVersMap(tx.baseVers),

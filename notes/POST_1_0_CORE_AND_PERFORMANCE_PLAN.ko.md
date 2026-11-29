@@ -51,8 +51,8 @@ flowchart TD
 
 | 트랙 | 식별자 | 과제명 | 마일스톤 / 상태 | 난이도 | 영향 범위 | ROI 및 시스템 기대 효과 |
 | :---: | :--- | :--- | :---: | :---: | :---: | :--- |
-| **A** | **`TX-SAVEPOINT-BOUND-1`** | 세이브포인트 스택 무제한 누적 방어 상한선 가드 | **`v0.96.0` (Fast-Track)** | **하 (★☆☆)** | 트랜잭션 | **코드 10줄**. 세션당 최대 128개 세이브포인트 상한으로 DoS성 힙 남용 원천 방어 (`[RULE:BoundedBuffers]`) |
-| **A** | **`TX-SESSION-TIMEOUT-1`** | 세션 비정상 단절 시 1.5초 롤백 타임아웃 강제 | **`v0.96.0` (Fast-Track)** | **하 (★☆☆)** | 세션 수명주기 | **코드 10줄**. 스토리지 I/O 블로킹 시 롤백 세션 고루틴 영구 잔류 방어 (`[RULE:CleanTeardown]`) |
+| **A** | **`TX-SAVEPOINT-BOUND-1`** | 세이브포인트 스택 무제한 누적 방어 상한선 가드 | **`v0.95.0` (기완료)** | **하 (★☆☆)** | 트랜잭션 | **완료 (10줄)**. 세션당 최대 128개 세이브포인트 상한으로 DoS성 힙 남용 원천 방어 (`[RULE:BoundedBuffers]`) |
+| **A** | **`TX-SESSION-TIMEOUT-1`** | 세션 비정상 단절 시 1.5초 롤백 타임아웃 강제 | **`v0.95.0` (기완료)** | **하 (★☆☆)** | 세션 수명주기 | **완료 (10줄)**. 스토리지 I/O 블로킹 시 롤백 세션 고루틴 영구 잔류 방어 (`[RULE:CleanTeardown]`) |
 | **A** | **`WIRE-PREP-LRU-1`** | Prepared Statement 세션 캐시 LRU 상한선 (Max 256) | **`v0.94.0` (기완료)** | **하 (★☆☆)** | 와이어 계층 | **완료**. PGWire/TDS 모두 DefaultMaxPreparedPerSession=256 Bounded LRU 적용 완료 |
 | **A** | **`VALID-WINDOW-FRAME-1`** | 윈도우 함수 프레임 스펙(RANGE/ROWS) 사전 컴파일 차단 | `Post-1.0` | **하 (★☆☆)** | 플래너 검증기 | **코드 40줄**. 음수 오프셋 및 비스칼라 RANGE 키의 Fail-Closed 사전 차단 |
 | **A** | **`TX-XACT-ABORT-STRICT-1`**| `SET XACT_ABORT ON` 모드 전역 Doomed Tx 상태 전이 | `Post-1.0` | **중 (★★☆)** | 세션 / 트랜잭션 | 제약조건 위반 시 전체 트랜잭션 즉시 강제 무효화 (`XACT_STATE = -1`, `25P02`) |

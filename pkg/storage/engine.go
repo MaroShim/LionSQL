@@ -34,6 +34,9 @@ const MaxIndexKeyBytes = 1700
 // MaxIndexesPerTable is the maximum number of non-clustered indexes allowed per table (999).
 const MaxIndexesPerTable = 999
 
+// MaxSavepointsPerTx is the maximum number of nested savepoints allowed per transaction (128, [RULE:BoundedBuffers]).
+const MaxSavepointsPerTx = 128
+
 var (
 	ErrTableNotFound         = errors.New("table not found")
 	ErrTableExists           = errors.New("table already exists")
@@ -67,6 +70,7 @@ var (
 	ErrTooManyIndexColumns   = errors.New("index exceeds maximum column limit (32 columns, SQLSTATE 54011, Msg 1904)")
 	ErrIndexKeyTooLarge      = errors.New("index key exceeds maximum size limit (1700 bytes, SQLSTATE 54000, Msg 1946)")
 	ErrTooManyIndexes        = errors.New("table exceeds maximum index limit (999 indexes, SQLSTATE 54000, Msg 1905)")
+	ErrTooManySavepoints     = errors.New("maximum number of savepoints per transaction exceeded (limit: 128, SQLSTATE 54000, Msg 3950)")
 )
 
 // ValidateIdentifier verifies that an identifier does not exceed MaxIdentifierLength (128 characters).

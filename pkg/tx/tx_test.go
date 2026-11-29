@@ -3,6 +3,7 @@ package tx_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -401,5 +402,50 @@ func TestTxManager_Close_PropagatesSessionCloseError(t *testing.T) {
 	_ = err
 	_ = eng.Close()
 }
+
+func TestTxManager_SavepointBoundLimit(t *testing.T) {
+	eng := memengine.New()
+	sess, _ := eng.NewSession()
+	provider := &mockProvider{eng: eng}
+	mgr := tx.NewManager("test-sp-bound", sess, provider, nil)
+	defer eng.Close()
+	defer mgr.Close()
+
+	ctx := context.Background()
+	_, err := mgr.Begin(ctx, tx.Options{Isolation: tx.ReadCommitted})
+	if err != nil {
+		t.Fatalf("Begin failed: %v", err)
+	}
+
+	// 1. Fill savepoint stack up to MaxSavepointsPerTx (128)
+	for i := 0; i < tx.MaxSavepointsPerTx; i++ {
+		spName := fmt.Sprintf("sp_%d", i)
+		if err := mgr.Savepoint(spName); err != nil {
+			t.Fatalf("Savepoint %s failed at index %d: %v", spName, i, err)
+		}
+	}
+
+	// 2. 129th unique savepoint must fail with ErrTooManySavepoints ([RULE:BoundedBuffers])
+	err = mgr.Savepoint("sp_overflow")
+	if !errors.Is(err, tx.ErrTooManySavepoints) {
+		t.Fatalf("expected ErrTooManySavepoints, got %v", err)
+	}
+
+	// 3. Re-saving an existing savepoint name must succeed (replacement without count increase)
+	if err := mgr.Savepoint("sp_0"); err != nil {
+		t.Fatalf("re-saving existing savepoint sp_0 failed: %v", err)
+	}
+
+	// 4. Release one savepoint
+	if err := mgr.ReleaseSavepoint("sp_127"); err != nil {
+		t.Fatalf("ReleaseSavepoint sp_127 failed: %v", err)
+	}
+
+	// 5. Now adding another savepoint must succeed (capacity available)
+	if err := mgr.Savepoint("sp_new"); err != nil {
+		t.Fatalf("Savepoint sp_new failed after release: %v", err)
+	}
+}
+
 
 

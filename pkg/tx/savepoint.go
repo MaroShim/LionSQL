@@ -4,7 +4,15 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"lionsql/pkg/storage"
 )
+
+// MaxSavepointsPerTx is the maximum number of nested savepoints allowed per transaction ([RULE:BoundedBuffers]).
+const MaxSavepointsPerTx = storage.MaxSavepointsPerTx
+
+// ErrTooManySavepoints indicates the transaction has exceeded the maximum number of savepoints.
+var ErrTooManySavepoints = storage.ErrTooManySavepoints
 
 // Savepoint represents a transactional savepoint marker.
 type Savepoint struct {
@@ -100,6 +108,17 @@ func (s *SavepointStack) Release(name string) error {
 // Count returns the number of active savepoints in the stack.
 func (s *SavepointStack) Count() int {
 	return len(s.savepoints)
+}
+
+// Contains reports whether a savepoint with the given name exists in the stack (case-insensitive).
+func (s *SavepointStack) Contains(name string) bool {
+	cleanName := strings.ToLower(strings.TrimSpace(name))
+	for _, sp := range s.savepoints {
+		if sp.Name == cleanName {
+			return true
+		}
+	}
+	return false
 }
 
 // Clear empties the savepoint stack.

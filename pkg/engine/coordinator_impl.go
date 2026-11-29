@@ -674,7 +674,9 @@ func (c *Coordinator) ReapIdleClientSessions(idleTTL time.Duration) int {
 		if !cs.closed && !cs.sessInUse && cs.activeQueries == 0 && cs.Session != nil && threshold > 0 && idleDur >= threshold {
 			if hasTx {
 				if cs.TxMgr != nil {
-					_ = cs.TxMgr.Rollback(context.Background())
+					ctx, cancel := context.WithTimeout(context.Background(), SessionRollbackTimeout)
+					_ = cs.TxMgr.Rollback(ctx)
+					cancel()
 				} else {
 					_ = cs.Tx().Rollback()
 				}

@@ -251,6 +251,9 @@ func (m *Manager) Rollback(ctx context.Context) error {
 	if m.current == nil {
 		return ErrTxIdle
 	}
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 
 	txCtx := m.current
 	var rollErr error
@@ -264,8 +267,12 @@ func (m *Manager) Rollback(ctx context.Context) error {
 	txCtx.ClearDeferredActions()
 
 	// 3. Execute rollback actions in LIFO order (e.g. drop created tables, restore tombstones)
-	if err := txCtx.ExecuteRollbackActions(); err != nil && rollErr == nil {
-		rollErr = err
+	if ctx == nil || ctx.Err() == nil {
+		if err := txCtx.ExecuteRollbackActions(); err != nil && rollErr == nil {
+			rollErr = err
+		}
+	} else if rollErr == nil {
+		rollErr = ctx.Err()
 	}
 
 	txCtx.SetState(StateAborted)
@@ -295,6 +302,10 @@ func (m *Manager) Savepoint(name string) error {
 	}
 	if m.current.GetState() == StateInError {
 		return ErrTxInError
+	}
+	// [RULE:BoundedBuffers] Enforce explicit savepoint count limit per transaction (MaxSavepointsPerTx = 128)
+	if m.current.Savepoints.Count() >= MaxSavepointsPerTx && !m.current.Savepoints.Contains(name) {
+		return ErrTooManySavepoints
 	}
 	if m.current.StorageTx != nil {
 		if err := m.current.StorageTx.Savepoint(name); err != nil {

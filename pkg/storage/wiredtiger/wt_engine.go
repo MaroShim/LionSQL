@@ -5455,6 +5455,13 @@ func (tx *WTTx) Savepoint(name string) error {
 		return fmt.Errorf("savepoint name cannot be empty")
 	}
 
+	// [RULE:BoundedBuffers] Enforce explicit savepoint count limit per transaction (MaxSavepointsPerTx = 128)
+	if len(tx.savepoints) >= storage.MaxSavepointsPerTx {
+		if _, exists := tx.savepoints[normName]; !exists {
+			return storage.ErrTooManySavepoints
+		}
+	}
+
 	if tx.tempTx != nil {
 		if err := tx.tempTx.Savepoint(name); err != nil {
 			return err

@@ -15,6 +15,9 @@ import (
 	"lionsql/pkg/tx"
 )
 
+// SessionRollbackTimeout is the maximum duration permitted for session teardown rollback ([RULE:CleanTeardown]).
+const SessionRollbackTimeout = 1500 * time.Millisecond
+
 // PreparedStatement stores compiled bytecode and parameter definitions for repeated execution.
 type PreparedStatement struct {
 	Name          string
@@ -134,7 +137,9 @@ func (cs *ClientSession) SetLastUsedAtForTest(t time.Time) {
 func (cs *ClientSession) checkAndDrainClosedLocked() (storage.Session, func(storage.Session)) {
 	if cs.closed && cs.activeQueries <= 0 && !cs.sessInUse {
 		if cs.TxMgr != nil {
-			_ = cs.TxMgr.Rollback(context.Background())
+			ctx, cancel := context.WithTimeout(context.Background(), SessionRollbackTimeout)
+			_ = cs.TxMgr.Rollback(ctx)
+			cancel()
 		} else if tx := cs.Tx(); tx != nil {
 			_ = tx.Rollback()
 		}
