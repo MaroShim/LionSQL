@@ -505,12 +505,7 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		return int64(0), "xact_state"
 	case "@@ROWCOUNT":
 		if cs != nil {
-			cs.Mu.Lock()
-			val, ok := cs.Vars["rowcount"]
-			cs.Mu.Unlock()
-			if ok && val != nil {
-				return val, "@@rowcount"
-			}
+			return cs.RowsAffected(), "@@rowcount"
 		}
 		return int64(0), "@@rowcount"
 	case "@@SERVERNAME", "@@SERVICENAME":
@@ -521,6 +516,9 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		return int64(7), "@@datefirst"
 	case "@@NESTLEVEL":
 		if cs != nil {
+			if cs.TxMgr != nil {
+				return int64(cs.TxMgr.NestLevel()), "@@nestlevel"
+			}
 			cs.Mu.Lock()
 			val, ok := cs.Vars["nestlevel"]
 			cs.Mu.Unlock()
@@ -531,33 +529,20 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		return int64(0), "@@nestlevel"
 	case "@@FETCH_STATUS":
 		if cs != nil {
-			cs.Mu.Lock()
-			val, ok := cs.Vars["fetch_status"]
-			cs.Mu.Unlock()
-			if ok && val != nil {
-				return val, "@@fetch_status"
-			}
+			return cs.FetchStatus(), "@@fetch_status"
 		}
 		return int64(-1), "@@fetch_status"
 	case "@@DBTS":
 		return proc.GetCurrentDBTS(), "@@dbts"
 	case "@@ERROR", "ERROR_NUMBER()", "ERROR_NUMBER":
 		if cs != nil {
-			cs.Mu.Lock()
-			val, ok := cs.Vars["error"]
-			cs.Mu.Unlock()
-			if ok && val != nil {
-				return val, "@@error"
-			}
+			return cs.LastError(), "@@error"
 		}
 		return int64(0), "@@error"
 	case "@@IDENTITY":
 		if cs != nil {
-			cs.Mu.Lock()
-			val, ok := cs.Vars["identity"]
-			cs.Mu.Unlock()
-			if ok && val != nil {
-				return val, "@@identity"
+			if id := cs.LastIdentity(); id > 0 {
+				return id, "@@identity"
 			}
 		}
 		if gid := s.lastGlobalIdentity.Load(); gid > 0 {
@@ -566,11 +551,8 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		return nil, "@@identity"
 	case "SCOPE_IDENTITY()", "SCOPE_IDENTITY":
 		if cs != nil {
-			cs.Mu.Lock()
-			val, ok := cs.Vars["scope_identity"]
-			cs.Mu.Unlock()
-			if ok && val != nil {
-				return val, "scope_identity"
+			if sid := cs.ScopeIdentity(); sid > 0 {
+				return sid, "scope_identity"
 			}
 		}
 		if gsid := s.lastGlobalScopeIdentity.Load(); gsid > 0 {
@@ -1896,17 +1878,10 @@ func (s *Coordinator) execVBDEDML(command, cleaned string, start time.Time, cs *
 		s.RecordLastIdentity(execRes.LastIdentity, execRes.ScopeIdentity)
 
 		if cs != nil {
-			cs.Mu.Lock()
-			if execRes.LastIdentity > 0 {
-				cs.Vars["identity"] = execRes.LastIdentity
-				cs.Vars["@@identity"] = execRes.LastIdentity
+			if execRes.LastIdentity > 0 || execRes.ScopeIdentity > 0 {
+				cs.SetIdentity(execRes.LastIdentity, execRes.ScopeIdentity)
 			}
-			if execRes.ScopeIdentity > 0 {
-				cs.Vars["scope_identity"] = execRes.ScopeIdentity
-			}
-			cs.Vars["rowcount"] = execRes.RowsAffected
-			cs.Vars["@@rowcount"] = execRes.RowsAffected
-			cs.Mu.Unlock()
+			cs.SetRowsAffected(execRes.RowsAffected)
 		}
 
 		msg := fmt.Sprintf("(%d rows affected)", execRes.RowsAffected)

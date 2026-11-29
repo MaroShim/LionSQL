@@ -471,7 +471,7 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 				}
 				cs.ClearTxFailed()
 				cs.ResetTranCount()
-				cs.Vars["error"] = int64(50000)
+				cs.setLastErrorLocked(int64(50000))
 				cs.Mu.Unlock()
 			}
 			execErr = fmt.Errorf("internal engine panic during query execution: %v", r)
@@ -637,7 +637,7 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 						errNum = int64(n)
 					}
 				}
-				cs.Vars["error"] = errNum
+				cs.setLastErrorLocked(errNum)
 				var xactAbort bool
 				if cs.TxMgr != nil {
 					xactAbort = cs.TxMgr.IsXactAbort()
@@ -666,7 +666,7 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 		}
 		if cs != nil {
 			cs.Mu.Lock()
-			cs.Vars["error"] = int64(0)
+			cs.setLastErrorLocked(int64(0))
 			cs.Mu.Unlock()
 		}
 		if res != nil {
@@ -906,6 +906,9 @@ func (s *Coordinator) commitSessionTxUnderTxMgrLock(cs *ClientSession) error {
 	cs.ClearTxFailed()
 	cs.LocalVars = nil
 	delete(cs.Vars, "transaction_read_only")
+	if cs.TxMgr != nil {
+		cs.TxMgr.SetReadOnly(false)
+	}
 	// Server Cursors: WITHOUT HOLD cursors are closed on COMMIT; WITH HOLD cursors remain open in session!
 	if cs.Cursors != nil {
 		for _, cur := range cs.Cursors {
@@ -964,6 +967,9 @@ func (s *Coordinator) rollbackSessionTxUnderTxMgrLock(cs *ClientSession) error {
 	cs.ClearTxFailed()
 	cs.LocalVars = nil
 	delete(cs.Vars, "transaction_read_only")
+	if cs.TxMgr != nil {
+		cs.TxMgr.SetReadOnly(false)
+	}
 	// Close all server cursors on ROLLBACK (per SQL standard lifecycle)
 	if cs.Cursors != nil {
 		for _, cur := range cs.Cursors {
@@ -1329,6 +1335,20 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 			cs.Vars["transaction_isolation"] = lowerLevel
 			cs.Vars["transaction_isolation_level"] = lowerLevel
 			cs.Vars["default_transaction_isolation"] = lowerLevel
+			if cs.TxMgr != nil {
+				var txIso tx.IsolationLevel
+				switch normLevel {
+				case "REPEATABLE READ":
+					txIso = tx.RepeatableRead
+				case "SERIALIZABLE":
+					txIso = tx.Serializable
+				case "SNAPSHOT":
+					txIso = tx.Snapshot
+				default:
+					txIso = tx.ReadCommitted
+				}
+				cs.TxMgr.SetIsolation(txIso)
+			}
 			cs.Mu.Unlock()
 			return &QueryResult{
 				Success:    true,
@@ -1347,6 +1367,9 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 			isRO := strings.EqualFold(mode, "ONLY")
 			cs.Mu.Lock()
 			cs.Vars["transaction_read_only"] = isRO
+			if cs.TxMgr != nil {
+				cs.TxMgr.SetReadOnly(isRO)
+			}
 			if cs.Tx() != nil {
 				cs.Tx().SetReadOnly(isRO)
 			}
@@ -1462,10 +1485,16 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 					if optName == "xact_abort" && cs.TxMgr != nil {
 						cs.TxMgr.SetXactAbort(true)
 					}
+					if optName == "arithabort" {
+						cs.setArithAbortLocked(true)
+					}
 				} else if strings.EqualFold(optVal, "OFF") {
 					cs.Vars[optName] = false
 					if optName == "xact_abort" && cs.TxMgr != nil {
 						cs.TxMgr.SetXactAbort(false)
+					}
+					if optName == "arithabort" {
+						cs.setArithAbortLocked(false)
 					}
 				} else {
 					cs.Vars[optName] = optVal

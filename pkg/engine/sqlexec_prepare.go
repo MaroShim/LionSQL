@@ -326,17 +326,10 @@ func (s *Coordinator) execPreparedStatement(prep *PreparedStatement, rawArgs []s
 
 	// 5. Update session variables
 	if cs != nil {
-		cs.Mu.Lock()
-		if execRes.LastIdentity > 0 {
-			cs.Vars["identity"] = execRes.LastIdentity
-			cs.Vars["@@identity"] = execRes.LastIdentity
+		if execRes.LastIdentity > 0 || execRes.ScopeIdentity > 0 {
+			cs.SetIdentity(execRes.LastIdentity, execRes.ScopeIdentity)
 		}
-		if execRes.ScopeIdentity > 0 {
-			cs.Vars["scope_identity"] = execRes.ScopeIdentity
-		}
-		cs.Vars["rowcount"] = execRes.RowsAffected
-		cs.Vars["@@rowcount"] = execRes.RowsAffected
-		cs.Mu.Unlock()
+		cs.SetRowsAffected(execRes.RowsAffected)
 	}
 
 	cmd := prep.Program.Type

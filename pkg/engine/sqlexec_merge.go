@@ -502,18 +502,12 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 							})
 							newRec[identityCol.Name] = storage.IntValue(curID)
 							if cs != nil {
-								cs.Mu.Lock()
-								cs.Vars["identity"] = curID
-								cs.Vars["scope_identity"] = curID
-								cs.Mu.Unlock()
+								cs.SetIdentity(curID, curID)
 							}
 						} else {
 							if v, ok := newRec[identityCol.Name]; ok && v.Type == storage.TypeInt && !v.IsNull {
 								if cs != nil {
-									cs.Mu.Lock()
-									cs.Vars["identity"] = v.IVal
-									cs.Vars["scope_identity"] = v.IVal
-									cs.Mu.Unlock()
+									cs.SetIdentity(v.IVal, v.IVal)
 								}
 								s.SetTableLastIdentity(targetSchema.Name, v.IVal)
 							}
@@ -562,9 +556,7 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 		}
 
 		if cs != nil {
-			cs.Mu.Lock()
-			cs.Vars["@@rowcount"] = int(rowsAffected)
-			cs.Mu.Unlock()
+			cs.SetRowsAffected(rowsAffected)
 		}
 
 		return &QueryResult{
@@ -737,18 +729,12 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 						})
 						newRec[identityCol.Name] = storage.IntValue(curID)
 						if cs != nil {
-							cs.Mu.Lock()
-							cs.Vars["identity"] = curID
-							cs.Vars["scope_identity"] = curID
-							cs.Mu.Unlock()
+							cs.SetIdentity(curID, curID)
 						}
 					} else {
 						if v, ok := newRec[identityCol.Name]; ok && v.Type == storage.TypeInt && !v.IsNull {
 							if cs != nil {
-								cs.Mu.Lock()
-								cs.Vars["identity"] = v.IVal
-								cs.Vars["scope_identity"] = v.IVal
-								cs.Mu.Unlock()
+								cs.SetIdentity(v.IVal, v.IVal)
 							}
 							s.SetTableLastIdentity(targetSchema.Name, v.IVal)
 						}
@@ -853,9 +839,7 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 	}
 
 	if cs != nil {
-		cs.Mu.Lock()
-		cs.Vars["@@rowcount"] = int(rowsAffected)
-		cs.Mu.Unlock()
+		cs.SetRowsAffected(rowsAffected)
 	}
 
 	return &QueryResult{

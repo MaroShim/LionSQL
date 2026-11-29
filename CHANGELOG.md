@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Refactored
+- promote session system registers, transaction options, and arithabort to first-class citizens (`REFAC-SESSION-SYSTEM-REGISTERS-AND-TX-OPTIONS-1`):
+  - promote T-SQL system registers (`@@ROWCOUNT`, `@@IDENTITY`, `SCOPE_IDENTITY()`, `@@ERROR`, `@@FETCH_STATUS`) from generic string map `cs.Vars` into strongly-typed `cs.sysRegs` (`SystemRegisters` struct) with dedicated thread-safe accessors (`SetIdentity`, `SetRowsAffected`, `SetLastError`, `SetFetchStatus`), while maintaining seamless synchronization with `cs.Vars` for 100% backward compatibility
+  - unify `transaction_read_only` and `transaction_isolation` inside `pkg/tx` (`tx.Manager.readOnly`, `tx.Manager.isolation`, `tx.Context.Opts`), making `tx.Manager` the single source of truth (SSOT) for transaction options across explicit and autocommit transactions
+  - convert `SET ARITHABORT` into a strongly-typed boolean field `cs.arithAbort` (default `true`) with thread-safe accessors (`IsArithAbortOff`, `IsArithAbort`, `SetArithAbort`), eliminating hash-table parsing overhead on division and arithmetic hot paths
+  - add dedicated unit test suites `TestFirstClassSessionRegisters_*` in `pkg/engine` and `TestTxManager_ReadOnlyAndIsolation_FirstClassPolicy` in `pkg/tx`, passing 100% under Go race detector with 0 data races
+
 ### Added
 - implement native T-SQL `SET ARITHABORT` & `SET ANSI_WARNINGS` session semantics and achieve 100% SQLLogicTest conformance (`TEST-TSQL-ARITHABORT-SLT-1`):
   - support standard Microsoft SQL Server `SET ARITHABORT OFF` and `SET ANSI_WARNINGS OFF` session options across Coordinator sessions, query planner, Volcano execution engine, and VDBE runtime virtual machine

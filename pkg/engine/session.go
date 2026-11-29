@@ -50,6 +50,15 @@ type EphemeralTable struct {
 	Recs   []storage.Record
 }
 
+// SystemRegisters stores first-class T-SQL system register values for a client session.
+type SystemRegisters struct {
+	LastIdentity  int64
+	ScopeIdentity int64
+	RowsAffected  int64
+	LastError     int64
+	FetchStatus   int64
+}
+
 // Dialect represents client wire protocol and SQL semantics family.
 type Dialect int
 
@@ -74,6 +83,8 @@ type ClientSession struct {
 	Dialect         Dialect
 	Session         storage.Session
 	TxMgr           *tx.Manager // dedicated transaction manager and command serializer (SSOT)
+	sysRegs         SystemRegisters
+	arithAbort      bool // SET ARITHABORT (default: true)
 	Vars            map[string]any
 	LocalVars       map[string]any              // transaction-local variables (set via set_config(..., true) or SET LOCAL), wiped on COMMIT/ROLLBACK
 	VarTypes        map[string]storage.DataType // @var -> declared storage data type (e.g. TypeInt)
@@ -468,6 +479,9 @@ func (cs *ClientSession) isReadOnlyLocked() bool {
 	if cs.IsReadOnlyFn != nil && cs.IsReadOnlyFn() {
 		return true
 	}
+	if cs.TxMgr != nil && cs.TxMgr.IsReadOnly() {
+		return true
+	}
 	if ro, ok := cs.Vars["transaction_read_only"].(bool); ok && ro {
 		return true
 	}
@@ -482,6 +496,46 @@ func (cs *ClientSession) IsReadOnly() bool {
 	cs.Mu.Lock()
 	defer cs.Mu.Unlock()
 	return cs.isReadOnlyLocked()
+}
+
+// SetReadOnly updates the read-only policy on the session and its transaction manager.
+func (cs *ClientSession) SetReadOnly(ro bool) {
+	if cs == nil {
+		return
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if cs.TxMgr != nil {
+		cs.TxMgr.SetReadOnly(ro)
+	}
+	if cs.Vars != nil {
+		cs.Vars["transaction_read_only"] = ro
+	}
+}
+
+// Isolation returns the active transaction isolation level.
+func (cs *ClientSession) Isolation() tx.IsolationLevel {
+	if cs == nil {
+		return tx.ReadCommitted
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if cs.TxMgr != nil {
+		return cs.TxMgr.Isolation()
+	}
+	return tx.ReadCommitted
+}
+
+// SetIsolation updates the active transaction isolation level.
+func (cs *ClientSession) SetIsolation(lvl tx.IsolationLevel) {
+	if cs == nil {
+		return
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if cs.TxMgr != nil {
+		cs.TxMgr.SetIsolation(lvl)
+	}
 }
 
 // TxOptions returns the configured transaction options for this session.
@@ -924,12 +978,201 @@ func (cs *ClientSession) IsArithAbortOff() bool {
 	}
 	cs.Mu.Lock()
 	defer cs.Mu.Unlock()
-	if v, ok := cs.Vars["arithabort"]; ok {
-		if b, bOk := v.(bool); bOk && !b {
-			return true
+	return !cs.arithAbort
+}
+
+// IsArithAbort reports whether ARITHABORT is enabled for this session.
+func (cs *ClientSession) IsArithAbort() bool {
+	if cs == nil {
+		return true
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	return cs.arithAbort
+}
+
+// SetArithAbort sets the ARITHABORT flag for this session.
+func (cs *ClientSession) SetArithAbort(enabled bool) {
+	if cs == nil {
+		return
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	cs.setArithAbortLocked(enabled)
+}
+
+func (cs *ClientSession) setArithAbortLocked(enabled bool) {
+	cs.arithAbort = enabled
+	if cs.Vars != nil {
+		cs.Vars["arithabort"] = enabled
+	}
+}
+
+// LastIdentity returns the value of @@IDENTITY for this session.
+func (cs *ClientSession) LastIdentity() int64 {
+	if cs == nil {
+		return 0
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if cs.sysRegs.LastIdentity > 0 {
+		return cs.sysRegs.LastIdentity
+	}
+	if v, ok := cs.Vars["identity"].(int64); ok {
+		return v
+	}
+	return 0
+}
+
+// ScopeIdentity returns the value of SCOPE_IDENTITY() for this session.
+func (cs *ClientSession) ScopeIdentity() int64 {
+	if cs == nil {
+		return 0
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if cs.sysRegs.ScopeIdentity > 0 {
+		return cs.sysRegs.ScopeIdentity
+	}
+	if v, ok := cs.Vars["scope_identity"].(int64); ok {
+		return v
+	}
+	return 0
+}
+
+// SetIdentity updates @@IDENTITY and SCOPE_IDENTITY() for this session.
+func (cs *ClientSession) SetIdentity(last, scope int64) {
+	if cs == nil {
+		return
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	cs.setIdentityLocked(last, scope)
+}
+
+func (cs *ClientSession) setIdentityLocked(last, scope int64) {
+	if last > 0 {
+		cs.sysRegs.LastIdentity = last
+		if cs.Vars != nil {
+			cs.Vars["identity"] = last
+			cs.Vars["@@identity"] = last
 		}
 	}
-	return false
+	if scope > 0 {
+		cs.sysRegs.ScopeIdentity = scope
+		if cs.Vars != nil {
+			cs.Vars["scope_identity"] = scope
+		}
+	}
+}
+
+// RowsAffected returns the value of @@ROWCOUNT for this session.
+func (cs *ClientSession) RowsAffected() int64 {
+	if cs == nil {
+		return 0
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if cs.sysRegs.RowsAffected != 0 {
+		return cs.sysRegs.RowsAffected
+	}
+	if v, ok := cs.Vars["rowcount"].(int64); ok {
+		return v
+	}
+	if v, ok := cs.Vars["rowcount"].(int); ok {
+		return int64(v)
+	}
+	if v, ok := cs.Vars["@@rowcount"].(int64); ok {
+		return v
+	}
+	if v, ok := cs.Vars["@@rowcount"].(int); ok {
+		return int64(v)
+	}
+	return 0
+}
+
+// SetRowsAffected updates @@ROWCOUNT for this session.
+func (cs *ClientSession) SetRowsAffected(n int64) {
+	if cs == nil {
+		return
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	cs.setRowsAffectedLocked(n)
+}
+
+func (cs *ClientSession) setRowsAffectedLocked(n int64) {
+	cs.sysRegs.RowsAffected = n
+	if cs.Vars != nil {
+		cs.Vars["rowcount"] = n
+		cs.Vars["@@rowcount"] = n
+	}
+}
+
+// LastError returns the value of @@ERROR for this session.
+func (cs *ClientSession) LastError() int64 {
+	if cs == nil {
+		return 0
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if cs.sysRegs.LastError != 0 {
+		return cs.sysRegs.LastError
+	}
+	if v, ok := cs.Vars["error"].(int64); ok {
+		return v
+	}
+	return 0
+}
+
+// SetLastError updates @@ERROR for this session.
+func (cs *ClientSession) SetLastError(errCode int64) {
+	if cs == nil {
+		return
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	cs.setLastErrorLocked(errCode)
+}
+
+func (cs *ClientSession) setLastErrorLocked(errCode int64) {
+	cs.sysRegs.LastError = errCode
+	if cs.Vars != nil {
+		cs.Vars["error"] = errCode
+	}
+}
+
+// FetchStatus returns the value of @@FETCH_STATUS for this session.
+func (cs *ClientSession) FetchStatus() int64 {
+	if cs == nil {
+		return -1
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if v, ok := cs.Vars["fetch_status"].(int64); ok {
+		return v
+	}
+	if cs.sysRegs.FetchStatus != 0 {
+		return cs.sysRegs.FetchStatus
+	}
+	return -1
+}
+
+// SetFetchStatus updates @@FETCH_STATUS for this session.
+func (cs *ClientSession) SetFetchStatus(status int64) {
+	if cs == nil {
+		return
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	cs.setFetchStatusLocked(status)
+}
+
+func (cs *ClientSession) setFetchStatusLocked(status int64) {
+	cs.sysRegs.FetchStatus = status
+	if cs.Vars != nil {
+		cs.Vars["fetch_status"] = status
+	}
 }
 
 // IsXactAbortOn reports whether XACT_ABORT is enabled for this session or its active transaction.
@@ -1029,15 +1272,8 @@ func (cs *ClientSession) ExecuteProgram(
 		if r == nil {
 			return
 		}
-		if cs.Vars == nil {
-			cs.Vars = make(map[string]any)
-		}
-		if r.LastIdentity > 0 {
-			cs.Vars["identity"] = r.LastIdentity
-			cs.Vars["@@identity"] = r.LastIdentity
-		}
-		if r.ScopeIdentity > 0 {
-			cs.Vars["scope_identity"] = r.ScopeIdentity
+		if r.LastIdentity > 0 || r.ScopeIdentity > 0 {
+			cs.setIdentityLocked(r.LastIdentity, r.ScopeIdentity)
 		}
 	}
 

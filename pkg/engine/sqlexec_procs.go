@@ -1162,12 +1162,8 @@ func (s *Coordinator) execProcedureCall(query string, start time.Time, cs *Clien
 		if cs.Vars == nil {
 			cs.Vars = make(map[string]any)
 		}
-		if res.LastIdentity > 0 {
-			cs.Vars["identity"] = res.LastIdentity
-			cs.Vars["@@identity"] = res.LastIdentity
-		}
-		if res.ScopeIdentity > 0 {
-			cs.Vars["scope_identity"] = res.ScopeIdentity
+		if res.LastIdentity > 0 || res.ScopeIdentity > 0 {
+			cs.setIdentityLocked(res.LastIdentity, res.ScopeIdentity)
 		}
 		if returnVar != "" {
 			retVal := res.ReturnValue
@@ -1851,12 +1847,8 @@ func (s *Coordinator) execAnonymousBlock(query string, start time.Time, cs *Clie
 			cs.Vars["@"+clean] = v
 			delete(cs.Vars, clean)
 		}
-		if res.LastIdentity > 0 {
-			cs.Vars["identity"] = res.LastIdentity
-			cs.Vars["@@identity"] = res.LastIdentity
-		}
-		if res.ScopeIdentity > 0 {
-			cs.Vars["scope_identity"] = res.ScopeIdentity
+		if res.LastIdentity > 0 || res.ScopeIdentity > 0 {
+			cs.setIdentityLocked(res.LastIdentity, res.ScopeIdentity)
 		}
 		cs.Mu.Unlock()
 	}

@@ -193,10 +193,12 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 
 	executor.SetQueryExecutor(func(ctx context.Context, sql string, stx storage.Transaction, vars map[string]storage.Value) ([]map[string]any, []string, error) {
 		cs := &ClientSession{
-			ID:    "internal-vm-subquery",
-			User:  "sa",
-			TxMgr: tx.NewManager("internal-vm-subquery", nil, coord.engine, nil),
-			Vars:  make(map[string]any, len(vars)*2),
+			ID:         "internal-vm-subquery",
+			User:       "sa",
+			TxMgr:      tx.NewManager("internal-vm-subquery", nil, coord.engine, nil),
+			sysRegs:    SystemRegisters{FetchStatus: -1},
+			arithAbort: true,
+			Vars:       make(map[string]any, len(vars)*2),
 		}
 		if stx != nil {
 			cs.TxMgr.SetActiveStorageTx(stx)
@@ -548,6 +550,8 @@ func (c *Coordinator) GetOrCreateSession(id string) (*ClientSession, error) {
 		Dialect:         dialect,
 		Session:         sess,
 		Database:        defaultDB,
+		sysRegs:         SystemRegisters{FetchStatus: -1},
+		arithAbort:      true,
 		Vars:            make(map[string]any),
 		VarTypes:        make(map[string]storage.DataType),
 		VarLengths:      make(map[string]int),
@@ -833,6 +837,7 @@ func (c *Coordinator) ResetSessionWithOptions(id string, opts SessionResetOption
 		cs.ResetTranCount()
 		cs.ClearTxFailed()
 		delete(cs.Vars, "transaction_read_only")
+		cs.TxMgr.SetReadOnly(false)
 		cs.LocalVars = nil
 	}
 
@@ -855,6 +860,8 @@ func (c *Coordinator) ResetSessionWithOptions(id string, opts SessionResetOption
 	if opts.ClearVars {
 		cs.Vars = make(map[string]any)
 		cs.LocalVars = nil
+		cs.sysRegs = SystemRegisters{FetchStatus: -1}
+		cs.arithAbort = true
 		cs.Vars["transaction_isolation"] = "read committed"
 		cs.Vars["search_path"] = `"$user", public`
 		cs.Vars["timezone"] = "UTC"
@@ -863,6 +870,8 @@ func (c *Coordinator) ResetSessionWithOptions(id string, opts SessionResetOption
 		cs.Database = "master"
 		if cs.TxMgr != nil {
 			cs.TxMgr.SetXactAbort(false)
+			cs.TxMgr.SetReadOnly(false)
+			cs.TxMgr.SetIsolation(tx.ReadCommitted)
 		}
 	}
 

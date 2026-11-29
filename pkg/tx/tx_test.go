@@ -508,5 +508,77 @@ func TestTxManager_XactAbort_FirstClassPolicy(t *testing.T) {
 	_ = mgr.Commit(ctx)
 }
 
+func TestTxManager_ReadOnlyAndIsolation_FirstClassPolicy(t *testing.T) {
+	eng := memengine.New()
+	sess, _ := eng.NewSession()
+	provider := &mockProvider{eng: eng}
+	mgr := tx.NewManager("test-ro-iso-firstclass", sess, provider, nil)
+	defer eng.Close()
+	defer mgr.Close()
+
+	// 1. Defaults: ReadOnly = false, Isolation = ReadCommitted
+	if mgr.IsReadOnly() {
+		t.Fatalf("expected ReadOnly to be false by default")
+	}
+	if mgr.Isolation() != tx.ReadCommitted {
+		t.Fatalf("expected Isolation to be ReadCommitted by default, got %v", mgr.Isolation())
+	}
+
+	// 2. Set ReadOnly = true, Isolation = Serializable
+	mgr.SetReadOnly(true)
+	mgr.SetIsolation(tx.Serializable)
+	if !mgr.IsReadOnly() {
+		t.Fatalf("expected ReadOnly to be true after SetReadOnly(true)")
+	}
+	if mgr.Isolation() != tx.Serializable {
+		t.Fatalf("expected Isolation to be Serializable, got %v", mgr.Isolation())
+	}
+
+	// 3. Begin explicit transaction: context must inherit ReadOnly and Isolation
+	ctx := context.Background()
+	txCtx, err := mgr.Begin(ctx, tx.Options{})
+	if err != nil {
+		t.Fatalf("Begin failed: %v", err)
+	}
+	if !txCtx.IsReadOnly() || !mgr.IsReadOnly() {
+		t.Fatalf("expected active transaction context to inherit ReadOnly = true")
+	}
+	if txCtx.Isolation() != tx.Serializable || mgr.Isolation() != tx.Serializable {
+		t.Fatalf("expected active transaction context to inherit Isolation = Serializable")
+	}
+
+	// 4. Dynamic change during active transaction
+	mgr.SetReadOnly(false)
+	mgr.SetIsolation(tx.RepeatableRead)
+	if txCtx.IsReadOnly() || mgr.IsReadOnly() {
+		t.Fatalf("expected ReadOnly to be false after dynamic toggle")
+	}
+	if txCtx.Isolation() != tx.RepeatableRead || mgr.Isolation() != tx.RepeatableRead {
+		t.Fatalf("expected Isolation to be RepeatableRead after dynamic toggle")
+	}
+
+	// 5. Commit and verify manager retains settings
+	if err := mgr.Commit(ctx); err != nil {
+		t.Fatalf("Commit failed: %v", err)
+	}
+	if mgr.IsReadOnly() {
+		t.Fatalf("expected ReadOnly = false")
+	}
+	if mgr.Isolation() != tx.RepeatableRead {
+		t.Fatalf("expected Isolation = RepeatableRead")
+	}
+
+	// 6. BeginEphemeral: must inherit Isolation = RepeatableRead
+	ephCtx, err := mgr.BeginEphemeral(ctx, tx.Options{})
+	if err != nil {
+		t.Fatalf("BeginEphemeral failed: %v", err)
+	}
+	if ephCtx.Isolation() != tx.RepeatableRead {
+		t.Fatalf("expected ephemeral context to inherit RepeatableRead, got %v", ephCtx.Isolation())
+	}
+	_ = mgr.Commit(ctx)
+}
+
+
 
 

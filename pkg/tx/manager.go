@@ -26,6 +26,8 @@ type Manager struct {
 	provider  SessionProvider
 	nextXID   *atomic.Uint64
 	xactAbort bool
+	readOnly  bool
+	isolation IsolationLevel
 
 	current *Context
 }
@@ -37,10 +39,11 @@ func NewManager(sessID string, session storage.Session, provider SessionProvider
 		nextXID.Store(1)
 	}
 	return &Manager{
-		sessID:   sessID,
-		session:  session,
-		provider: provider,
-		nextXID:  nextXID,
+		sessID:    sessID,
+		session:   session,
+		provider:  provider,
+		nextXID:   nextXID,
+		isolation: ReadCommitted,
 	}
 }
 
@@ -100,6 +103,42 @@ func (m *Manager) SetXactAbort(enabled bool) {
 	m.xactAbort = enabled
 	if m.current != nil {
 		m.current.SetXactAbort(enabled)
+	}
+}
+
+// IsReadOnly reports whether default transaction read-only mode is enabled for this session or active transaction.
+// Caller must hold Manager.Lock() or invoke within serialized session execution.
+func (m *Manager) IsReadOnly() bool {
+	if m.current != nil {
+		return m.current.IsReadOnly()
+	}
+	return m.readOnly
+}
+
+// SetReadOnly updates the session's and any active transaction's read-only policy.
+// Caller must hold Manager.Lock() or invoke within serialized session execution.
+func (m *Manager) SetReadOnly(ro bool) {
+	m.readOnly = ro
+	if m.current != nil {
+		m.current.SetReadOnly(ro)
+	}
+}
+
+// Isolation returns the default or active transaction isolation level.
+// Caller must hold Manager.Lock() or invoke within serialized session execution.
+func (m *Manager) Isolation() IsolationLevel {
+	if m.current != nil {
+		return m.current.Isolation()
+	}
+	return m.isolation
+}
+
+// SetIsolation updates the session's and any active transaction's isolation level.
+// Caller must hold Manager.Lock() or invoke within serialized session execution.
+func (m *Manager) SetIsolation(lvl IsolationLevel) {
+	m.isolation = lvl
+	if m.current != nil {
+		m.current.SetIsolation(lvl)
 	}
 }
 
@@ -193,6 +232,12 @@ func (m *Manager) Begin(ctx context.Context, opts Options) (*Context, error) {
 		return nil, fmt.Errorf("failed to start storage transaction: %w", err)
 	}
 
+	if !opts.ReadOnly && m.readOnly {
+		opts.ReadOnly = true
+	}
+	if opts.Isolation == 0 && m.isolation != 0 {
+		opts.Isolation = m.isolation
+	}
 	if !opts.XactAbort && m.xactAbort {
 		opts.XactAbort = true
 	}
@@ -217,6 +262,12 @@ func (m *Manager) BeginEphemeral(ctx context.Context, opts Options) (*Context, e
 		return nil, fmt.Errorf("failed to start ephemeral storage transaction: %w", err)
 	}
 
+	if !opts.ReadOnly && m.readOnly {
+		opts.ReadOnly = true
+	}
+	if opts.Isolation == 0 && m.isolation != 0 {
+		opts.Isolation = m.isolation
+	}
 	if !opts.XactAbort && m.xactAbort {
 		opts.XactAbort = true
 	}

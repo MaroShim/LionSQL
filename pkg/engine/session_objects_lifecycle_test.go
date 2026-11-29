@@ -8,7 +8,9 @@ import (
 
 func TestClientSession_SessionObjectsLifecycle_SSOT(t *testing.T) {
 	cs := &ClientSession{
-		ID: "sess_lifecycle_test",
+		ID:         "sess_lifecycle_test",
+		arithAbort: true,
+		sysRegs:    SystemRegisters{FetchStatus: -1},
 	}
 
 	// 1. Register Table Variables

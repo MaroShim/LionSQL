@@ -207,13 +207,10 @@ func (s *Coordinator) execFetchCursor(query string, start time.Time, cs *ClientS
 
 	fetched := advanceCursor(cur, stmt.Direction, stmt.Count, stmt.IsAll)
 
-	if cs.Vars == nil {
-		cs.Vars = make(map[string]any)
-	}
 	if len(fetched) > 0 {
-		cs.Vars["fetch_status"] = int64(0)
+		cs.setFetchStatusLocked(int64(0))
 	} else {
-		cs.Vars["fetch_status"] = int64(-1)
+		cs.setFetchStatusLocked(int64(-1))
 	}
 
 	if len(stmt.IntoVars) > 0 {

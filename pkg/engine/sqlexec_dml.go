@@ -326,10 +326,7 @@ func (s *Coordinator) routeOutputRowDirect(tx storage.Transaction, outInfo outpu
 					})
 					targetRec[col.Name] = storage.IntValue(nextID)
 					if cs != nil {
-						cs.Mu.Lock()
-						cs.Vars["identity"] = nextID
-						cs.Vars["scope_identity"] = nextID
-						cs.Mu.Unlock()
+						cs.SetIdentity(nextID, nextID)
 					}
 					s.SetTableLastIdentity(targetTable, nextID)
 					s.RecordLastIdentity(nextID, nextID)
@@ -718,20 +715,14 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 				nextAllocID += step
 				rec[identityCol.Name] = storage.IntValue(curID)
 				if cs != nil {
-					cs.Mu.Lock()
-					cs.Vars["identity"] = curID
-					cs.Vars["scope_identity"] = curID
-					cs.Mu.Unlock()
+					cs.SetIdentity(curID, curID)
 				}
 				s.SetTableLastIdentity(schema.Name, curID)
 				s.RecordLastIdentity(curID, curID)
 			} else {
 				if v, ok := rec[identityCol.Name]; ok && v.Type == storage.TypeInt && !v.IsNull {
 					if cs != nil {
-						cs.Mu.Lock()
-						cs.Vars["identity"] = v.IVal
-						cs.Vars["scope_identity"] = v.IVal
-						cs.Mu.Unlock()
+						cs.SetIdentity(v.IVal, v.IVal)
 					}
 					s.SetTableLastIdentity(schema.Name, v.IVal)
 					s.RecordLastIdentity(v.IVal, v.IVal)
@@ -1243,20 +1234,14 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 				nextAllocID += step
 				rec[identityCol.Name] = storage.IntValue(curID)
 				if cs != nil {
-					cs.Mu.Lock()
-					cs.Vars["identity"] = curID
-					cs.Vars["scope_identity"] = curID
-					cs.Mu.Unlock()
+					cs.SetIdentity(curID, curID)
 				}
 				s.SetTableLastIdentity(schema.Name, curID)
 				s.RecordLastIdentity(curID, curID)
 			} else {
 				if v, ok := rec[identityCol.Name]; ok && v.Type == storage.TypeInt && !v.IsNull {
 					if cs != nil {
-						cs.Mu.Lock()
-						cs.Vars["identity"] = v.IVal
-						cs.Vars["scope_identity"] = v.IVal
-						cs.Mu.Unlock()
+						cs.SetIdentity(v.IVal, v.IVal)
 					}
 					s.SetTableLastIdentity(schema.Name, v.IVal)
 					s.RecordLastIdentity(v.IVal, v.IVal)
@@ -1536,15 +1521,8 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 		s.releaseStmtSavepoint(cs, hasStmtSP)
 	}
 
-	if identityCol != nil && cs != nil {
-		cs.Mu.Lock()
-		if cs.Vars == nil {
-			cs.Vars = make(map[string]any)
-		}
-		if nextAllocID > 0 {
-			cs.Vars["identity"] = nextAllocID - 1
-		}
-		cs.Mu.Unlock()
+	if identityCol != nil && cs != nil && nextAllocID > 0 {
+		cs.SetIdentity(nextAllocID-1, 0)
 	}
 
 	return &QueryResult{

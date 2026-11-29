@@ -2477,9 +2477,7 @@ func TestRegression_AUDIT_093_015_ReadOnlySessionRejectsMergeAndAnonymousBlock(t
 	}
 
 	cs, _ := coord.GetOrCreateSession("sess-015-ro")
-	cs.Mu.Lock()
-	cs.Vars["transaction_read_only"] = true
-	cs.Mu.Unlock()
+	cs.SetReadOnly(true)
 
 	// 1. MERGE on read-only session must fail with ErrReadOnlyTransaction
 	mergeSQL := `MERGE INTO audit015_dst AS t USING audit015_src AS s ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id, val) VALUES (s.id, s.val);`

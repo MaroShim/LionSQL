@@ -134,6 +134,46 @@ func (c *Context) SetXactAbort(enabled bool) {
 	c.Opts.XactAbort = enabled
 }
 
+// IsReadOnly reports whether this transaction is read-only.
+func (c *Context) IsReadOnly() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.Opts.ReadOnly
+}
+
+// SetReadOnly updates the read-only flag for this transaction.
+func (c *Context) SetReadOnly(ro bool) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Opts.ReadOnly = ro
+}
+
+// Isolation returns the isolation level for this transaction.
+func (c *Context) Isolation() IsolationLevel {
+	if c == nil {
+		return ReadCommitted
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.Opts.Isolation
+}
+
+// SetIsolation updates the isolation level for this transaction.
+func (c *Context) SetIsolation(lvl IsolationLevel) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Opts.Isolation = lvl
+}
+
 // AddDeferredAction enqueues an action to be executed upon successful commit.
 func (c *Context) AddDeferredAction(fn func() error) {
 	c.mu.Lock()
