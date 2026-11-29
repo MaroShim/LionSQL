@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -343,7 +344,9 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 
 		// Create secondary indexes
 		for idx := range schema.Indexes {
-			_ = eng.CreateIndex(&schema.Indexes[idx])
+			if err := eng.CreateIndex(&schema.Indexes[idx]); err != nil && !errors.Is(err, storage.ErrIndexExists) {
+				return nil, fmt.Errorf("failed to create index %s on table %s: %w", schema.Indexes[idx].Name, schema.Name, err)
+			}
 		}
 
 		result.TablesRestored++
@@ -434,45 +437,56 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 		procsPath := filepath.Join(tmpDir, "catalog", "procedures.json")
 		if data, err := os.ReadFile(procsPath); err == nil {
 			var procs []*catalog.Procedure
-			if err := json.Unmarshal(data, &procs); err == nil {
-				for _, p := range procs {
-					_ = cat.RegisterProcedure(p)
-					result.ProceduresRestored++
+			if err := json.Unmarshal(data, &procs); err != nil {
+				return nil, fmt.Errorf("corrupt procedures catalog in backup: %w", err)
+			}
+			for _, p := range procs {
+				if err := cat.RegisterProcedure(p); err != nil {
+					return nil, fmt.Errorf("failed to register procedure %s: %w", p.Name, err)
 				}
+				result.ProceduresRestored++
 			}
 		}
 
 		funcsPath := filepath.Join(tmpDir, "catalog", "functions.json")
 		if data, err := os.ReadFile(funcsPath); err == nil {
 			var funcs []*catalog.Function
-			if err := json.Unmarshal(data, &funcs); err == nil {
-				for _, f := range funcs {
-					_ = cat.RegisterFunction(f)
-					result.FunctionsRestored++
+			if err := json.Unmarshal(data, &funcs); err != nil {
+				return nil, fmt.Errorf("corrupt functions catalog in backup: %w", err)
+			}
+			for _, f := range funcs {
+				if err := cat.RegisterFunction(f); err != nil {
+					return nil, fmt.Errorf("failed to register function %s: %w", f.Name, err)
 				}
+				result.FunctionsRestored++
 			}
 		}
 
 		trigsPath := filepath.Join(tmpDir, "catalog", "triggers.json")
 		if data, err := os.ReadFile(trigsPath); err == nil {
 			var trigs []*catalog.Trigger
-			if err := json.Unmarshal(data, &trigs); err == nil {
-				for _, t := range trigs {
-					_ = cat.RegisterTrigger(t)
-					result.TriggersRestored++
+			if err := json.Unmarshal(data, &trigs); err != nil {
+				return nil, fmt.Errorf("corrupt triggers catalog in backup: %w", err)
+			}
+			for _, t := range trigs {
+				if err := cat.RegisterTrigger(t); err != nil {
+					return nil, fmt.Errorf("failed to register trigger %s: %w", t.Name, err)
 				}
+				result.TriggersRestored++
 			}
 		}
 
 		viewsPath := filepath.Join(tmpDir, "catalog", "views.json")
 		if data, err := os.ReadFile(viewsPath); err == nil {
 			var views []*catalog.View
-			if err := json.Unmarshal(data, &views); err == nil {
-				for _, v := range views {
-					if err := cat.CreateOrReplaceView(v); err == nil {
-						result.ViewsRestored++
-					}
+			if err := json.Unmarshal(data, &views); err != nil {
+				return nil, fmt.Errorf("corrupt views catalog in backup: %w", err)
+			}
+			for _, v := range views {
+				if err := cat.CreateOrReplaceView(v); err != nil {
+					return nil, fmt.Errorf("failed to restore view %s: %w", v.Name, err)
 				}
+				result.ViewsRestored++
 			}
 		}
 	}

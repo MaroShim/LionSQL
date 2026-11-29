@@ -292,3 +292,54 @@ func TestRestore_Regression_P0_17_ForeignKeyTopologicalSort(t *testing.T) {
 	}
 	t.Logf("[P0-17 PASS] Successfully restored 3 FK-dependent tables in topological order!")
 }
+
+// TestRestore_Regression_CatalogErrorPropagation verifies that if catalog metadata
+// (procedures, functions, triggers, views) in the backup archive is corrupted or fails to register,
+// RestoreBackup fails closed and returns an error instead of silently swallowing it ([RULE:ExplicitError]).
+func TestRestore_Regression_CatalogErrorPropagation(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("open memengine error: %v", err)
+	}
+	cat := catalog.New(eng)
+
+	schema := &storage.TableSchema{
+		Name: "t1",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+		},
+	}
+
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+
+	// Write valid schemas.json
+	schemaBytes, _ := json.Marshal([]*storage.TableSchema{schema})
+	_ = tw.WriteHeader(&tar.Header{
+		Name:    "schemas.json",
+		Mode:    0600,
+		Size:    int64(len(schemaBytes)),
+		ModTime: time.Now(),
+	})
+	_, _ = tw.Write(schemaBytes)
+
+	// Write corrupted catalog/procedures.json
+	corruptProcJSON := []byte(`[{"name": "broken_proc", "sql": `) // invalid JSON
+	_ = tw.WriteHeader(&tar.Header{
+		Name:    "catalog/procedures.json",
+		Mode:    0600,
+		Size:    int64(len(corruptProcJSON)),
+		ModTime: time.Now(),
+	})
+	_, _ = tw.Write(corruptProcJSON)
+
+	_ = tw.Close()
+	_ = gw.Close()
+
+	_, err := RestoreBackup(&buf, eng, cat, DefaultRestoreOptions())
+	if err == nil {
+		t.Fatalf("[P1-AUDIT DEFECT CONFIRMED] Expected RestoreBackup to fail on corrupt procedures.json, but it succeeded silently!")
+	}
+	t.Logf("[P1-AUDIT PASS] RestoreBackup correctly rejected corrupt catalog: %v", err)
+}
