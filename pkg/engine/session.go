@@ -79,6 +79,7 @@ type DDLUndoKind int
 // ClientSession maintains interactive connection state: open transaction, session variables, and query cancellation context.
 type ClientSession struct {
 	ID              string
+	InstanceID      uint64 // monotonically increasing lifecycle generation ID for session isolation
 	SPID            int
 	Dialect         Dialect
 	Session         storage.Session

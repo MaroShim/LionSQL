@@ -1681,10 +1681,14 @@ func (s *Coordinator) execSelectInto(targetTable, projections, fromClause string
 	// Register temp tables
 	if strings.HasPrefix(targetTable, "##") {
 		creatorID := "default"
-		if cs != nil && cs.ID != "" {
-			creatorID = cs.ID
+		var instanceID uint64
+		if cs != nil {
+			if cs.ID != "" {
+				creatorID = cs.ID
+			}
+			instanceID = cs.InstanceID
 		}
-		s.RegisterGlobalTemp(targetTable, creatorID)
+		s.RegisterGlobalTemp(targetTable, creatorID, instanceID)
 	} else if strings.HasPrefix(targetTable, "#") || strings.HasPrefix(strings.ToLower(targetTable), "__temp_") {
 		if cs != nil {
 			cs.RegisterTempTable(targetTable)

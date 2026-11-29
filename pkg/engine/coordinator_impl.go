@@ -62,8 +62,9 @@ type Coordinator struct {
 	pool               *SessionPool
 	sessions           map[string]*ClientSession
 	sessMu             sync.RWMutex
-	globalTempCreators map[string]string // lowercase table name -> creatorSessionID
+	globalTempCreators map[string]globalTempOwner // lowercase table name -> creatorSessionID & instanceID
 	globalTempMu       sync.RWMutex
+	sessionInstanceGen uint64
 	defaultWorkMem     int64
 	spidCounter        int
 	metrics            *MetricsCollector
@@ -141,7 +142,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 		enableAuth:         cfg.EnableAuth,
 		pool:               pool,
 		sessions:           make(map[string]*ClientSession),
-		globalTempCreators: make(map[string]string),
+		globalTempCreators: make(map[string]globalTempOwner),
 		defaultWorkMem:     cfg.DefaultWorkMem,
 		metrics:            NewMetricsCollector(),
 		slowQueries:        NewSlowQueryLogger(cfg.SlowThreshold),
@@ -544,8 +545,10 @@ func (c *Coordinator) GetOrCreateSession(id string) (*ClientSession, error) {
 		dialect = DialectPostgres
 	}
 
+	c.sessionInstanceGen++
 	cs := &ClientSession{
 		ID:              id,
+		InstanceID:      c.sessionInstanceGen,
 		SPID:            c.spidCounter,
 		Dialect:         dialect,
 		Session:         sess,
@@ -712,23 +715,28 @@ func (c *Coordinator) CloseSession(id string) {
 	}
 	isDefault := (id == "default")
 
+	var toDrop []string
+
 	c.sessMu.Lock()
 	cs, exists := c.sessions[id]
 	if exists && !isDefault {
 		delete(c.sessions, id)
 	}
-	c.sessMu.Unlock()
 
-	// Clean up global temporary tables created by this session
-	c.globalTempMu.Lock()
-	var toDrop []string
-	for tbl, creatorID := range c.globalTempCreators {
-		if creatorID == id {
-			toDrop = append(toDrop, tbl)
-			delete(c.globalTempCreators, tbl)
+	// Clean up global temporary tables created by this specific session instance.
+	// We extract toDrop while holding sessMu and globalTempMu to prevent recycled
+	// session IDs from racing and having their newly created tables dropped ([RULE:LockHierarchy]).
+	if exists && cs != nil {
+		c.globalTempMu.Lock()
+		for tbl, owner := range c.globalTempCreators {
+			if owner.creatorID == id && (owner.instanceID == cs.InstanceID || owner.instanceID == 0) {
+				toDrop = append(toDrop, tbl)
+				delete(c.globalTempCreators, tbl)
+			}
 		}
+		c.globalTempMu.Unlock()
 	}
-	c.globalTempMu.Unlock()
+	c.sessMu.Unlock()
 
 	if c.engine != nil {
 		for _, tbl := range toDrop {

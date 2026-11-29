@@ -346,10 +346,14 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 
 	if strings.HasPrefix(tableName, "##") {
 		creatorID := "default"
-		if cs != nil && cs.ID != "" {
-			creatorID = cs.ID
+		var instanceID uint64
+		if cs != nil {
+			if cs.ID != "" {
+				creatorID = cs.ID
+			}
+			instanceID = cs.InstanceID
 		}
-		s.RegisterGlobalTemp(tableName, creatorID)
+		s.RegisterGlobalTemp(tableName, creatorID, instanceID)
 	} else if strings.HasPrefix(tableName, "#") || strings.HasPrefix(strings.ToLower(tableName), "__temp_") {
 		if cs != nil {
 			cs.RegisterTempTable(tableName)

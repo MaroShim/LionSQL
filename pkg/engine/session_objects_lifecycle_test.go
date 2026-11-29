@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"fmt"
+	"sync"
 	"testing"
 
 	"lionsql/pkg/storage"
@@ -117,5 +119,55 @@ func TestCoordinator_SessionObjectsLifecycle_DropOnCloseAndReset(t *testing.T) {
 	_, err = coord.engine.GetTable(phys)
 	if err == nil {
 		t.Fatalf("expected physical table %s to be dropped from engine after ResetSession", phys)
+	}
+}
+
+func TestCoordinator_CloseSession_GlobalTempTable_Race(t *testing.T) {
+	coord, cleanup := setupTestCoordinator(t)
+	defer cleanup()
+
+	for iter := 0; iter < 50; iter++ {
+		sessID := fmt.Sprintf("race_sess_%d", iter)
+		oldTbl := fmt.Sprintf("##old_temp_%d", iter)
+		newTbl := fmt.Sprintf("##new_temp_%d", iter)
+
+		// 1. Session 1 creates old global temp table
+		s1, err := coord.GetOrCreateSession(sessID)
+		if err != nil {
+			t.Fatalf("iter %d: GetOrCreateSession failed: %v", iter, err)
+		}
+		coord.RegisterGlobalTemp(oldTbl, sessID, s1.InstanceID)
+
+		// 2. Goroutine A closes old session, while Goroutine B immediately acquires new session and registers new global temp
+		var wg sync.WaitGroup
+		wg.Add(2)
+
+		go func() {
+			defer wg.Done()
+			coord.CloseSession(sessID)
+		}()
+
+		go func() {
+			defer wg.Done()
+			s2, err := coord.GetOrCreateSession(sessID)
+			if err == nil && s2 != nil {
+				coord.RegisterGlobalTemp(newTbl, sessID, s2.InstanceID)
+			}
+		}()
+
+		wg.Wait()
+
+		// Verify that if new session is active and registered newTbl, newTbl was not wiped by old session's close
+		coord.globalTempMu.RLock()
+		_, newTblOwnerExists := coord.globalTempCreators[newTbl]
+		coord.globalTempMu.RUnlock()
+
+		coord.sessMu.RLock()
+		activeSess := coord.sessions[sessID]
+		coord.sessMu.RUnlock()
+
+		if activeSess != nil && !newTblOwnerExists {
+			t.Fatalf("iter %d: [RACE DETECTED] active session %s lost its global temp table %s due to recycled CloseSession!", iter, sessID, newTbl)
+		}
 	}
 }
