@@ -642,6 +642,7 @@
 | `DONE` | **`R-6`** |  | Ecosystem | P3 | 세션 캡슐화 및 모듈 디커플링 (Lean 3단계 리팩토링) | [`notes/plans/MODULAR_ARCHITECTURE_PLAN.ko.md`](notes/plans/MODULAR_ARCHITECTURE_PLAN.ko.md) |  |
 | `PENDING` | **`REFAC-CODEBASE-MODULAR-ARCHITECTURE-1`** | `Post-1.0` | Architecture | P2 | 전체 코드베이스 모듈화 리팩토링 종합 마스터 플랜 (Phase 1~5) | [`notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md`](notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md) |  |
 | `COMPLETED` | **`REFAC-POST-BINDER-AD-HOC-IF-PRUNING-1`** | `v0.95.0` | Refactoring | P2 | 바인더 안착 후 다운스트림 산발적 if 문 및 방어적 분기 전면 걷어내기 (Radical KISS Deletion-First) | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
+| `PENDING` | **`REFAC-SESSION-SYNTHESIZED-OPTIONS-1`** | `v0.96.0` | Engine | P1 | 세션 시스템 옵션 및 레지스터의 1급 필드 단일화 및 cs.Vars 합성 프로젝션 뷰 전환 | [`notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md`](notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md) |  |
 | `DONE` | **`REFAC-SESSION-SYSTEM-REGISTERS-AND-TX-OPTIONS-1`** | `v0.95.0` | Engine | P2 | 세션 시스템 레지스터(@@ROWCOUNT, @@IDENTITY 등) 및 트랜잭션 옵션 1급 시민 격상 리팩토링 | [`notes/plans/SESSION_STATE_AND_TX_OPTIONS_FIRST_CLASS_PLAN.ko.md`](notes/plans/SESSION_STATE_AND_TX_OPTIONS_FIRST_CLASS_PLAN.ko.md) |  |
 | `DONE` | **`REFAC-STORAGE-FOREIGN-KEY-ENGINE-1`** | `v0.95.0` | Storage | P2 | 외래키 무결성 검증 및 CASCADE 전파 엔진 공통화 (ForeignKeyEngine) | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
 | `SPEC_OUT` | **`REFAC-STORAGE-INDEX-CODEC-1`** | `v0.95.0` | Storage | P2 | 보조 인덱스 키/값 포맷터 및 바이너리 인코딩 모듈화 (formatIndexKeyValue) | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
@@ -6064,6 +6065,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 - **Domain**: Refactoring | **Priority**: P2 | **Updated**: 2026-11-26 01:52:40
 - **Milestone**: `v0.95.0`
 - **Plan Doc**: [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md)
+
+---
+
+### [PENDING] 세션 시스템 옵션 및 레지스터의 1급 필드 단일화 및 cs.Vars 합성 프로젝션 뷰 전환 `REFAC-SESSION-SYNTHESIZED-OPTIONS-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-29 05:21:20
+- **Milestone**: `v0.96.0`
+- **Plan Doc**: [`notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md`](notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md)
 
 ---
 
