@@ -227,9 +227,12 @@ Stage 5: Tier 2: 1,000대 전수 매트릭스 결함 주입 하네스 확장 (TE
    - `[C.4 / T5]` WiredTiger 스키마 캐시 세대(Generation) 카운터 도입 및 커밋 차단 (`pkg/storage/wiredtiger/wt_engine.go`, `schema_generation_test.go`)
    - `[B.2]` Savepoint 물리 스토리지 롤백 선행 및 메모리 스택 2단계 원자적 커밋 (`pkg/tx/manager.go`, `pkg/tx/savepoint.go`, `tx_test.go`)
    - `[E.1 / T8]` `Sort.compareTuples` ORDER BY 표현식 사전 평가 전환 및 0-나누기 Fail-Closed 에러 전파 (`pkg/execution/sort.go`, `sort_eval_error_test.go`)
-5. **Stage 4 (세션 옵션 합성 프로젝션 뷰 및 백업 일관성)**:
-   - `REFAC-SESSION-SYNTHESIZED-OPTIONS-1` (세션 옵션 1급 필드 단일화 및 `cs.Vars` 이중 쓰기 제거)
-   - 백업 및 CDC의 Point-in-Time 일관성 계약 문서화 및 안전 가드 보강
+5. **Stage 4 (세션 옵션 합성 프로젝션 뷰 및 백업 일관성 - 완료)**:
+   - `REFAC-SESSION-SYNTHESIZED-OPTIONS-1` (세션 옵션 1급 필드 단일화 및 `cs.Vars` 이중 쓰기 전면 제거).
+   - `cs.GetVar(name)` 및 `cs.SystemOptions()` 온디맨드 합성 프로젝션 뷰 도입으로 SSOT 확립.
+   - `Coordinator.SetSessionVar()` 및 SQL SET 구문에서 1급 필드 전용 라우팅 확립.
+   - `pkg/backup/wal_archive.go` 내 `dst.Sync()`, `dst.Close()` 에러 전파 및 `syncDir` 디렉터리 내구성 보장 (Finding ㊲ 완치).
+   - `doc/internal/BACKUP_AND_CDC_CONSISTENCY_SPEC.ko.md` 백업/PITR/CDC Point-in-Time 일관성 계약 명문화.
 6. **Stage 5 / v0.97.0 (Tier 2: 1,000대 전수 매트릭스 결함 주입 하네스 확장 - v0.97.0)**:
    - Stage 1의 `FaultInterceptor` 인터페이스를 재사용하여 **12대 장애 × 12대 생명주기 × 8대 서브시스템 = 1,152개 전수 매트릭스**로 확장 (`TEST-CHAOS-TIER2-MATRIX-1`).
 

@@ -169,14 +169,8 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 		opts.WorkMem = wm
 	}
 	if cs != nil {
+		opts.SessionVars = cs.EvalContextMap()
 		cs.Mu.Lock()
-		opts.SessionVars = make(map[string]any, len(cs.Vars)+2)
-		for k, v := range cs.Vars {
-			opts.SessionVars[k] = v
-		}
-		if cs.IsPostgres() {
-			opts.SessionVars["__postgres_compat__"] = true
-		}
 		if wmVal, ok := cs.Vars["work_mem"]; ok {
 			switch v := wmVal.(type) {
 			case int64:
@@ -580,10 +574,7 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 	if strings.HasPrefix(upper, "@@") {
 		varName := strings.ToLower(trimmed[2:])
 		if cs != nil {
-			cs.Mu.Lock()
-			v, exists := cs.Vars[varName]
-			cs.Mu.Unlock()
-			if exists {
+			if v, exists := cs.GetVar(varName); exists {
 				return v, trimmed
 			}
 		}
@@ -1267,15 +1258,7 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		}
 		var varRow map[string]any
 		if cs != nil {
-			cs.Mu.Lock()
-			varRow = make(map[string]any, len(cs.Vars)+2)
-			for k, v := range cs.Vars {
-				varRow[k] = v
-			}
-			if cs.IsPostgres() {
-				varRow["__postgres_compat__"] = true
-			}
-			cs.Mu.Unlock()
+			varRow = cs.EvalContextMap()
 		}
 		if res, err := proc.EvalRowExpr(astExpr, varRow, nil); err == nil {
 			if res != nil {
@@ -1474,15 +1457,7 @@ func (s *Coordinator) execScalarSelect(query string, start time.Time, cs *Client
 				}
 				var varRow map[string]any
 				if cs != nil {
-					cs.Mu.Lock()
-					varRow = make(map[string]any, len(cs.Vars)+2)
-					for k, v := range cs.Vars {
-						varRow[k] = v
-					}
-					if cs.IsPostgres() {
-						varRow["__postgres_compat__"] = true
-					}
-					cs.Mu.Unlock()
+					varRow = cs.EvalContextMap()
 				}
 				if res, err := proc.EvalRowExpr(ast, varRow, nil); err != nil {
 					return nil, err
@@ -1526,13 +1501,11 @@ func (s *Coordinator) execScalarSelect(query string, start time.Time, cs *Client
 		p := proc.NewParser(proc.NewLexer(whereClause))
 		expr := p.ParseExpr()
 		if expr != nil && len(p.Errors()) == 0 {
-			varRow := make(map[string]any, len(row))
+			varRow := make(map[string]any, len(row)+16)
 			if cs != nil {
-				cs.Mu.Lock()
-				for k, v := range cs.Vars {
+				for k, v := range cs.EvalContextMap() {
 					varRow[k] = v
 				}
-				cs.Mu.Unlock()
 			}
 			for k, v := range row {
 				varRow[k] = v

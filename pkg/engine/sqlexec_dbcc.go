@@ -53,11 +53,7 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 	if strings.HasPrefix(upperRest, "USEROPTIONS") {
 		isoLevel := "read committed"
 		if cs != nil {
-			cs.Mu.Lock()
-			if lvl, ok := cs.Vars["transaction_isolation"].(string); ok && lvl != "" {
-				isoLevel = lvl
-			}
-			cs.Mu.Unlock()
+			isoLevel = cs.Isolation().String()
 		}
 
 		persistence := "persistent"

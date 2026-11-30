@@ -870,7 +870,6 @@ func (c *Coordinator) ResetSessionWithOptions(id string, opts SessionResetOption
 		cs.LocalVars = nil
 		cs.sysRegs = SystemRegisters{FetchStatus: -1}
 		cs.arithAbort = true
-		cs.Vars["transaction_isolation"] = "read committed"
 		cs.Vars["search_path"] = `"$user", public`
 		cs.Vars["timezone"] = "UTC"
 		cs.VarLengths = nil
@@ -993,41 +992,80 @@ func (c *Coordinator) SetSessionVar(id, name string, val any) {
 	cs, err := c.GetOrCreateSession(id)
 	if err == nil && cs != nil {
 		cs.Mu.Lock()
+		defer cs.Mu.Unlock()
+
+		normName := strings.ToLower(strings.TrimSpace(name))
+		normName = strings.ReplaceAll(normName, " ", "_")
+		clean := strings.TrimPrefix(normName, "@")
+
+		parseBoolVal := func(v any) bool {
+			switch x := v.(type) {
+			case bool:
+				return x
+			case string:
+				return strings.EqualFold(x, "on") || strings.EqualFold(x, "true") || x == "1"
+			case int:
+				return x != 0
+			case int64:
+				return x != 0
+			default:
+				return false
+			}
+		}
+
+		toInt64Val := func(v any) (int64, bool) {
+			switch x := v.(type) {
+			case int64:
+				return x, true
+			case int:
+				return int64(x), true
+			case float64:
+				return int64(x), true
+			default:
+				return 0, false
+			}
+		}
+
+		switch clean {
+		case "arithabort":
+			cs.setArithAbortLocked(parseBoolVal(val))
+			return
+		case "xact_abort":
+			if cs.TxMgr != nil {
+				cs.TxMgr.SetXactAbort(parseBoolVal(val))
+			}
+			return
+		case "identity", "lastidentity":
+			if i, ok := toInt64Val(val); ok {
+				cs.setIdentityLocked(i, cs.sysRegs.ScopeIdentity)
+			}
+			return
+		case "scope_identity":
+			if i, ok := toInt64Val(val); ok {
+				cs.setIdentityLocked(cs.sysRegs.LastIdentity, i)
+			}
+			return
+		case "rowcount":
+			if i, ok := toInt64Val(val); ok {
+				cs.setRowsAffectedLocked(i)
+			}
+			return
+		case "fetch_status":
+			if i, ok := toInt64Val(val); ok {
+				cs.setFetchStatusLocked(i)
+			}
+			return
+		case "error":
+			if i, ok := toInt64Val(val); ok {
+				cs.setLastErrorLocked(i)
+			}
+			return
+		}
+
 		if cs.Vars == nil {
 			cs.Vars = make(map[string]any)
 		}
-		normName := strings.ToLower(strings.TrimSpace(name))
-		normName = strings.ReplaceAll(normName, " ", "_")
 		cs.Vars[normName] = val
-
-		if normName == "arithabort" {
-			b := false
-			switch v := val.(type) {
-			case bool:
-				b = v
-			case string:
-				b = strings.EqualFold(v, "on") || strings.EqualFold(v, "true") || v == "1"
-			case int:
-				b = v != 0
-			case int64:
-				b = v != 0
-			}
-			cs.setArithAbortLocked(b)
-		} else if normName == "xact_abort" && cs.TxMgr != nil {
-			b := false
-			switch v := val.(type) {
-			case bool:
-				b = v
-			case string:
-				b = strings.EqualFold(v, "on") || strings.EqualFold(v, "true") || v == "1"
-			case int:
-				b = v != 0
-			case int64:
-				b = v != 0
-			}
-			cs.TxMgr.SetXactAbort(b)
-		}
-		cs.Mu.Unlock()
 	}
 }
 

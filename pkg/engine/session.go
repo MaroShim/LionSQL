@@ -483,9 +483,6 @@ func (cs *ClientSession) isReadOnlyLocked() bool {
 	if cs.TxMgr != nil && cs.TxMgr.IsReadOnly() {
 		return true
 	}
-	if ro, ok := cs.Vars["transaction_read_only"].(bool); ok && ro {
-		return true
-	}
 	return false
 }
 
@@ -508,9 +505,6 @@ func (cs *ClientSession) SetReadOnly(ro bool) {
 	defer cs.Mu.Unlock()
 	if cs.TxMgr != nil {
 		cs.TxMgr.SetReadOnly(ro)
-	}
-	if cs.Vars != nil {
-		cs.Vars["transaction_read_only"] = ro
 	}
 }
 
@@ -1004,9 +998,6 @@ func (cs *ClientSession) SetArithAbort(enabled bool) {
 
 func (cs *ClientSession) setArithAbortLocked(enabled bool) {
 	cs.arithAbort = enabled
-	if cs.Vars != nil {
-		cs.Vars["arithabort"] = enabled
-	}
 }
 
 // LastIdentity returns the value of @@IDENTITY for this session.
@@ -1016,13 +1007,7 @@ func (cs *ClientSession) LastIdentity() int64 {
 	}
 	cs.Mu.Lock()
 	defer cs.Mu.Unlock()
-	if cs.sysRegs.LastIdentity > 0 {
-		return cs.sysRegs.LastIdentity
-	}
-	if v, ok := cs.Vars["identity"].(int64); ok {
-		return v
-	}
-	return 0
+	return cs.sysRegs.LastIdentity
 }
 
 // ScopeIdentity returns the value of SCOPE_IDENTITY() for this session.
@@ -1032,13 +1017,7 @@ func (cs *ClientSession) ScopeIdentity() int64 {
 	}
 	cs.Mu.Lock()
 	defer cs.Mu.Unlock()
-	if cs.sysRegs.ScopeIdentity > 0 {
-		return cs.sysRegs.ScopeIdentity
-	}
-	if v, ok := cs.Vars["scope_identity"].(int64); ok {
-		return v
-	}
-	return 0
+	return cs.sysRegs.ScopeIdentity
 }
 
 // SetIdentity updates @@IDENTITY and SCOPE_IDENTITY() for this session.
@@ -1054,16 +1033,9 @@ func (cs *ClientSession) SetIdentity(last, scope int64) {
 func (cs *ClientSession) setIdentityLocked(last, scope int64) {
 	if last > 0 {
 		cs.sysRegs.LastIdentity = last
-		if cs.Vars != nil {
-			cs.Vars["identity"] = last
-			cs.Vars["@@identity"] = last
-		}
 	}
 	if scope > 0 {
 		cs.sysRegs.ScopeIdentity = scope
-		if cs.Vars != nil {
-			cs.Vars["scope_identity"] = scope
-		}
 	}
 }
 
@@ -1074,22 +1046,7 @@ func (cs *ClientSession) RowsAffected() int64 {
 	}
 	cs.Mu.Lock()
 	defer cs.Mu.Unlock()
-	if cs.sysRegs.RowsAffected != 0 {
-		return cs.sysRegs.RowsAffected
-	}
-	if v, ok := cs.Vars["rowcount"].(int64); ok {
-		return v
-	}
-	if v, ok := cs.Vars["rowcount"].(int); ok {
-		return int64(v)
-	}
-	if v, ok := cs.Vars["@@rowcount"].(int64); ok {
-		return v
-	}
-	if v, ok := cs.Vars["@@rowcount"].(int); ok {
-		return int64(v)
-	}
-	return 0
+	return cs.sysRegs.RowsAffected
 }
 
 // SetRowsAffected updates @@ROWCOUNT for this session.
@@ -1104,10 +1061,6 @@ func (cs *ClientSession) SetRowsAffected(n int64) {
 
 func (cs *ClientSession) setRowsAffectedLocked(n int64) {
 	cs.sysRegs.RowsAffected = n
-	if cs.Vars != nil {
-		cs.Vars["rowcount"] = n
-		cs.Vars["@@rowcount"] = n
-	}
 }
 
 // LastError returns the value of @@ERROR for this session.
@@ -1117,13 +1070,7 @@ func (cs *ClientSession) LastError() int64 {
 	}
 	cs.Mu.Lock()
 	defer cs.Mu.Unlock()
-	if cs.sysRegs.LastError != 0 {
-		return cs.sysRegs.LastError
-	}
-	if v, ok := cs.Vars["error"].(int64); ok {
-		return v
-	}
-	return 0
+	return cs.sysRegs.LastError
 }
 
 // SetLastError updates @@ERROR for this session.
@@ -1138,9 +1085,6 @@ func (cs *ClientSession) SetLastError(errCode int64) {
 
 func (cs *ClientSession) setLastErrorLocked(errCode int64) {
 	cs.sysRegs.LastError = errCode
-	if cs.Vars != nil {
-		cs.Vars["error"] = errCode
-	}
 }
 
 // FetchStatus returns the value of @@FETCH_STATUS for this session.
@@ -1150,13 +1094,7 @@ func (cs *ClientSession) FetchStatus() int64 {
 	}
 	cs.Mu.Lock()
 	defer cs.Mu.Unlock()
-	if v, ok := cs.Vars["fetch_status"].(int64); ok {
-		return v
-	}
-	if cs.sysRegs.FetchStatus != 0 {
-		return cs.sysRegs.FetchStatus
-	}
-	return -1
+	return cs.sysRegs.FetchStatus
 }
 
 // SetFetchStatus updates @@FETCH_STATUS for this session.
@@ -1171,9 +1109,6 @@ func (cs *ClientSession) SetFetchStatus(status int64) {
 
 func (cs *ClientSession) setFetchStatusLocked(status int64) {
 	cs.sysRegs.FetchStatus = status
-	if cs.Vars != nil {
-		cs.Vars["fetch_status"] = status
-	}
 }
 
 // IsXactAbortOn reports whether XACT_ABORT is enabled for this session or its active transaction.
@@ -1186,28 +1121,150 @@ func (cs *ClientSession) IsXactAbortOn() bool {
 	if cs.TxMgr != nil {
 		return cs.TxMgr.IsXactAbort()
 	}
-	if v, ok := cs.Vars["xact_abort"]; ok {
-		if b, bOk := v.(bool); bOk {
-			return b
-		}
-	}
 	return false
 }
 
-// SetXactAbort updates the session's XACT_ABORT configuration in both TxMgr and Vars.
+// SetXactAbort updates the session's XACT_ABORT configuration in TxMgr.
 func (cs *ClientSession) SetXactAbort(enabled bool) {
 	if cs == nil {
 		return
 	}
 	cs.Mu.Lock()
 	defer cs.Mu.Unlock()
-	if cs.Vars == nil {
-		cs.Vars = make(map[string]any)
-	}
-	cs.Vars["xact_abort"] = enabled
 	if cs.TxMgr != nil {
 		cs.TxMgr.SetXactAbort(enabled)
 	}
+}
+
+// GetVar retrieves a session variable or system option by name,
+// synthesizing first-class registers dynamically without duplicate map storage.
+func (cs *ClientSession) GetVar(name string) (any, bool) {
+	if cs == nil {
+		return nil, false
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	return cs.getVarLocked(name)
+}
+
+func (cs *ClientSession) getVarLocked(name string) (any, bool) {
+	norm := strings.ToLower(strings.TrimSpace(name))
+	clean := strings.TrimPrefix(norm, "@")
+	clean = strings.TrimPrefix(clean, "@")
+
+	switch clean {
+	case "arithabort":
+		return cs.arithAbort, true
+	case "xact_abort":
+		if cs.TxMgr != nil {
+			return cs.TxMgr.IsXactAbort(), true
+		}
+		return false, true
+	case "identity":
+		return cs.sysRegs.LastIdentity, true
+	case "scope_identity":
+		return cs.sysRegs.ScopeIdentity, true
+	case "rowcount":
+		return cs.sysRegs.RowsAffected, true
+	case "fetch_status":
+		return cs.sysRegs.FetchStatus, true
+	case "error":
+		return cs.sysRegs.LastError, true
+	case "transaction_isolation", "transaction_isolation_level", "default_transaction_isolation":
+		if cs.TxMgr != nil {
+			return cs.TxMgr.Isolation().String(), true
+		}
+		return "read committed", true
+	case "transaction_read_only":
+		if cs.TxMgr != nil {
+			return cs.TxMgr.IsReadOnly(), true
+		}
+		return false, true
+	}
+
+	if cs.Vars == nil {
+		return nil, false
+	}
+	v, ok := cs.Vars[norm]
+	if !ok && clean != norm {
+		v, ok = cs.Vars[clean]
+	}
+	if !ok && !strings.HasPrefix(norm, "@") {
+		v, ok = cs.Vars["@"+norm]
+	}
+	return v, ok
+}
+
+// SystemOptions returns an on-demand synthesized map of active session system options.
+func (cs *ClientSession) SystemOptions() map[string]any {
+	if cs == nil {
+		return nil
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+
+	opts := make(map[string]any, len(cs.Vars)+16)
+	opts["arithabort"] = cs.arithAbort
+	if cs.TxMgr != nil {
+		opts["xact_abort"] = cs.TxMgr.IsXactAbort()
+		opts["transaction_isolation"] = cs.TxMgr.Isolation().String()
+		opts["transaction_isolation_level"] = cs.TxMgr.Isolation().String()
+		opts["default_transaction_isolation"] = cs.TxMgr.Isolation().String()
+		opts["transaction_read_only"] = cs.TxMgr.IsReadOnly()
+	} else {
+		opts["xact_abort"] = false
+		opts["transaction_isolation"] = "read committed"
+		opts["transaction_isolation_level"] = "read committed"
+		opts["default_transaction_isolation"] = "read committed"
+		opts["transaction_read_only"] = false
+	}
+	opts["identity"] = cs.sysRegs.LastIdentity
+	opts["@@identity"] = cs.sysRegs.LastIdentity
+	opts["scope_identity"] = cs.sysRegs.ScopeIdentity
+	opts["rowcount"] = cs.sysRegs.RowsAffected
+	opts["@@rowcount"] = cs.sysRegs.RowsAffected
+	opts["fetch_status"] = cs.sysRegs.FetchStatus
+	opts["@@fetch_status"] = cs.sysRegs.FetchStatus
+	opts["error"] = cs.sysRegs.LastError
+	opts["@@error"] = cs.sysRegs.LastError
+
+	for k, v := range cs.Vars {
+		opts[k] = v
+	}
+	return opts
+}
+
+// EvalContextMap returns a snapshot map of session options and variables
+// for expression evaluation and volcano executor context ([RULE:RadicalKISS]).
+func (cs *ClientSession) EvalContextMap() map[string]any {
+	if cs == nil {
+		return nil
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+
+	m := make(map[string]any, len(cs.Vars)+16)
+	m["arithabort"] = cs.arithAbort
+	if cs.IsPostgres() {
+		m["__postgres_compat__"] = true
+	}
+	if cs.TxMgr != nil {
+		m["xact_abort"] = cs.TxMgr.IsXactAbort()
+		m["transaction_isolation"] = cs.TxMgr.Isolation().String()
+		m["transaction_read_only"] = cs.TxMgr.IsReadOnly()
+	}
+	m["identity"] = cs.sysRegs.LastIdentity
+	m["@@identity"] = cs.sysRegs.LastIdentity
+	m["scope_identity"] = cs.sysRegs.ScopeIdentity
+	m["rowcount"] = cs.sysRegs.RowsAffected
+	m["@@rowcount"] = cs.sysRegs.RowsAffected
+	m["fetch_status"] = cs.sysRegs.FetchStatus
+	m["error"] = cs.sysRegs.LastError
+
+	for k, v := range cs.Vars {
+		m[k] = v
+	}
+	return m
 }
 
 // ExecuteProgram executes a compiled program in the session's active transaction if present,
@@ -1236,23 +1293,27 @@ func (cs *ClientSession) ExecuteProgram(
 			}
 			paramMap["__session_temp_tables__"] = tempCopy
 		}
-		if cs.Vars != nil {
-			if id, ok := cs.Vars["identity"]; ok && id != nil {
-				if paramMap == nil {
-					paramMap = make(map[string]any)
-				}
-				if _, exists := paramMap["identity"]; !exists {
-					paramMap["identity"] = id
-				}
+		if cs.sysRegs.LastIdentity > 0 {
+			if paramMap == nil {
+				paramMap = make(map[string]any)
 			}
-			if (stmtLabel == "AnonymousBlock" || stmtLabel == "PGWirePrepared") && cs.Vars["scope_identity"] != nil {
-				if paramMap == nil {
-					paramMap = make(map[string]any)
-				}
-				if _, exists := paramMap["scope_identity"]; !exists {
-					paramMap["scope_identity"] = cs.Vars["scope_identity"]
-				}
+			if _, exists := paramMap["identity"]; !exists {
+				paramMap["identity"] = cs.sysRegs.LastIdentity
 			}
+		}
+		if (stmtLabel == "AnonymousBlock" || stmtLabel == "PGWirePrepared") && cs.sysRegs.ScopeIdentity > 0 {
+			if paramMap == nil {
+				paramMap = make(map[string]any)
+			}
+			if _, exists := paramMap["scope_identity"]; !exists {
+				paramMap["scope_identity"] = cs.sysRegs.ScopeIdentity
+			}
+		}
+		if paramMap == nil {
+			paramMap = make(map[string]any)
+		}
+		if _, exists := paramMap["arithabort"]; !exists {
+			paramMap["arithabort"] = cs.arithAbort
 		}
 		cs.Mu.Unlock()
 	}

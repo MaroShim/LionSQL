@@ -44,7 +44,7 @@
 | `DONE` | **`AUDIT-135-DUAL-REVIEW`** |  | Integrity | P1 | 전 소스코드 135단계 듀얼 AI 정밀 코드 리뷰 및 엣지 케이스 감사 | [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md) | 135/135 스코프 완주 (총 134건 결함 식별 및 등록 완료) |
 | `DONE` | **`AUDIT-CATALOG-DDL-DML-LOCK-HIERARCHY-DEADLOCK-1`** | `v1.0-GA` | Catalog | P1 | 온라인 DDL 및 DML 동시성 하 카탈로그 잠금 계층 데드락 방지 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-CDC-SUBSCRIBER-BUFFER-SATURATION-1`** | `v1.0-GA` | Integrity | P1 | CDC 스트리머 버퍼 포화 시 무음 유실 방지 및 아웃박스 타이머 누수 감사 | [`notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND3_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
-| `IN_PROGRESS` | **`AUDIT-CORE-DBMS-REMEDIATION-1`** | `v0.96.0` | Integrity | P1 | LionSQL 코어 DBMS 종합 기술 감사 결함 완치 및 복구 정합성 수립 | [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md) |  |
+| `DONE` | **`AUDIT-CORE-DBMS-REMEDIATION-1`** | `v0.96.0` | Integrity | P1 | LionSQL 코어 DBMS 종합 기술 감사 결함 완치 및 복구 정합성 수립 | [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-CORE-DEEP-RESCAN`** |  | Integrity | P1 | 12대 고복잡도 핵심 코어 구역 다중 결함 심층 전수 감사 (Deep Core Precision Rescan) | [`notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md`](notes/plans/PRE_RELEASE_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-CROSS-CONTAINS`** | `1.0-GA` | Engine | P1 | 코드베이스 전수 조사: strings.Contains 기반 SQL 키워드/연산자 단순 매칭 안티패턴 발굴 및 토크나이저 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`AUDIT-CROSS-PREFIX`** | `1.0-GA` | Engine | P2 | 코드베이스 전수 조사: strings.HasPrefix/HasSuffix 기반 SQL 구문/예약어 경계 미검사 안티패턴 발굴 및 HasPrefixKeyword 전환 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
@@ -643,7 +643,7 @@
 | `DONE` | **`R-6`** |  | Ecosystem | P3 | 세션 캡슐화 및 모듈 디커플링 (Lean 3단계 리팩토링) | [`notes/plans/MODULAR_ARCHITECTURE_PLAN.ko.md`](notes/plans/MODULAR_ARCHITECTURE_PLAN.ko.md) |  |
 | `DONE` | **`REFAC-CODEBASE-MODULAR-ARCHITECTURE-1`** | `v0.96.0` | Architecture | P2 | 전체 코드베이스 모듈화 리팩토링 종합 마스터 플랜 (Phase 1~5) | [`notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md`](notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md) |  |
 | `COMPLETED` | **`REFAC-POST-BINDER-AD-HOC-IF-PRUNING-1`** | `v0.95.0` | Refactoring | P2 | 바인더 안착 후 다운스트림 산발적 if 문 및 방어적 분기 전면 걷어내기 (Radical KISS Deletion-First) | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
-| `PENDING` | **`REFAC-SESSION-SYNTHESIZED-OPTIONS-1`** | `v0.96.0` | Engine | P1 | 세션 시스템 옵션 및 레지스터의 1급 필드 단일화 및 cs.Vars 합성 프로젝션 뷰 전환 | [`notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md`](notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md) |  |
+| `DONE` | **`REFAC-SESSION-SYNTHESIZED-OPTIONS-1`** | `v0.96.0` | Engine | P1 | 세션 시스템 옵션 및 레지스터의 1급 필드 단일화 및 cs.Vars 합성 프로젝션 뷰 전환 | [`notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md`](notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md) |  |
 | `DONE` | **`REFAC-SESSION-SYSTEM-REGISTERS-AND-TX-OPTIONS-1`** | `v0.95.0` | Engine | P2 | 세션 시스템 레지스터(@@ROWCOUNT, @@IDENTITY 등) 및 트랜잭션 옵션 1급 시민 격상 리팩토링 | [`notes/plans/SESSION_STATE_AND_TX_OPTIONS_FIRST_CLASS_PLAN.ko.md`](notes/plans/SESSION_STATE_AND_TX_OPTIONS_FIRST_CLASS_PLAN.ko.md) |  |
 | `DONE` | **`REFAC-STORAGE-FOREIGN-KEY-ENGINE-1`** | `v0.95.0` | Storage | P2 | 외래키 무결성 검증 및 CASCADE 전파 엔진 공통화 (ForeignKeyEngine) | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
 | `SPEC_OUT` | **`REFAC-STORAGE-INDEX-CODEC-1`** | `v0.95.0` | Storage | P2 | 보조 인덱스 키/값 포맷터 및 바이너리 인코딩 모듈화 (formatIndexKeyValue) | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
@@ -1025,8 +1025,8 @@
 
 ---
 
-### [IN_PROGRESS] LionSQL 코어 DBMS 종합 기술 감사 결함 완치 및 복구 정합성 수립 `AUDIT-CORE-DBMS-REMEDIATION-1`
-- **Domain**: Integrity | **Priority**: P1 | **Updated**: 2026-11-30 00:11:54
+### [DONE] LionSQL 코어 DBMS 종합 기술 감사 결함 완치 및 복구 정합성 수립 `AUDIT-CORE-DBMS-REMEDIATION-1`
+- **Domain**: Integrity | **Priority**: P1 | **Updated**: 2026-11-30 01:17:26
 - **Milestone**: `v0.96.0`
 - **Plan Doc**: [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md)
 
@@ -6078,8 +6078,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] 세션 시스템 옵션 및 레지스터의 1급 필드 단일화 및 cs.Vars 합성 프로젝션 뷰 전환 `REFAC-SESSION-SYNTHESIZED-OPTIONS-1`
-- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-29 05:21:20
+### [DONE] 세션 시스템 옵션 및 레지스터의 1급 필드 단일화 및 cs.Vars 합성 프로젝션 뷰 전환 `REFAC-SESSION-SYNTHESIZED-OPTIONS-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-30 01:17:19
 - **Milestone**: `v0.96.0`
 - **Plan Doc**: [`notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md`](notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md)
 

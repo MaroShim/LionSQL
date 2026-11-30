@@ -28,6 +28,22 @@ const (
 	Serializable
 )
 
+// String implements fmt.Stringer for IsolationLevel returning standard lowercase SQL representation.
+func (lvl IsolationLevel) String() string {
+	switch lvl {
+	case ReadCommitted:
+		return "read committed"
+	case RepeatableRead:
+		return "repeatable read"
+	case Snapshot:
+		return "snapshot"
+	case Serializable:
+		return "serializable"
+	default:
+		return "read committed"
+	}
+}
+
 // Options specifies transaction configuration options.
 type Options struct {
 	Isolation IsolationLevel

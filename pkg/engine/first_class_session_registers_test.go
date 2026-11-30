@@ -59,7 +59,7 @@ func TestFirstClassSessionRegisters_AndTxOptions(t *testing.T) {
 		t.Errorf("expected @@IDENTITY = nil, got %v", res.Rows[0]["id"])
 	}
 
-	// 3. SetIdentity and Verify First-Class & Backward-Compat Sync
+	// 3. SetIdentity and Verify First-Class & Synthesized Projection
 	cs.SetIdentity(1001, 2002)
 	if cs.LastIdentity() != 1001 {
 		t.Errorf("expected LastIdentity = 1001, got %d", cs.LastIdentity())
@@ -71,10 +71,25 @@ func TestFirstClassSessionRegisters_AndTxOptions(t *testing.T) {
 	if cs.sysRegs.LastIdentity != 1001 || cs.sysRegs.ScopeIdentity != 2002 {
 		t.Errorf("expected sysRegs to store 1001 and 2002, got %+v", cs.sysRegs)
 	}
-	if cs.Vars["identity"] != int64(1001) || cs.Vars["scope_identity"] != int64(2002) {
-		t.Errorf("expected cs.Vars backward-compat sync, got %+v", cs.Vars)
+	// Verify that system options are purged from physical map cs.Vars
+	if cs.Vars != nil {
+		if cs.Vars["identity"] != nil || cs.Vars["scope_identity"] != nil {
+			t.Errorf("expected cs.Vars not to store duplicate system registers, got %+v", cs.Vars)
+		}
 	}
 	cs.Mu.Unlock()
+
+	// Verify synthesized GetVar and SystemOptions projection
+	if idVal, ok := cs.GetVar("identity"); !ok || idVal != int64(1001) {
+		t.Errorf("expected GetVar(identity) = 1001, got %v (ok=%v)", idVal, ok)
+	}
+	if sidVal, ok := cs.GetVar("scope_identity"); !ok || sidVal != int64(2002) {
+		t.Errorf("expected GetVar(scope_identity) = 2002, got %v (ok=%v)", sidVal, ok)
+	}
+	sysOpts := cs.SystemOptions()
+	if sysOpts["identity"] != int64(1001) || sysOpts["scope_identity"] != int64(2002) {
+		t.Errorf("expected SystemOptions to synthesize identity registers, got %+v", sysOpts)
+	}
 
 	// Query via SQL to verify SELECT @@IDENTITY and SCOPE_IDENTITY()
 	res, err = coord.ExecuteSessionSQLContext(ctx, sessID, "SELECT @@IDENTITY AS id, SCOPE_IDENTITY() AS sid;")
@@ -116,10 +131,17 @@ func TestFirstClassSessionRegisters_AndTxOptions(t *testing.T) {
 		t.Errorf("expected ARITHABORT to be OFF")
 	}
 	cs.Mu.Lock()
-	if cs.arithAbort != false || cs.Vars["arithabort"] != false {
-		t.Errorf("expected cs.arithAbort and cs.Vars to be false, got arithAbort=%v, vars=%v", cs.arithAbort, cs.Vars["arithabort"])
+	if cs.arithAbort != false {
+		t.Errorf("expected cs.arithAbort to be false, got %v", cs.arithAbort)
+	}
+	if cs.Vars != nil && cs.Vars["arithabort"] != nil {
+		t.Errorf("expected cs.Vars not to contain arithabort, got %v", cs.Vars["arithabort"])
 	}
 	cs.Mu.Unlock()
+
+	if arithVal, ok := cs.GetVar("arithabort"); !ok || arithVal != false {
+		t.Errorf("expected GetVar(arithabort) = false, got %v (ok=%v)", arithVal, ok)
+	}
 
 	if _, err := coord.ExecuteSessionSQLContext(ctx, sessID, "SET ARITHABORT ON;"); err != nil {
 		t.Fatalf("SET ARITHABORT ON failed: %v", err)

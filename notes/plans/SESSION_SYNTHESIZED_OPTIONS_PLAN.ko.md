@@ -1,7 +1,7 @@
 # 세션 시스템 옵션 및 레지스터의 1급 필드 단일화 및 cs.Vars 합성 프로젝션 뷰 전환 계획 (`SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md`)
 
 - **작성일**: 2026-11-29
-- **상태**: PENDING (v0.96.0 최우선 과제)
+- **상태**: COMPLETED (v0.96.0 완료)
 - **태스크 ID**: `REFAC-SESSION-SYNTHESIZED-OPTIONS-1`
 - **소속 도메인**: `Engine`
 - **우선순위**: P1 (Top Priority)

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -62,9 +63,12 @@ func (a *WALArchiver) ArchiveSegment(walPath string) (*ArchivedSegment, error) {
 		return nil, fmt.Errorf("failed to open source WAL file %s: %w", cleanSrc, err)
 	}
 	stat, err := srcFile.Stat()
-	_ = srcFile.Close()
+	closeErr := srcFile.Close()
 	if err != nil {
 		return nil, err
+	}
+	if closeErr != nil {
+		return nil, closeErr
 	}
 	if stat.Size() == 0 {
 		return nil, fmt.Errorf("cannot archive empty WAL file")
@@ -123,8 +127,14 @@ func (a *WALArchiver) ArchiveSegment(walPath string) (*ArchivedSegment, error) {
 	_ = os.Chmod(tmpPath, 0600)
 
 	written, err := io.Copy(dst, src)
-	_ = dst.Sync()
-	_ = dst.Close()
+	syncErr := dst.Sync()
+	closeErr = dst.Close()
+	if err == nil && syncErr != nil {
+		err = syncErr
+	}
+	if err == nil && closeErr != nil {
+		err = closeErr
+	}
 	if err != nil {
 		_ = os.Remove(tmpPath)
 		return nil, fmt.Errorf("failed to copy WAL segment data: %w", err)
@@ -133,6 +143,9 @@ func (a *WALArchiver) ArchiveSegment(walPath string) (*ArchivedSegment, error) {
 	if err := os.Rename(tmpPath, targetPath); err != nil {
 		_ = os.Remove(tmpPath)
 		return nil, fmt.Errorf("failed to commit archive segment: %w", err)
+	}
+	if err := syncDir(a.archiveDir); err != nil {
+		return nil, fmt.Errorf("failed to sync archive directory: %w", err)
 	}
 
 	seg := ArchivedSegment{
@@ -301,5 +314,25 @@ func (a *WALArchiver) updateManifestLocked(newSeg ArchivedSegment) error {
 	if err := os.WriteFile(tmpManifest, outBytes, 0644); err != nil {
 		return err
 	}
-	return os.Rename(tmpManifest, manifestPath)
+	if err := os.Rename(tmpManifest, manifestPath); err != nil {
+		return err
+	}
+	return syncDir(a.archiveDir)
+}
+
+// syncDir opens a directory and calls Sync() to flush directory entry metadata to disk ([RULE:AtomicSaves]).
+func syncDir(dirPath string) error {
+	if dirPath == "" || runtime.GOOS == "windows" {
+		return nil
+	}
+	d, err := os.Open(filepath.Clean(dirPath))
+	if err != nil {
+		return err
+	}
+	syncErr := d.Sync()
+	closeErr := d.Close()
+	if syncErr != nil {
+		return syncErr
+	}
+	return closeErr
 }

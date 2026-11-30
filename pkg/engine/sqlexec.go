@@ -641,8 +641,6 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 				var xactAbort bool
 				if cs.TxMgr != nil {
 					xactAbort = cs.TxMgr.IsXactAbort()
-				} else {
-					xactAbort, _ = cs.Vars["xact_abort"].(bool)
 				}
 				if cs.Tx() != nil && (cs.IsPostgres() || isTimeoutOrCancel || isConflict || xactAbort) {
 					cs.MarkTxFailed()
@@ -1331,10 +1329,6 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 				return nil, fmt.Errorf("invalid transaction isolation level: %q", level)
 			}
 			cs.Mu.Lock()
-			lowerLevel := strings.ToLower(normLevel)
-			cs.Vars["transaction_isolation"] = lowerLevel
-			cs.Vars["transaction_isolation_level"] = lowerLevel
-			cs.Vars["default_transaction_isolation"] = lowerLevel
 			if cs.TxMgr != nil {
 				var txIso tx.IsolationLevel
 				switch normLevel {
@@ -1366,7 +1360,6 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 			}
 			isRO := strings.EqualFold(mode, "ONLY")
 			cs.Mu.Lock()
-			cs.Vars["transaction_read_only"] = isRO
 			if cs.TxMgr != nil {
 				cs.TxMgr.SetReadOnly(isRO)
 			}
@@ -1481,20 +1474,26 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 					optVal = strings.Trim(strings.Join(fields[1:], " "), "';\"")
 				}
 				if strings.EqualFold(optVal, "ON") {
-					cs.Vars[optName] = true
-					if optName == "xact_abort" && cs.TxMgr != nil {
-						cs.TxMgr.SetXactAbort(true)
-					}
-					if optName == "arithabort" {
+					switch optName {
+					case "xact_abort":
+						if cs.TxMgr != nil {
+							cs.TxMgr.SetXactAbort(true)
+						}
+					case "arithabort":
 						cs.setArithAbortLocked(true)
+					default:
+						cs.Vars[optName] = true
 					}
 				} else if strings.EqualFold(optVal, "OFF") {
-					cs.Vars[optName] = false
-					if optName == "xact_abort" && cs.TxMgr != nil {
-						cs.TxMgr.SetXactAbort(false)
-					}
-					if optName == "arithabort" {
+					switch optName {
+					case "xact_abort":
+						if cs.TxMgr != nil {
+							cs.TxMgr.SetXactAbort(false)
+						}
+					case "arithabort":
 						cs.setArithAbortLocked(false)
+					default:
+						cs.Vars[optName] = false
 					}
 				} else {
 					cs.Vars[optName] = optVal
@@ -1683,13 +1682,13 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 		if !exists {
 			val, exists = cs.LocalVars[param]
 		}
-		if !exists {
-			val, exists = cs.Vars[paramNorm]
+		cs.Mu.Unlock()
+		if !exists && cs != nil {
+			val, exists = cs.GetVar(paramNorm)
 			if !exists {
-				val, exists = cs.Vars[param]
+				val, exists = cs.GetVar(param)
 			}
 		}
-		cs.Mu.Unlock()
 
 		valStr := ""
 		if exists {
@@ -1724,7 +1723,11 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 			case "search_path":
 				valStr = `"$user", public`
 			case "transaction_isolation", "default_transaction_isolation", "transaction_isolation_level":
-				valStr = "read committed"
+				if cs != nil {
+					valStr = cs.Isolation().String()
+				} else {
+					valStr = "read committed"
+				}
 			case "server_version":
 				valStr = "15.0 (LionSQL)"
 			case "server_version_num":
