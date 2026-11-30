@@ -401,6 +401,30 @@ func (s *Coordinator) ExecuteSQL(query string) (*QueryResult, error) {
 func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID string, query string) (retRes *QueryResult, retErr error) {
 	isNested, _ := ctx.Value(reentrantQueryKey{}).(bool)
 
+	// [PERF-POINT-LOOKUP-FASTPATH] Autocommit point lookup bypasses worker pool and TxMgr serialization locks
+	if !isNested {
+		if cand := ParsePointLookupCandidate(query); cand != nil && cand.ParamMarker == "" {
+			cs := s.GetSession(sessionID)
+			if cs == nil || cs.Tx() == nil {
+				valPart := strings.TrimSpace(cand.LiteralValue)
+				var pkVal storage.Value
+				if (strings.HasPrefix(valPart, "'") && strings.HasSuffix(valPart, "'")) ||
+					(strings.HasPrefix(valPart, "\"") && strings.HasSuffix(valPart, "\"")) {
+					sVal := valPart[1 : len(valPart)-1]
+					sVal = strings.ReplaceAll(sVal, "''", "'")
+					pkVal = storage.StringValue(sVal)
+				} else if iVal, err := strconv.ParseInt(valPart, 10, 64); err == nil {
+					pkVal = storage.IntValue(iVal)
+				}
+				if pkVal.Type != storage.TypeUnknown {
+					if res, err := s.ExecutePointLookup(sessionID, cand.TableName, pkVal, cand.Projections); err == nil && res != nil {
+						return res, nil
+					}
+				}
+			}
+		}
+	}
+
 	// Acquire worker slot from built-in connection pool to prevent thread thrashing
 	// (skipped for nested subqueries/dynamic SQL that already run inside a parent worker slot)
 	if !isNested && s.Pool() != nil {
@@ -2021,6 +2045,11 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 	// 0.5 CBO Statistics Collection: ANALYZE [TABLE] [table_name]
 	if sqlutil.HasPrefixKeyword(trimmed, "ANALYZE") && !sqlutil.HasPrefixKeyword(trimmed, "ANALYZE SELECT") {
 		return s.execAnalyze(trimmed, start)
+	}
+
+	// 0.51 PostgreSQL Vacuum & Maintenance: VACUUM [FULL] [FREEZE] [VERBOSE] [ANALYZE] [table_name]
+	if sqlutil.HasPrefixKeyword(trimmed, "VACUUM") {
+		return s.execVacuum(trimmed, start)
 	}
 
 	// 0.6 T-SQL Database Console Commands: DBCC

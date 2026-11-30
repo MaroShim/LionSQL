@@ -164,4 +164,13 @@ func TestExecutePointLookup_DirectFastPath(t *testing.T) {
 	if len(resMiss.Rows) != 0 || resMiss.RowsAffected != 0 {
 		t.Errorf("expected 0 rows on miss, got %d rows", len(resMiss.Rows))
 	}
+
+	// 5. ExecuteSessionSQL Lock-Free Fast-Path integration
+	resSQL, err := coord.ExecuteSessionSQL(sessID, "SELECT name, balance FROM users WHERE id = 101;")
+	if err != nil {
+		t.Fatalf("ExecuteSessionSQL point lookup failed: %v", err)
+	}
+	if len(resSQL.Rows) != 1 || resSQL.Rows[0]["name"] != "Alice" {
+		t.Fatalf("expected 1 row with Alice, got %+v", resSQL.Rows)
+	}
 }

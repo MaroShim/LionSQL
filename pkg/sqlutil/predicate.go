@@ -889,3 +889,31 @@ func ExtractObjectIdCall(sql string) (string, bool) {
 	}
 	return "", false
 }
+
+// ExtractRegclassCall extracts the table name from a PostgreSQL ::regclass or ::pg_catalog.regclass cast expression,
+// e.g. "oid = 'pgbench_branches'::pg_catalog.regclass" -> ("pgbench_branches", true)
+// or "'pgbench_branches'::regclass" -> ("pgbench_branches", true).
+//
+// Strictly conforms to [Invariant 7: Zero-Regex] and [RULE:ModularAbstraction].
+func ExtractRegclassCall(sql string) (string, bool) {
+	upper := strings.ToUpper(sql)
+	keywords := []string{"::PG_CATALOG.REGCLASS", "::REGCLASS"}
+	for _, kw := range keywords {
+		idx := strings.Index(upper, kw)
+		if idx != -1 {
+			prefix := strings.TrimSpace(sql[:idx])
+			if eqIdx := FindTopLevelChar(prefix, '='); eqIdx != -1 {
+				prefix = strings.TrimSpace(prefix[eqIdx+1:])
+			}
+			cleaned := strings.Trim(prefix, "'\"[] \t\r\n")
+			if dot := strings.LastIndex(cleaned, "."); dot != -1 {
+				cleaned = cleaned[dot+1:]
+			}
+			cleaned = strings.Trim(cleaned, "'\"[] \t\r\n")
+			if len(cleaned) > 0 {
+				return cleaned, true
+			}
+		}
+	}
+	return "", false
+}

@@ -243,6 +243,95 @@ func WriteRowDescription(w io.Writer, cols []ColumnMeta) error {
 	return err
 }
 
+// appendRowDescription appends a RowDescription ('T') message to dst slice.
+func appendRowDescription(dst []byte, cols []ColumnMeta) []byte {
+	payloadLen := 4 + 2
+	for _, c := range cols {
+		payloadLen += len(c.Name) + 1 + 18
+	}
+
+	start := len(dst)
+	dst = append(dst, MsgRowDescription, 0, 0, 0, 0, 0, 0)
+	binary.BigEndian.PutUint32(dst[start+1:start+5], uint32(payloadLen))
+	binary.BigEndian.PutUint16(dst[start+5:start+7], uint16(len(cols)))
+
+	for _, c := range cols {
+		dst = append(dst, c.Name...)
+		dst = append(dst, 0)
+
+		colStart := len(dst)
+		dst = append(dst, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+		binary.BigEndian.PutUint32(dst[colStart+6:colStart+10], uint32(c.DataType))
+
+		var typeSize int16 = -1
+		switch c.DataType {
+		case 16: // BOOL
+			typeSize = 1
+		case 21: // INT2
+			typeSize = 2
+		case 23: // INT4
+			typeSize = 4
+		case 20: // INT8
+			typeSize = 8
+		case 700: // FLOAT4
+			typeSize = 4
+		case 701: // FLOAT8
+			typeSize = 8
+		case 1082: // DATE
+			typeSize = 4
+		case 1083: // TIME
+			typeSize = 8
+		case 1114, 1184: // TIMESTAMP, TIMESTAMPTZ
+			typeSize = 8
+		case 2950: // UUID
+			typeSize = 16
+		default:
+			typeSize = -1
+		}
+		tsStart := len(dst)
+		dst = append(dst, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0)
+		binary.BigEndian.PutUint16(dst[tsStart:tsStart+2], uint16(typeSize))
+		binary.BigEndian.PutUint16(dst[tsStart+6:tsStart+8], uint16(c.Format))
+	}
+	return dst
+}
+
+// appendCommandComplete appends a CommandComplete ('C') message to dst slice.
+func appendCommandComplete(dst []byte, tag string) []byte {
+	switch tag {
+	case "SELECT 1":
+		return append(dst, tagCompleteSelect1...)
+	case "SELECT 0":
+		return append(dst, tagCompleteSelect0...)
+	case "EXEC":
+		return append(dst, tagCompleteExec...)
+	case "COMMIT":
+		return append(dst, tagCompleteCommit...)
+	case "BEGIN":
+		return append(dst, tagCompleteBegin...)
+	case "UPDATE 1":
+		return append(dst, tagCompleteUpdate1...)
+	case "INSERT 0 1":
+		return append(dst, tagCompleteInsert1...)
+	default:
+		start := len(dst)
+		payloadLen := 4 + len(tag) + 1
+		dst = append(dst, MsgCommandComplete, 0, 0, 0, 0)
+		binary.BigEndian.PutUint32(dst[start+1:start+5], uint32(payloadLen))
+		dst = append(dst, tag...)
+		dst = append(dst, 0)
+		return dst
+	}
+}
+
+// appendReadyForQuery appends a ReadyForQuery ('Z') message to dst slice.
+func appendReadyForQuery(dst []byte, status byte) []byte {
+	if status != 'I' && status != 'T' && status != 'E' {
+		status = 'I'
+	}
+	return append(dst, MsgReadyForQuery, 0, 0, 0, 5, status)
+}
+
 var packetBufferPool = sync.Pool{
 	New: func() any {
 		b := make([]byte, 4096)

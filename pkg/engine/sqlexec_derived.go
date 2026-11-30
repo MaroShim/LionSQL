@@ -445,7 +445,20 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 
 		schema.Columns = append(schema.Columns, storage.NewSyntheticPKColumn(storage.SyntheticPKDerivedTable))
 
-		for _, colName := range innerRes.Columns {
+		rawColMap := make(map[string]string, len(innerRes.Columns))
+		usedNames := make(map[string]bool, len(innerRes.Columns))
+		for _, rawCol := range innerRes.Columns {
+			leafName := rawCol
+			if dot := strings.LastIndex(rawCol, "."); dot != -1 {
+				leafName = rawCol[dot+1:]
+			}
+			leafName = sqlutil.CleanIdentifier(leafName)
+			if leafName == "" || usedNames[strings.ToLower(leafName)] {
+				leafName = rawCol
+			}
+			usedNames[strings.ToLower(leafName)] = true
+			rawColMap[leafName] = rawCol
+
 			hasFloat := false
 			hasDec := false
 			hasInt := false
@@ -453,7 +466,11 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 			hasStr := false
 
 			for _, row := range innerRes.Rows {
-				if v, ok := row[colName]; ok && v != nil {
+				v, ok := row[rawCol]
+				if !ok {
+					v, ok = row[leafName]
+				}
+				if ok && v != nil {
 					switch val := v.(type) {
 					case float32, float64:
 						hasFloat = true
@@ -488,7 +505,7 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 				colType = storage.TypeBool
 			}
 			schema.Columns = append(schema.Columns, storage.Column{
-				Name:       colName,
+				Name:       leafName,
 				Type:       colType,
 				PrimaryKey: false,
 				Nullable:   true,
@@ -529,10 +546,17 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 						continue
 					}
 					var v any
+					rawName := rawColMap[colSchema.Name]
 					if val, ok := row[colSchema.Name]; ok {
 						v = val
 					} else if val, ok := row[strings.ToLower(colSchema.Name)]; ok {
 						v = val
+					} else if rawName != "" {
+						if val, ok := row[rawName]; ok {
+							v = val
+						} else if val, ok := row[strings.ToLower(rawName)]; ok {
+							v = val
+						}
 					}
 					rec[colSchema.Name] = ConvertValue(v, colSchema.Type)
 				}

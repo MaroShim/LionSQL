@@ -784,6 +784,34 @@ func (s *Coordinator) execAnalyze(query string, start time.Time) (*QueryResult, 
 	}, nil
 }
 
+// execVacuum handles PostgreSQL VACUUM statements, optionally triggering ANALYZE if specified.
+func (s *Coordinator) execVacuum(query string, start time.Time) (*QueryResult, error) {
+	upper := strings.ToUpper(query)
+	if strings.Contains(upper, "ANALYZE") {
+		fields := strings.Fields(query)
+		var targetTable string
+		for i := 1; i < len(fields); i++ {
+			f := strings.ToUpper(strings.Trim(fields[i], "();,"))
+			if f == "FULL" || f == "FREEZE" || f == "VERBOSE" || f == "ANALYZE" || strings.HasPrefix(f, "(") {
+				continue
+			}
+			targetTable = fields[i]
+			break
+		}
+		if targetTable != "" {
+			_, _ = s.execAnalyze("ANALYZE "+targetTable, start)
+		} else {
+			_, _ = s.execAnalyze("ANALYZE", start)
+		}
+	}
+	return &QueryResult{
+		Success:      true,
+		Command:      "VACUUM",
+		RowsAffected: 0,
+		DurationUS:   time.Since(start).Microseconds(),
+	}, nil
+}
+
 // AnalyzeTable scans the given table, builds parallel column statistics, and updates the catalog.
 func (s *Coordinator) AnalyzeTable(tbl string) (*planner.TableStats, error) {
 	schema, err := s.engine.GetTable(tbl)

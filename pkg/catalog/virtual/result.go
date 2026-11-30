@@ -374,6 +374,27 @@ func evaluateWhereConditionMap(rec map[string]any, whereStr string) bool {
 		return true
 	}
 
+	if targetTbl, ok := extractOidTargetTable(whereStr); ok {
+		if relname := getMapValueCaseInsensitive(rec, "relname"); relname != nil {
+			return strings.EqualFold(fmt.Sprintf("%v", relname), targetTbl)
+		}
+	}
+
+	if targetName, ok := sqlutil.ExtractRegclassCall(whereStr); ok {
+		targetName = cleanTargetTableName(targetName)
+		if relname := getMapValueCaseInsensitive(rec, "relname"); relname != nil {
+			return strings.EqualFold(fmt.Sprintf("%v", relname), targetName)
+		}
+		tbl := getMapValueCaseInsensitive(rec, "tableName")
+		if tbl == nil {
+			tbl = getMapValueCaseInsensitive(rec, "table_name")
+		}
+		if tbl != nil {
+			return strings.EqualFold(fmt.Sprintf("%v", tbl), targetName)
+		}
+		return true
+	}
+
 	p := proc.NewParser(proc.NewLexer(whereStr))
 	expr := p.ParseExpr()
 	if expr != nil && len(p.Errors()) == 0 {
@@ -401,6 +422,48 @@ func evaluateWhereConditionMap(rec map[string]any, whereStr string) bool {
 	}
 
 	return evaluateSingleConditionMap(rec, whereStr)
+}
+
+func extractOidTargetTable(whereStr string) (string, bool) {
+	upper := strings.ToUpper(whereStr)
+	if !strings.Contains(upper, "OID") {
+		return "", false
+	}
+	eqIdx := strings.Index(whereStr, "=")
+	if eqIdx == -1 {
+		return "", false
+	}
+	left := strings.TrimSpace(whereStr[:eqIdx])
+	right := strings.TrimSpace(whereStr[eqIdx+1:])
+	cleanLeft := strings.ToLower(strings.Trim(left, "() \t\r\n"))
+	if dot := strings.LastIndex(cleanLeft, "."); dot != -1 {
+		cleanLeft = cleanLeft[dot+1:]
+	}
+	if cleanLeft != "oid" {
+		return "", false
+	}
+
+	valPart := right
+	if castIdx := strings.Index(strings.ToUpper(valPart), "CAST("); castIdx != -1 {
+		valPart = valPart[castIdx+5:]
+		if asIdx := strings.Index(strings.ToUpper(valPart), " AS "); asIdx != -1 {
+			valPart = valPart[:asIdx]
+		}
+	} else if colonIdx := strings.Index(valPart, "::"); colonIdx != -1 {
+		valPart = valPart[:colonIdx]
+	}
+	cleaned := strings.Trim(valPart, "'\"()[] \t\r\n")
+	if dot := strings.LastIndex(cleaned, "."); dot != -1 {
+		cleaned = cleaned[dot+1:]
+	}
+	cleaned = strings.Trim(cleaned, "'\"()[] \t\r\n")
+	if _, err := strconv.ParseInt(cleaned, 10, 64); err == nil {
+		return "", false
+	}
+	if len(cleaned) > 0 {
+		return cleaned, true
+	}
+	return "", false
 }
 
 func evaluateSingleConditionMap(rec map[string]any, whereStr string) bool {

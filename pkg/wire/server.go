@@ -910,8 +910,11 @@ func (s *Server) handleSimpleQuery(conn net.Conn, query string, sessID string, s
 	if s.DevMode() {
 		log.Printf("[DEV][PGWire][SimpleQuery] %s", strings.TrimSpace(query))
 	}
+	var readyWritten bool
 	defer func() {
-		_ = WriteReadyForQueryStatus(conn, s.coordinator.GetSessionTxStatus(sessID))
+		if !readyWritten {
+			_ = WriteReadyForQueryStatus(conn, s.coordinator.GetSessionTxStatus(sessID))
+		}
 	}()
 
 	cleaned := stripSQLComments(query)
@@ -987,7 +990,7 @@ func (s *Server) handleSimpleQuery(conn net.Conn, query string, sessID string, s
 		return
 	}
 
-	s.runAndWriteQuery(conn, query, true, sessID)
+	readyWritten = s.runAndWriteQuery(conn, query, true, sessID)
 }
 
 func isVirtualCatalogQuery(query string, qc proc.QueryCharacteristics) bool {
@@ -2372,8 +2375,8 @@ func (s *Server) handleClose(conn net.Conn, payload []byte, statements *Prepared
 	_ = WriteCloseComplete(conn)
 }
 
-func (s *Server) runAndWriteQuery(conn net.Conn, query string, writeRowDesc bool, sessID string) {
-	s.runAndWriteQueryWithFormats(conn, query, writeRowDesc, sessID, nil)
+func (s *Server) runAndWriteQuery(conn net.Conn, query string, writeRowDesc bool, sessID string) bool {
+	return s.runAndWriteQueryWithFormats(conn, query, writeRowDesc, sessID, nil)
 }
 
 func stripSQLComments(query string) string {
@@ -2425,14 +2428,14 @@ func stripSQLComments(query string) string {
 	return strings.TrimSpace(sb.String())
 }
 
-func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeRowDesc bool, sessID string, resultFormats []int16) {
+func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeRowDesc bool, sessID string, resultFormats []int16) bool {
 	cleaned := stripSQLComments(query)
 	if cleaned == "" || cleaned == ";" {
 		if s.DevMode() {
 			log.Printf("[DEV][PGWire][EmptyQuery] responding with EmptyQueryResponse ('I')")
 		}
 		_ = WriteEmptyQueryResponse(conn)
-		return
+		return false
 	}
 	trimmed := cleaned
 	upper := strings.ToUpper(trimmed)
@@ -2445,14 +2448,14 @@ func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeR
 		}
 		_ = WriteDataRow(conn, []string{"PostgreSQL 15.0 (LionSQL OLTP & Stored Procedure Server)"})
 		_ = WriteCommandComplete(conn, "SELECT 1")
-		return
+		return false
 	}
 
 	// Healthcheck / ping short-circuit (SELECT 1)
 	if isSelectOne(strings.TrimRight(upper, ";")) {
 		if s.coordinator.GetSessionTxStatus(sessID) == 'E' {
 			_ = WriteError(conn, "current transaction is aborted, commands ignored until end of transaction block")
-			return
+			return false
 		}
 		cols := []ColumnMeta{{Name: "?column?", DataType: 23}}
 		if writeRowDesc {
@@ -2460,7 +2463,7 @@ func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeR
 		}
 		_ = WriteDataRow(conn, []string{"1"})
 		_ = WriteCommandComplete(conn, "SELECT 1")
-		return
+		return false
 	}
 
 	if sessID == "" {
@@ -2472,7 +2475,7 @@ func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeR
 		if cand := engine.ParsePointLookupCandidate(trimmed); cand != nil && cand.LiteralValue != "" {
 			if s.coordinator.GetSessionTxStatus(sessID) == 'E' {
 				_ = WriteError(conn, "current transaction is aborted, commands ignored until end of transaction block")
-				return
+				return false
 			}
 			var pkVal storage.Value
 			valPart := cand.LiteralValue
@@ -2487,8 +2490,14 @@ func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeR
 				if sch, err := s.engine.GetTable(cand.TableName); err == nil && sch != nil && sch.HasPrimaryKey() && !sch.IsCompositePK() {
 					if pkCol, _ := sch.PrimaryKeyColumn(); pkCol != nil && strings.EqualFold(pkCol.Name, cand.PKColumn) {
 						if res, err := s.coordinator.ExecutePointLookup(sessID, cand.TableName, pkVal, cand.Projections); err == nil && res != nil {
+							txStatus := s.coordinator.GetSessionTxStatus(sessID)
+							if res.Next == nil {
+								if err := s.writeCombinedPointLookupResult(conn, res, trimmed, writeRowDesc, resultFormats, txStatus); err == nil {
+									return true
+								}
+							}
 							s.writeQueryResult(conn, res, trimmed, writeRowDesc, resultFormats)
-							return
+							return false
 						}
 					}
 				}
@@ -2500,13 +2509,75 @@ func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeR
 	if err != nil {
 		log.Printf("[DEV][PGWire][Error] query=%s err=%v", trimmed, err)
 		_ = WriteError(conn, err.Error())
-		return
+		return false
 	}
 	if s.DevMode() {
 		log.Printf("[DEV][PGWire][Success] query=%s cols=%v rows=%d duration=%dµs", trimmed, res.Columns, len(res.Rows), res.DurationUS)
 	}
 
 	s.writeQueryResult(conn, res, trimmed, writeRowDesc, resultFormats)
+	return false
+}
+
+func (s *Server) writeCombinedPointLookupResult(
+	conn io.Writer,
+	res *engine.QueryResult,
+	query string,
+	writeRowDesc bool,
+	resultFormats []int16,
+	txStatus byte,
+) error {
+	bp := getPgChunkBuf()
+	buf := (*bp)[:0]
+
+	var colOIDs []int32
+	if len(res.Columns) > 0 {
+		var sampleRow map[string]any
+		if len(res.Rows) > 0 {
+			sampleRow = res.Rows[0]
+		}
+		colOIDs = s.resolveColumnOIDs(query, res.Columns, sampleRow)
+	}
+
+	if writeRowDesc && len(res.Columns) > 0 {
+		cols := make([]ColumnMeta, len(res.Columns))
+		for i, c := range res.Columns {
+			fmtCode := int16(0)
+			if len(resultFormats) == 1 && resultFormats[0] == 1 {
+				fmtCode = 1
+			} else if i < len(resultFormats) && resultFormats[i] == 1 {
+				fmtCode = 1
+			}
+			var oid int32 = 25
+			if i < len(colOIDs) {
+				oid = colOIDs[i]
+			}
+			cols[i] = ColumnMeta{Name: c, DataType: oid, Format: fmtCode}
+		}
+		buf = appendRowDescription(buf, cols)
+	}
+
+	if len(res.Rows) > 0 {
+		var rowVals []any
+		if len(res.Values) > 0 {
+			rowVals = res.Values[0]
+		}
+		buf = appendDataRowFromRow(buf, res.Columns, colOIDs, resultFormats, res.Rows[0], rowVals)
+	}
+
+	cmdTag := res.Command
+	if cmdTag == "" {
+		cmdTag = fmt.Sprintf("SELECT %d", len(res.Rows))
+	}
+	tag := formatPgCommandComplete(cmdTag, res.RowsAffected, len(res.Rows))
+	buf = appendCommandComplete(buf, tag)
+
+	buf = appendReadyForQuery(buf, txStatus)
+
+	_, err := conn.Write(buf)
+	*bp = buf[:0]
+	putPgChunkBuf(bp)
+	return err
 }
 
 func (s *Server) writeQueryResult(conn io.Writer, res *engine.QueryResult, query string, writeRowDesc bool, resultFormats []int16) {

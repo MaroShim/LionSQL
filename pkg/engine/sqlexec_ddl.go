@@ -420,7 +420,31 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 		return nil, err
 	}
 
-	tableName := stmt.Name
+	tablesToDrop := stmt.Names
+	if len(tablesToDrop) == 0 && stmt.Name != "" {
+		tablesToDrop = []string{stmt.Name}
+	}
+
+	var messages []string
+	for _, tableName := range tablesToDrop {
+		msg, err := s.dropSingleTable(tableName, stmt, cs)
+		if err != nil {
+			return nil, err
+		}
+		if msg != "" {
+			messages = append(messages, msg)
+		}
+	}
+
+	return &QueryResult{
+		Success:    true,
+		Command:    "DROP TABLE",
+		DurationUS: time.Since(start).Microseconds(),
+		Messages:   messages,
+	}, nil
+}
+
+func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt, cs *ClientSession) (string, error) {
 	if stmt.Cascade {
 		if tables, err := s.engine.ListTables(); err == nil {
 			for _, otherTbl := range tables {
@@ -453,28 +477,18 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 			phys, exists := cs.GetTempTablePhysical(tableName)
 			if !exists {
 				if stmt.IfExists || s.TolerantDDL() {
-					return &QueryResult{
-						Success:    true,
-						Command:    "DROP TABLE",
-						DurationUS: time.Since(start).Microseconds(),
-						Messages:   []string{fmt.Sprintf("Table %q does not exist (skipped)", tableName)},
-					}, nil
+					return fmt.Sprintf("Table %q does not exist (skipped)", tableName), nil
 				}
-				return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
+				return "", fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
 			}
 			tombstone := fmt.Sprintf("__temp_tombstone_%s_%d_%s", cs.ID, time.Now().UnixNano(), strings.TrimPrefix(tableName, "#"))
 			if err := s.engine.RenameTable(phys, tombstone); err != nil {
-				return nil, err
+				return "", err
 			}
 			cs.UnregisterTempTable(tableName)
 			s.recordDDLRestoreDroppedTempTable(cs, tableName, tombstone)
 			s.InvalidatePKBypassCache()
-			return &QueryResult{
-				Success:    true,
-				Command:    "DROP TABLE",
-				DurationUS: time.Since(start).Microseconds(),
-				Messages:   []string{fmt.Sprintf("Table %q dropped successfully", tableName)},
-			}, nil
+			return fmt.Sprintf("Table %q dropped successfully", tableName), nil
 		}
 
 		// Permanent table drop inside active transaction:
@@ -482,14 +496,9 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 		sch, err := s.getTable(cs, tableName)
 		if err != nil {
 			if (stmt.IfExists || s.TolerantDDL()) && errors.Is(err, storage.ErrTableNotFound) {
-				return &QueryResult{
-					Success:    true,
-					Command:    "DROP TABLE",
-					DurationUS: time.Since(start).Microseconds(),
-					Messages:   []string{fmt.Sprintf("Table %q does not exist (skipped)", tableName)},
-				}, nil
+				return fmt.Sprintf("Table %q does not exist (skipped)", tableName), nil
 			}
-			return nil, err
+			return "", err
 		}
 
 		// 1. Mark dropped in ShadowCatalog so this transaction immediately perceives it as dropped
@@ -517,7 +526,7 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 			// Fallback legacy tombstone rename if TxMgr is inactive
 			tombstone := fmt.Sprintf("__tombstone_%s_%d_%s", cs.ID, time.Now().UnixNano(), sch.Name)
 			if err := s.engine.RenameTable(tableName, tombstone); err != nil {
-				return nil, err
+				return "", err
 			}
 			s.recordDDLRestoreDroppedTable(cs, sch.Name, tombstone)
 		}
@@ -540,12 +549,7 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 			}
 		}
 
-		return &QueryResult{
-			Success:    true,
-			Command:    "DROP TABLE",
-			DurationUS: time.Since(start).Microseconds(),
-			Messages:   []string{fmt.Sprintf("Table %q dropped successfully", tableName)},
-		}, nil
+		return fmt.Sprintf("Table %q dropped successfully", tableName), nil
 	}
 
 	var dropCols []storage.Column
@@ -555,14 +559,9 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 
 	if err := s.engine.DropTable(tableName); err != nil {
 		if (stmt.IfExists || s.TolerantDDL()) && errors.Is(err, storage.ErrTableNotFound) {
-			return &QueryResult{
-				Success:    true,
-				Command:    "DROP TABLE",
-				DurationUS: time.Since(start).Microseconds(),
-				Messages:   []string{fmt.Sprintf("Table %q does not exist (skipped)", tableName)},
-			}, nil
+			return fmt.Sprintf("Table %q does not exist (skipped)", tableName), nil
 		}
-		return nil, err
+		return "", err
 	}
 
 	if strings.HasPrefix(tableName, "##") {
@@ -588,12 +587,7 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 	s.InvalidatePKBypassCache()
 	s.SetTableLastIdentity(tableName, 0)
 
-	return &QueryResult{
-		Success:    true,
-		Command:    "DROP TABLE",
-		DurationUS: time.Since(start).Microseconds(),
-		Messages:   []string{fmt.Sprintf("Table %q dropped successfully", tableName)},
-	}, nil
+	return fmt.Sprintf("Table %q dropped successfully", tableName), nil
 }
 
 func (s *Coordinator) execTruncateTable(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {

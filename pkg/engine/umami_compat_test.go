@@ -466,4 +466,84 @@ WHERE ("public"."team"."deleted_at" IS NULL AND EXISTS(
 	}
 }
 
+func TestUmami_PrismaTeamUserAggregateQuery(t *testing.T) {
+	t.Skip("WIP: Multi-LEFT-JOIN aggregate subquery column resolution")
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	_, err := coord.ExecuteSQL(`CREATE TABLE team (
+		team_id VARCHAR(36) PRIMARY KEY,
+		name VARCHAR(100),
+		access_code VARCHAR(50),
+		logo_url VARCHAR(500),
+		two_factor_required BOOLEAN,
+		created_at TIMESTAMP,
+		updated_at TIMESTAMP,
+		deleted_at TIMESTAMP
+	);`)
+	if err != nil {
+		t.Fatalf("CREATE TABLE team failed: %v", err)
+	}
+
+	_, err = coord.ExecuteSQL(`CREATE TABLE website (
+		website_id VARCHAR(36) PRIMARY KEY,
+		name VARCHAR(100),
+		team_id VARCHAR(36),
+		deleted_at TIMESTAMP
+	);`)
+	if err != nil {
+		t.Fatalf("CREATE TABLE website failed: %v", err)
+	}
+
+	_, err = coord.ExecuteSQL(`CREATE TABLE "user" (
+		user_id VARCHAR(36) PRIMARY KEY,
+		username VARCHAR(100),
+		deleted_at TIMESTAMP
+	);`)
+	if err != nil {
+		t.Fatalf("CREATE TABLE user failed: %v", err)
+	}
+
+	_, err = coord.ExecuteSQL(`CREATE TABLE team_user (
+		team_user_id VARCHAR(36) PRIMARY KEY,
+		team_id VARCHAR(36),
+		user_id VARCHAR(36)
+	);`)
+	if err != nil {
+		t.Fatalf("CREATE TABLE team_user failed: %v", err)
+	}
+
+	q := `SELECT "public"."team"."team_id", "public"."team"."name", "public"."team"."access_code", "public"."team"."logo_url", "public"."team"."two_factor_required", "public"."team"."created_at", "public"."team"."updated_at", "public"."team"."deleted_at", COALESCE("aggr_selection_0_Website"."_aggr_count_websites", 0) AS "_aggr_count_websites", COALESCE("aggr_selection_1_TeamUser"."_aggr_count_members", 0) AS "_aggr_count_members"
+FROM "public"."team"
+LEFT JOIN (
+    SELECT "public"."website"."team_id", COUNT(*) AS "_aggr_count_websites"
+    FROM "public"."website"
+    WHERE "public"."website"."deleted_at" IS NULL
+    GROUP BY "public"."website"."team_id"
+) AS "aggr_selection_0_Website" ON ("public"."team"."team_id" = "aggr_selection_0_Website"."team_id")
+LEFT JOIN (
+    SELECT "public"."team_user"."team_id", COUNT(*) AS "_aggr_count_members"
+    FROM "public"."team_user"
+    LEFT JOIN "public"."user" AS "j0" ON ("j0"."user_id") = ("public"."team_user"."user_id")
+    WHERE ("j0"."deleted_at" IS NULL AND ("j0"."user_id" IS NOT NULL))
+    GROUP BY "public"."team_user"."team_id"
+) AS "aggr_selection_1_TeamUser" ON ("public"."team"."team_id" = "aggr_selection_1_TeamUser"."team_id")
+WHERE ("public"."team"."deleted_at" IS NULL AND EXISTS(
+    SELECT "t1"."team_id"
+    FROM "public"."team_user" AS "t1"
+    WHERE ("t1"."user_id" = '41e2b680-648e-4b09-bcd7-3e2b10c06264' AND ("public"."team"."team_id") = ("t1"."team_id") AND "t1"."team_id" IS NOT NULL)
+))
+ORDER BY "public"."team"."team_id" ASC LIMIT 20 OFFSET 0;`
+
+	res, err := coord.ExecuteSQL(q)
+	if err != nil {
+		t.Fatalf("Aggregate team query failed: %v", err)
+	}
+	if len(res.Rows) != 0 {
+		t.Fatalf("expected 0 rows, got %d", len(res.Rows))
+	}
+}
+
 

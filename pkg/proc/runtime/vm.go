@@ -1240,8 +1240,11 @@ func (f *VMFrame) bindWhereVariables(where string) string {
 
 	for k, v := range allVars {
 		valStr := v.String()
-		if v.Type == storage.TypeVarChar {
-			valStr = "'" + strings.ReplaceAll(v.SVal, "'", "''") + "'"
+		switch v.Type {
+		case storage.TypeVarChar, storage.TypeUUID, storage.TypeDateTime, storage.TypeDate, storage.TypeTime, storage.TypeJSON:
+			valStr = "'" + strings.ReplaceAll(v.String(), "'", "''") + "'"
+		case storage.TypeBinary:
+			valStr = "0x" + hex.EncodeToString([]byte(v.BinVal))
 		}
 
 		clean := cleanSymbol(k)
