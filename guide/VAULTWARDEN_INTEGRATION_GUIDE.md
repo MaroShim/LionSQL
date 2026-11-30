@@ -62,13 +62,15 @@ services:
     depends_on:
       - lionsql
     ports:
-      - "8080:80"     # Vaultwarden Web Vault & API
+      - "8443:80"     # Vaultwarden Web Vault HTTPS (https://localhost:8443)
     environment:
       - DATABASE_URL=postgresql://admin:VaultwardenDBPass2026!@lionsql:5433/vaultwarden
       - SIGNUPS_ALLOWED=true
       - WEBSOCKET_ENABLED=true
+      - ROCKET_TLS={certs="/ssl/cert.pem",key="/ssl/key.pem"}
     volumes:
       - ./data/vaultwarden:/data
+      - ./ssl:/ssl:ro
 ```
 
 ---
@@ -111,6 +113,10 @@ docker run -d --name vaultwarden \
   -p 8443:80 \
   vaultwarden/server:latest
 ```
+
+#### 3) Port Mapping and Access URL
+* **Port Mapping Mechanics (`-p 8443:80`)**: Vaultwarden's internal web server (Rocket) listens on port 80 by default. When `ROCKET_TLS` is activated, container port 80 automatically switches to an HTTPS endpoint. To avoid requiring superuser (root) privileges on the host and prevent port collisions with existing local web servers (ports 80 and 443), host port `8443` is mapped to container port `80` (`-p 8443:80`).
+* **Connection URL**: Access the Web Vault and configure Bitwarden clients using **`https://localhost:8443`**. (To bind directly to the standard HTTPS port, use `-p 443:80` with elevated privileges.)
 
 > **Important**: Vaultwarden persists RSA keys and attachments inside `/data`. Without a persistent volume mount (`-v ...:/data`), the container halts immediately with `[ERROR] No persistent volume!`.
 

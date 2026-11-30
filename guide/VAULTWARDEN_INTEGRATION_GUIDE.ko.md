@@ -62,13 +62,15 @@ services:
     depends_on:
       - lionsql
     ports:
-      - "8080:80"     # Vaultwarden Web Vault & API
+      - "8443:80"     # Vaultwarden Web Vault HTTPS (https://localhost:8443)
     environment:
       - DATABASE_URL=postgresql://admin:VaultwardenDBPass2026!@lionsql:5433/vaultwarden
       - SIGNUPS_ALLOWED=true
       - WEBSOCKET_ENABLED=true
+      - ROCKET_TLS={certs="/ssl/cert.pem",key="/ssl/key.pem"}
     volumes:
       - ./data/vaultwarden:/data
+      - ./ssl:/ssl:ro
 ```
 
 ---
@@ -111,6 +113,10 @@ docker run -d --name vaultwarden \
   -p 8443:80 \
   vaultwarden/server:latest
 ```
+
+#### 3) 포트 매핑 구조 및 접속 주소 안내
+* **포트 매핑 원리 (`-p 8443:80`)**: Vaultwarden 컨테이너 내부 웹 서버(Rocket)는 기본적으로 내부 80번 포트를 청취합니다. `ROCKET_TLS` 옵션이 활성화되면 컨테이너 내부의 80번 포트 자체가 HTTPS 엔드포인트로 전환됩니다. 호스트 머신에서 루트(관리자) 권한 없이 바인딩하고 기존 로컬 웹 서버(80, 443)와의 포트 충돌을 방지하기 위해 호스트의 `8443`번 포트를 컨테이너 내부 `80`번 포트에 매핑(`-p 8443:80`)합니다.
+* **최종 접속 URL**: 웹 브라우저 및 Bitwarden 클라이언트 접속 주소는 **`https://localhost:8443`**이 됩니다. (호스트의 표준 HTTPS 포트를 사용하고자 할 경우 관리자 권한으로 `-p 443:80`으로 변경 가능)
 
 > **주의**: Vaultwarden은 `/data` 디렉토리에 RSA 키와 첨부파일을 저장하므로, 볼륨 마운트(`-v ...:/data`)가 누락되면 `[ERROR] No persistent volume!` 오류와 함께 컨테이너가 즉시 종료됩니다.
 
