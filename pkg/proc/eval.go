@@ -1920,6 +1920,22 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 		return nil, nil
 	}
 
+	if uName == "AT_TIME_ZONE" || uName == "AT TIME ZONE" {
+		if len(args) != 2 {
+			return nil, fmt.Errorf("AT TIME ZONE requires 2 arguments")
+		}
+		v, err := EvalRowExpr(args[0], row, execSubquery)
+		if err != nil || v == nil || isNullVal(v) {
+			return v, err
+		}
+		zoneVal, err := EvalRowExpr(args[1], row, execSubquery)
+		if err != nil || zoneVal == nil || isNullVal(zoneVal) {
+			return v, err
+		}
+		zoneStr := fmt.Sprintf("%v", zoneVal)
+		return evalAtTimeZone(v, zoneStr)
+	}
+
 	if uName == "ISNULL" {
 		if len(args) < 2 {
 			return nil, fmt.Errorf("ISNULL requires 2 arguments")
@@ -2773,5 +2789,47 @@ func IsLiteralNull(expr Expr) bool {
 		}
 	}
 	return false
+}
+
+func evalAtTimeZone(val any, zoneStr string) (any, error) {
+	zoneStr = strings.Trim(strings.TrimSpace(zoneStr), "'\"")
+	loc, err := time.LoadLocation(zoneStr)
+	if err != nil {
+		loc = time.UTC
+	}
+	switch t := val.(type) {
+	case time.Time:
+		return t.In(loc), nil
+	case storage.Value:
+		if t.Type == storage.TypeDateTime {
+			dt := time.Unix(t.IVal, 0).UTC()
+			return dt.In(loc), nil
+		}
+		if s := t.String(); s != "" {
+			if parsed, pErr := time.Parse("2006-01-02 15:04:05.999999999", s); pErr == nil {
+				return parsed.In(loc), nil
+			}
+			if parsed, pErr := time.Parse(time.RFC3339, s); pErr == nil {
+				return parsed.In(loc), nil
+			}
+			if parsed, pErr := time.Parse("2006-01-02 15:04:05", s); pErr == nil {
+				return parsed.In(loc), nil
+			}
+		}
+		return t, nil
+	case string:
+		if parsed, pErr := time.Parse("2006-01-02 15:04:05.999999999", t); pErr == nil {
+			return parsed.In(loc), nil
+		}
+		if parsed, pErr := time.Parse(time.RFC3339, t); pErr == nil {
+			return parsed.In(loc), nil
+		}
+		if parsed, pErr := time.Parse("2006-01-02 15:04:05", t); pErr == nil {
+			return parsed.In(loc), nil
+		}
+		return t, nil
+	default:
+		return val, nil
+	}
 }
 

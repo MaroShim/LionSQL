@@ -640,6 +640,9 @@ type FunctionCallExpr struct {
 
 func (e *FunctionCallExpr) exprNode() {}
 func (e *FunctionCallExpr) String() string {
+	if strings.EqualFold(e.Name, "AT_TIME_ZONE") && len(e.Args) == 2 {
+		return fmt.Sprintf("(%s AT TIME ZONE %s)", e.Args[0].String(), e.Args[1].String())
+	}
 	argStrs := make([]string, len(e.Args))
 	for i, a := range e.Args {
 		argStrs[i] = a.String()

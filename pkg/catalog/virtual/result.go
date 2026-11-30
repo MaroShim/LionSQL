@@ -335,6 +335,9 @@ func FormatResult(columns []string, allRows []map[string]any, projStr, whereClau
 						val = int64(0)
 					}
 					found = true
+				} else if strings.Contains(upperSrc, "COUNT(") {
+					val = int64(0)
+					found = true
 				}
 			}
 

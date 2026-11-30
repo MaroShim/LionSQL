@@ -122,18 +122,19 @@ func ExtractColumnRefs(cond string) []ColumnRef {
 				}
 			}
 
-			lit := cleanIdent(tok.Literal)
-			if lit == "" {
-				continue
-			}
-
-			// Check for dot qualification: e.g. u.name or orders.id
-			if dotIdx := strings.Index(lit, "."); dotIdx != -1 {
-				tbl := cleanIdent(lit[:dotIdx])
-				col := cleanIdent(lit[dotIdx+1:])
-				refs = append(refs, ColumnRef{TableOrAlias: tbl, Column: col})
-			} else {
-				refs = append(refs, ColumnRef{TableOrAlias: "", Column: lit})
+			parts := sqlutil.SplitTopLevel(tok.Literal, '.')
+			if len(parts) >= 2 {
+				// e.g. schema.table.column or table.column
+				tbl := sqlutil.CleanIdentifier(parts[len(parts)-2])
+				col := sqlutil.CleanIdentifier(parts[len(parts)-1])
+				if col != "" {
+					refs = append(refs, ColumnRef{TableOrAlias: tbl, Column: col})
+				}
+			} else if len(parts) == 1 {
+				col := sqlutil.CleanIdentifier(parts[0])
+				if col != "" {
+					refs = append(refs, ColumnRef{TableOrAlias: "", Column: col})
+				}
 			}
 		}
 	}

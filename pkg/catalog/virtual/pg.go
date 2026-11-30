@@ -314,6 +314,7 @@ func execClassSelect(src Source, sql string) (*Result, error) {
 		"size_bytes", "data_length", "index_length",
 		"comment", "viewdef", "content", "hash", "proargtypes",
 		"schema", "name", "type", "estimated_row_count", "n_live_tup",
+		"n", "o.n", "partstrat", "p.partstrat", "inhparent", "i.inhparent",
 	}
 
 	schemas := []struct {
@@ -439,6 +440,12 @@ func execClassSelect(src Source, sql string) (*Result, error) {
 				"content":             nil,
 				"hash":                "table_hash",
 				"proargtypes":         nil,
+				"n":                   int64(1),
+				"o.n":                 int64(1),
+				"partstrat":           nil,
+				"p.partstrat":         nil,
+				"inhparent":           nil,
+				"i.inhparent":         nil,
 			})
 		}
 		for vIdx, v := range views {

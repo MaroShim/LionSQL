@@ -1309,7 +1309,7 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				p.nextToken()
 			} else if p.curTokenIs(TokenMinus) {
 				return nil, fmt.Errorf("syntax error: LIMIT must not be negative (SQLSTATE 2201W)")
-			} else if p.curTokenIs(TokenVariable) || p.curTokenIs(TokenLParen) {
+			} else {
 				stmt.LimitExpr = p.parseExpression(precLowest)
 				if len(p.errors) > 0 {
 					return nil, fmt.Errorf("syntax error in LIMIT clause: %s", strings.Join(p.errors, "; "))
@@ -1317,8 +1317,6 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				if stmt.LimitExpr == nil {
 					return nil, fmt.Errorf("syntax error: empty or invalid expression in LIMIT clause")
 				}
-			} else {
-				return nil, fmt.Errorf("syntax error: empty or invalid expression in LIMIT clause")
 			}
 		} else if p.curTokenIs(TokenOffset) {
 			p.nextToken() // eat OFFSET
@@ -1331,7 +1329,7 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				p.nextToken()
 			} else if p.curTokenIs(TokenMinus) {
 				return nil, fmt.Errorf("syntax error: OFFSET must not be negative (SQLSTATE 2201X)")
-			} else if p.curTokenIs(TokenVariable) || p.curTokenIs(TokenLParen) {
+			} else {
 				stmt.OffsetExpr = p.parseExpression(precLowest)
 				if len(p.errors) > 0 {
 					return nil, fmt.Errorf("syntax error in OFFSET clause: %s", strings.Join(p.errors, "; "))
@@ -1339,8 +1337,6 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				if stmt.OffsetExpr == nil {
 					return nil, fmt.Errorf("syntax error: empty or invalid expression in OFFSET clause")
 				}
-			} else {
-				return nil, fmt.Errorf("syntax error: empty or invalid expression in OFFSET clause")
 			}
 			// Optional ROW or ROWS (e.g. OFFSET 10 ROWS)
 			if p.curTokenIs(TokenRow) || p.curTokenIs(TokenRows) {

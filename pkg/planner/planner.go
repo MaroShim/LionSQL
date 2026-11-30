@@ -236,6 +236,24 @@ func cleanIdent(s string) string {
 	return proc.CleanSchemaPrefix(s)
 }
 
+func cleanColumnKey(key string) string {
+	key = strings.Trim(strings.TrimSpace(key), "()")
+	parts := sqlutil.SplitTopLevel(key, '.')
+	if len(parts) >= 2 {
+		tbl := sqlutil.CleanIdentifier(parts[len(parts)-2])
+		col := sqlutil.CleanIdentifier(parts[len(parts)-1])
+		if tbl != "" && col != "" {
+			return tbl + "." + col
+		}
+		if col != "" {
+			return col
+		}
+	} else if len(parts) == 1 {
+		return sqlutil.CleanIdentifier(parts[0])
+	}
+	return cleanIdent(key)
+}
+
 func bareCol(s string) string {
 	s = strings.Trim(strings.TrimSpace(s), "\"`[]")
 	if dot := strings.LastIndex(s, "."); dot != -1 {
@@ -384,8 +402,8 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 			Type:     j.Type,
 			Table:    rTable,
 			Alias:    rAlias,
-			LeftKey:  cleanIdent(leftKey),
-			RightKey: cleanIdent(rightKey),
+			LeftKey:  cleanColumnKey(leftKey),
+			RightKey: cleanColumnKey(rightKey),
 			Filter:   filterCond,
 			Hints:    j.Table.Hints,
 		})
@@ -887,8 +905,8 @@ func parseFromAndJoins(fromClause string) (string, string, []*JoinInfo, error) {
 		if onPart != "" {
 			l, r := sqlutil.SplitJoinCond(onPart)
 			if l != "" && r != "" && sqlutil.IsColumnIdent(l) && sqlutil.IsColumnIdent(r) {
-				leftKey = cleanIdent(l)
-				rightKey = cleanIdent(r)
+				leftKey = cleanColumnKey(l)
+				rightKey = cleanColumnKey(r)
 			} else {
 				onFilter = onPart
 			}

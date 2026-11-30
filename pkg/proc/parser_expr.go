@@ -29,6 +29,19 @@ func (p *Parser) parseExpression(precedence int) Expr {
 	leftExp := prefix
 
 	for !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenComma) && !p.curTokenIs(TokenRParen) && precedence < p.curPrecedence() {
+		if p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "AT") && strings.EqualFold(p.peekToken.Literal, "TIME") {
+			p.nextToken() // eat AT
+			p.nextToken() // eat TIME
+			if p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "ZONE") {
+				p.nextToken() // eat ZONE
+			}
+			zoneExp := p.parseExpression(precPrefix)
+			leftExp = &FunctionCallExpr{
+				Name: "AT_TIME_ZONE",
+				Args: []Expr{leftExp, zoneExp},
+			}
+			continue
+		}
 		switch p.curToken.Type {
 		case TokenIn:
 			p.nextToken() // eat IN
@@ -353,6 +366,9 @@ func (p *Parser) curPrecedence() int {
 	if p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "DIV") {
 		return precProduct
 	}
+	if p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "AT") && strings.EqualFold(p.peekToken.Literal, "TIME") {
+		return precProduct
+	}
 	return precLowest
 }
 
@@ -422,7 +438,7 @@ func (p *Parser) parsePrefix() Expr {
 		}
 		p.nextToken()
 		return &ColumnRefExpr{Name: "*"}
-	case TokenCount, TokenSum, TokenAvg, TokenMin, TokenMax, TokenLeft, TokenRight:
+	case TokenCount, TokenSum, TokenAvg, TokenMin, TokenMax, TokenLeft, TokenRight, TokenTime:
 		funcName := p.curToken.Literal
 		p.nextToken()
 		if p.curTokenIs(TokenLParen) {

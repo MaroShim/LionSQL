@@ -375,13 +375,26 @@ func (l *Lexer) readBangComparison(tokLine, tokCol int) Token {
 }
 
 func (l *Lexer) readLessComparison(tokLine, tokCol int) Token {
-	if pPos, nextCh, ok := l.peekNonSpaceByte(); ok && (nextCh == '=' || nextCh == '>' || nextCh == '@') {
+	if l.peekChar() == '@' {
+		// Only treat as PostgreSQL JSON containment '<@' if not followed by an identifier/variable character (e.g. 1<@v or 1<@@max_precision is '<' followed by @v).
+		nextPos := l.readPos + 1
+		isVar := false
+		if nextPos < len(l.input) {
+			afterAt := l.input[nextPos]
+			if (afterAt >= 'a' && afterAt <= 'z') || (afterAt >= 'A' && afterAt <= 'Z') || (afterAt >= '0' && afterAt <= '9') || afterAt == '_' || afterAt == '@' {
+				isVar = true
+			}
+		}
+		if !isVar {
+			l.readChar() // eat '<'
+			l.readChar() // eat '@'
+			return Token{Type: TokenJSONContained, Literal: "<@", Line: tokLine, Col: tokCol}
+		}
+	}
+	if pPos, nextCh, ok := l.peekNonSpaceByte(); ok && (nextCh == '=' || nextCh == '>') {
 		l.advancePastIndex(pPos)
 		if nextCh == '=' {
 			return Token{Type: TokenLte, Literal: "<=", Line: tokLine, Col: tokCol}
-		}
-		if nextCh == '@' {
-			return Token{Type: TokenJSONContained, Literal: "<@", Line: tokLine, Col: tokCol}
 		}
 		return Token{Type: TokenNeq, Literal: "<>", Line: tokLine, Col: tokCol}
 	}

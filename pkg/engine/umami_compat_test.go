@@ -467,7 +467,6 @@ WHERE ("public"."team"."deleted_at" IS NULL AND EXISTS(
 }
 
 func TestUmami_PrismaTeamUserAggregateQuery(t *testing.T) {
-	t.Skip("WIP: Multi-LEFT-JOIN aggregate subquery column resolution")
 	eng := memengine.New()
 	cat := catalog.New(eng)
 	coord := NewCoordinator(cat, eng, DefaultConfig())
@@ -545,5 +544,51 @@ ORDER BY "public"."team"."team_id" ASC LIMIT 20 OFFSET 0;`
 		t.Fatalf("expected 0 rows, got %d", len(res.Rows))
 	}
 }
+
+func TestUmami_StatisticsChartQuery(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	_, err := coord.ExecuteSQL(`CREATE TABLE website_event (
+		event_id VARCHAR(36) PRIMARY KEY,
+		website_id VARCHAR(36),
+		session_id VARCHAR(36),
+		created_at TIMESTAMP,
+		event_type INT
+	);`)
+	if err != nil {
+		t.Fatalf("CREATE TABLE website_event failed: %v", err)
+	}
+
+	_, err = coord.ExecuteSQL(`INSERT INTO website_event VALUES
+		('e1', 'a8f17a12-68ee-44cb-8059-989fe3ef7fb0', 's1', '2026-11-29 08:30:00', 1),
+		('e2', 'a8f17a12-68ee-44cb-8059-989fe3ef7fb0', 's2', '2026-11-29 08:45:00', 1),
+		('e3', 'a8f17a12-68ee-44cb-8059-989fe3ef7fb0', 's1', '2026-11-30 02:15:00', 1);`)
+	if err != nil {
+		t.Fatalf("INSERT INTO website_event failed: %v", err)
+	}
+
+	chartQuery := `select
+      concat(extract(dow from (website_event.created_at at time zone 'Asia/Seoul')), ':', to_char((website_event.created_at at time zone 'Asia/Seoul'), 'HH24')) as time,
+      count(distinct website_event.session_id) as value
+    from website_event
+    where website_event.website_id = 'a8f17a12-68ee-44cb-8059-989fe3ef7fb0'::uuid
+      and website_event.created_at between '2026-11-29 06:00:00' and '2026-11-30 06:59:59.999'
+      and website_event.event_type NOT IN (2, 5)
+    group by time
+    order by 1;`
+
+	res, err := coord.ExecuteSQL(chartQuery)
+	if err != nil {
+		t.Fatalf("Statistics chart query failed: %v", err)
+	}
+	if len(res.Rows) == 0 {
+		t.Fatalf("expected rows from chart query, got 0")
+	}
+	t.Logf("Chart query result: %+v", res.Rows)
+}
+
 
 

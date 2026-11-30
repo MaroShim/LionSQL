@@ -57,6 +57,8 @@ func normalizeDatePart(dp string) string {
 		return "day"
 	case "weekday", "dw", "w":
 		return "weekday"
+	case "dow":
+		return "dow"
 	case "dayofyear", "dy", "y":
 		return "dayofyear"
 	case "week", "wk", "ww":
@@ -90,6 +92,7 @@ func IsDatePart(s string) bool {
 		"month", "mm", "m",
 		"day", "dd", "d",
 		"weekday", "dw", "w",
+		"dow",
 		"dayofyear", "dy", "y",
 		"week", "wk", "ww",
 		"hour", "hh",
@@ -120,6 +123,8 @@ func evalDatePart(part string, t time.Time) storage.Value {
 		return storage.IntValue(int64(t.Day()))
 	case "weekday":
 		return storage.IntValue(int64(t.Weekday()) + 1)
+	case "dow":
+		return storage.IntValue(int64(t.Weekday()))
 	case "dayofyear":
 		return storage.IntValue(int64(t.YearDay()))
 	case "week":
@@ -381,6 +386,14 @@ func formatDateCustom(t time.Time, format string) string {
 		return t.Format("2006-01-02")
 	case "s":
 		return t.Format("2006-01-02T15:04:05")
+	case "hh24":
+		return t.Format("15")
+	case "hh12":
+		return t.Format("03")
+	case "mi":
+		return t.Format("04")
+	case "ss":
+		return t.Format("05")
 	}
 	var sb strings.Builder
 	runes := []rune(format)
@@ -593,7 +606,7 @@ func isValidFractionForPrecision(frac int64, prec int) bool {
 func isValidDatePartUnit(part string, allowEpoch bool) bool {
 	switch part {
 	case "year", "quarter", "month", "day", "weekday", "dayofyear", "week",
-		"hour", "minute", "second", "millisecond", "microsecond", "nanosecond", "tzoffset":
+		"hour", "minute", "second", "millisecond", "microsecond", "nanosecond", "tzoffset", "dow":
 		return true
 	case "epoch":
 		return allowEpoch
