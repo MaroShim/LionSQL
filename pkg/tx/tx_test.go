@@ -582,3 +582,52 @@ func TestTxManager_ReadOnlyAndIsolation_FirstClassPolicy(t *testing.T) {
 
 
 
+
+type failingRollbackStorageTx struct {
+	storage.Transaction
+	failRollback bool
+}
+
+func (f *failingRollbackStorageTx) RollbackTo(name string) error {
+	if f.failRollback {
+		return errors.New("simulated physical storage rollback failure")
+	}
+	return f.Transaction.RollbackTo(name)
+}
+
+func TestTxManager_RollbackTo_StorageFailure_PreservesSavepointStack(t *testing.T) {
+	mgr, _, cleanup := setupTestTxManager(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	txCtx, err := mgr.Begin(ctx, tx.Options{Isolation: tx.ReadCommitted})
+	if err != nil {
+		t.Fatalf("Begin failed: %v", err)
+	}
+
+	if err := mgr.Savepoint("sp1"); err != nil {
+		t.Fatalf("Savepoint failed: %v", err)
+	}
+
+	// Wrap StorageTx with failing wrapper
+	origTx := txCtx.StorageTx
+	wrapped := &failingRollbackStorageTx{
+		Transaction:  origTx,
+		failRollback: true,
+	}
+	txCtx.StorageTx = wrapped
+
+	// RollbackTo must fail due to physical storage error
+	err = mgr.RollbackTo("sp1")
+	if err == nil {
+		t.Fatalf("expected RollbackTo to fail due to storage error, got nil")
+	}
+
+	// [B.2] Verify memory savepoint stack remains 100% intact
+	if !txCtx.Savepoints.Contains("sp1") {
+		t.Fatalf("savepoint 'sp1' was unexpectedly destroyed in memory after storage rollback failure!")
+	}
+	if txCtx.Savepoints.Count() != 1 {
+		t.Fatalf("expected SavepointCount = 1, got %d", txCtx.Savepoints.Count())
+	}
+}

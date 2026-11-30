@@ -67,6 +67,30 @@ func (h *tupleMergeHeap) Pop() any {
 	return item
 }
 
+// sortEntry pairs a Tuple with its pre-evaluated sort keys for O(N) evaluation and error fail-closed propagation.
+type sortEntry struct {
+	tuple Tuple
+	keys  []any
+}
+
+// topNEntryHeap implements container/heap.Interface for bounded Top-N sort with pre-evaluated keys.
+type topNEntryHeap struct {
+	items []sortEntry
+	cmp   func(kA, kB []any) int
+}
+
+func (h topNEntryHeap) Len() int           { return len(h.items) }
+func (h topNEntryHeap) Less(i, j int) bool { return h.cmp(h.items[i].keys, h.items[j].keys) > 0 } // root is worst
+func (h topNEntryHeap) Swap(i, j int)      { h.items[i], h.items[j] = h.items[j], h.items[i] }
+func (h *topNEntryHeap) Push(x any)        { h.items = append(h.items, x.(sortEntry)) }
+func (h *topNEntryHeap) Pop() any {
+	old := h.items
+	n := len(old)
+	item := old[n-1]
+	h.items = old[0 : n-1]
+	return item
+}
+
 // topNHeap implements container/heap.Interface for bounded Top-N sort.
 // It maintains a max-heap where the root element items[0] is the "worst" tuple
 // according to the user-specified sort order, allowing O(1) worst-rejection
@@ -95,6 +119,8 @@ type SortIterator struct {
 	child      Iterator
 	items      []sortItem
 	tuples     []Tuple
+	hasExpr    bool
+	entries    []sortEntry
 	idx        int
 	workMem    int64
 	tempDir    string
@@ -159,6 +185,9 @@ func NewSortIterator(child Iterator, orderByClause string) *SortIterator {
 			isPos:      isPos,
 			posIdx:     posIdx,
 		})
+		if parsed != nil {
+			s.hasExpr = true
+		}
 	}
 
 	return s
@@ -442,6 +471,144 @@ func (s *SortIterator) sortSlice(tuples []Tuple) {
 	sort.SliceStable(tuples, func(i, j int) bool {
 		return s.compareTuples(tuples[i], tuples[j]) < 0
 	})
+}
+
+func (s *SortIterator) evalSortKeys(t Tuple) ([]any, error) {
+	keys := make([]any, len(s.items))
+	for i := range s.items {
+		item := &s.items[i]
+		if item.parsed != nil {
+			val, ok := EvalTupleExpr(t, item.parsed)
+			if !ok {
+				keys[i] = nil
+				continue
+			}
+			if err, isErr := val.(error); isErr {
+				return nil, fmt.Errorf("ORDER BY expression error: %w", err)
+			}
+			keys[i] = val
+		} else if item.colIdx >= 0 {
+			val, ok := t.GetIdx(item.colIdx)
+			if ok {
+				keys[i] = val
+			} else {
+				keys[i] = nil
+			}
+		} else if item.isPos {
+			if item.posIdx >= 0 && item.posIdx < len(t.Values) {
+				keys[i] = t.Values[item.posIdx]
+			}
+		} else {
+			val, ok := lookupVal(t, item.key)
+			if ok {
+				keys[i] = val
+			} else {
+				keys[i] = nil
+			}
+		}
+	}
+	return keys, nil
+}
+
+func (s *SortIterator) compareKeys(kA, kB []any) int {
+	for i := range s.items {
+		item := &s.items[i]
+		vA := kA[i]
+		vB := kB[i]
+		if vA == nil && vB == nil {
+			continue
+		}
+		if (vA == nil || vB == nil) && item.nullsFirst != nil {
+			if *item.nullsFirst {
+				if vA == nil {
+					return -1
+				}
+				return 1
+			}
+			if vA == nil {
+				return 1
+			}
+			return -1
+		}
+
+		var cmp int
+		switch item.sType {
+		case sortTypeInt:
+			iA, isA := toInt64Fast(vA)
+			iB, isB := toInt64Fast(vB)
+			if isA && isB {
+				if iA < iB {
+					cmp = -1
+				} else if iA > iB {
+					cmp = 1
+				}
+			} else {
+				cmp = CompareValues(vA, vB)
+			}
+		case sortTypeFloat:
+			fA, isA := toFloat64(vA)
+			fB, isB := toFloat64(vB)
+			if isA && isB {
+				if fA < fB {
+					cmp = -1
+				} else if fA > fB {
+					cmp = 1
+				}
+			} else {
+				cmp = CompareValues(vA, vB)
+			}
+		case sortTypeString:
+			sA, isA := vA.(string)
+			sB, isB := vB.(string)
+			if isA && isB {
+				if sA < sB {
+					cmp = -1
+				} else if sA > sB {
+					cmp = 1
+				}
+			} else {
+				cmp = CompareValues(vA, vB)
+			}
+		default:
+			cmp = CompareValues(vA, vB)
+		}
+
+		if cmp != 0 {
+			if item.descending {
+				return -cmp
+			}
+			return cmp
+		}
+		if sA, okA := toRawString(vA); okA {
+			if sB, okB := toRawString(vB); okB && sA != sB {
+				rawCmp := strings.Compare(sA, sB)
+				if item.descending {
+					return -rawCmp
+				}
+				return rawCmp
+			}
+		}
+	}
+	return 0
+}
+
+func (s *SortIterator) sortEntries(entries []sortEntry) {
+	if len(s.items) == 0 || len(entries) <= 1 {
+		return
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		return s.compareKeys(entries[i].keys, entries[j].keys) < 0
+	})
+}
+
+func (s *SortIterator) spillRunEntries() error {
+	s.sortEntries(s.entries)
+	s.tuples = make([]Tuple, len(s.entries))
+	for i := range s.entries {
+		s.tuples[i] = s.entries[i].tuple
+	}
+	s.entries = nil
+	return s.spillRun()
 }
 
 
@@ -944,6 +1111,60 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 	// When a limit k is specified, maintain a bounded max-heap of size at most k.
 	// Non-qualifying incoming tuples are rejected in O(1) without expanding memory or spilling to disk.
 	if s.limit > 0 {
+		if s.hasExpr {
+			h := &topNEntryHeap{cmp: s.compareKeys}
+			heap.Init(h)
+
+			for {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				default:
+				}
+
+				err := PullChunk(ctx, s.child, inChunk, DefaultChunkSize)
+				if err != nil && err != io.EOF {
+					return err
+				}
+				if inChunk.Len() == 0 && err == io.EOF {
+					break
+				}
+
+				for _, tuple := range inChunk.Tuples {
+					keys, err := s.evalSortKeys(tuple)
+					if err != nil {
+						return err
+					}
+					entry := sortEntry{tuple: tuple, keys: keys}
+					tSize := EstimateTupleSize(tuple)
+					if int64(h.Len()) < s.limit {
+						heap.Push(h, entry)
+						curMem += tSize
+					} else if s.compareKeys(entry.keys, h.items[0].keys) < 0 {
+						oldSize := EstimateTupleSize(h.items[0].tuple)
+						h.items[0] = entry
+						heap.Fix(h, 0)
+						curMem = curMem - oldSize + tSize
+					}
+					if curMem > s.peakMemory {
+						s.peakMemory = curMem
+					}
+				}
+
+				if err == io.EOF {
+					break
+				}
+			}
+
+			s.sortEntries(h.items)
+			s.tuples = make([]Tuple, len(h.items))
+			for i := range h.items {
+				s.tuples[i] = h.items[i].tuple
+			}
+			s.sortMethod = "top-N heapsort"
+			return nil
+		}
+
 		h := &topNHeap{cmp: s.compareTuples}
 		heap.Init(h)
 		firstBound := false
@@ -995,6 +1216,94 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 	}
 
 	// Materialize incoming child tuples in chunks
+	if s.hasExpr {
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			default:
+			}
+
+			err := PullChunk(ctx, s.child, inChunk, DefaultChunkSize)
+			if err != nil && err != io.EOF {
+				return err
+			}
+			if inChunk.Len() == 0 && err == io.EOF {
+				break
+			}
+
+			for _, tuple := range inChunk.Tuples {
+				keys, err := s.evalSortKeys(tuple)
+				if err != nil {
+					return err
+				}
+				entry := sortEntry{tuple: tuple, keys: keys}
+				tSize := EstimateTupleSize(tuple)
+				if curMem+tSize > s.workMem && len(s.entries) > 0 {
+					if err := s.spillRunEntries(); err != nil {
+						return err
+					}
+					curMem = 0
+				}
+
+				s.entries = append(s.entries, entry)
+				curMem += tSize
+				if curMem > s.peakMemory {
+					s.peakMemory = curMem
+				}
+			}
+
+			if err == io.EOF {
+				break
+			}
+		}
+
+		// Case 1: In-Memory Fast Path (all data fits in workMem)
+		if len(s.runFiles) == 0 {
+			s.sortEntries(s.entries)
+			s.tuples = make([]Tuple, len(s.entries))
+			for i := range s.entries {
+				s.tuples[i] = s.entries[i].tuple
+			}
+			s.entries = nil
+			s.sortMethod = "quicksort"
+			return nil
+		}
+
+		// Case 2: Spill to Disk Path (External Merge Sort)
+		if len(s.entries) > 0 {
+			if err := s.spillRunEntries(); err != nil {
+				return err
+			}
+			s.entries = nil
+		}
+
+		s.sortMethod = "external merge"
+		s.mHeap = &tupleMergeHeap{
+			cmp: s.compareTuples,
+		}
+		heap.Init(s.mHeap)
+		for i, runPath := range s.runFiles {
+			f, err := os.Open(runPath)
+			if err != nil {
+				return fmt.Errorf("failed to open sort run %q: %w", runPath, err)
+			}
+			s.openFiles = append(s.openFiles, f)
+			dec := newSpillDecoder(f)
+			s.decoders = append(s.decoders, dec)
+
+			firstTuple, err := dec.Decode(s.childIndexMap)
+			if err != nil {
+				if err != io.EOF {
+					return fmt.Errorf("sort merge decode run file %q failed: %w", runPath, err)
+				}
+			} else {
+				heap.Push(s.mHeap, heapItem{tuple: firstTuple, runIdx: i})
+			}
+		}
+		return nil
+	}
+
 	firstBound := false
 	for {
 		select {

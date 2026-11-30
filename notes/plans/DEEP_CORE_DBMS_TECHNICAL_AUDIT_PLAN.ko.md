@@ -217,12 +217,13 @@ Stage 5: Tier 2: 1,000대 전수 매트릭스 결함 주입 하네스 확장 (TE
 3. **Stage 2 (패키지 골조 공사 - `pkg/ast` 신설 및 분리)**:
    - 기합의된 `pkg/ast` 신규 패키지 생성 및 118개 파일 임포트 정리 (패키지 DAG 단방향화).
    - 깨끗해진 구조 위에서 복잡한 스토리지/트랜잭션 수술 진행 기반 마련.
-4. **Stage 3 (스토리지 엔진 정합성 & 장애 복구 심층 완치)**:
-   - AOF Rewrite / SnapshotLSN Commit Barrier 확립 (`pkg/storage/memengine/persistence.go`)
-   - MemEngine `DROP TABLE` 시 `td.dropped = true` 마킹 및 `Commit()` 시 검증 차단
-   - FK 부모 키 UPDATE 시 참조 잠금 충돌 검사 통합 (`pkg/storage/memengine/tx.go`)
-   - WiredTiger 스키마 캐시 세대(Generation) 카운터 도입
-   - `Sort.compareTuples` ORDER BY 표현식 사전 평가 전환
+4. **Stage 3 (스토리지 엔진 정합성 & 장애 복구 심층 완치 - 완료)**:
+   - `[C.1 / T2]` AOF Rewrite / SnapshotLSN Commit Barrier 확립 (`pkg/storage/memengine/persistence.go`, `aof_barrier_test.go`)
+   - `[C.2 / T3]` MemEngine `DROP TABLE` 시 `td.dropped = true` 마킹 및 `Commit()` 시 검증 차단 (`test/fault_injection/`)
+   - `[C.3 / T4]` FK 부모 키 UPDATE 시 참조 잠금 충돌 검사 통합 (`pkg/storage/memengine/tx.go`, `fk_conflict_test.go`)
+   - `[C.4 / T5]` WiredTiger 스키마 캐시 세대(Generation) 카운터 도입 및 커밋 차단 (`pkg/storage/wiredtiger/wt_engine.go`, `schema_generation_test.go`)
+   - `[B.2]` Savepoint 물리 스토리지 롤백 선행 및 메모리 스택 2단계 원자적 커밋 (`pkg/tx/manager.go`, `pkg/tx/savepoint.go`, `tx_test.go`)
+   - `[E.1 / T8]` `Sort.compareTuples` ORDER BY 표현식 사전 평가 전환 및 0-나누기 Fail-Closed 에러 전파 (`pkg/execution/sort.go`, `sort_eval_error_test.go`)
 5. **Stage 4 (세션 옵션 합성 프로젝션 뷰 및 백업 일관성)**:
    - `REFAC-SESSION-SYNTHESIZED-OPTIONS-1` (세션 옵션 1급 필드 단일화 및 `cs.Vars` 이중 쓰기 제거)
    - 백업 및 CDC의 Point-in-Time 일관성 계약 문서화 및 안전 가드 보강

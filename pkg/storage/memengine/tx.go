@@ -373,6 +373,28 @@ func (tx *Transaction) tryAcquireRefLockLocked(td *TableData, pkKey string) erro
 	return nil
 }
 
+func (tx *Transaction) checkRefLockConflictLocked(td *TableData, pkKey string) error {
+	if td == nil {
+		return nil
+	}
+	td.ensureShardsInit()
+	sIdx := hashShard(pkKey)
+	sh := &td.shards[sIdx]
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+
+	if sh.activeReaders != nil {
+		if readers, hasReaders := sh.activeReaders[pkKey]; hasReaders {
+			for rTxID := range readers {
+				if rTxID != tx.txID {
+					return storage.ErrSerializationFailure
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func (tx *Transaction) releaseAcquiredLocksLocked() {
 	nLocks := len(tx.acquiredLocks)
 	shrinkMap := nLocks > 128
@@ -1273,6 +1295,41 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 	newPkKey := pkKey
 	if newPkVal, ok := schema.ResolveRecordPK(updated); ok && !newPkVal.IsNull {
 		newPkKey = newPkVal.String()
+	}
+
+	// [C.3 / T4: RULE:ConflictPrevention] If PK or referenced parent FK columns mutated, conflict with active child refLocks
+	parentKeyChanged := newPkKey != pkKey
+	if !parentKeyChanged && len(childRefs) > 0 {
+		for _, cr := range childRefs {
+			pCols := cr.FK.ParentColumns
+			if len(pCols) == 0 {
+				if pkCol, err := schema.PrimaryKeyColumn(); err == nil && pkCol != nil {
+					pCols = []string{pkCol.Name}
+				}
+			}
+			for _, pCol := range pCols {
+				oldVal, hasOld := base.Get(pCol)
+				newVal, hasNew := updated.Get(pCol)
+				if hasOld != hasNew || !oldVal.Equal(newVal) {
+					parentKeyChanged = true
+					break
+				}
+			}
+			if parentKeyChanged {
+				break
+			}
+		}
+	}
+
+	if parentKeyChanged {
+		if err := tx.checkRefLockConflictLocked(td, pkKey); err != nil {
+			return err
+		}
+	}
+	if newPkKey != pkKey {
+		if err := tx.tryAcquireWriteLockLocked(td, newPkKey); err != nil {
+			return err
+		}
 	}
 
 	originalBaseVer := origBaseVer

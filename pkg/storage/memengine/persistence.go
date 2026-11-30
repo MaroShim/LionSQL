@@ -492,39 +492,14 @@ type SnapshotContainer struct {
 	Tables      map[string]*TableData `msgpack:"tables"`
 }
 
-// RewriteAOF generates a fresh snapshot (tables.mpk) using SQLite WAL2-style Dual-WAL rotation,
-// rotating active.wal to compacting.wal in ~1 microsecond so incoming transactions are never stalled ([발굴 결함 1-1]).
+// RewriteAOF generates a fresh snapshot (tables.mpk) using SQLite WAL2-style Dual-WAL rotation
+// under an atomic Commit Barrier to guarantee that SnapshotLSN matches the in-memory tables exactly.
 func (e *Engine) RewriteAOF() error {
 	if e.dataDir == "" || e.wal == nil {
 		return nil
 	}
 	compactingWAL := filepath.Join(e.dataDir, "wal.aof.compacting")
-
-	// 1. Atomically rotate active WAL file under short-lived lock (WAL2 Ping-Pong)
-	e.mu.Lock()
-	e.walOrderMu.Lock()
-	snapLSN := e.nextLSN.Load()
-	err := e.wal.Rotate(compactingWAL)
-	e.walOrderMu.Unlock()
-	e.mu.Unlock()
-
-	if err != nil {
-		return fmt.Errorf("AOF rewrite rotate error: %w", err)
-	}
-
-	// 2. Dump in-memory snapshot with snapLSN without holding e.mu (non-blocking for incoming commits)
-	if err := e.saveDiskSnapshotLocked(snapLSN); err != nil {
-		return fmt.Errorf("AOF rewrite snapshot error: %w", err)
-	}
-
-	// 3. Remove the frozen compacting WAL file ONLY after snapshot file and parent directory are durably synced to disk
-	if err := os.Remove(compactingWAL); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("failed to remove compacting WAL after snapshot: %w", err)
-	}
-	if err := syncDir(e.dataDir); err != nil {
-		return fmt.Errorf("failed to sync data directory after removing compacting WAL: %w", err)
-	}
-	return nil
+	return e.saveDiskSnapshotLocked(compactingWAL)
 }
 
 func (e *Engine) rewriteAOFLocked() error {
@@ -532,37 +507,19 @@ func (e *Engine) rewriteAOFLocked() error {
 		return nil
 	}
 	compactingWAL := filepath.Join(e.dataDir, "wal.aof.compacting")
-	e.walOrderMu.Lock()
-	snapLSN := e.nextLSN.Load()
-	err := e.wal.Rotate(compactingWAL)
-	e.walOrderMu.Unlock()
-	if err != nil {
-		return fmt.Errorf("AOF rewrite rotate error: %w", err)
-	}
-	if err := e.saveDiskSnapshotLocked(snapLSN); err != nil {
-		return fmt.Errorf("AOF rewrite snapshot error: %w", err)
-	}
-	if err := os.Remove(compactingWAL); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("failed to remove compacting WAL after snapshot: %w", err)
-	}
-	if err := syncDir(e.dataDir); err != nil {
-		return fmt.Errorf("failed to sync data directory after removing compacting WAL: %w", err)
-	}
-	return nil
+	return e.saveDiskSnapshotLocked(compactingWAL)
 }
 
 // SaveSnapshot forces an immediate durable disk snapshot dump of all tables and returns any error.
 func (e *Engine) SaveSnapshot() error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.saveDiskLocked()
+	return e.saveDiskSnapshotLocked("")
 }
 
 func (e *Engine) saveDiskLocked() error {
-	return e.saveDiskSnapshotLocked(e.nextLSN.Load())
+	return e.saveDiskSnapshotLocked("")
 }
 
-func (e *Engine) saveDiskSnapshotLocked(snapLSN int64) error {
+func (e *Engine) saveDiskSnapshotLocked(rotateWALTo string) error {
 	if e.dataDir == "" {
 		return nil
 	}
@@ -611,6 +568,17 @@ func (e *Engine) saveDiskSnapshotLocked(snapLSN int64) error {
 		}
 	}()
 
+	// [C.1 / T2: Commit Barrier] Atomically capture snapLSN and rotate active WAL while all tables are locked
+	e.walOrderMu.Lock()
+	snapLSN := e.nextLSN.Load()
+	if rotateWALTo != "" && e.wal != nil {
+		if err := e.wal.Rotate(rotateWALTo); err != nil {
+			e.walOrderMu.Unlock()
+			return fmt.Errorf("AOF rewrite rotate error: %w", err)
+		}
+	}
+	e.walOrderMu.Unlock()
+
 	for _, name := range tNames {
 		td := persistTables[name]
 		if td.Schema.Durability == storage.DurabilitySchemaOnly {
@@ -644,7 +612,21 @@ func (e *Engine) saveDiskSnapshotLocked(snapLSN int64) error {
 	tmpFile := filepath.Join(e.dataDir, "tables.mpk.tmp")
 	targetFile := filepath.Join(e.dataDir, "tables.mpk")
 
-	return writeFileAtomicDurable(tmpFile, targetFile, data)
+	if err := writeFileAtomicDurable(tmpFile, targetFile, data); err != nil {
+		return err
+	}
+
+	// If rotating WAL, remove compacting WAL only after tables.mpk is durable on physical disk
+	if rotateWALTo != "" {
+		if err := os.Remove(rotateWALTo); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("failed to remove compacting WAL after snapshot: %w", err)
+		}
+		if err := syncDir(e.dataDir); err != nil {
+			return fmt.Errorf("failed to sync data directory after removing compacting WAL: %w", err)
+		}
+	}
+
+	return nil
 }
 
 // writeFileAtomicDurable writes data to tmpPath, fsyncs the temporary file so all blocks

@@ -403,12 +403,14 @@ func (m *Manager) RollbackTo(name string) error {
 	if m.current == nil {
 		return ErrTxIdle
 	}
-	sp, err := m.current.Savepoints.RollbackTo(name)
+
+	// 1. Verify savepoint exists before mutating any state ([B.2])
+	sp, err := m.current.Savepoints.Peek(name)
 	if err != nil {
 		return err
 	}
 
-	// 1. Roll back physical storage DML mutations to the savepoint first (strict LIFO order)
+	// 2. Roll back physical storage DML mutations to the savepoint first (strict LIFO order)
 	if m.current.StorageTx != nil {
 		if err := m.current.StorageTx.RollbackTo(name); err != nil {
 			m.current.SetError(err)
@@ -416,15 +418,11 @@ func (m *Manager) RollbackTo(name string) error {
 		}
 	}
 
-	// 2. [TX-001] Truncate deferred and execute rollback actions recorded after this savepoint in LIFO order
+	// 3. [TX-001] Execute rollback actions recorded after this savepoint in LIFO order
 	m.current.mu.Lock()
-	if sp.DeferredOffset <= len(m.current.DeferredActions) {
-		m.current.DeferredActions = m.current.DeferredActions[:sp.DeferredOffset]
-	}
 	var actionsToRun []func() error
 	if sp.RollbackOffset < len(m.current.RollbackActions) {
 		actionsToRun = append(actionsToRun, m.current.RollbackActions[sp.RollbackOffset:]...)
-		m.current.RollbackActions = m.current.RollbackActions[:sp.RollbackOffset]
 	}
 	m.current.mu.Unlock()
 
@@ -438,6 +436,21 @@ func (m *Manager) RollbackTo(name string) error {
 		// [RULE:ExplicitError] Fail-closed: Transition transaction to StateInError on DDL undo failure
 		m.current.SetError(firstErr)
 		return fmt.Errorf("rollback to savepoint DDL undo error: %w", firstErr)
+	}
+
+	// 4. Physical storage and DDL undo succeeded: commit memory stack transition atomically
+	m.current.mu.Lock()
+	if sp.DeferredOffset <= len(m.current.DeferredActions) {
+		m.current.DeferredActions = m.current.DeferredActions[:sp.DeferredOffset]
+	}
+	if sp.RollbackOffset <= len(m.current.RollbackActions) {
+		m.current.RollbackActions = m.current.RollbackActions[:sp.RollbackOffset]
+	}
+	m.current.mu.Unlock()
+
+	if _, err := m.current.Savepoints.RollbackTo(name); err != nil {
+		m.current.SetError(err)
+		return err
 	}
 
 	// If transaction was in StateInError, rolling back to a valid savepoint recovers it to StateActive
@@ -456,15 +469,18 @@ func (m *Manager) ReleaseSavepoint(name string) error {
 	if m.current.GetState() == StateInError {
 		return ErrTxInError
 	}
-	if err := m.current.Savepoints.Release(name); err != nil {
+	// 1. Verify savepoint exists before mutating physical storage
+	if _, err := m.current.Savepoints.Peek(name); err != nil {
 		return err
 	}
+	// 2. Release in physical storage first ([B.2])
 	if m.current.StorageTx != nil {
 		if err := m.current.StorageTx.ReleaseSavepoint(name); err != nil {
 			return err
 		}
 	}
-	return nil
+	// 3. Commit memory savepoint stack release
+	return m.current.Savepoints.Release(name)
 }
 
 // Close closes the manager and rolls back any uncommitted transaction cleanly.

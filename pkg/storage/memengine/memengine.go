@@ -561,7 +561,7 @@ func (e *Engine) OpenWithOptions(opts Options) (err error) {
 			// If we recovered from an interrupted compaction (wal.aof.compacting), durably persist the
 			// combined recovered state to tables.mpk and fsync the directory BEFORE unlinking wal.aof.compacting.
 			if hadCompactingWAL {
-				if err := e.saveDiskSnapshotLocked(e.nextLSN.Load()); err != nil {
+				if err := e.saveDiskSnapshotLocked(""); err != nil {
 					return fmt.Errorf("failed to persist recovered snapshot before retiring compacting WAL: %w", err)
 				}
 				if err := os.Remove(compactingPath); err != nil && !os.IsNotExist(err) {

@@ -64,6 +64,18 @@ func (s *SavepointStack) PushWithOffsets(name string, dmlOffset, deferredOffset,
 	return sp
 }
 
+// Peek returns a copy of the named savepoint without mutating the stack.
+func (s *SavepointStack) Peek(name string) (*Savepoint, error) {
+	cleanName := strings.ToLower(strings.TrimSpace(name))
+	for i := len(s.savepoints) - 1; i >= 0; i-- {
+		if s.savepoints[i].Name == cleanName {
+			sp := s.savepoints[i]
+			return &sp, nil
+		}
+	}
+	return nil, fmt.Errorf("savepoint %q does not exist", name)
+}
+
 // RollbackTo rolls back the stack to the named savepoint.
 // All savepoints created after this savepoint are removed.
 // The named savepoint itself is retained (per SQL standard).

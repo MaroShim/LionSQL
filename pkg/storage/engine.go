@@ -382,6 +382,7 @@ type TableSchema struct {
 	Partition        *PartitionDef      `json:"partition,omitempty"`
 	Durability       string             `json:"durability,omitempty"`       // "SCHEMA_AND_DATA" (default) or "SCHEMA_ONLY"
 	MemoryOptimized  bool               `json:"memory_optimized,omitempty"` // true if WITH (MEMORY_OPTIMIZED = ON)
+	Generation       uint64             `json:"generation,omitempty"`       // Monotonically increasing DDL generation counter ([C.4])
 }
 
 // Clone returns a deep copy of TableSchema so callers can mutate trial copies safely.

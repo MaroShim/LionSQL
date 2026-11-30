@@ -370,6 +370,7 @@ type Engine struct {
 	conn        *C.WT_CONNECTION
 	homeDir     string
 	tables      map[string]*storage.TableSchema
+	schemaEpoch atomic.Uint64
 	tempEng     *memengine.Engine
 	nextLSN     atomic.Int64
 	nextTxID    atomic.Uint64
@@ -857,8 +858,12 @@ func (e *Engine) loadCatalog() error {
 			}
 		}
 
+		if t.Generation == 0 {
+			t.Generation = 1
+		}
 		e.tables[t.Name] = t
 	}
+	e.schemaEpoch.Store(1)
 
 	if hasTemp || needSave {
 		if err := e.saveCatalog(); err != nil {
@@ -1084,7 +1089,11 @@ func (e *Engine) CreateTable(schema *storage.TableSchema) error {
 		}
 	}
 
+	if schema.Generation == 0 {
+		schema.Generation = 1
+	}
 	e.tables[schema.Name] = schema
+	e.schemaEpoch.Add(1)
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
@@ -1185,8 +1194,10 @@ func (e *Engine) DropTable(tableName string) error {
 	_ = C.go_wt_session_drop(sess, cIdxURI)
 	C.free(unsafe.Pointer(cIdxURI))
 
+	tbl.Generation++
 	sqlutil.MapDeleteFold(e.tables, targetName)
 	sqlutil.MapDeleteFold(e.rowCounts, targetName)
+	e.schemaEpoch.Add(1)
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
@@ -1602,6 +1613,8 @@ func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
 	}
 
 	tbl.Columns = append(tbl.Columns, *col)
+	tbl.Generation++
+	e.schemaEpoch.Add(1)
 
 	if err := e.saveCatalog(); err != nil {
 		return err
@@ -1689,6 +1702,8 @@ func (e *Engine) RenameTable(oldName, newName string) error {
 	}
 
 	tbl.Name = targetNew
+	tbl.Generation++
+	e.schemaEpoch.Add(1)
 	e.tables[targetNew] = tbl
 
 	cnt := e.getRowCountAtomicLocked(targetOld)
@@ -1796,7 +1811,9 @@ func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.Table
 		e.evictAllCursors(t.PhysicalName)
 	}
 
+	trialSchema.Generation++
 	*t = trialSchema
+	e.schemaEpoch.Add(1)
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
@@ -2400,6 +2417,8 @@ func (e *Engine) CreateIndex(index *storage.IndexSchema) error {
 	}
 
 	t.Indexes = append(t.Indexes, *index)
+	t.Generation++
+	e.schemaEpoch.Add(1)
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
@@ -2441,6 +2460,8 @@ func (e *Engine) DropIndex(tableName, indexName string) error {
 	}
 
 	t.Indexes = append(t.Indexes[:idxPos], t.Indexes[idxPos+1:]...)
+	t.Generation++
+	e.schemaEpoch.Add(1)
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
@@ -2809,8 +2830,10 @@ func (s *WTSession) BeginTx(opts storage.TxOptions) (storage.Transaction, error)
 	}
 
 	var txID uint64
+	var startEpoch uint64
 	if s.engine != nil {
 		txID = s.engine.nextTxID.Add(1)
+		startEpoch = s.engine.schemaEpoch.Load()
 	}
 
 	wttx := &WTTx{
@@ -2821,6 +2844,7 @@ func (s *WTSession) BeginTx(opts storage.TxOptions) (storage.Transaction, error)
 		snapshotTimestamp: snapTS,
 		snapTables:        snapTables,
 		readCache:         storage.NewTxReadCache(16),
+		lastSeenEpoch:     startEpoch,
 	}
 	s.currentTx = wttx
 	return wttx, nil
@@ -2849,6 +2873,8 @@ type WTTx struct {
 	walOps            []memengine.WALOp
 	spWALIndices      map[string]int
 	tableCache        map[string]*storage.TableSchema
+	writtenTables     map[string]uint64
+	lastSeenEpoch     uint64
 	snapTables        []*storage.TableSchema
 	rowDeltas         map[string]int64
 	openCursors       []storage.Cursor
@@ -3029,8 +3055,29 @@ func (tx *WTTx) ensureTempTxLocked() (storage.Transaction, error) {
 	return ttx, nil
 }
 
+func (tx *WTTx) markTableWrittenLocked(tbl *storage.TableSchema) error {
+	if tx.writtenTables == nil {
+		tx.writtenTables = make(map[string]uint64, 4)
+	}
+	if gen, ok := tx.writtenTables[tbl.Name]; ok {
+		if gen != tbl.Generation {
+			return fmt.Errorf("%w: table %q schema changed concurrently (gen %d -> %d)", storage.ErrSerializationFailure, tbl.Name, gen, tbl.Generation)
+		}
+	} else {
+		tx.writtenTables[tbl.Name] = tbl.Generation
+	}
+	return nil
+}
+
 func (tx *WTTx) getTableLocked(tableName string) (*storage.TableSchema, error) {
-	if tx.tableCache != nil {
+	eng := tx.sess.engine
+	var currentEpoch uint64
+	if eng != nil {
+		currentEpoch = eng.schemaEpoch.Load()
+	}
+
+	// Fast-path: If no DDL has occurred since last seen, and table is cached, return cached schema immediately.
+	if currentEpoch == tx.lastSeenEpoch && tx.tableCache != nil {
 		if tbl, ok := tx.tableCache[tableName]; ok {
 			return tbl, nil
 		}
@@ -3041,14 +3088,31 @@ func (tx *WTTx) getTableLocked(tableName string) (*storage.TableSchema, error) {
 			}
 		}
 	}
-	tbl, err := tx.sess.engine.GetTable(tableName)
+
+	// Schema epoch changed or table not in cache: fetch authoritative table from engine.
+	tbl, err := eng.GetTable(tableName)
 	if err != nil {
 		return nil, err
 	}
+
+	// If this transaction has already performed writes on this table under an earlier generation,
+	// and the schema generation has changed concurrently, fail closed with ErrSerializationFailure!
+	if tx.writtenTables != nil {
+		if expectedGen, ok := tx.writtenTables[tbl.Name]; ok {
+			if tbl.Generation != expectedGen {
+				return nil, fmt.Errorf("%w: table %q schema changed concurrently (gen %d -> %d)", storage.ErrSerializationFailure, tbl.Name, expectedGen, tbl.Generation)
+			}
+		}
+	}
+
 	if tx.tableCache == nil {
 		tx.tableCache = make(map[string]*storage.TableSchema, 4)
 	}
-	tx.tableCache[tableName] = tbl
+	tx.tableCache[tbl.Name] = tbl
+	if !strings.EqualFold(tableName, tbl.Name) {
+		tx.tableCache[tableName] = tbl
+	}
+	tx.lastSeenEpoch = currentEpoch
 	return tbl, nil
 }
 
@@ -3141,6 +3205,9 @@ func (tx *WTTx) Insert(tableName string, record storage.Record) error {
 	if err != nil {
 		return err
 	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
+		return err
+	}
 	return tx.insertLocked(tableName, tbl, record)
 }
 
@@ -3164,6 +3231,9 @@ func (tx *WTTx) InsertRow(tableName string, row storage.Row) error {
 
 	tbl, err := tx.getTableLocked(tableName)
 	if err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
 		return err
 	}
 	return tx.insertRowLocked(tableName, tbl, row)
@@ -3192,6 +3262,9 @@ func (tx *WTTx) BatchInsert(tableName string, records []storage.Record) error {
 
 	tbl, err := tx.getTableLocked(tableName)
 	if err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
 		return err
 	}
 
@@ -3227,6 +3300,9 @@ func (tx *WTTx) BatchInsertRows(tableName string, rows []storage.Row) error {
 	if err != nil {
 		return err
 	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
+		return err
+	}
 	return tx.batchInsertRowsLocked(tableName, tbl, rows)
 }
 
@@ -3236,6 +3312,9 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 	}
 	if len(rows) == 0 {
 		return nil
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
+		return err
 	}
 
 	// 1. Validation, Normalization, PK & Constraint pre-checks
@@ -3425,6 +3504,9 @@ func (tx *WTTx) insertRowLocked(tableName string, tbl *storage.TableSchema, row 
 	if err := tx.sess.engine.checkTainted(); err != nil {
 		return err
 	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
+		return err
+	}
 
 	// Defensive copy: isolate row to eliminate caller slice mutation side-effects ([RULE:DefensiveIndexing])
 	if len(row.Values) > 0 {
@@ -3594,6 +3676,9 @@ func (tx *WTTx) insertRowLocked(tableName string, tbl *storage.TableSchema, row 
 
 func (tx *WTTx) insertLocked(tableName string, tbl *storage.TableSchema, record storage.Record) error {
 	if err := tx.sess.engine.checkTainted(); err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
 		return err
 	}
 	normalized := make(storage.Record, len(record))
@@ -3785,6 +3870,9 @@ func (tx *WTTx) Update(tableName string, pk storage.Value, record storage.Record
 	if err != nil {
 		return err
 	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
+		return err
+	}
 	return tx.updateLocked(tableName, tbl, pk, record)
 }
 
@@ -3808,6 +3896,9 @@ func (tx *WTTx) UpdateRow(tableName string, pk storage.Value, row storage.Row) e
 
 	tbl, err := tx.getTableLocked(tableName)
 	if err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
 		return err
 	}
 
@@ -3913,6 +4004,9 @@ func (tx *WTTx) UpdateRow(tableName string, pk storage.Value, row storage.Row) e
 
 func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk storage.Value, record storage.Record) error {
 	if err := tx.sess.engine.checkTainted(); err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
 		return err
 	}
 	if err := tx.tryAcquireWriteLockLocked(tbl.Name, pk.String()); err != nil {
@@ -4140,6 +4234,9 @@ func (tx *WTTx) deleteLocked(tableName string, pk storage.Value) error {
 
 	tbl, err := tx.getTableLocked(tableName)
 	if err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
 		return err
 	}
 
@@ -5306,6 +5403,47 @@ func (tx *WTTx) Commit() error {
 		}
 	}
 
+	// Schema Generation Barrier ([C.4]): If writes occurred, verify no concurrent
+	// DDL (CreateIndex, DropIndex, AlterTable, DropTable) mutated the schemas of modified tables.
+	if tx.hasWrites && len(tx.writtenTables) > 0 {
+		currentEpoch := tx.sess.engine.schemaEpoch.Load()
+		if currentEpoch != tx.lastSeenEpoch {
+			for tblName, expectedGen := range tx.writtenTables {
+				currTbl, err := tx.sess.engine.GetTable(tblName)
+				if err != nil {
+					tx.closed = true
+					tempTx := tx.tempTx
+					tx.tempTx = nil
+					if tempTx != nil {
+						_ = tempTx.Rollback()
+					}
+					tx.releaseTxCursors()
+					_ = C.go_wt_session_rollback(tx.sess.sess, nil)
+					_ = C.go_wt_session_reset(tx.sess.sess)
+					tx.sess.mu.Lock()
+					tx.sess.activeTx = false
+					tx.sess.mu.Unlock()
+					return fmt.Errorf("%w: table %q was dropped concurrently", storage.ErrSerializationFailure, tblName)
+				}
+				if currTbl.Generation != expectedGen {
+					tx.closed = true
+					tempTx := tx.tempTx
+					tx.tempTx = nil
+					if tempTx != nil {
+						_ = tempTx.Rollback()
+					}
+					tx.releaseTxCursors()
+					_ = C.go_wt_session_rollback(tx.sess.sess, nil)
+					_ = C.go_wt_session_reset(tx.sess.sess)
+					tx.sess.mu.Lock()
+					tx.sess.activeTx = false
+					tx.sess.mu.Unlock()
+					return fmt.Errorf("%w: table %q schema changed concurrently (gen %d -> %d)", storage.ErrSerializationFailure, tblName, expectedGen, currTbl.Generation)
+				}
+			}
+		}
+	}
+
 	tx.closed = true
 	hasWrites := tx.hasWrites
 	rowDeltas := tx.rowDeltas
@@ -5680,6 +5818,9 @@ func (tx *WTTx) putRawBytesLocked(tableName string, pk storage.Value, recBytes [
 	if err != nil {
 		return err
 	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
+		return err
+	}
 	uri := tbl.TableURI()
 	cur, err := tx.getTxCursor(uri)
 	if err != nil {
@@ -5750,6 +5891,9 @@ func (tx *WTTx) putLocked(tableName string, pk storage.Value, record storage.Rec
 func (tx *WTTx) removeRawLocked(tableName string, pk storage.Value) error {
 	tbl, err := tx.getTableLocked(tableName)
 	if err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
 		return err
 	}
 	uri := tbl.TableURI()
