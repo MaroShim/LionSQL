@@ -707,6 +707,7 @@
 | `DONE` | **`TEST-TDS-PYMSSQL-ORACLE-1`** | `1.0-GA` | Protocol | P1 | pymssql 공식 테스트 스위트(test_sprocs.py 17개 고정/가변 타입 OUTPUT 프로시저, test_types.py, test_queries.py 등 ~200케이스) TDS/Gate 5 오라클 포팅 및 검증 | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`TEST-TDS-TEDIOUS-ORACLE-1`** | `1.0-GA` | Protocol | P1 | tediousjs/tedious 통합 테스트(datatypes-in-results, parameterised-statements, rpc-test, prepare-execute, transactions 등 971개 케이스) TDS/엔진 오라클 포팅 | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`TEST-TSQL-ARITHABORT-SLT-1`** | `1.0-GA` | testing | P1 | Implement T-SQL SET ARITHABORT & ANSI_WARNINGS session semantics and achieve 100% SLT conformance across 90 canonical files | [`notes/TSQL_ARITHABORT_AND_SLT_CONFORMANCE_PLAN.ko.md`](notes/TSQL_ARITHABORT_AND_SLT_CONFORMANCE_PLAN.ko.md) |  |
+| `DONE` | **`TEST-TX-ELLE-ANOMALY-DETECTOR-1`** | `v0.97.0` | Test | P2 | Elle 스타일 트랜잭션 직렬화 의존성 그래프(DSG) 이상현상(G0~G2) 검출기 구축 | [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md) |  |
 | `PENDING` | **`TSQL-FUNC-AT-TIME-ZONE`** | `v1.10.0` | Engine | P2 | AT TIME ZONE 시간대 변환 구문 및 함수 (IANA/Windows Timezone) | [`notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md`](notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md) |  |
 | `DONE` | **`TSQL-FUNC-COMPRESS`** | `1.0-GA` | Engine | P2 | COMPRESS 및 DECOMPRESS GZIP 바이너리 압축/해제 내장 함수 | [`notes/TSQL_COMPATIBILITY_MATRIX.ko.md`](notes/TSQL_COMPATIBILITY_MATRIX.ko.md) |  |
 | `PENDING` | **`TSQL-FUNC-PARSE`** | `v1.10.0` | Engine | P2 | PARSE 및 TRY_PARSE 문화권(Culture) 기반 문자열 파싱 함수 | [`notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md`](notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md) |  |
@@ -6544,6 +6545,13 @@ SSMS Object Explorer 테이블 하위 트리(Columns, Keys, Indexes, Triggers) �
 - **Domain**: testing | **Priority**: P1 | **Updated**: 2026-11-28 11:41:19
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`notes/TSQL_ARITHABORT_AND_SLT_CONFORMANCE_PLAN.ko.md`](notes/TSQL_ARITHABORT_AND_SLT_CONFORMANCE_PLAN.ko.md)
+
+---
+
+### [DONE] Elle 스타일 트랜잭션 직렬화 의존성 그래프(DSG) 이상현상(G0~G2) 검출기 구축 `TEST-TX-ELLE-ANOMALY-DETECTOR-1`
+- **Domain**: Test | **Priority**: P2 | **Updated**: 2026-11-30 02:29:32
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md)
 
 ---
 
