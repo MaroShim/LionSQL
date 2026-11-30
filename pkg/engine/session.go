@@ -111,6 +111,9 @@ type ClientSession struct {
 	idleInTxTimeout time.Duration         // per-session idle_in_transaction_session_timeout override
 	lastUsedAt      time.Time             // last query/transaction activity timestamp for idle session reclamation
 	releaseOnDrain  func(storage.Session) // callback to release storage session when in-flight queries drain
+	lastSeqVals     map[string]int64      // session-scoped sequence current values for currval()
+	lastAnySeqVal   int64                 // most recent sequence value returned by nextval/setval for lastval()
+	hasNextSeqVal   bool                  // whether any nextval/setval has been called in this session
 	cancelMu        sync.Mutex            // dedicated lock for cooperative cancellation to avoid deadlocks with cs.Mu
 	Mu              sync.Mutex
 }
@@ -1039,6 +1042,53 @@ func (cs *ClientSession) setIdentityLocked(last, scope int64) {
 	}
 }
 
+// SetLastSequenceVal records the latest value returned by nextval/setval for the given sequence in this session.
+func (cs *ClientSession) SetLastSequenceVal(seqName string, val int64) {
+	if cs == nil {
+		return
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if cs.lastSeqVals == nil {
+		cs.lastSeqVals = make(map[string]int64)
+	}
+	clean := strings.ToLower(cleanIdentifier(seqName))
+	if dot := strings.LastIndex(clean, "."); dot != -1 {
+		clean = clean[dot+1:]
+	}
+	cs.lastSeqVals[clean] = val
+	cs.lastAnySeqVal = val
+	cs.hasNextSeqVal = true
+}
+
+// GetLastSequenceVal retrieves the value most recently obtained by nextval for the given sequence in this session.
+func (cs *ClientSession) GetLastSequenceVal(seqName string) (int64, bool) {
+	if cs == nil {
+		return 0, false
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if cs.lastSeqVals == nil {
+		return 0, false
+	}
+	clean := strings.ToLower(cleanIdentifier(seqName))
+	if dot := strings.LastIndex(clean, "."); dot != -1 {
+		clean = clean[dot+1:]
+	}
+	val, ok := cs.lastSeqVals[clean]
+	return val, ok
+}
+
+// GetLastAnySequenceVal retrieves the value most recently obtained by nextval across all sequences in this session.
+func (cs *ClientSession) GetLastAnySequenceVal() (int64, bool) {
+	if cs == nil {
+		return 0, false
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	return cs.lastAnySeqVal, cs.hasNextSeqVal
+}
+
 // RowsAffected returns the value of @@ROWCOUNT for this session.
 func (cs *ClientSession) RowsAffected() int64 {
 	if cs == nil {
@@ -1244,6 +1294,7 @@ func (cs *ClientSession) EvalContextMap() map[string]any {
 	defer cs.Mu.Unlock()
 
 	m := make(map[string]any, len(cs.Vars)+16)
+	m["__session_id__"] = cs.ID
 	m["arithabort"] = cs.arithAbort
 	if cs.IsPostgres() {
 		m["__postgres_compat__"] = true

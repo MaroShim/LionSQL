@@ -178,26 +178,79 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 	executor.SetIdentityProvider(coord)
 	executor.SetViewRewriter(coord.rewriteViewsAsCTE)
 
-	// [ENG-011] Register global sequence handler for NEXTVAL / SETVAL built-in calls
-	proc.RegisterGlobalSequenceHandler(func(op string, seqName string, val int64) (int64, error) {
+	// [ENG-011] Register global sequence handler for NEXTVAL / CURRVAL / LASTVAL / SETVAL built-in calls
+	proc.RegisterGlobalSequenceHandler(func(sessID string, op string, seqName string, val int64, isCalled bool) (int64, error) {
 		if coord.catalog == nil {
 			return 0, fmt.Errorf("catalog not initialized")
 		}
-		cleanName := strings.Trim(seqName, "'\"[]`")
-		if dotIdx := strings.LastIndex(cleanName, "."); dotIdx != -1 {
-			cleanName = cleanName[dotIdx+1:]
+		var cs *ClientSession
+		if sessID != "" {
+			cs = coord.GetSession(sessID)
 		}
-		seq, err := coord.catalog.GetSequence(cleanName)
-		if err != nil {
-			return 0, err
-		}
-		if strings.EqualFold(op, "SETVAL") {
-			if err := seq.Restart(val); err != nil {
+
+		uOp := strings.ToUpper(op)
+		switch uOp {
+		case "LASTVAL":
+			if cs == nil {
+				return 0, fmt.Errorf("ERROR 55000: lastval is not yet defined in this session")
+			}
+			lastVal, ok := cs.GetLastAnySequenceVal()
+			if !ok {
+				return 0, fmt.Errorf("ERROR 55000: lastval is not yet defined in this session")
+			}
+			return lastVal, nil
+
+		case "CURRVAL":
+			cleanName := sqlutil.NormalizeSequenceName(seqName)
+			if _, err := coord.catalog.GetSequence(cleanName); err != nil {
+				return 0, fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanName)
+			}
+			if cs == nil {
+				return 0, fmt.Errorf("ERROR 55000: currval of sequence %q is not yet defined in this session", cleanName)
+			}
+			currVal, ok := cs.GetLastSequenceVal(cleanName)
+			if !ok {
+				return 0, fmt.Errorf("ERROR 55000: currval of sequence %q is not yet defined in this session", cleanName)
+			}
+			return currVal, nil
+
+		case "SETVAL":
+			cleanName := sqlutil.NormalizeSequenceName(seqName)
+			seq, err := coord.catalog.GetSequence(cleanName)
+			if err != nil {
+				return 0, fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanName)
+			}
+			retVal, err := seq.SetVal(val, isCalled)
+			if err != nil {
+				return 0, fmt.Errorf("ERROR 22003: %w", err)
+			}
+			if cs != nil {
+				cs.SetLastSequenceVal(cleanName, retVal)
+				cs.SetIdentity(retVal, retVal)
+			}
+			coord.RecordLastIdentity(retVal, retVal)
+			return retVal, nil
+
+		case "NEXTVAL":
+			cleanName := sqlutil.NormalizeSequenceName(seqName)
+			seq, err := coord.catalog.GetSequence(cleanName)
+			if err != nil {
+				return 0, fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanName)
+			}
+			nextVal, err := seq.Next()
+			if err != nil {
 				return 0, err
 			}
-			return val, nil
+			if cs != nil {
+				cs.SetLastSequenceVal(cleanName, nextVal)
+				cs.SetIdentity(nextVal, nextVal)
+			}
+			coord.RecordLastIdentity(nextVal, nextVal)
+			return nextVal, nil
+
+		default:
+			return 0, fmt.Errorf("unsupported sequence operation %q", op)
 		}
-		return seq.Next()
 	})
 
 	executor.SetQueryExecutor(func(ctx context.Context, sql string, stx storage.Transaction, vars map[string]storage.Value) ([]map[string]any, []string, error) {
@@ -575,6 +628,7 @@ func (c *Coordinator) GetOrCreateSession(id string) (*ClientSession, error) {
 		OriginalUser:    "",
 		IsReadOnlyFn:    c.IsReadOnly,
 		lastUsedAt:      time.Now(),
+		lastSeqVals:     make(map[string]int64),
 	}
 	cs.TxMgr = tx.NewManager(id, sess, c.engine, nil)
 	c.sessions[id] = cs

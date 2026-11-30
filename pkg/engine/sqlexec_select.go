@@ -377,10 +377,7 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 	// NEXT VALUE FOR <seq> (T-SQL Sequence Evaluation)
 	if sqlutil.HasPrefixKeyword(trimmed, "NEXT VALUE FOR") {
 		rem, _ := sqlutil.TrimPrefixKeyword(trimmed, "NEXT VALUE FOR")
-		seqName := cleanIdentifier(strings.TrimSpace(rem))
-		if dotIdx := strings.LastIndex(seqName, "."); dotIdx != -1 {
-			seqName = seqName[dotIdx+1:]
-		}
+		seqName := sqlutil.NormalizeSequenceName(rem)
 		if s.catalog != nil {
 			seq, err := s.catalog.GetSequence(seqName)
 			if err != nil {
@@ -390,9 +387,104 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 			if err != nil {
 				return err, seqName
 			}
+			if cs != nil {
+				cs.SetLastSequenceVal(seqName, val)
+				cs.SetIdentity(val, val)
+			}
+			s.RecordLastIdentity(val, val)
 			return val, seqName
 		}
 		return fmt.Errorf("catalog not initialized"), seqName
+	}
+
+	// PostgreSQL Sequence Functions: NEXTVAL, CURRVAL, LASTVAL, SETVAL
+	if strings.HasPrefix(upper, "NEXTVAL(") && strings.HasSuffix(upper, ")") {
+		inner := strings.TrimSpace(trimmed[len("NEXTVAL(") : len(trimmed)-1])
+		cleanSeq := sqlutil.NormalizeSequenceName(inner)
+		if s.catalog == nil {
+			return fmt.Errorf("catalog not initialized"), "nextval"
+		}
+		seq, err := s.catalog.GetSequence(cleanSeq)
+		if err != nil {
+			return fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanSeq), "nextval"
+		}
+		val, err := seq.Next()
+		if err != nil {
+			return err, "nextval"
+		}
+		if cs != nil {
+			cs.SetLastSequenceVal(cleanSeq, val)
+			cs.SetIdentity(val, val)
+		}
+		s.RecordLastIdentity(val, val)
+		return val, "nextval"
+	}
+
+	if strings.HasPrefix(upper, "CURRVAL(") && strings.HasSuffix(upper, ")") {
+		inner := strings.TrimSpace(trimmed[len("CURRVAL(") : len(trimmed)-1])
+		cleanSeq := sqlutil.NormalizeSequenceName(inner)
+		if s.catalog == nil {
+			return fmt.Errorf("catalog not initialized"), "currval"
+		}
+		if _, err := s.catalog.GetSequence(cleanSeq); err != nil {
+			return fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanSeq), "currval"
+		}
+		if cs == nil {
+			return fmt.Errorf("ERROR 55000: currval of sequence %q is not yet defined in this session", cleanSeq), "currval"
+		}
+		val, ok := cs.GetLastSequenceVal(cleanSeq)
+		if !ok {
+			return fmt.Errorf("ERROR 55000: currval of sequence %q is not yet defined in this session", cleanSeq), "currval"
+		}
+		return val, "currval"
+	}
+
+	if upper == "LASTVAL()" || upper == "LASTVAL" {
+		if cs == nil {
+			return fmt.Errorf("ERROR 55000: lastval is not yet defined in this session"), "lastval"
+		}
+		val, ok := cs.GetLastAnySequenceVal()
+		if !ok {
+			return fmt.Errorf("ERROR 55000: lastval is not yet defined in this session"), "lastval"
+		}
+		return val, "lastval"
+	}
+
+	if strings.HasPrefix(upper, "SETVAL(") && strings.HasSuffix(upper, ")") {
+		inner := strings.TrimSpace(trimmed[len("SETVAL(") : len(trimmed)-1])
+		parts := sqlutil.SplitTopLevel(inner, ',')
+		if len(parts) < 2 {
+			return fmt.Errorf("setval requires at least 2 arguments"), "setval"
+		}
+		cleanSeq := sqlutil.NormalizeSequenceName(parts[0])
+		if s.catalog == nil {
+			return fmt.Errorf("catalog not initialized"), "setval"
+		}
+		seq, err := s.catalog.GetSequence(cleanSeq)
+		if err != nil {
+			return fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanSeq), "setval"
+		}
+		newVal, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid setval value: %w", err), "setval"
+		}
+		isCalled := true
+		if len(parts) >= 3 {
+			rawCalled := strings.TrimSpace(parts[2])
+			if strings.EqualFold(rawCalled, "false") || strings.EqualFold(rawCalled, "f") || rawCalled == "0" {
+				isCalled = false
+			}
+		}
+		retVal, err := seq.SetVal(newVal, isCalled)
+		if err != nil {
+			return fmt.Errorf("ERROR 22003: %w", err), "setval"
+		}
+		if cs != nil {
+			cs.SetLastSequenceVal(cleanSeq, retVal)
+			cs.SetIdentity(retVal, retVal)
+		}
+		s.RecordLastIdentity(retVal, retVal)
+		return retVal, "setval"
 	}
 
 	// EXISTS(subquery)
@@ -1848,7 +1940,23 @@ func (s *Coordinator) execVBDEDML(command, cleaned string, start time.Time, cs *
 		}
 		if targetID > 0 {
 			if kind, table, ok := dmlHead(cleaned); ok && kind == dmlInsert {
-				s.SetTableLastIdentity(cleanIdentifier(table), targetID)
+				cleanTable := cleanIdentifier(table)
+				s.SetTableLastIdentity(cleanTable, targetID)
+				if s.catalog != nil {
+					if tbl, err := s.engine.GetTable(cleanTable); err == nil && tbl != nil {
+						for _, col := range tbl.Columns {
+							if col.Identity || col.RawType == "SERIAL" || col.RawType == "BIGSERIAL" || col.RawType == "SMALLSERIAL" {
+								seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(cleanTable), strings.ToLower(col.Name))
+								if seq, err := s.catalog.GetSequence(seqName); err == nil && seq != nil {
+									_, _ = seq.SetVal(targetID, true)
+									if cs != nil {
+										cs.SetLastSequenceVal(seqName, targetID)
+									}
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 
@@ -2222,7 +2330,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 	// 0. Table-less scalar SELECT: e.g. SELECT 1, SELECT current_database(), SELECT @@VERSION
 	if sqlutil.FindTopLevelKeyword(cleaned, "FROM") == -1 {
 		upperClean := strings.ToUpper(cleaned)
-		if !strings.Contains(upperClean, "WHERE") && !strings.Contains(upperClean, "ORDER BY") && !strings.Contains(upperClean, "GROUP BY") && !strings.Contains(upperClean, "@@") && !strings.Contains(upperClean, "XACT_STATE") && !strings.Contains(upperClean, "SCOPE_IDENTITY") && !strings.Contains(upperClean, "IDENT_") && !strings.Contains(upperClean, "OBJECT_ID") && !strings.Contains(upperClean, "OBJECT_NAME") && !strings.Contains(upperClean, "DB_NAME") && !strings.Contains(upperClean, "CURRENT_DATABASE") && !strings.Contains(upperClean, "CURRENT_SETTING") && !strings.Contains(upperClean, "SET_CONFIG") && !strings.Contains(upperClean, "PG_CANCEL_BACKEND") && !strings.Contains(upperClean, "PG_TERMINATE_BACKEND") && !strings.Contains(upperClean[6:], "SELECT") && !strings.Contains(cleaned, "->") {
+		if !strings.Contains(upperClean, "WHERE") && !strings.Contains(upperClean, "ORDER BY") && !strings.Contains(upperClean, "GROUP BY") && !strings.Contains(upperClean, "@@") && !strings.Contains(upperClean, "XACT_STATE") && !strings.Contains(upperClean, "SCOPE_IDENTITY") && !strings.Contains(upperClean, "IDENT_") && !strings.Contains(upperClean, "OBJECT_ID") && !strings.Contains(upperClean, "OBJECT_NAME") && !strings.Contains(upperClean, "DB_NAME") && !strings.Contains(upperClean, "CURRENT_DATABASE") && !strings.Contains(upperClean, "CURRENT_SETTING") && !strings.Contains(upperClean, "SET_CONFIG") && !strings.Contains(upperClean, "PG_CANCEL_BACKEND") && !strings.Contains(upperClean, "PG_TERMINATE_BACKEND") && !strings.Contains(upperClean[6:], "SELECT") && !strings.Contains(cleaned, "->") && !strings.Contains(upperClean, "NEXTVAL") && !strings.Contains(upperClean, "CURRVAL") && !strings.Contains(upperClean, "LASTVAL") && !strings.Contains(upperClean, "SETVAL") {
 			if res, err := s.execVDBESelect(cleaned, start, cs); err == nil && res != nil {
 				return res, nil
 			}

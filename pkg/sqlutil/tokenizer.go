@@ -1548,6 +1548,22 @@ func UnquoteSQLString(s string) string {
 	return s
 }
 
+// NormalizeSequenceName sanitizes a sequence relation name from SQL calls like
+// nextval('my_seq'), nextval('my_seq'::regclass), nextval('public.my_seq'), nextval('"My_Seq"').
+// It strips PostgreSQL explicit type casts (e.g. ::regclass, ::text), quotes, schema prefixes, and converts to lowercase.
+func NormalizeSequenceName(s string) string {
+	s = strings.TrimSpace(s)
+	if castIdx := strings.Index(s, "::"); castIdx != -1 {
+		s = strings.TrimSpace(s[:castIdx])
+	}
+	s = CleanIdentifier(s)
+	if dot := strings.LastIndex(s, "."); dot != -1 {
+		s = s[dot+1:]
+	}
+	s = CleanIdentifier(s)
+	return strings.ToLower(s)
+}
+
 // UnescapePostgresStringLiteral decodes PostgreSQL E'...' escape sequences.
 func UnescapePostgresStringLiteral(s string) string {
 	var b strings.Builder

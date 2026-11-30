@@ -511,21 +511,42 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 	}
 
 	hasIdentityInTarget := false
+	identityColIdx := -1
 	if identityCol != nil {
-		for _, c := range targetCols {
+		for idx, c := range targetCols {
 			if strings.EqualFold(c, identityCol.Name) {
 				hasIdentityInTarget = true
+				identityColIdx = idx
 				break
 			}
-		}
-		if hasIdentityInTarget && !identityInsertAllowed {
-			return nil, fmt.Errorf("Cannot insert explicit value for identity column in table %q when IDENTITY_INSERT is set to OFF", tableName)
 		}
 	}
 
 	tupleStrings := sqlutil.ExtractTopLevelTuples(valuesPart)
 	if len(tupleStrings) == 0 {
 		return nil, fmt.Errorf("no values supplied in INSERT statement")
+	}
+
+	if hasIdentityInTarget && identityColIdx >= 0 {
+		hasExplicitIdentityValue := false
+		for _, tupleStr := range tupleStrings {
+			vals := splitValues(tupleStr)
+			if identityColIdx < len(vals) {
+				vStr := strings.TrimSpace(vals[identityColIdx])
+				if vStr != "" && !strings.EqualFold(vStr, "DEFAULT") {
+					hasExplicitIdentityValue = true
+					break
+				}
+			}
+		}
+		if hasExplicitIdentityValue {
+			if !identityInsertAllowed {
+				return nil, fmt.Errorf("Cannot insert explicit value for identity column in table %q when IDENTITY_INSERT is set to OFF", tableName)
+			}
+		} else {
+			// All tuples specified DEFAULT for identity column: let engine auto-generate identity
+			hasIdentityInTarget = false
+		}
 	}
 
 	var tx storage.Transaction
@@ -607,6 +628,9 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 	}
 
 	insertedCount := int64(0)
+	evalVal := func(sVal string, targetType storage.DataType) (storage.Value, error) {
+		return s.evalDMLValueExpr(sVal, targetType, cs)
+	}
 	for _, tupleStr := range tupleStrings {
 		vals := splitValues(tupleStr)
 		if len(vals) != len(targetCols) {
@@ -620,38 +644,6 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 		for i, colName := range targetCols {
 			colSchema, _, found := schema.FindColumn(colName)
 			valStr := strings.TrimSpace(vals[i])
-
-			// Resolve scalar expressions such as NEXT VALUE FOR <seq> or @@TRANCOUNT
-			evalVal := func(sVal string, targetType storage.DataType) (storage.Value, error) {
-				if strings.EqualFold(sVal, "@@TRANCOUNT") {
-					if cs != nil {
-						tc := int64(cs.TranCount())
-						return storage.IntValue(tc), nil
-					}
-					return storage.IntValue(0), nil
-				}
-				if sqlutil.HasPrefixKeyword(sVal, "NEXT VALUE FOR") {
-					val, _ := s.evalScalarExprCore(sVal, cs)
-					if err, isErr := val.(error); isErr {
-						return storage.Value{}, err
-					}
-					if n, ok := val.(int64); ok {
-						return storage.IntValue(n), nil
-					}
-				}
-				if val, _ := s.evalScalarExprCore(sVal, cs); val != nil {
-					if n, ok := val.(int64); ok {
-						return storage.IntValue(n), nil
-					}
-					if n, ok := val.(int); ok {
-						return storage.IntValue(int64(n)), nil
-					}
-				}
-				if targetType == storage.TypeDate {
-					return storage.DateValueFromAnyStrict(storage.StringValue(sVal))
-				}
-				return parseLiteralValue(sVal, targetType), nil
-			}
 
 			if !found {
 				if strings.EqualFold(valStr, "DEFAULT") {
@@ -698,7 +690,11 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 		for _, col := range schema.Columns {
 			if _, exists := rec[col.Name]; !exists {
 				if col.Default != "" {
-					rec[col.Name] = parseLiteralValue(col.Default, col.Type)
+					if v, err := evalVal(col.Default, col.Type); err == nil && !v.IsNull {
+						rec[col.Name] = v
+					} else {
+						rec[col.Name] = parseLiteralValue(col.Default, col.Type)
+					}
 				} else if !col.Nullable && !col.Identity && !col.Hidden && !col.IsRowVersion && !col.HasComputedExpr() {
 					if isEphemeral {
 						_ = tx.Rollback()
@@ -719,6 +715,15 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 				}
 				s.SetTableLastIdentity(schema.Name, curID)
 				s.RecordLastIdentity(curID, curID)
+				seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(schema.Name), strings.ToLower(identityCol.Name))
+				if s.catalog != nil {
+					if seq, err := s.catalog.GetSequence(seqName); err == nil && seq != nil {
+						_, _ = seq.SetVal(curID, true)
+						if cs != nil {
+							cs.SetLastSequenceVal(seqName, curID)
+						}
+					}
+				}
 			} else {
 				if v, ok := rec[identityCol.Name]; ok && v.Type == storage.TypeInt && !v.IsNull {
 					if cs != nil {
@@ -726,6 +731,15 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 					}
 					s.SetTableLastIdentity(schema.Name, v.IVal)
 					s.RecordLastIdentity(v.IVal, v.IVal)
+					seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(schema.Name), strings.ToLower(identityCol.Name))
+					if s.catalog != nil {
+						if seq, err := s.catalog.GetSequence(seqName); err == nil && seq != nil {
+							_, _ = seq.SetVal(v.IVal, true)
+							if cs != nil {
+								cs.SetLastSequenceVal(seqName, v.IVal)
+							}
+						}
+					}
 				}
 			}
 		}
@@ -1199,6 +1213,9 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 	}
 
 	insertedCount := int64(0)
+	evalVal := func(sVal string, targetType storage.DataType) (storage.Value, error) {
+		return s.evalDMLValueExpr(sVal, targetType, cs)
+	}
 	for rowIdx, row := range selRes.Rows {
 		rec := make(storage.Record, len(schema.Columns))
 		for i, colName := range targetCols {
@@ -1217,7 +1234,11 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 		for _, col := range schema.Columns {
 			if _, exists := rec[col.Name]; !exists {
 				if col.Default != "" {
-					rec[col.Name] = parseLiteralValue(col.Default, col.Type)
+					if v, err := evalVal(col.Default, col.Type); err == nil && !v.IsNull {
+						rec[col.Name] = v
+					} else {
+						rec[col.Name] = parseLiteralValue(col.Default, col.Type)
+					}
 				} else if !col.Nullable && !col.Identity && !col.Hidden && !col.IsRowVersion && !col.HasComputedExpr() {
 					if isEphemeral {
 						_ = tx.Rollback()
@@ -1238,6 +1259,15 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 				}
 				s.SetTableLastIdentity(schema.Name, curID)
 				s.RecordLastIdentity(curID, curID)
+				seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(schema.Name), strings.ToLower(identityCol.Name))
+				if s.catalog != nil {
+					if seq, err := s.catalog.GetSequence(seqName); err == nil && seq != nil {
+						_, _ = seq.SetVal(curID, true)
+						if cs != nil {
+							cs.SetLastSequenceVal(seqName, curID)
+						}
+					}
+				}
 			} else {
 				if v, ok := rec[identityCol.Name]; ok && v.Type == storage.TypeInt && !v.IsNull {
 					if cs != nil {
@@ -1245,6 +1275,15 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 					}
 					s.SetTableLastIdentity(schema.Name, v.IVal)
 					s.RecordLastIdentity(v.IVal, v.IVal)
+					seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(schema.Name), strings.ToLower(identityCol.Name))
+					if s.catalog != nil {
+						if seq, err := s.catalog.GetSequence(seqName); err == nil && seq != nil {
+							_, _ = seq.SetVal(v.IVal, true)
+							if cs != nil {
+								cs.SetLastSequenceVal(seqName, v.IVal)
+							}
+						}
+					}
 				}
 			}
 		}
@@ -2474,4 +2513,39 @@ func (s *Coordinator) execUpdateFromJoin(dml *DMLStatement, start time.Time, cs 
 		DurationUS:   time.Since(start).Microseconds(),
 		Messages:     []string{fmt.Sprintf("%d rows updated in %q", updatedCount, targetTable)},
 	}, nil
+}
+
+// evalDMLValueExpr evaluates scalar expressions in INSERT/UPDATE values (NEXT VALUE FOR, @@TRANCOUNT, nextval, literals).
+func (s *Coordinator) evalDMLValueExpr(sVal string, targetType storage.DataType, cs *ClientSession) (storage.Value, error) {
+	if strings.EqualFold(sVal, "@@TRANCOUNT") {
+		if cs != nil {
+			tc := int64(cs.TranCount())
+			return storage.IntValue(tc), nil
+		}
+		return storage.IntValue(0), nil
+	}
+	if sqlutil.HasPrefixKeyword(sVal, "NEXT VALUE FOR") {
+		val, _ := s.evalScalarExprCore(sVal, cs)
+		if err, isErr := val.(error); isErr {
+			return storage.Value{}, err
+		}
+		if n, ok := val.(int64); ok {
+			return storage.IntValue(n), nil
+		}
+	}
+	if val, _ := s.evalScalarExprCore(sVal, cs); val != nil {
+		if err, isErr := val.(error); isErr {
+			return storage.Value{}, err
+		}
+		if n, ok := val.(int64); ok {
+			return storage.IntValue(n), nil
+		}
+		if n, ok := val.(int); ok {
+			return storage.IntValue(int64(n)), nil
+		}
+	}
+	if targetType == storage.TypeDate {
+		return storage.DateValueFromAnyStrict(storage.StringValue(sVal))
+	}
+	return parseLiteralValue(sVal, targetType), nil
 }

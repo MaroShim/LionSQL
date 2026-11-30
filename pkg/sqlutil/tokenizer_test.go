@@ -926,6 +926,30 @@ func TestFindAllQueryLevelKeywords(t *testing.T) {
 	}
 }
 
+func TestNormalizeSequenceName(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"'my_seq'", "my_seq"},
+		{"'my_seq'::regclass", "my_seq"},
+		{"\"my_seq\"", "my_seq"},
+		{"'public.my_seq'", "my_seq"},
+		{"'public.\"my_seq\"'::text", "my_seq"},
+		{"\"public\".\"orders_id_seq\"", "orders_id_seq"},
+		{"[dbo].[orders_seq]", "orders_seq"},
+		{"orders_seq", "orders_seq"},
+		{"'MY_SEQ'::regclass", "my_seq"},
+	}
+
+	for _, tc := range tests {
+		got := NormalizeSequenceName(tc.input)
+		if got != tc.want {
+			t.Errorf("NormalizeSequenceName(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
 
 
 

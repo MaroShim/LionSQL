@@ -16,8 +16,12 @@ import (
 	"sync"
 	"time"
 
+	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
+
+// SequenceHandlerFunc defines the callback for evaluating sequence operations (nextval, currval, lastval, setval).
+type SequenceHandlerFunc func(sessID string, op string, seqName string, val int64, isCalled bool) (int64, error)
 
 var (
 	uuidv7Mu sync.Mutex
@@ -25,17 +29,17 @@ var (
 	v7Seq    uint16
 
 	globalSeqMu           sync.RWMutex
-	globalSequenceHandler func(op string, seqName string, val int64) (int64, error)
+	globalSequenceHandler SequenceHandlerFunc
 )
 
 // RegisterGlobalSequenceHandler registers the engine's sequence handler callback.
-func RegisterGlobalSequenceHandler(fn func(op string, seqName string, val int64) (int64, error)) {
+func RegisterGlobalSequenceHandler(fn SequenceHandlerFunc) {
 	globalSeqMu.Lock()
 	globalSequenceHandler = fn
 	globalSeqMu.Unlock()
 }
 
-func getGlobalSequenceHandler() func(op string, seqName string, val int64) (int64, error) {
+func getGlobalSequenceHandler() SequenceHandlerFunc {
 	globalSeqMu.RLock()
 	fn := globalSequenceHandler
 	globalSeqMu.RUnlock()
@@ -159,7 +163,7 @@ func parseObjectPieces(s string) []string {
 func isSysBuiltin(name string) bool {
 	switch name {
 	case "ISNULL", "COALESCE", "NULLIF", "IFNULL", "NVL", "ISNUMERIC", "IIF", "CHOOSE", "GREATEST", "LEAST",
-		"NEWID", "NEWID7", "UUIDV7", "UUID_GENERATE_V7", "NEWSEQUENTIALID", "GEN_RANDOM_UUID", "SETVAL", "NEXTVAL",
+		"NEWID", "NEWID7", "UUIDV7", "UUID_GENERATE_V7", "NEWSEQUENTIALID", "GEN_RANDOM_UUID", "SETVAL", "NEXTVAL", "CURRVAL", "LASTVAL",
 		"SCOPE_IDENTITY", "SERVERPROPERTY", "SESSIONPROPERTY", "CONNECTIONPROPERTY", "COLLATIONPROPERTY", "SESSION_CONTEXT",
 		"ERROR_NUMBER", "ERROR_MESSAGE", "ERROR_LINE", "ERROR_SEVERITY", "ERROR_STATE", "ERROR_PROCEDURE", "@@ERROR",
 		"XACT_STATE", "CONTEXT_INFO",
@@ -185,7 +189,7 @@ func isSysBuiltin(name string) bool {
 	}
 }
 
-func evalSysBuiltinWithErr(upper string, args []storage.Value) (storage.Value, error) {
+func evalSysBuiltinWithErrAndSession(upper string, args []storage.Value, sessID string) (storage.Value, error) {
 	switch upper {
 	case "HASHBYTES":
 		if len(args) >= 1 && !args[0].IsNull {
@@ -196,8 +200,76 @@ func evalSysBuiltinWithErr(upper string, args []storage.Value) (storage.Value, e
 				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("Msg 8116, Level 16, State 1: The algorithm argument '%s' is invalid for function hashbytes.", algo)
 			}
 		}
+
+	case "NEXTVAL":
+		if len(args) == 0 || args[0].IsNull {
+			return storage.NullValue(storage.TypeInt), fmt.Errorf("nextval: sequence name cannot be null")
+		}
+		seqName := sqlutil.NormalizeSequenceName(valToString(args[0]))
+		fn := getGlobalSequenceHandler()
+		if fn == nil {
+			return storage.NullValue(storage.TypeInt), fmt.Errorf("sequence engine not initialized")
+		}
+		v, err := fn(sessID, "NEXTVAL", seqName, 0, true)
+		if err != nil {
+			return storage.NullValue(storage.TypeInt), err
+		}
+		return storage.IntValue(v), nil
+
+	case "CURRVAL":
+		if len(args) == 0 || args[0].IsNull {
+			return storage.NullValue(storage.TypeInt), fmt.Errorf("currval: sequence name cannot be null")
+		}
+		seqName := sqlutil.NormalizeSequenceName(valToString(args[0]))
+		fn := getGlobalSequenceHandler()
+		if fn == nil {
+			return storage.NullValue(storage.TypeInt), fmt.Errorf("sequence engine not initialized")
+		}
+		v, err := fn(sessID, "CURRVAL", seqName, 0, true)
+		if err != nil {
+			return storage.NullValue(storage.TypeInt), err
+		}
+		return storage.IntValue(v), nil
+
+	case "LASTVAL":
+		fn := getGlobalSequenceHandler()
+		if fn == nil {
+			return storage.NullValue(storage.TypeInt), fmt.Errorf("sequence engine not initialized")
+		}
+		v, err := fn(sessID, "LASTVAL", "", 0, true)
+		if err != nil {
+			return storage.NullValue(storage.TypeInt), err
+		}
+		return storage.IntValue(v), nil
+
+	case "SETVAL":
+		if len(args) < 2 || args[0].IsNull || args[1].IsNull {
+			return storage.NullValue(storage.TypeInt), fmt.Errorf("setval: invalid arguments")
+		}
+		seqName := sqlutil.NormalizeSequenceName(valToString(args[0]))
+		val, ok := toIntNum(args[1])
+		if !ok {
+			return storage.NullValue(storage.TypeInt), fmt.Errorf("setval: value must be an integer")
+		}
+		isCalled := true
+		if len(args) >= 3 && !args[2].IsNull {
+			isCalled = isTruthyStorageValue(args[2])
+		}
+		fn := getGlobalSequenceHandler()
+		if fn == nil {
+			return storage.NullValue(storage.TypeInt), fmt.Errorf("sequence engine not initialized")
+		}
+		v, err := fn(sessID, "SETVAL", seqName, val, isCalled)
+		if err != nil {
+			return storage.NullValue(storage.TypeInt), err
+		}
+		return storage.IntValue(v), nil
 	}
 	return evalSysBuiltin(upper, args), nil
+}
+
+func evalSysBuiltinWithErr(upper string, args []storage.Value) (storage.Value, error) {
+	return evalSysBuiltinWithErrAndSession(upper, args, "")
 }
 
 func evalSysBuiltin(upper string, args []storage.Value) storage.Value {
@@ -358,29 +430,11 @@ func evalSysBuiltin(upper string, args []storage.Value) storage.Value {
 		}
 		return storage.Value{Type: storage.TypeUUID, SVal: generateUUIDv4()}
 
-	case "SETVAL":
-		if len(args) >= 2 {
-			seqName := strings.Trim(valToString(args[0]), "'\"")
-			val := args[1].IVal
-			if fn := getGlobalSequenceHandler(); fn != nil {
-				if v, err := fn("SETVAL", seqName, val); err == nil {
-					return storage.IntValue(v)
-				}
-			}
-			return args[1]
+	case "SETVAL", "NEXTVAL", "CURRVAL", "LASTVAL":
+		if res, err := evalSysBuiltinWithErrAndSession(upper, args, ""); err == nil {
+			return res
 		}
-		return storage.IntValue(1)
-
-	case "NEXTVAL":
-		if len(args) > 0 {
-			seqName := strings.Trim(valToString(args[0]), "'\"")
-			if fn := getGlobalSequenceHandler(); fn != nil {
-				if v, err := fn("NEXTVAL", seqName, 0); err == nil {
-					return storage.IntValue(v)
-				}
-			}
-		}
-		return storage.IntValue(1)
+		return storage.NullValue(storage.TypeInt)
 
 	case "SERVERPROPERTY":
 		if len(args) == 0 || args[0].IsNull {

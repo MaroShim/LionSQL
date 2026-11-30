@@ -1948,7 +1948,13 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 		return nil, fmt.Errorf("unknown scalar function %s", name)
 	}
 
-	res, err := EvalBuiltinWithErr(name, stArgs)
+	var sessID string
+	if row != nil {
+		if sid, ok := row["__session_id__"].(string); ok {
+			sessID = sid
+		}
+	}
+	res, err := EvalBuiltinWithSession(name, stArgs, sessID)
 	if err != nil {
 		return nil, err
 	}

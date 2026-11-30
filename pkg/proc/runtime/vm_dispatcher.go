@@ -1458,8 +1458,11 @@ vmLoop:
 						cols = append(cols, c.Name)
 					}
 				} else if identityCol != nil && !identityInsertAllowed {
-					for _, c := range cols {
+					for i, c := range cols {
 						if strings.EqualFold(c, identityCol.Name) {
+							if i < len(data.ValExprs) && proc.IsDefaultKeyword(data.ValExprs[i]) {
+								continue
+							}
 							return nil, fmt.Errorf("Cannot insert explicit value for identity column in table %q when IDENTITY_INSERT is set to OFF", data.Table)
 						}
 					}
@@ -1573,7 +1576,9 @@ vmLoop:
 				isDefaultKw := proc.IsDefaultKeyword(valExpr)
 				if isDefaultKw {
 					if tableSchema != nil {
-						if colSchema, _, ok := tableSchema.FindColumn(col); ok && colSchema.Default != "" {
+						if colSchema, _, ok := tableSchema.FindColumn(col); ok && colSchema.Identity {
+							stVal = storage.Value{IsNull: true}
+						} else if ok && colSchema.Default != "" {
 							stVal = proc.ParseLiteralDefault(colSchema.Default, colSchema.Type)
 						} else if ok {
 							stVal = storage.NullValue(colSchema.Type)

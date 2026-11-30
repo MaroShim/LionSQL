@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -267,6 +268,36 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 				Unique:    true,
 			})
 		}
+
+		defaultExpr := c.Default
+		if c.RawType == "SERIAL" || c.RawType == "BIGSERIAL" || c.RawType == "SMALLSERIAL" {
+			seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(tableName), strings.ToLower(c.Name))
+			if s.catalog != nil {
+				if _, err := s.catalog.GetSequence(seqName); err != nil {
+					maxVal := int64(math.MaxInt32)
+					if c.RawType == "BIGSERIAL" {
+						maxVal = math.MaxInt64
+					} else if c.RawType == "SMALLSERIAL" {
+						maxVal = math.MaxInt16
+					}
+					seqDef := &catalog.SequenceDef{
+						Name:      seqName,
+						StartWith: 1,
+						Increment: 1,
+						MinValue:  1,
+						MaxValue:  maxVal,
+						Cycle:     false,
+						CreatedAt: time.Now(),
+						UpdatedAt: time.Now(),
+					}
+					_ = s.catalog.RegisterSequence(seqDef)
+				}
+			}
+			if defaultExpr == "" {
+				defaultExpr = fmt.Sprintf("nextval('%s')", seqName)
+			}
+		}
+
 		schema.Columns = append(schema.Columns, storage.Column{
 			Name:              c.Name,
 			Type:              c.Type,
@@ -280,7 +311,7 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 			IsRowVersion:      c.IsRowVersion,
 			Precision:         c.Precision,
 			Scale:             c.Scale,
-			Default:           c.Default,
+			Default:           defaultExpr,
 			CheckExpr:         c.CheckExpr,
 			ComputedExpr:      c.ComputedExpr,
 			IsComputed:        c.IsComputed,
@@ -494,8 +525,12 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 		s.InvalidatePKBypassCache()
 		s.SetTableLastIdentity(tableName, 0)
 
-		// Clean up any triggers attached to this table
+		// Clean up any sequences or triggers attached to this table
 		if s.catalog != nil {
+			for _, col := range sch.Columns {
+				seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(sch.Name), strings.ToLower(col.Name))
+				_ = s.catalog.DropSequence(seqName, true)
+			}
 			for _, trg := range s.catalog.GetTableTriggers(tableName) {
 				s.recordDDLRestoreDroppedTrigger(cs, trg)
 				_ = s.catalog.DropTrigger(trg.Name)
@@ -511,6 +546,11 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 			DurationUS: time.Since(start).Microseconds(),
 			Messages:   []string{fmt.Sprintf("Table %q dropped successfully", tableName)},
 		}, nil
+	}
+
+	var dropCols []storage.Column
+	if curTbl, err := s.engine.GetTable(tableName); err == nil && curTbl != nil {
+		dropCols = curTbl.Columns
 	}
 
 	if err := s.engine.DropTable(tableName); err != nil {
@@ -531,8 +571,12 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 		cs.UnregisterTempTable(tableName)
 	}
 
-	// Clean up any triggers attached to this table
+	// Clean up any sequences or triggers attached to this table
 	if s.catalog != nil {
+		for _, col := range dropCols {
+			seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(tableName), strings.ToLower(col.Name))
+			_ = s.catalog.DropSequence(seqName, true)
+		}
 		for _, trg := range s.catalog.GetTableTriggers(tableName) {
 			_ = s.catalog.DropTrigger(trg.Name)
 			if s.executor != nil {

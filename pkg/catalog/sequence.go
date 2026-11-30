@@ -86,6 +86,32 @@ func (s *SequenceDef) Restart(val int64) error {
 	return nil
 }
 
+// SetVal sets the current value and advance status of the sequence (PostgreSQL setval semantics).
+// If isCalled is true, the next call to Next() advances the sequence first.
+// If isCalled is false, the next call to Next() returns val without advancing.
+func (s *SequenceDef) SetVal(val int64, isCalled bool) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if val < s.MinValue || val > s.MaxValue {
+		return 0, fmt.Errorf("setval value %d is out of bounds [%d, %d]", val, s.MinValue, s.MaxValue)
+	}
+	s.Current = val
+	s.HasNext = isCalled
+	if !isCalled {
+		s.StartWith = val
+	}
+	s.UpdatedAt = time.Now()
+	return val, nil
+}
+
+// CurrentVal returns the current value of the sequence.
+func (s *SequenceDef) CurrentVal() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Current
+}
+
 // RegisterSequence registers a sequence definition in the catalog.
 // Returns ErrSequenceExists if a sequence with the same name already exists.
 func (c *Catalog) RegisterSequence(seq *SequenceDef) error {

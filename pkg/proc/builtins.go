@@ -24,7 +24,7 @@ func ValidateBuiltinArity(name string, argc int) error {
 		"NEWID", "NEWID7", "UUIDV7", "UUID_GENERATE_V7", "NEWSEQUENTIALID",
 		"PI", "SCOPE_IDENTITY", "HOST_NAME", "HOST_ID", "APP_NAME",
 		"ERROR_NUMBER", "ERROR_MESSAGE", "ERROR_LINE", "ERROR_SEVERITY", "ERROR_STATE", "ERROR_PROCEDURE",
-		"XACT_STATE", "CONTEXT_INFO", "ORIGINAL_LOGIN", "SYSTEM_USER",
+		"XACT_STATE", "CONTEXT_INFO", "ORIGINAL_LOGIN", "SYSTEM_USER", "LASTVAL",
 		"ROW_NUMBER", "RANK", "DENSE_RANK", "PERCENT_RANK", "CUME_DIST":
 		if argc != 0 {
 			return fmt.Errorf("The %s function requires 0 argument(s).", lower)
@@ -49,7 +49,7 @@ func ValidateBuiltinArity(name string, argc int) error {
 		"MD5", "SHA256", "HEX", "UNHEX", "COMPRESS", "DECOMPRESS", "QUOTE_IDENT", "QUOTE_LITERAL",
 		"IDENT_CURRENT", "IDENT_SEED", "IDENT_INCR",
 		"SERVERPROPERTY", "SESSIONPROPERTY", "CONNECTIONPROPERTY", "SESSION_CONTEXT", "FULLTEXTSERVICEPROPERTY",
-		"TYPE_ID", "TYPE_NAME", "HAS_DBACCESS", "PWDENCRYPT", "NEXTVAL",
+		"TYPE_ID", "TYPE_NAME", "HAS_DBACCESS", "PWDENCRYPT", "NEXTVAL", "CURRVAL",
 		"NTILE", "FIRST_VALUE", "LAST_VALUE",
 		"COUNT", "COUNT_BIG", "SUM", "TOTAL", "AVG", "MIN", "MAX",
 		"STDEV", "STDEVP", "STDDEV", "STDDEV_POP", "STDDEV_SAMP",
@@ -185,8 +185,8 @@ func HasScalarFunction(name string) bool {
 	return ok
 }
 
-// EvalBuiltinWithErr evaluates standard T-SQL scalar functions and returns an error on domain or parameter errors.
-func EvalBuiltinWithErr(name string, args []storage.Value) (storage.Value, error) {
+// EvalBuiltinWithSession evaluates standard T-SQL and PostgreSQL scalar functions with session context.
+func EvalBuiltinWithSession(name string, args []storage.Value, sessID string) (storage.Value, error) {
 	upper := strings.ToUpper(cleanBuiltinName(name))
 
 	// 1. Fast-path lookup for registered native Go scalar functions
@@ -213,13 +213,18 @@ func EvalBuiltinWithErr(name string, args []storage.Value) (storage.Value, error
 		return evalJSONBuiltin(upper, args), nil
 	}
 	if isSysBuiltin(upper) {
-		return evalSysBuiltinWithErr(upper, args)
+		return evalSysBuiltinWithErrAndSession(upper, args, sessID)
 	}
 
 	if len(args) > 0 {
 		return args[0], nil
 	}
 	return storage.NullValue(storage.TypeUnknown), nil
+}
+
+// EvalBuiltinWithErr evaluates standard T-SQL scalar functions and returns an error on domain or parameter errors.
+func EvalBuiltinWithErr(name string, args []storage.Value) (storage.Value, error) {
+	return EvalBuiltinWithSession(name, args, "")
 }
 
 // EvalBuiltin evaluates standard T-SQL scalar functions and registered native Go scalar UDFs.
