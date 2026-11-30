@@ -1735,15 +1735,34 @@ func resolveColIndex(cmap *ColumnIndexMap, key string) int {
 	if cmap == nil {
 		return -1
 	}
-	key = strings.Trim(strings.TrimSpace(key), "\"`[]")
+	key = strings.TrimSpace(key)
 	if idx, ok := cmap.Index(key); ok && idx >= 0 {
 		return idx
 	}
-	if dot := strings.Index(key, "."); dot != -1 {
-		bare := key[dot+1:]
-		if idx, ok := cmap.Index(bare); ok && idx >= 0 {
+	parts := strings.Split(key, ".")
+	var cleanParts []string
+	for _, p := range parts {
+		c := strings.Trim(strings.TrimSpace(p), "\"`[]")
+		if c != "" {
+			cleanParts = append(cleanParts, c)
+		}
+	}
+	if len(cleanParts) == 0 {
+		return -1
+	}
+	cleanedKey := strings.Join(cleanParts, ".")
+	if idx, ok := cmap.Index(cleanedKey); ok && idx >= 0 {
+		return idx
+	}
+	if len(cleanParts) >= 2 {
+		tblCol := cleanParts[len(cleanParts)-2] + "." + cleanParts[len(cleanParts)-1]
+		if idx, ok := cmap.Index(tblCol); ok && idx >= 0 {
 			return idx
 		}
+	}
+	bareCol := cleanParts[len(cleanParts)-1]
+	if idx, ok := cmap.Index(bareCol); ok && idx >= 0 {
+		return idx
 	}
 	return -1
 }

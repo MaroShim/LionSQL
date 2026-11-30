@@ -2601,15 +2601,17 @@ func parseFrameBound(bStr string) (FrameBound, bool) {
 }
 
 func extractTableQualifier(key string) string {
-	if dot := strings.Index(key, "."); dot != -1 {
-		return strings.ToLower(cleanIdent(key[:dot]))
+	parts := strings.Split(key, ".")
+	if len(parts) >= 2 {
+		return strings.ToLower(cleanIdent(parts[len(parts)-2]))
 	}
 	return ""
 }
 
 func extractColumnName(key string) string {
-	if dot := strings.Index(key, "."); dot != -1 {
-		return cleanIdent(key[dot+1:])
+	parts := strings.Split(key, ".")
+	if len(parts) >= 1 {
+		return cleanIdent(parts[len(parts)-1])
 	}
 	return cleanIdent(key)
 }

@@ -401,4 +401,69 @@ WHERE d."deleted_at" IS NOT NULL
 	}
 }
 
+func TestUmami_PrismaTeamFindManyQuery(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	_, err := coord.ExecuteSQL(`CREATE TABLE team (
+		team_id VARCHAR(36) PRIMARY KEY,
+		name VARCHAR(100),
+		logo_url VARCHAR(500),
+		deleted_at TIMESTAMP
+	);`)
+	if err != nil {
+		t.Fatalf("CREATE TABLE team failed: %v", err)
+	}
+
+	_, err = coord.ExecuteSQL(`CREATE TABLE team_user (
+		team_user_id VARCHAR(36) PRIMARY KEY,
+		team_id VARCHAR(36),
+		user_id VARCHAR(36)
+	);`)
+	if err != nil {
+		t.Fatalf("CREATE TABLE team_user failed: %v", err)
+	}
+
+	q := `SELECT "public"."team"."team_id", "public"."team"."name", "public"."team"."logo_url"
+FROM "public"."team"
+WHERE ("public"."team"."deleted_at" IS NULL AND EXISTS(
+    SELECT "t0"."team_id"
+    FROM "public"."team_user" AS "t0"
+    WHERE ("t0"."user_id" = '41e2b680-648e-4b09-bcd7-3e2b10c06264'
+      AND ("public"."team"."team_id") = ("t0"."team_id")
+      AND "t0"."team_id" IS NOT NULL)
+)) OFFSET 0;`
+
+	res, err := coord.ExecuteSQL(q)
+	if err != nil {
+		t.Fatalf("Prisma team query failed: %v", err)
+	}
+	if len(res.Rows) != 0 {
+		t.Fatalf("expected 0 rows, got %d", len(res.Rows))
+	}
+
+	// Insert matching team and team_user
+	_, err = coord.ExecuteSQL(`INSERT INTO team (team_id, name, logo_url, deleted_at) VALUES ('team-1', 'My Team', NULL, NULL);`)
+	if err != nil {
+		t.Fatalf("INSERT INTO team failed: %v", err)
+	}
+	_, err = coord.ExecuteSQL(`INSERT INTO team_user (team_user_id, team_id, user_id) VALUES ('tu-1', 'team-1', '41e2b680-648e-4b09-bcd7-3e2b10c06264');`)
+	if err != nil {
+		t.Fatalf("INSERT INTO team_user failed: %v", err)
+	}
+
+	res, err = coord.ExecuteSQL(q)
+	if err != nil {
+		t.Fatalf("Prisma team query with data failed: %v", err)
+	}
+	if len(res.Rows) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(res.Rows))
+	}
+	if res.Rows[0]["name"] != "My Team" {
+		t.Fatalf("expected name 'My Team', got %v", res.Rows[0]["name"])
+	}
+}
+
 

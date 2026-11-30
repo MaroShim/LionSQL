@@ -52,15 +52,21 @@ func (p *Planner) decorrelateExists(q *QueryInfo, tableExists func(string) bool)
 		}
 
 		// Look for correlation conditions in subWhere (e.g. o.user_id = u.id)
+		for strings.HasPrefix(subWhere, "(") && strings.HasSuffix(subWhere, ")") && sqlutil.FindMatchingParen(subWhere, 0) == len(subWhere)-1 {
+			subWhere = strings.TrimSpace(subWhere[1 : len(subWhere)-1])
+		}
 		conds := splitAndConditions(subWhere)
 		var leftKey, rightKey string
 		var remainingConds []string
 
-		outerNames := []string{strings.ToLower(cleanIdent(q.TableName)), strings.ToLower(cleanIdent(q.TableAlias))}
-		innerNames := []string{strings.ToLower(cleanIdent(subTbl)), strings.ToLower(cleanIdent(subAlias))}
+		outerNames := []string{strings.ToLower(cleanIdent(q.TableName)), strings.ToLower(cleanIdent(q.TableAlias)), strings.ToLower(q.TableName), strings.ToLower(q.TableAlias)}
+		innerNames := []string{strings.ToLower(cleanIdent(subTbl)), strings.ToLower(cleanIdent(subAlias)), strings.ToLower(subTbl), strings.ToLower(subAlias)}
 
 		for _, c := range conds {
 			cTrim := strings.TrimSpace(c)
+			for strings.HasPrefix(cTrim, "(") && strings.HasSuffix(cTrim, ")") && sqlutil.FindMatchingParen(cTrim, 0) == len(cTrim)-1 {
+				cTrim = strings.TrimSpace(cTrim[1 : len(cTrim)-1])
+			}
 			if cTrim == "" {
 				continue
 			}
@@ -68,6 +74,12 @@ func (p *Planner) decorrelateExists(q *QueryInfo, tableExists func(string) bool)
 			if len(eqParts) == 2 && leftKey == "" {
 				p1 := strings.TrimSpace(eqParts[0])
 				p2 := strings.TrimSpace(eqParts[1])
+				for strings.HasPrefix(p1, "(") && strings.HasSuffix(p1, ")") && sqlutil.FindMatchingParen(p1, 0) == len(p1)-1 {
+					p1 = strings.TrimSpace(p1[1 : len(p1)-1])
+				}
+				for strings.HasPrefix(p2, "(") && strings.HasSuffix(p2, ")") && sqlutil.FindMatchingParen(p2, 0) == len(p2)-1 {
+					p2 = strings.TrimSpace(p2[1 : len(p2)-1])
+				}
 
 				if isIdent(p1) && isIdent(p2) {
 					p1Outer := hasPrefixTable(p1, outerNames)
@@ -621,9 +633,32 @@ func isIdent(s string) bool {
 }
 
 func hasPrefixTable(col string, names []string) bool {
-	colLower := strings.ToLower(cleanIdent(col))
+	parts := strings.Split(col, ".")
+	if len(parts) < 2 {
+		return false
+	}
+	var cleanParts []string
+	for _, p := range parts {
+		c := strings.ToLower(sqlutil.CleanIdentifier(p))
+		if c != "" {
+			cleanParts = append(cleanParts, c)
+		}
+	}
+	if len(cleanParts) < 2 {
+		return false
+	}
+	// Immediate table/alias qualifier: e.g. "team" in public.team.team_id or "t0" in t0.team_id
+	tblPart := cleanParts[len(cleanParts)-2]
+	// Full schema qualifier: e.g. "public.team"
+	fullTblPart := strings.Join(cleanParts[:len(cleanParts)-1], ".")
+
 	for _, n := range names {
-		if n != "" && strings.HasPrefix(colLower, n+".") {
+		nClean := strings.ToLower(cleanIdent(n))
+		nRaw := strings.ToLower(sqlutil.CleanIdentifier(n))
+		if nClean != "" && (tblPart == nClean || fullTblPart == nClean) {
+			return true
+		}
+		if nRaw != "" && (tblPart == nRaw || fullTblPart == nRaw) {
 			return true
 		}
 	}
