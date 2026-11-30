@@ -1,5 +1,9 @@
 # LionSQL VDBE 제로-얼로케이션 및 런타임 성능 가속 계획서 (`VDBE_PERFORMANCE_ACCELERATION_PLAN.ko.md`)
 
+> **작성 일자**: 2026-11-30  
+> **상태**: 계획 수립 (Pending Execution)  
+> **관련 규칙**: `[RULE:PlanPersistence]`, `[RULE:ZeroAllocation]`, `[RULE:LatencyBudget]`, `[RULE:RadicalKISS]`
+
 ## 1. 개요 및 배경
 
 ### 1.1 현황 분석 및 실측 프로파일링 데이터

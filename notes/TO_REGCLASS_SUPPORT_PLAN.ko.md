@@ -1,5 +1,9 @@
 # LionSQL `to_regclass` 함수 및 PostgreSQL `regclass` 타입 완전 지원 아키텍처 계획서 (`TO_REGCLASS_SUPPORT_PLAN.ko.md`)
 
+> **작성 일자**: 2026-12-01  
+> **상태**: 구현 완료 (Verified & Merged)  
+> **관련 규칙**: `[RULE:PlanPersistence]`, `[RULE:ModularAbstraction]`, `[Invariant 7: Zero-Regex]`, `[Invariant 12: Context-Blind strings.*]`
+
 ## 1. 개요 및 배경
 
 `pgbench`를 비롯한 PostgreSQL 클라이언트 도구(DBeaver, Metabase, Liquibase, ORM 등)는 릴레이션(테이블, 뷰, 시퀀스, 인덱스)의 존재 여부를 확인하거나 OID를 조회할 때 PostgreSQL 내장 함수 `to_regclass(relname text) -> regclass`를 빈번하게 호출합니다.
