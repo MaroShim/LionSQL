@@ -2437,9 +2437,15 @@ func (tx *Transaction) Validate() error {
 			var err error
 			td, err = tx.getTableLocked(ch.table)
 			if err != nil {
+				if storage.IsTemporaryTable(ch.table) {
+					continue
+				}
 				return err
 			}
 			sIdx = hashShard(ch.key)
+		}
+		if td != nil && td.dropped && storage.IsTemporaryTable(ch.table) {
+			continue
 		}
 		tx.tableSet[ch.table] = td
 		m := tx.shardMasks[ch.table]
@@ -2495,9 +2501,15 @@ func (tx *Transaction) verifyOCCAndConstraintsLocked() error {
 			var err error
 			td, err = tx.getTableLocked(ch.table)
 			if err != nil {
+				if storage.IsTemporaryTable(ch.table) {
+					continue
+				}
 				return err
 			}
 			sIdx = hashShard(ch.key)
+		}
+		if td != nil && td.dropped && storage.IsTemporaryTable(ch.table) {
+			continue
 		}
 		sh := &td.shards[sIdx]
 		entry, exists := sh.entries[ch.key]
@@ -2657,9 +2669,15 @@ func (tx *Transaction) Commit() error {
 			var err error
 			td, err = tx.getTableLocked(ch.table)
 			if err != nil {
+				if storage.IsTemporaryTable(ch.table) {
+					continue
+				}
 				return err
 			}
 			sIdx = hashShard(ch.key)
+		}
+		if td != nil && td.dropped && storage.IsTemporaryTable(ch.table) {
+			continue
 		}
 		tx.tableSet[ch.table] = td
 		m := tx.shardMasks[ch.table]
@@ -2692,11 +2710,13 @@ func (tx *Transaction) Commit() error {
 		td := tx.tableSet[tName]
 		td.mu.RLock()
 		if td.dropped {
-			td.mu.RUnlock()
-			for j := i - 1; j >= 0; j-- {
-				tx.tableSet[tx.tableNames[j]].mu.RUnlock()
+			if !storage.IsTemporaryTable(tName) {
+				td.mu.RUnlock()
+				for j := i - 1; j >= 0; j-- {
+					tx.tableSet[tx.tableNames[j]].mu.RUnlock()
+				}
+				return fmt.Errorf("%w: table %q was dropped concurrently", storage.ErrTableNotFound, tName)
 			}
-			return fmt.Errorf("%w: table %q was dropped concurrently", storage.ErrTableNotFound, tName)
 		}
 	}
 
@@ -2865,9 +2885,15 @@ func (tx *Transaction) Commit() error {
 			var err error
 			td, err = tx.getTableLocked(ch.table)
 			if err != nil {
+				if storage.IsTemporaryTable(ch.table) {
+					continue
+				}
 				return err
 			}
 			sIdx = hashShard(ch.key)
+		}
+		if td != nil && td.dropped && storage.IsTemporaryTable(ch.table) {
+			continue
 		}
 		sh := &td.shards[sIdx]
 		oldEntry, hadOld := sh.entries[ch.key]

@@ -641,7 +641,7 @@
 | `PENDING` | **`PLAN-WINDOWS-CGO-STANDALONE-ECOSYSTEM-1`** | `Post-1.0` | Storage | P2 | Windows Cgo Standalone Ecosystem Packages & LionSQL Org Migration Plan | [`notes/plans/WINDOWS_CGO_STANDALONE_ECOSYSTEM_PLAN.ko.md`](notes/plans/WINDOWS_CGO_STANDALONE_ECOSYSTEM_PLAN.ko.md) |  |
 | `DONE` | **`PLANNER-SLIM-1`** |  | Durability | P2 | & `PLANNER-AST-1~3` 플래너·엔진 정규식 완전 제거 및 순수 AST 전환 | [`notes/plans/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md`](notes/plans/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md) |  |
 | `DONE` | **`R-6`** |  | Ecosystem | P3 | 세션 캡슐화 및 모듈 디커플링 (Lean 3단계 리팩토링) | [`notes/plans/MODULAR_ARCHITECTURE_PLAN.ko.md`](notes/plans/MODULAR_ARCHITECTURE_PLAN.ko.md) |  |
-| `PENDING` | **`REFAC-CODEBASE-MODULAR-ARCHITECTURE-1`** | `v0.96.0` | Architecture | P2 | 전체 코드베이스 모듈화 리팩토링 종합 마스터 플랜 (Phase 1~5) | [`notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md`](notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md) |  |
+| `DONE` | **`REFAC-CODEBASE-MODULAR-ARCHITECTURE-1`** | `v0.96.0` | Architecture | P2 | 전체 코드베이스 모듈화 리팩토링 종합 마스터 플랜 (Phase 1~5) | [`notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md`](notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md) |  |
 | `COMPLETED` | **`REFAC-POST-BINDER-AD-HOC-IF-PRUNING-1`** | `v0.95.0` | Refactoring | P2 | 바인더 안착 후 다운스트림 산발적 if 문 및 방어적 분기 전면 걷어내기 (Radical KISS Deletion-First) | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
 | `PENDING` | **`REFAC-SESSION-SYNTHESIZED-OPTIONS-1`** | `v0.96.0` | Engine | P1 | 세션 시스템 옵션 및 레지스터의 1급 필드 단일화 및 cs.Vars 합성 프로젝션 뷰 전환 | [`notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md`](notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md) |  |
 | `DONE` | **`REFAC-SESSION-SYSTEM-REGISTERS-AND-TX-OPTIONS-1`** | `v0.95.0` | Engine | P2 | 세션 시스템 레지스터(@@ROWCOUNT, @@IDENTITY 등) 및 트랜잭션 옵션 1급 시민 격상 리팩토링 | [`notes/plans/SESSION_STATE_AND_TX_OPTIONS_FIRST_CLASS_PLAN.ko.md`](notes/plans/SESSION_STATE_AND_TX_OPTIONS_FIRST_CLASS_PLAN.ko.md) |  |
@@ -6064,8 +6064,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] 전체 코드베이스 모듈화 리팩토링 종합 마스터 플랜 (Phase 1~5) `REFAC-CODEBASE-MODULAR-ARCHITECTURE-1`
-- **Domain**: Architecture | **Priority**: P2 | **Updated**: 2026-11-29 23:01:15
+### [DONE] 전체 코드베이스 모듈화 리팩토링 종합 마스터 플랜 (Phase 1~5) `REFAC-CODEBASE-MODULAR-ARCHITECTURE-1`
+- **Domain**: Architecture | **Priority**: P2 | **Updated**: 2026-11-30 01:05:19
 - **Milestone**: `v0.96.0`
 - **Plan Doc**: [`notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md`](notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md)
 

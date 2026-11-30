@@ -159,7 +159,7 @@ func TestArch_NoRegexpInQueryPath(t *testing.T) {
 
 // TestArch_NoSwallowedErrors verifies that production files across critical DBMS packages never silently swallow errors via "_ = err" or empty error handlers ([RULE:ExplicitError]).
 func TestArch_NoSwallowedErrors(t *testing.T) {
-	packages := []string{"./", "../planner", "../execution", "../storage/memengine", "../storage/wiredtiger"}
+	packages := []string{"./", "../ast", "../planner", "../execution", "../storage/memengine", "../storage/wiredtiger"}
 	fset := token.NewFileSet()
 
 	for _, pkgDir := range packages {

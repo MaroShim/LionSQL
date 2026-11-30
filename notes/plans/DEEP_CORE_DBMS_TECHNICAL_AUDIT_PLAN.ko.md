@@ -214,9 +214,12 @@ Stage 5: Tier 2: 1,000대 전수 매트릭스 결함 주입 하네스 확장 (TE
    - 감사관 지적 및 Red-First TDD 원칙에 따라, 스토리지/트랜잭션 골조 수정 전 **선제적 결함 주입 하네스(`test/fault_injection/`)**를 구축.
    - 단일 `FaultFS / FaultInterceptor` 코어를 기반으로 **[5대 장애 유형] × [5대 주입 시점] × [4대 서브시스템] = 100개 직교 결함 시나리오**를 즉시 가동.
    - 현 엔진의 결함 베이스라인을 명확히 붉은색(RED)으로 확정하고 회귀 방지 안전망 완비.
-3. **Stage 2 (패키지 골조 공사 - `pkg/ast` 신설 및 분리)**:
-   - 기합의된 `pkg/ast` 신규 패키지 생성 및 118개 파일 임포트 정리 (패키지 DAG 단방향화).
-   - 깨끗해진 구조 위에서 복잡한 스토리지/트랜잭션 수술 진행 기반 마련.
+3. **Stage 2 (패키지 골조 공사 - `pkg/ast` 신설 및 분리 - 완료)**:
+   - 기합의된 `pkg/ast` 신규 패키지 신설 (`pkg/ast/ast.go`, `pkg/ast/token.go`, `pkg/ast/ast_test.go`).
+   - 87종 AST 구조체 및 171종 토큰 상수를 zero-dependency `pkg/ast`로 추출하고 `pkg/proc`에 100% 투명한 타입 별칭(Type Alias) 구축으로 완전한 하위호환성 확보.
+   - `pkg/planner/bound_ast.go`가 `pkg/ast`를 직접 import하도록 전환.
+   - `pkg/storage/memengine/tx.go` 프로시저 임시 테이블/테이블 변수 삭제 정합성 보존.
+   - 아키텍처 가드 `TestArch_NoSwallowedErrors`에 `../ast` 등록 완료.
 4. **Stage 3 (스토리지 엔진 정합성 & 장애 복구 심층 완치 - 완료)**:
    - `[C.1 / T2]` AOF Rewrite / SnapshotLSN Commit Barrier 확립 (`pkg/storage/memengine/persistence.go`, `aof_barrier_test.go`)
    - `[C.2 / T3]` MemEngine `DROP TABLE` 시 `td.dropped = true` 마킹 및 `Commit()` 시 검증 차단 (`test/fault_injection/`)

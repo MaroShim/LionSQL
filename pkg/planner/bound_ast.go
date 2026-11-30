@@ -4,20 +4,20 @@ import (
 	"fmt"
 	"strings"
 
-	"lionsql/pkg/proc"
+	"lionsql/pkg/ast"
 	"lionsql/pkg/storage"
 )
 
 // BoundExpr represents an AST expression whose identifiers, types, and tuple offsets
 // have been statically resolved against the catalog schemas.
 type BoundExpr interface {
-	proc.Expr
+	ast.Expr
 	BoundType() storage.DataType
 }
 
 // BoundColumnRef represents a column reference bound to a specific table and physical slot offset.
 type BoundColumnRef struct {
-	proc.BaseExpr
+	ast.BaseExpr
 	Name       string           // Original column identifier (e.g. "age", "e.salary")
 	TableName  string           // Resolved table name or alias
 	TableID    int              // Index in BoundSelectStmt.Tables (0 = base FROM, 1..N = JOINs)
@@ -32,7 +32,7 @@ func (b *BoundColumnRef) BoundType() storage.DataType { return b.DataType }
 
 // BoundLiteral represents a statically evaluated or parsed literal constant.
 type BoundLiteral struct {
-	proc.BaseExpr
+	ast.BaseExpr
 	Val storage.Value
 }
 
@@ -41,9 +41,9 @@ func (b *BoundLiteral) BoundType() storage.DataType { return b.Val.Type }
 
 // BoundBinaryExpr represents a binary operation with statically resolved operand types and result type.
 type BoundBinaryExpr struct {
-	proc.BaseExpr
+	ast.BaseExpr
 	Left       BoundExpr
-	Op         proc.TokenType
+	Op         ast.TokenType
 	Right      BoundExpr
 	ResultType storage.DataType
 }
@@ -63,8 +63,8 @@ func (b *BoundBinaryExpr) BoundType() storage.DataType { return b.ResultType }
 
 // BoundUnaryExpr represents a unary operation with a statically resolved result type.
 type BoundUnaryExpr struct {
-	proc.BaseExpr
-	Op         proc.TokenType
+	ast.BaseExpr
+	Op         ast.TokenType
 	Expr       BoundExpr
 	ResultType storage.DataType
 }
@@ -79,7 +79,7 @@ func (b *BoundUnaryExpr) BoundType() storage.DataType { return b.ResultType }
 
 // BoundFunctionCall represents a built-in or user-defined scalar or aggregate function call.
 type BoundFunctionCall struct {
-	proc.BaseExpr
+	ast.BaseExpr
 	Name        string
 	Args        []BoundExpr
 	ReturnType  storage.DataType
@@ -100,7 +100,7 @@ func (b *BoundFunctionCall) BoundType() storage.DataType { return b.ReturnType }
 
 // BoundSubqueryExpr represents a scalar subquery returning a single row and column.
 type BoundSubqueryExpr struct {
-	proc.BaseExpr
+	ast.BaseExpr
 	Subquery   *BoundSelectStmt
 	ResultType storage.DataType
 }
@@ -115,7 +115,7 @@ func (b *BoundSubqueryExpr) BoundType() storage.DataType { return b.ResultType }
 
 // BoundExistsExpr represents an EXISTS (SELECT ...) or NOT EXISTS (SELECT ...) predicate.
 type BoundExistsExpr struct {
-	proc.BaseExpr
+	ast.BaseExpr
 	Subquery *BoundSelectStmt
 	Not      bool
 }
@@ -134,7 +134,7 @@ func (b *BoundExistsExpr) BoundType() storage.DataType { return storage.TypeBool
 
 // BoundInSubqueryExpr represents an expr IN (SELECT ...) or expr NOT IN (SELECT ...) predicate.
 type BoundInSubqueryExpr struct {
-	proc.BaseExpr
+	ast.BaseExpr
 	Expr       BoundExpr
 	Subquery   *BoundSelectStmt
 	Not        bool
@@ -159,7 +159,7 @@ func (b *BoundInSubqueryExpr) BoundType() storage.DataType { return storage.Type
 
 // BoundInListExpr represents an expr IN (val1, val2, ...) predicate.
 type BoundInListExpr struct {
-	proc.BaseExpr
+	ast.BaseExpr
 	Expr       BoundExpr
 	List       []BoundExpr
 	Not        bool
@@ -187,19 +187,19 @@ func (b *BoundInListExpr) BoundType() storage.DataType { return storage.TypeBool
 
 // BoundQuantifiedComparisonExpr represents an expr Op (ALL | ANY | SOME) (SELECT ...) predicate.
 type BoundQuantifiedComparisonExpr struct {
-	proc.BaseExpr
+	ast.BaseExpr
 	Expr       BoundExpr
-	Op         proc.TokenType
-	Quantifier proc.TokenType
+	Op         ast.TokenType
+	Quantifier ast.TokenType
 	Subquery   *BoundSelectStmt
 	ResultType storage.DataType
 }
 
 func (b *BoundQuantifiedComparisonExpr) String() string {
 	qStr := "ANY"
-	if b.Quantifier == proc.TokenAll {
+	if b.Quantifier == ast.TokenAll {
 		qStr = "ALL"
-	} else if b.Quantifier == proc.TokenSome {
+	} else if b.Quantifier == ast.TokenSome {
 		qStr = "SOME"
 	}
 	leftStr := ""
@@ -213,11 +213,11 @@ func (b *BoundQuantifiedComparisonExpr) String() string {
 }
 func (b *BoundQuantifiedComparisonExpr) BoundType() storage.DataType { return storage.TypeBool }
 
-// BoundGenericExpr wraps any proc.Expr whose sub-expressions have been bound,
+// BoundGenericExpr wraps any ast.Expr whose sub-expressions have been bound,
 // serving as a bridge for expressions such as CASE, CAST, BETWEEN, and IN.
 type BoundGenericExpr struct {
-	proc.BaseExpr
-	Inner      proc.Expr
+	ast.BaseExpr
+	Inner      ast.Expr
 	ResultType storage.DataType
 }
 
@@ -260,7 +260,7 @@ type BoundOrderBy struct {
 // All column references have been resolved to physical TableID and TupleSlot offsets,
 // eliminating runtime string hashing and name lookups in execution engines.
 type BoundSelectStmt struct {
-	RawStmt     *proc.GeneralSelectStmt
+	RawStmt     *ast.GeneralSelectStmt
 	Tables      []BoundTableRef
 	Projections []BoundProjection
 	Where       BoundExpr

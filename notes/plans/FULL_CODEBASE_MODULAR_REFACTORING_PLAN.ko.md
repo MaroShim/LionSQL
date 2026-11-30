@@ -1,7 +1,7 @@
 # 전체 코드베이스 모듈화 리팩토링 종합 마스터 플랜 (`FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md`)
 
 - **작성일**: 2026-11-29 (2026-11-30 갱신)
-- **상태**: ACTIVE (Phase 1 `pkg/ast` 분리 `v0.96.0` 공식 승격 및 착수)
+- **상태**: ACTIVE (Phase 1 `pkg/ast` 분리 완료, Phase 2~5 로드맵 관리)
 - **마일스톤**: `v0.96.0`
 - **태스크 ID**: `REFAC-CODEBASE-MODULAR-ARCHITECTURE-1` (Priority: P2)
 - **소속 도메인**: `Architecture` / `Engine` / `Refactoring`
@@ -41,7 +41,7 @@ LionSQL은 단일 정적 바이너리 엔진으로서 높은 성능과 풍부한
 +---------------------------------------------------------------------------------------+
 |                                전체 모듈화 로드맵                                     |
 |                                                                                       |
-|  [Phase 1: v0.96.0] pkg/ast 분리           ---> [v0.96.0 우선 실행] 성능저하 0% & DAG 정렬  |
+|  [Phase 1: v0.96.0 완료] pkg/ast 분리      ---> [완료: origin/main] 87개 AST / 171개 Token |
 |  [Phase 2: 잠정보류] ClientSession 분리    ---> [잠정 보류] 포인터 인디렉션/캐시미스 위험 |
 |  [Phase 3: 잠정보류] Coordinator 분해      ---> [잠정 보류] 인터페이스 디스패치/힙할당 위험|
 |  [Phase 4: 기각] BoundAST 전면 직결        ---> [Spec-Out] 기구현 핫패스 중복 & 고위험|
@@ -51,7 +51,14 @@ LionSQL은 단일 정적 바이너리 엔진으로서 높은 성능과 풍부한
 
 ---
 
-### Phase 1: `pkg/ast` 신설 및 `pkg/proc`에서 AST/Expression 분리
+### Phase 1: `pkg/ast` 신설 및 `pkg/proc`에서 AST/Expression 분리 (완료)
+
+- **완료 내역**:
+  - 독립 패키지 `pkg/ast` 신설 (`pkg/ast/ast.go`, `pkg/ast/token.go`, `pkg/ast/ast_test.go`).
+  - 87개 AST 구조체 및 인터페이스, 171개 토큰 상수를 zero-dependency `pkg/ast`로 완벽 분리.
+  - `pkg/proc/ast.go`, `pkg/proc/token.go`에 100% 투명한 타입 별칭(Type Alias) 및 상수 위임을 구축하여 기존 호출부 100% 하위호환성 유지.
+  - `pkg/planner/bound_ast.go`가 `pkg/ast`를 직접 import하도록 전환.
+  - `pkg/engine/arch_guard_test.go` 아키텍처 가드에 `../ast` 포함하여 에러 묵살 방지 검증 완료.
 
 - **내용**:
   - `pkg/proc/ast.go`, `pkg/proc/expr.go`, `pkg/proc/eval.go`를 신규 패키지 `pkg/ast`로 추출.

@@ -1,475 +1,190 @@
 package proc
 
-import "fmt"
+import "lionsql/pkg/ast"
 
-// TokenType defines lexical token kinds.
-type TokenType int
+// TokenType aliases ast.TokenType for full backwards compatibility ([REFAC-CODEBASE-MODULAR-ARCHITECTURE-1]).
+type TokenType = ast.TokenType
+
+// Token aliases ast.Token for full backwards compatibility.
+type Token = ast.Token
 
 const (
-	TokenEOF TokenType = iota
-	TokenIllegal
-
-	// Identifiers & Literals
-	TokenIdent    // table_name, column_name
-	TokenVariable // @var_name
-	TokenInt      // 123
-	TokenString   // 'hello'
-	TokenBinary   // 0x01, 0xFF
-	TokenFloat    // 12.34
-	TokenBool     // TRUE, FALSE
-
-	// Operators & Punctuation
-	TokenAssign    // =
-	TokenEq        // =
-	TokenNeq       // != or <>
-	TokenLt        // <
-	TokenLte       // <=
-	TokenGt        // >
-	TokenGte       // >=
-	TokenPlus      // +
-	TokenMinus     // -
-	TokenAsterisk  // *
-	TokenSlash     // /
-	TokenComma     // ,
-	TokenSemicolon // ;
-	TokenColon     // :
-	TokenLParen    // (
-	TokenRParen    // )
-	TokenJSONExtract     // ->
-	TokenJSONExtractText // ->>
-	TokenDoubleColon     // ::
-	TokenConcat          // ||
-	TokenBitwiseOr       // |
-	TokenBitwiseAnd      // &
-	TokenBitwiseXor      // ^
-	TokenBitwiseNot      // ~
-
-	// Keywords
-	TokenCreate
-	TokenAlter
-	TokenProcedure
-	TokenProc
-	TokenAs
-	TokenBegin
-	TokenEnd
-	TokenDeclare
-	TokenSet
-	TokenSelect
-	TokenInto
-	TokenFrom
-	TokenWhere
-	TokenInsert
-	TokenValues
-	TokenUpdate
-	TokenDelete
-	TokenIf
-	TokenElse
-	TokenWhile
-	TokenReturn
-	TokenTransaction
-	TokenTran
-	TokenCommit
-	TokenRollback
-	TokenRaiserror
-	TokenPrint
-	TokenExec
-	TokenAnd
-	TokenOr
-	TokenNot
-	TokenTry
-	TokenCatch
-	TokenCase
-	TokenWhen
-	TokenThen
-	TokenThrow
-	TokenIsNull
-	TokenCoalesce
-	TokenNull
-	TokenBreak
-	TokenContinue
-	TokenIn
-	TokenBetween
-	TokenLike
-	TokenILike
-	TokenEscape
-	TokenCollate
-	TokenIs
-	TokenCursor
-	TokenOpen
-	TokenFetch
-	TokenNext
-	TokenClose
-	TokenDeallocate
-	TokenFor
-	TokenFunction
-	TokenReturns
-	TokenTrigger
-	TokenOn
-	TokenBefore
-	TokenAfter
-	TokenInstead
-	TokenOf
-	TokenWith
-	TokenJoin
-	TokenInner
-	TokenLeft
-	TokenRight
-	TokenFull
-	TokenOuter
-	TokenCross
-	TokenGroup
-	TokenBy
-	TokenHaving
-	TokenOrder
-	TokenAsc
-	TokenDesc
-	TokenLimit
-	TokenTable
-	TokenTruncate
-	TokenCascade
-	TokenRestrict
-	TokenIndex
-	TokenUnique
-	TokenDrop
-	TokenExplain
-	TokenAnalyze
-	TokenExists
-	TokenCount
-	TokenSum
-	TokenAvg
-	TokenMin
-	TokenMax
-	TokenGoto
-	TokenSave
-	TokenSavepoint
-	TokenDistinct
-	TokenOutput
-	TokenRollup
-	TokenCube
-	TokenGroupingSets
-	TokenOffset
-	TokenRow
-	TokenRows
-	TokenFirst
-	TokenOnly
-	TokenTop
-	TokenPercent
-	TokenTies
-	TokenCast
-	TokenTryCast
-	TokenConvert
-	TokenTryConvert
-	TokenApply
-	TokenOption
-	TokenNolock
-	TokenReturning
-	TokenConflict
-	TokenDiv
-	TokenPlusAssign      // +=
-	TokenMinusAssign     // -=
-	TokenAsteriskAssign  // *=
-	TokenSlashAssign     // /=
-	TokenModuloAssign    // %=
-	TokenBitAndAssign    // &=
-	TokenBitXorAssign    // ^=
-	TokenBitOrAssign     // |=
-	TokenWaitfor         // WAITFOR
-	TokenDelay           // DELAY
-	TokenTime            // TIME
-	TokenAll             // ALL
-	TokenAny             // ANY
-	TokenSome            // SOME
-	TokenMerge           // MERGE
-	TokenParse           // PARSE
-	TokenTryParse        // TRY_PARSE
-	TokenUsing           // USING
+	TokenEOF = ast.TokenEOF
+	TokenIllegal = ast.TokenIllegal
+	TokenIdent = ast.TokenIdent
+	TokenVariable = ast.TokenVariable
+	TokenInt = ast.TokenInt
+	TokenString = ast.TokenString
+	TokenBinary = ast.TokenBinary
+	TokenFloat = ast.TokenFloat
+	TokenBool = ast.TokenBool
+	TokenAssign = ast.TokenAssign
+	TokenEq = ast.TokenEq
+	TokenNeq = ast.TokenNeq
+	TokenLt = ast.TokenLt
+	TokenLte = ast.TokenLte
+	TokenGt = ast.TokenGt
+	TokenGte = ast.TokenGte
+	TokenPlus = ast.TokenPlus
+	TokenMinus = ast.TokenMinus
+	TokenAsterisk = ast.TokenAsterisk
+	TokenSlash = ast.TokenSlash
+	TokenComma = ast.TokenComma
+	TokenSemicolon = ast.TokenSemicolon
+	TokenColon = ast.TokenColon
+	TokenLParen = ast.TokenLParen
+	TokenRParen = ast.TokenRParen
+	TokenJSONExtract = ast.TokenJSONExtract
+	TokenJSONExtractText = ast.TokenJSONExtractText
+	TokenDoubleColon = ast.TokenDoubleColon
+	TokenConcat = ast.TokenConcat
+	TokenBitwiseOr = ast.TokenBitwiseOr
+	TokenBitwiseAnd = ast.TokenBitwiseAnd
+	TokenBitwiseXor = ast.TokenBitwiseXor
+	TokenBitwiseNot = ast.TokenBitwiseNot
+	TokenCreate = ast.TokenCreate
+	TokenAlter = ast.TokenAlter
+	TokenProcedure = ast.TokenProcedure
+	TokenProc = ast.TokenProc
+	TokenAs = ast.TokenAs
+	TokenBegin = ast.TokenBegin
+	TokenEnd = ast.TokenEnd
+	TokenDeclare = ast.TokenDeclare
+	TokenSet = ast.TokenSet
+	TokenSelect = ast.TokenSelect
+	TokenInto = ast.TokenInto
+	TokenFrom = ast.TokenFrom
+	TokenWhere = ast.TokenWhere
+	TokenInsert = ast.TokenInsert
+	TokenValues = ast.TokenValues
+	TokenUpdate = ast.TokenUpdate
+	TokenDelete = ast.TokenDelete
+	TokenIf = ast.TokenIf
+	TokenElse = ast.TokenElse
+	TokenWhile = ast.TokenWhile
+	TokenReturn = ast.TokenReturn
+	TokenTransaction = ast.TokenTransaction
+	TokenTran = ast.TokenTran
+	TokenCommit = ast.TokenCommit
+	TokenRollback = ast.TokenRollback
+	TokenRaiserror = ast.TokenRaiserror
+	TokenPrint = ast.TokenPrint
+	TokenExec = ast.TokenExec
+	TokenAnd = ast.TokenAnd
+	TokenOr = ast.TokenOr
+	TokenNot = ast.TokenNot
+	TokenTry = ast.TokenTry
+	TokenCatch = ast.TokenCatch
+	TokenCase = ast.TokenCase
+	TokenWhen = ast.TokenWhen
+	TokenThen = ast.TokenThen
+	TokenThrow = ast.TokenThrow
+	TokenIsNull = ast.TokenIsNull
+	TokenCoalesce = ast.TokenCoalesce
+	TokenNull = ast.TokenNull
+	TokenBreak = ast.TokenBreak
+	TokenContinue = ast.TokenContinue
+	TokenIn = ast.TokenIn
+	TokenBetween = ast.TokenBetween
+	TokenLike = ast.TokenLike
+	TokenILike = ast.TokenILike
+	TokenEscape = ast.TokenEscape
+	TokenCollate = ast.TokenCollate
+	TokenIs = ast.TokenIs
+	TokenCursor = ast.TokenCursor
+	TokenOpen = ast.TokenOpen
+	TokenFetch = ast.TokenFetch
+	TokenNext = ast.TokenNext
+	TokenClose = ast.TokenClose
+	TokenDeallocate = ast.TokenDeallocate
+	TokenFor = ast.TokenFor
+	TokenFunction = ast.TokenFunction
+	TokenReturns = ast.TokenReturns
+	TokenTrigger = ast.TokenTrigger
+	TokenOn = ast.TokenOn
+	TokenBefore = ast.TokenBefore
+	TokenAfter = ast.TokenAfter
+	TokenInstead = ast.TokenInstead
+	TokenOf = ast.TokenOf
+	TokenWith = ast.TokenWith
+	TokenJoin = ast.TokenJoin
+	TokenInner = ast.TokenInner
+	TokenLeft = ast.TokenLeft
+	TokenRight = ast.TokenRight
+	TokenFull = ast.TokenFull
+	TokenOuter = ast.TokenOuter
+	TokenCross = ast.TokenCross
+	TokenGroup = ast.TokenGroup
+	TokenBy = ast.TokenBy
+	TokenHaving = ast.TokenHaving
+	TokenOrder = ast.TokenOrder
+	TokenAsc = ast.TokenAsc
+	TokenDesc = ast.TokenDesc
+	TokenLimit = ast.TokenLimit
+	TokenTable = ast.TokenTable
+	TokenTruncate = ast.TokenTruncate
+	TokenCascade = ast.TokenCascade
+	TokenRestrict = ast.TokenRestrict
+	TokenIndex = ast.TokenIndex
+	TokenUnique = ast.TokenUnique
+	TokenDrop = ast.TokenDrop
+	TokenExplain = ast.TokenExplain
+	TokenAnalyze = ast.TokenAnalyze
+	TokenExists = ast.TokenExists
+	TokenCount = ast.TokenCount
+	TokenSum = ast.TokenSum
+	TokenAvg = ast.TokenAvg
+	TokenMin = ast.TokenMin
+	TokenMax = ast.TokenMax
+	TokenGoto = ast.TokenGoto
+	TokenSave = ast.TokenSave
+	TokenSavepoint = ast.TokenSavepoint
+	TokenDistinct = ast.TokenDistinct
+	TokenOutput = ast.TokenOutput
+	TokenRollup = ast.TokenRollup
+	TokenCube = ast.TokenCube
+	TokenGroupingSets = ast.TokenGroupingSets
+	TokenOffset = ast.TokenOffset
+	TokenRow = ast.TokenRow
+	TokenRows = ast.TokenRows
+	TokenFirst = ast.TokenFirst
+	TokenOnly = ast.TokenOnly
+	TokenTop = ast.TokenTop
+	TokenPercent = ast.TokenPercent
+	TokenTies = ast.TokenTies
+	TokenCast = ast.TokenCast
+	TokenTryCast = ast.TokenTryCast
+	TokenConvert = ast.TokenConvert
+	TokenTryConvert = ast.TokenTryConvert
+	TokenApply = ast.TokenApply
+	TokenOption = ast.TokenOption
+	TokenNolock = ast.TokenNolock
+	TokenReturning = ast.TokenReturning
+	TokenConflict = ast.TokenConflict
+	TokenDiv = ast.TokenDiv
+	TokenPlusAssign = ast.TokenPlusAssign
+	TokenMinusAssign = ast.TokenMinusAssign
+	TokenAsteriskAssign = ast.TokenAsteriskAssign
+	TokenSlashAssign = ast.TokenSlashAssign
+	TokenModuloAssign = ast.TokenModuloAssign
+	TokenBitAndAssign = ast.TokenBitAndAssign
+	TokenBitXorAssign = ast.TokenBitXorAssign
+	TokenBitOrAssign = ast.TokenBitOrAssign
+	TokenWaitfor = ast.TokenWaitfor
+	TokenDelay = ast.TokenDelay
+	TokenTime = ast.TokenTime
+	TokenAll = ast.TokenAll
+	TokenAny = ast.TokenAny
+	TokenSome = ast.TokenSome
+	TokenMerge = ast.TokenMerge
+	TokenParse = ast.TokenParse
+	TokenTryParse = ast.TokenTryParse
+	TokenUsing = ast.TokenUsing
 )
 
-var keywords = map[string]TokenType{
-	"PARSE":         TokenParse,
-	"TRY_PARSE":     TokenTryParse,
-	"USING":         TokenUsing,
-	"MERGE":         TokenMerge,
-	"WAITFOR":       TokenWaitfor,
-	"DELAY":         TokenDelay,
-	"TIME":          TokenTime,
-	"ALL":           TokenAll,
-	"ANY":           TokenAny,
-	"SOME":          TokenSome,
-	"RETURNING":     TokenReturning,
-	"CONFLICT":      TokenConflict,
-	"CAST":          TokenCast,
-	"TRY_CAST":      TokenTryCast,
-	"CONVERT":       TokenConvert,
-	"TRY_CONVERT":   TokenTryConvert,
-	"OFFSET":        TokenOffset,
-	"ROW":           TokenRow,
-	"ROWS":          TokenRows,
-	"FIRST":         TokenFirst,
-	"ONLY":          TokenOnly,
-	"TOP":           TokenTop,
-	"PERCENT":       TokenPercent,
-	"TIES":          TokenTies,
-	"ROLLUP":        TokenRollup,
-	"CUBE":          TokenCube,
-	"GROUPING_SETS": TokenGroupingSets,
-	"OUTPUT":        TokenOutput,
-	"DISTINCT":      TokenDistinct,
-	"SAVE":          TokenSave,
-	"SAVEPOINT":   TokenSavepoint,
-	"GOTO":        TokenGoto,
-	"CREATE":      TokenCreate,
-	"ALTER":       TokenAlter,
-	"PROCEDURE":   TokenProcedure,
-	"PROC":        TokenProc,
-	"FUNCTION":    TokenFunction,
-	"RETURNS":     TokenReturns,
-	"TRIGGER":     TokenTrigger,
-	"ON":          TokenOn,
-	"BEFORE":      TokenBefore,
-	"AFTER":       TokenAfter,
-	"INSTEAD":     TokenInstead,
-	"OF":          TokenOf,
-	"AS":          TokenAs,
-	"BEGIN":       TokenBegin,
-	"END":         TokenEnd,
-	"DECLARE":     TokenDeclare,
-	"SET":         TokenSet,
-	"SELECT":      TokenSelect,
-	"INTO":        TokenInto,
-	"FROM":        TokenFrom,
-	"WHERE":       TokenWhere,
-	"FOR":         TokenFor,
-	"INSERT":      TokenInsert,
-	"VALUES":      TokenValues,
-	"UPDATE":      TokenUpdate,
-	"DELETE":      TokenDelete,
-	"IF":          TokenIf,
-	"ELSE":        TokenElse,
-	"WHILE":       TokenWhile,
-	"RETURN":      TokenReturn,
-	"TRANSACTION": TokenTransaction,
-	"TRAN":        TokenTran,
-	"COMMIT":      TokenCommit,
-	"ROLLBACK":    TokenRollback,
-	"RAISERROR":   TokenRaiserror,
-	"PRINT":       TokenPrint,
-	"EXEC":        TokenExec,
-	"EXECUTE":     TokenExec,
-	"AND":         TokenAnd,
-	"OR":          TokenOr,
-	"NOT":         TokenNot,
-	"TRY":         TokenTry,
-	"CATCH":       TokenCatch,
-	"CASE":        TokenCase,
-	"WHEN":        TokenWhen,
-	"THEN":        TokenThen,
-	"THROW":       TokenThrow,
-	"ISNULL":      TokenIsNull,
-	"COALESCE":    TokenCoalesce,
-	"NULL":        TokenNull,
-	"BREAK":       TokenBreak,
-	"CONTINUE":    TokenContinue,
-	"IN":          TokenIn,
-	"BETWEEN":     TokenBetween,
-	"LIKE":        TokenLike,
-	"ILIKE":       TokenILike,
-	"ESCAPE":      TokenEscape,
-	"COLLATE":     TokenCollate,
-	"IS":          TokenIs,
-	"CURSOR":      TokenCursor,
-	"OPEN":        TokenOpen,
-	"FETCH":       TokenFetch,
-	"NEXT":        TokenNext,
-	"CLOSE":       TokenClose,
-	"DEALLOCATE":  TokenDeallocate,
-	"TRUE":        TokenBool,
-	"FALSE":       TokenBool,
-	"WITH":        TokenWith,
-	"JOIN":        TokenJoin,
-	"INNER":       TokenInner,
-	"LEFT":        TokenLeft,
-	"RIGHT":       TokenRight,
-	"FULL":        TokenFull,
-	"OUTER":       TokenOuter,
-	"CROSS":       TokenCross,
-	"GROUP":       TokenGroup,
-	"BY":          TokenBy,
-	"HAVING":      TokenHaving,
-	"ORDER":       TokenOrder,
-	"ASC":         TokenAsc,
-	"DESC":        TokenDesc,
-	"LIMIT":       TokenLimit,
-	"TABLE":       TokenTable,
-	"TRUNCATE":    TokenTruncate,
-	"CASCADE":     TokenCascade,
-	"RESTRICT":    TokenRestrict,
-	"INDEX":       TokenIndex,
-	"UNIQUE":      TokenUnique,
-	"DROP":        TokenDrop,
-	"EXPLAIN":     TokenExplain,
-	"ANALYZE":     TokenAnalyze,
-	"EXISTS":      TokenExists,
-	"COUNT":       TokenCount,
-	"SUM":         TokenSum,
-	"AVG":         TokenAvg,
-	"MIN":         TokenMin,
-	"MAX":         TokenMax,
-	"APPLY":       TokenApply,
-	"OPTION":      TokenOption,
-	"NOLOCK":      TokenNolock,
-}
+var keywords = ast.Keywords
 
-func (t TokenType) String() string {
-	switch t {
-	case TokenAssign, TokenEq:
-		return "="
-	case TokenNeq:
-		return "!="
-	case TokenLt:
-		return "<"
-	case TokenLte:
-		return "<="
-	case TokenGt:
-		return ">"
-	case TokenGte:
-		return ">="
-	case TokenPlus:
-		return "+"
-	case TokenMinus:
-		return "-"
-	case TokenAsterisk:
-		return "*"
-	case TokenSlash:
-		return "/"
-	case TokenDiv:
-		return "DIV"
-	case TokenPercent:
-		return "%"
-	case TokenConcat:
-		return "||"
-	case TokenComma:
-		return ","
-	case TokenSemicolon:
-		return ";"
-	case TokenColon:
-		return ":"
-	case TokenLParen:
-		return "("
-	case TokenRParen:
-		return ")"
-	case TokenAnd:
-		return "AND"
-	case TokenOr:
-		return "OR"
-	case TokenNot:
-		return "NOT"
-	case TokenIn:
-		return "IN"
-	case TokenBetween:
-		return "BETWEEN"
-	case TokenLike:
-		return "LIKE"
-	case TokenILike:
-		return "ILIKE"
-	case TokenEscape:
-		return "ESCAPE"
-	case TokenCollate:
-		return "COLLATE"
-	case TokenIs:
-		return "IS"
-	case TokenJSONExtract:
-		return "->"
-	case TokenJSONExtractText:
-		return "->>"
-	case TokenDoubleColon:
-		return "::"
-	case TokenBitwiseOr:
-		return "|"
-	case TokenBitwiseAnd:
-		return "&"
-	case TokenBitwiseXor:
-		return "^"
-	case TokenBitwiseNot:
-		return "~"
-	case TokenPlusAssign:
-		return "+="
-	case TokenMinusAssign:
-		return "-="
-	case TokenAsteriskAssign:
-		return "*="
-	case TokenSlashAssign:
-		return "/="
-	case TokenModuloAssign:
-		return "%="
-	case TokenBitAndAssign:
-		return "&="
-	case TokenBitXorAssign:
-		return "^="
-	case TokenBitOrAssign:
-		return "|="
-	case TokenAll:
-		return "ALL"
-	case TokenAny:
-		return "ANY"
-	case TokenSome:
-		return "SOME"
-	default:
-		for k, v := range keywords {
-			if v == t {
-				return k
-			}
-		}
-		return fmt.Sprintf("Token(%d)", int(t))
-	}
-}
-
-// IsCompoundAssign reports whether tok is a T-SQL compound assignment operator
-// (+=, -=, *=, /=, %=, &=, ^=, |=), and returns the corresponding binary operator token.
+// IsCompoundAssign delegates to ast.IsCompoundAssign.
 func IsCompoundAssign(tok TokenType) (TokenType, bool) {
-	switch tok {
-	case TokenPlusAssign:
-		return TokenPlus, true
-	case TokenMinusAssign:
-		return TokenMinus, true
-	case TokenAsteriskAssign:
-		return TokenAsterisk, true
-	case TokenSlashAssign:
-		return TokenSlash, true
-	case TokenModuloAssign:
-		return TokenPercent, true
-	case TokenBitAndAssign:
-		return TokenBitwiseAnd, true
-	case TokenBitXorAssign:
-		return TokenBitwiseXor, true
-	case TokenBitOrAssign:
-		return TokenBitwiseOr, true
-	default:
-		return TokenIllegal, false
-	}
+	return ast.IsCompoundAssign(tok)
 }
-
-// Token represents a lexical token.
-type Token struct {
-	Type    TokenType
-	Literal string
-	Raw     string
-	Line    int
-	Col     int
-	Pos     int
-	End     int
-}
-
-// IdentLiteral returns the original case-preserved lexeme when a keyword token
-// is used in an identifier position (e.g. column named "output").
-func (t Token) IdentLiteral() string {
-	if t.Raw != "" {
-		return t.Raw
-	}
-	return t.Literal
-}
-
-func (t Token) String() string {
-	return fmt.Sprintf("[%v: %q at %d:%d]", t.Type, t.Literal, t.Line, t.Col)
-}
-
