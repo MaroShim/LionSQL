@@ -240,18 +240,6 @@ func (h *History) Analyze() Report {
 					keyValIntermediate[op.Key] = make(map[int64]bool)
 				}
 				keyValWriter[op.Key][op.Value] = rec.TxID
-
-				if rec.Status == TxCommitted {
-					opTime := op.Time
-					if opTime.IsZero() {
-						opTime = rec.EndTime
-					}
-					keyWrites[op.Key] = append(keyWrites[op.Key], keyWriteInfo{
-						txID: rec.TxID,
-						val:  op.Value,
-						time: opTime,
-					})
-				}
 			}
 		}
 
@@ -261,6 +249,22 @@ func (h *History) Analyze() Report {
 				for _, v := range vals[:len(vals)-1] {
 					keyValIntermediate[k][v] = true
 				}
+			}
+			// Only the final write per key is committed and installed into the database
+			if rec.Status == TxCommitted && len(vals) > 0 {
+				finalVal := vals[len(vals)-1]
+				writeTime := rec.EndTime
+				for _, op := range rec.Ops {
+					if op.Type == OpWrite && op.Key == k && op.Value == finalVal && !op.Time.IsZero() {
+						writeTime = op.Time
+						break
+					}
+				}
+				keyWrites[k] = append(keyWrites[k], keyWriteInfo{
+					txID: rec.TxID,
+					val:  finalVal,
+					time: writeTime,
+				})
 			}
 		}
 	}

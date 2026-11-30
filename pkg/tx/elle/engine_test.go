@@ -60,8 +60,8 @@ func TestElle_MemEngine_ConcurrentOCC_AnomalyVerification(t *testing.T) {
 	var valCounter atomic.Int64
 	valCounter.Store(200)
 
-	const numWorkers = 6
-	const txsPerWorker = 50
+	const numWorkers = 10
+	const txsPerWorker = 100
 	var wg sync.WaitGroup
 
 	for w := 0; w < numWorkers; w++ {
@@ -100,12 +100,10 @@ func TestElle_MemEngine_ConcurrentOCC_AnomalyVerification(t *testing.T) {
 
 					if isWrite {
 						newVal := valCounter.Add(1)
-						opTime := time.Now()
 						rec.Ops = append(rec.Ops, Operation{
 							Type:  OpWrite,
 							Key:   keyStr,
 							Value: newVal,
-							Time:  opTime,
 						})
 
 						updErr := tx.Update("elle_data", storage.IntValue(int64(targetKey)), storage.Record{
@@ -155,10 +153,16 @@ func TestElle_MemEngine_ConcurrentOCC_AnomalyVerification(t *testing.T) {
 
 	report := history.Analyze()
 	t.Logf("MemEngine Elle Summary: %s", report.Summary())
+	if report.TotalTxs != 1000 {
+		t.Fatalf("expected exactly 1000 transactions, got %d", report.TotalTxs)
+	}
 
 	// Strict invariants: Zero G1a (Aborted Read), Zero G1b (Intermediate Read), Zero G0 (Dirty Write)
 	for _, a := range report.Anomalies {
 		if a.Code == "G1a" || a.Code == "G1b" || a.Code == "G0" {
+			for _, e := range a.Edges {
+				t.Logf("Anomaly Edge: %s", e)
+			}
 			t.Fatalf("[CRITICAL ELLE DEFECT] Detected %s: %s", a.Code, a.Description)
 		}
 	}
@@ -192,8 +196,8 @@ func TestElle_Coordinator_SQL_ConcurrentAnomalyVerification(t *testing.T) {
 	var valCounter atomic.Int64
 	valCounter.Store(1000)
 
-	const numWorkers = 4
-	const txsPerWorker = 30
+	const numWorkers = 8
+	const txsPerWorker = 125
 	var wg sync.WaitGroup
 
 	for w := 0; w < numWorkers; w++ {
@@ -249,7 +253,6 @@ func TestElle_Coordinator_SQL_ConcurrentAnomalyVerification(t *testing.T) {
 					Type:  OpWrite,
 					Key:   keyStr,
 					Value: newVal,
-					Time:  time.Now(),
 				})
 				_, uErr := coord.ExecuteSessionSQL(sessID, fmt.Sprintf("UPDATE accounts SET balance = %d WHERE id = %d;", newVal, targetKey))
 
@@ -277,6 +280,9 @@ func TestElle_Coordinator_SQL_ConcurrentAnomalyVerification(t *testing.T) {
 
 	report := history.Analyze()
 	t.Logf("Coordinator SQL Elle Summary: %s", report.Summary())
+	if report.TotalTxs != 1000 {
+		t.Fatalf("expected exactly 1000 transactions, got %d", report.TotalTxs)
+	}
 
 	for _, a := range report.Anomalies {
 		if a.Code == "G1a" || a.Code == "G1b" || a.Code == "G0" {
