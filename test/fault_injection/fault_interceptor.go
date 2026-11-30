@@ -13,13 +13,18 @@ import (
 
 // Standard simulated fault errors.
 var (
-	ErrSimulatedENOSPC      = fmt.Errorf("simulated fault: %w", syscall.ENOSPC)
-	ErrSimulatedEIO         = fmt.Errorf("simulated fault: %w", syscall.EIO)
-	ErrSimulatedTornWrite   = errors.New("simulated fault: torn partial write")
-	ErrSimulatedBitFlip     = errors.New("simulated fault: CRC checksum bit flip")
-	ErrSimulatedNetworkRST  = fmt.Errorf("simulated fault: %w", syscall.ECONNRESET)
-	ErrSimulatedOOM         = errors.New("simulated fault: out of memory (work_mem budget exceeded)")
-	ErrSimulatedPanic       = errors.New("simulated fault: process panic / sudden crash")
+	ErrSimulatedENOSPC           = fmt.Errorf("simulated fault: %w", syscall.ENOSPC)
+	ErrSimulatedEIO              = fmt.Errorf("simulated fault: %w", syscall.EIO)
+	ErrSimulatedTornWrite        = errors.New("simulated fault: torn partial write")
+	ErrSimulatedBitFlip          = errors.New("simulated fault: CRC checksum bit flip")
+	ErrSimulatedNetworkRST       = fmt.Errorf("simulated fault: %w", syscall.ECONNRESET)
+	ErrSimulatedOOM              = errors.New("simulated fault: out of memory (work_mem budget exceeded)")
+	ErrSimulatedPanic            = errors.New("simulated fault: process panic / sudden crash")
+	ErrSimulatedTimeout          = errors.New("simulated fault: I/O or network deadline timeout")
+	ErrSimulatedCorruptHeader    = errors.New("simulated fault: corrupt binary frame header")
+	ErrSimulatedPartialTornFrame = errors.New("simulated fault: partial torn frame at tail")
+	ErrSimulatedSIGKILL          = errors.New("simulated fault: sudden SIGKILL termination")
+	ErrSimulatedFDExhaust        = fmt.Errorf("simulated fault: %w", syscall.EMFILE)
 )
 
 // FaultType defines the category of failure to inject.
@@ -34,6 +39,11 @@ const (
 	FaultNetworkRST
 	FaultOOM
 	FaultPanic
+	FaultTimeout
+	FaultCorruptHeader
+	FaultPartialTornFrame
+	FaultSIGKILL
+	FaultFDExhaust
 )
 
 func (f FaultType) String() string {
@@ -52,6 +62,16 @@ func (f FaultType) String() string {
 		return "OOM"
 	case FaultPanic:
 		return "Panic"
+	case FaultTimeout:
+		return "Timeout"
+	case FaultCorruptHeader:
+		return "CorruptHeader"
+	case FaultPartialTornFrame:
+		return "PartialTornFrame"
+	case FaultSIGKILL:
+		return "SIGKILL"
+	case FaultFDExhaust:
+		return "FDExhaust"
 	default:
 		return "None"
 	}
@@ -61,14 +81,18 @@ func (f FaultType) String() string {
 type InjectionPoint string
 
 const (
-	PhaseWALAppend  InjectionPoint = "WAL_APPEND"
-	PhaseWALFsync   InjectionPoint = "WAL_FSYNC"
-	PhaseCheckpoint InjectionPoint = "CHECKPOINT"
-	PhaseRecovery   InjectionPoint = "RECOVERY"
-	PhaseWireStream InjectionPoint = "WIRE_STREAM"
-	PhaseCommit     InjectionPoint = "COMMIT"
-	PhaseDDL        InjectionPoint = "DDL"
-	PhaseRestore    InjectionPoint = "RESTORE"
+	PhaseWALAppend         InjectionPoint = "WAL_APPEND"
+	PhaseWALFsync          InjectionPoint = "WAL_FSYNC"
+	PhaseCheckpoint        InjectionPoint = "CHECKPOINT"
+	PhaseRecovery          InjectionPoint = "RECOVERY"
+	PhaseWireStream        InjectionPoint = "WIRE_STREAM"
+	PhaseCommit            InjectionPoint = "COMMIT"
+	PhaseDDL               InjectionPoint = "DDL"
+	PhaseRestore           InjectionPoint = "RESTORE"
+	PhaseMidValidation     InjectionPoint = "MID_VALIDATION"
+	PhaseLockAcquire       InjectionPoint = "LOCK_ACQUIRE"
+	PhaseSavepointRollback InjectionPoint = "SAVEPOINT_ROLLBACK"
+	PhaseSnapshotHandoff   InjectionPoint = "SNAPSHOT_HANDOFF"
 )
 
 // Subsystem represents the target component under fault injection.
@@ -80,6 +104,9 @@ const (
 	SubsystemWire        Subsystem = "WIRE_PROTOCOL"
 	SubsystemBackup      Subsystem = "BACKUP_RESTORE"
 	SubsystemTransaction Subsystem = "TRANSACTION"
+	SubsystemCDC         Subsystem = "CDC"
+	SubsystemOutbox      Subsystem = "OUTBOX"
+	SubsystemTempTable   Subsystem = "TEMP_TABLE"
 )
 
 // TriggerMode determines how and when faults are triggered.
@@ -187,6 +214,16 @@ func (fi *FaultInterceptor) Check(op string, phase ...InjectionPoint) (FaultType
 		return FaultOOM, ErrSimulatedOOM
 	case FaultPanic:
 		return FaultPanic, ErrSimulatedPanic
+	case FaultTimeout:
+		return FaultTimeout, ErrSimulatedTimeout
+	case FaultCorruptHeader:
+		return FaultCorruptHeader, ErrSimulatedCorruptHeader
+	case FaultPartialTornFrame:
+		return FaultPartialTornFrame, ErrSimulatedPartialTornFrame
+	case FaultSIGKILL:
+		return FaultSIGKILL, ErrSimulatedSIGKILL
+	case FaultFDExhaust:
+		return FaultFDExhaust, ErrSimulatedFDExhaust
 	default:
 		return FaultNone, nil
 	}

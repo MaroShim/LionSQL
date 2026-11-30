@@ -331,10 +331,10 @@
 | `PENDING` | **`FEAT-PG-DISTINCT-ON-1`** | `v1.1.0` | Engine | P2 | SELECT DISTINCT ON (...) 구문 지원 및 정렬 기반 중복 제거 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-DOUBLE-COLON-CAST-ALL-1`** | `v0.96.0` | Engine | P2 | 범용 expr::type 캐스팅 전면 지원 (SELECT, WHERE, VALUES, JOIN, FUNC) | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-PG-E2E-TOOLING-VALIDATION-1`** | `v1.2.0` | Test | P2 | psql, Prisma, GORM, DBeaver PGWire E2E 통합 테스트 스위트 구축 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
-| `PENDING` | **`FEAT-PG-ILIKE-AND-REGEX-OPS-1`** | `v1.1.0` | Engine | P2 | ILIKE, NOT ILIKE 및 POSIX 정규식 연산자 (~, !~, ~*, !~*) 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `PENDING` | **`FEAT-PG-ILIKE-AND-REGEX-OPS-1`** | `v0.97.0` | Engine | P2 | ILIKE, NOT ILIKE 및 POSIX 정규식 연산자 (~, !~, ~*, !~*) 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-PG-JSONB-OPERATORS-1`** | `v1.2.0` | Engine | P2 | JSONB 탐색 연산자 (->, ->>, #>, ?) 및 빌더 함수 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
-| `PENDING` | **`FEAT-PG-SEQUENCE-FUNCS-1`** | `v1.1.0` | Engine | P2 | nextval(), currval(), setval() 시퀀스 함수 및 SERIAL 연동 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
-| `PENDING` | **`FEAT-PG-SEQUENCE-OBJECTS-1`** | `v1.1.0` | Catalog | P2 | CREATE/ALTER/DROP SEQUENCE DDL 및 원자적 카운터 엔진 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `PENDING` | **`FEAT-PG-SEQUENCE-FUNCS-1`** | `v0.97.0` | Engine | P2 | nextval(), currval(), setval() 시퀀스 함수 및 SERIAL 연동 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `PENDING` | **`FEAT-PG-SEQUENCE-OBJECTS-1`** | `v0.97.0` | Catalog | P2 | CREATE/ALTER/DROP SEQUENCE DDL 및 원자적 카운터 엔진 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-SESSION-SETTINGS-PARITY-1`** | `v0.96.0` | Wire | P2 | SET/SHOW search_path, timezone, current_setting(), set_config() | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-PG-STAT-ACTIVITY-AND-SETTINGS-1`** | `v1.2.0` | Catalog | P2 | pg_stat_activity, pg_settings 가상 뷰 확충 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-POSTGRES-SYNTAX-SUGAR-1`** | `v0.94.0` | Engine | P2 | PostgreSQL 호환 문법 슈가 지원 (CREATE TEMP TABLE DDL 라우팅 및 RETURNING -> OUTPUT AST 로워링) | [`notes/plans/PARSER_ENHANCEMENT_V2_PLAN.ko.md`](notes/plans/PARSER_ENHANCEMENT_V2_PLAN.ko.md) |  |
@@ -606,7 +606,7 @@
 | `DONE` | **`PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1`** | `v0.95.0` | Execution | P1 | Parallel Hash Join 및 워커 로컬 부분 집계 (Local Aggregation & Gather Sum) | [`notes/PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md`](notes/PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-PGWIRE-POINT-LOOKUP-FASTPATH-1`** | `v0.95.0` | Wire | P1 | PGWire 단일 PK 포인트 룩업(WHERE pk = ?) Fast-Path tryPointLookup 직결 및 복잡 쿼리 플랜 캐싱 Spec-Out | [`notes/plans/POINT_LOOKUP_FASTPATH_PLAN.ko.md`](notes/plans/POINT_LOOKUP_FASTPATH_PLAN.ko.md) |  |
 | `DONE` | **`PERF-PGWIRE-ZERO-COPY-CHUNK-FLUSH-1`** | `v0.95.0` | Wire | P1 | 1만 건 데이터 전송을 위한 PGWire 직렬화 버퍼 Zero-Copy 및 Chunk Flush 파이프라인 구축 | [`1만 건 데이터 전송을 위한 PGWire 직렬화 버퍼 Zero-Copy 및 Chunk Flush 파이프라인 구축`](1만 건 데이터 전송을 위한 PGWire 직렬화 버퍼 Zero-Copy 및 Chunk Flush 파이프라인 구축) |  |
-| `PENDING` | **`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`** | `Post-1.0` | Execution | P2 | ProjectIterator 및 WindowIterator Open() 시점 정수 슬롯 사전 캐싱 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`** | `v0.97.0` | Execution | P2 | ProjectIterator 및 WindowIterator Open() 시점 정수 슬롯 사전 캐싱 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-PROJECTION-PUSHDOWN-1`** | `Post-1.0` | Engine | P3 | WiredTiger & MemoryCompact LazyTuple 제거 및 Projection Pushdown 선택 컬럼 디코딩 (DecodeTupleSelectedWithArena / DecodeFlatSelectedWithArena + ArenaRowCursor) 동시 적용 (Post-1.0) |  |  |
 | `DONE` | **`PERF-REGRESSION-RECOVERY-1`** |  | Performance | P1 | 성능 회귀 정상화 및 회귀 방지 게이트 구축 |  | - [x] **Phase 3 (`VERIFY-BENCH-RESTOR... |
 | `PENDING` | **`PERF-REPL-SONIC-1`** | `v1.10.0` | Replication | P2 | 고성능 SIMD JSON (ByteDance Sonic) 기반 복제 스트리밍 가속 |  |  |
@@ -692,7 +692,7 @@
 | `DONE` | **`TDS-MOD-1`** |  | Architecture | P3 | TDS 대규모 파일 모듈 분할 기각 (Spec-Out) | [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md) |  |
 | `DONE` | **`TEST-BABELFISH-GROUND-TRUTH-ANSWERS-1`** | `1.0-GA` | Testing | P2 | Populate value-verified expected answers for Babelfish Oracle suites | [`notes/plans/BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md`](notes/plans/BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md) |  |
 | `DONE` | **`TEST-CHAOS-TIER1-MATRIX-1`** | `v0.96.0` | Test | P1 | Tier 1: 100대 직교 매트릭스 결함 주입 및 충돌 복구 하네스 구축 | [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md) |  |
-| `PENDING` | **`TEST-CHAOS-TIER2-MATRIX-1`** | `v0.97.0` | Test | P1 | Tier 2: 1,000대 전수 매트릭스 결함 주입 하네스 확장 (12장애x12시점x8서브시스템) | [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md) |  |
+| `DONE` | **`TEST-CHAOS-TIER2-MATRIX-1`** | `v0.97.0` | Test | P1 | Tier 2: 1,000대 전수 매트릭스 결함 주입 하네스 확장 (12장애x12시점x8서브시스템) | [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`TEST-DURA-CRASHTEST-ROUND-50-1`** | `v0.95.0` | Durability | P1 | WiredTiger 및 Pure Binary WAL 50라운드 불시 사살(SIGKILL) 복구 정합성 검증 |  |  |
 | `DONE` | **`TEST-E2E-SERVICES-1`** | `1.0-GA` | Test | P1 | E2E Enterprise Services & GUI Tools (DBeaver/Beekeeper) Dual-Engine Regression Suite | [`notes/E2E_SERVICE_REGRESSION_SUITE_PLAN.ko.md`](notes/E2E_SERVICE_REGRESSION_SUITE_PLAN.ko.md) |  |
 | `DONE` | **`TEST-GORM-SQLSERVER-ORACLE-1`** | `1.0-GA` | Engine | P1 | go-gorm/sqlserver 드라이버 핵심 쿼리(MERGE USING VALUES, OUTPUT INSERTED, sp_rename, sys.indexes/foreign_keys/check_constraints 조인, IDENTITY_INSERT) 호환성 오라클 검증 | [`1.0-GA`](1.0-GA) |  |
@@ -3781,8 +3781,8 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 ---
 
 ### [PENDING] ILIKE, NOT ILIKE 및 POSIX 정규식 연산자 (~, !~, ~*, !~*) 지원 `FEAT-PG-ILIKE-AND-REGEX-OPS-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-18 01:26:18
-- **Milestone**: `v1.1.0`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-30 02:04:29
+- **Milestone**: `v0.97.0`
 - **Plan Doc**: [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
 
 ---
@@ -3795,15 +3795,15 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 ---
 
 ### [PENDING] nextval(), currval(), setval() 시퀀스 함수 및 SERIAL 연동 `FEAT-PG-SEQUENCE-FUNCS-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-18 01:26:18
-- **Milestone**: `v1.1.0`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-30 02:04:29
+- **Milestone**: `v0.97.0`
 - **Plan Doc**: [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
 
 ---
 
 ### [PENDING] CREATE/ALTER/DROP SEQUENCE DDL 및 원자적 카운터 엔진 `FEAT-PG-SEQUENCE-OBJECTS-1`
-- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-11-18 01:26:18
-- **Milestone**: `v1.1.0`
+- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-11-30 02:04:29
+- **Milestone**: `v0.97.0`
 - **Plan Doc**: [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
 
 ---
@@ -5780,8 +5780,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ---
 
 ### [PENDING] ProjectIterator 및 WindowIterator Open() 시점 정수 슬롯 사전 캐싱 `PERF-PROJ-WINDOW-SLOT-RESOLVE-1`
-- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-29 02:28:18
-- **Milestone**: `Post-1.0`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-30 02:04:29
+- **Milestone**: `v0.97.0`
 - **Plan Doc**: [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md)
 
 ---
@@ -6447,8 +6447,8 @@ SSMS Object Explorer 테이블 하위 트리(Columns, Keys, Indexes, Triggers) �
 
 ---
 
-### [PENDING] Tier 2: 1,000대 전수 매트릭스 결함 주입 하네스 확장 (12장애x12시점x8서브시스템) `TEST-CHAOS-TIER2-MATRIX-1`
-- **Domain**: Test | **Priority**: P1 | **Updated**: 2026-11-29 23:41:32
+### [DONE] Tier 2: 1,000대 전수 매트릭스 결함 주입 하네스 확장 (12장애x12시점x8서브시스템) `TEST-CHAOS-TIER2-MATRIX-1`
+- **Domain**: Test | **Priority**: P1 | **Updated**: 2026-11-30 02:08:11
 - **Milestone**: `v0.97.0`
 - **Plan Doc**: [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md)
 
