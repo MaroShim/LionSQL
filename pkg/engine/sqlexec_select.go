@@ -2371,6 +2371,11 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		return s.execOpenJsonSelect(cleaned, start, cs)
 	}
 
+	// 0.66. PostgreSQL jsonb_array_elements table-valued function
+	if isJsonbArrayElementsSelect(cleaned) {
+		return s.execJsonbArrayElementsSelect(cleaned, start, cs)
+	}
+
 	p := s.newPlannerForSession(cs)
 	qInfo, parseErr := p.ParseSelect(cleaned)
 	if parseErr == nil && qInfo != nil {
@@ -2437,7 +2442,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		if tableName != "" {
 			sch, err := s.getTable(cs, tableName)
 			if err != nil {
-				return nil, fmt.Errorf("table %q not found: %w", tableName, err)
+				return nil, fmt.Errorf("table %q not found: %w (query: %q)", tableName, err, cleaned)
 			}
 			tblSch = sch
 			schemas = append(schemas, tblSch)

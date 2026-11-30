@@ -23,15 +23,16 @@ type DMLStatement struct {
 	kind   dmlKind
 	Upsert bool
 
-	Table   string // raw target table token
-	Columns string // INSERT column list without the enclosing parentheses
-	Output  string // OUTPUT clause body
-	Values  string // text following VALUES (INSERT ... VALUES)
-	Select  string // query text (INSERT ... SELECT), including optional parentheses
-	Set     string // SET clause body (UPDATE)
-	From    string // FROM / USING clause for UPDATE ... FROM / DELETE ... FROM
-	Where   string // WHERE clause body (UPDATE / DELETE)
-	HasWhere bool  // true if a WHERE keyword was present in the query
+	Table      string // raw target table token
+	TableAlias string // optional table alias (e.g. UPDATE "website_event" we)
+	Columns    string // INSERT column list without the enclosing parentheses
+	Output     string // OUTPUT clause body
+	Values     string // text following VALUES (INSERT ... VALUES)
+	Select     string // query text (INSERT ... SELECT), including optional parentheses
+	Set        string // SET clause body (UPDATE)
+	From       string // FROM / USING clause for UPDATE ... FROM / DELETE ... FROM
+	Where      string // WHERE clause body (UPDATE / DELETE)
+	HasWhere   bool   // true if a WHERE keyword was present in the query
 }
 
 // dmlScanner is a cursor over a statement. Quoted regions ('...', "...",
@@ -172,7 +173,7 @@ func scanDMLHead(sql string) (*DMLStatement, *dmlScanner, bool) {
 		save := sc.pos
 		if sc.keyword(optional) && sc.skipSpace() > 0 {
 			if st.Table = sc.ident(); st.Table != "" {
-				sc.skipTableAlias(st.kind)
+				st.TableAlias = sc.scanTableAlias(st.kind)
 				return st, sc, true
 			}
 		}
@@ -181,22 +182,22 @@ func scanDMLHead(sql string) (*DMLStatement, *dmlScanner, bool) {
 	if st.Table = sc.ident(); st.Table == "" {
 		return nil, nil, false
 	}
-	sc.skipTableAlias(st.kind)
+	st.TableAlias = sc.scanTableAlias(st.kind)
 	return st, sc, true
 }
 
-func (sc *dmlScanner) skipTableAlias(kind dmlKind) {
+func (sc *dmlScanner) scanTableAlias(kind dmlKind) string {
 	if kind != dmlUpdate && kind != dmlDelete {
-		return
+		return ""
 	}
 	save := sc.pos
 	if sc.skipSpace() == 0 {
 		sc.pos = save
-		return
+		return ""
 	}
 	if sc.keyword("AS") && sc.skipSpace() > 0 {
-		_ = sc.ident()
-		return
+		alias := sc.ident()
+		return cleanIdentifier(alias)
 	}
 	sc.pos = save
 	_ = sc.skipSpace()
@@ -204,7 +205,7 @@ func (sc *dmlScanner) skipTableAlias(kind dmlKind) {
 	upperWord := strings.ToUpper(nextWord)
 	if upperWord == "SET" || upperWord == "WHERE" || upperWord == "OUTPUT" || upperWord == "RETURNING" || nextWord == "" {
 		sc.pos = save
-		return
+		return ""
 	}
 	saveAfterWord := sc.pos
 	_ = sc.skipSpace()
@@ -213,9 +214,10 @@ func (sc *dmlScanner) skipTableAlias(kind dmlKind) {
 	sc.pos = saveFollow
 	if followWord == "SET" || followWord == "WHERE" || followWord == "OUTPUT" || followWord == "RETURNING" {
 		sc.pos = saveAfterWord
-		return
+		return cleanIdentifier(nextWord)
 	}
 	sc.pos = save
+	return ""
 }
 
 // dmlHead reports the kind and raw table token of a DML statement without

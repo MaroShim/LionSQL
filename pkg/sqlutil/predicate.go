@@ -293,6 +293,8 @@ func ParseBinaryComparison(s string) (*BinaryComparison, bool) {
 		"NOT ILIKE", "NOT LIKE", "ILIKE", "LIKE",
 		"!~*", "!~", "~*", "~",
 		"!=", "<>", ">=", "<=", "!<", "!>",
+		"@>", "<@",
+		"?|", "?&", "?",
 		"=", ">", "<",
 	}
 
@@ -382,8 +384,12 @@ func ParseBinaryComparison(s string) (*BinaryComparison, bool) {
 			remUpper := strings.ToUpper(rem)
 			for _, op := range ops {
 				if strings.HasPrefix(remUpper, op) {
-					// Avoid matching '>' inside PostgreSQL JSON operators '->' and '->>'
-					if (op == ">" || op == ">=") && i > 0 && (s[i-1] == '-' || s[i-1] == '>') {
+					// Avoid matching '>' inside PostgreSQL JSON operators '->', '->>', and '@>'
+					if (op == ">" || op == ">=") && i > 0 && (s[i-1] == '-' || s[i-1] == '>' || s[i-1] == '@') {
+						continue
+					}
+					// Avoid matching '<' inside PostgreSQL JSON operator '<@'
+					if (op == "<" || op == "<=") && i+1 < n && s[i+1] == '@' {
 						continue
 					}
 					opLen := len(op)

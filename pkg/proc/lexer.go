@@ -238,7 +238,24 @@ func (l *Lexer) scanToken(tokLine, tokCol int) Token {
 			return Token{Type: TokenIllegal, Literal: "`" + lit, Line: tokLine, Col: tokCol}
 		}
 		return Token{Type: TokenIdent, Literal: lit, Line: tokLine, Col: tokCol}
+	case '?':
+		if l.peekChar() == '|' {
+			l.readChar()
+			l.readChar()
+			return Token{Type: TokenJSONKeyExistsAny, Literal: "?|", Line: tokLine, Col: tokCol}
+		} else if l.peekChar() == '&' {
+			l.readChar()
+			l.readChar()
+			return Token{Type: TokenJSONKeyExistsAll, Literal: "?&", Line: tokLine, Col: tokCol}
+		}
+		l.readChar()
+		return Token{Type: TokenJSONKeyExists, Literal: "?", Line: tokLine, Col: tokCol}
 	case '@':
+		if l.peekChar() == '>' {
+			l.readChar()
+			l.readChar()
+			return Token{Type: TokenJSONContains, Literal: "@>", Line: tokLine, Col: tokCol}
+		}
 		return Token{Type: TokenVariable, Literal: l.readVariable(), Line: tokLine, Col: tokCol}
 	case '$':
 		return l.readDollarToken(tokLine, tokCol)
@@ -358,10 +375,13 @@ func (l *Lexer) readBangComparison(tokLine, tokCol int) Token {
 }
 
 func (l *Lexer) readLessComparison(tokLine, tokCol int) Token {
-	if pPos, nextCh, ok := l.peekNonSpaceByte(); ok && (nextCh == '=' || nextCh == '>') {
+	if pPos, nextCh, ok := l.peekNonSpaceByte(); ok && (nextCh == '=' || nextCh == '>' || nextCh == '@') {
 		l.advancePastIndex(pPos)
 		if nextCh == '=' {
 			return Token{Type: TokenLte, Literal: "<=", Line: tokLine, Col: tokCol}
+		}
+		if nextCh == '@' {
+			return Token{Type: TokenJSONContained, Literal: "<@", Line: tokLine, Col: tokCol}
 		}
 		return Token{Type: TokenNeq, Literal: "<>", Line: tokLine, Col: tokCol}
 	}

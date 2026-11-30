@@ -1086,6 +1086,14 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		if sv, ok := right.(storage.Value); ok && sv.IsNull {
 			return nil, true
 		}
+		s1 := fmt.Sprintf("%v", left)
+		s2 := fmt.Sprintf("%v", right)
+		if ((strings.HasPrefix(s1, "{") && strings.HasSuffix(s1, "}")) || (strings.HasPrefix(s1, "[") && strings.HasSuffix(s1, "]"))) &&
+			((strings.HasPrefix(s2, "{") && strings.HasSuffix(s2, "}")) || (strings.HasPrefix(s2, "[") && strings.HasSuffix(s2, "]"))) {
+			if merged, err := storage.ConcatJSON(s1, s2); err == nil {
+				return merged, true
+			}
+		}
 		return fmt.Sprintf("%v%v", left, right), true
 
 	// 2. Comparison Operators (=, ==, !=, <>, <, <=, >, >=)
@@ -1136,6 +1144,31 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 			res, ok := storage.ExtractJSONText(docStr, fmt.Sprintf("%v", right))
 			return res, ok
 		}
+
+	case proc.TokenJSONContains:
+		docStr := fmt.Sprintf("%v", left)
+		subStr := fmt.Sprintf("%v", right)
+		return storage.JSONContains(docStr, subStr), true
+
+	case proc.TokenJSONContained:
+		docStr := fmt.Sprintf("%v", left)
+		subStr := fmt.Sprintf("%v", right)
+		return storage.JSONContains(subStr, docStr), true
+
+	case proc.TokenJSONKeyExists:
+		docStr := fmt.Sprintf("%v", left)
+		keyStr := fmt.Sprintf("%v", right)
+		return storage.JSONKeyExists(docStr, keyStr), true
+
+	case proc.TokenJSONKeyExistsAny:
+		docStr := fmt.Sprintf("%v", left)
+		keys := storage.ParseStringArray(fmt.Sprintf("%v", right))
+		return storage.JSONKeyExistsAny(docStr, keys), true
+
+	case proc.TokenJSONKeyExistsAll:
+		docStr := fmt.Sprintf("%v", left)
+		keys := storage.ParseStringArray(fmt.Sprintf("%v", right))
+		return storage.JSONKeyExistsAll(docStr, keys), true
 
 	// 4. POSIX Regular Expression Operators (~, ~*, !~, !~*)
 	case proc.TokenBitwiseNot, proc.TokenRegexMatch:

@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -44,6 +45,7 @@ const (
 	aggPercentileDisc
 	aggApproxPercentile
 	aggMedian
+	aggJsonArrayAgg
 )
 
 type aggField struct {
@@ -140,7 +142,7 @@ func (a *AggregateIterator) initAccumulatorNeeds() {
 			a.needMins = true
 		case aggMax:
 			a.needMaxs = true
-		case aggGroupConcat:
+		case aggGroupConcat, aggJsonArrayAgg:
 			a.needCounts = true
 			a.needStrLists = true
 			if f.orderByExpr != nil {
@@ -279,7 +281,7 @@ func (a *AggregateIterator) parseFields() {
 			if err := proc.ValidateBuiltinArity(fnName, len(e.Args)); err != nil && a.initErr == nil {
 				a.initErr = err
 			}
-			if fnName == "COUNT" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" || fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" {
+			if fnName == "COUNT" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" || fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" || fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" {
 				var fnType aggFuncType
 				switch fnName {
 				case "COUNT":
@@ -296,6 +298,8 @@ func (a *AggregateIterator) parseFields() {
 					fnType = aggMax
 				case "GROUP_CONCAT", "STRING_AGG":
 					fnType = aggGroupConcat
+				case "JSONB_AGG", "JSON_AGG", "JSON_ARRAYAGG":
+					fnType = aggJsonArrayAgg
 				}
 				isDist := e.Distinct
 				isStar := false
@@ -486,7 +490,7 @@ func (a *AggregateIterator) parseFields() {
 					}
 				}
 
-				if fnName == "COUNT" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" || fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" {
+				if fnName == "COUNT" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" || fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" || fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" {
 					var fnType aggFuncType
 					switch fnName {
 					case "COUNT":
@@ -503,6 +507,8 @@ func (a *AggregateIterator) parseFields() {
 						fnType = aggMax
 					case "GROUP_CONCAT", "STRING_AGG":
 						fnType = aggGroupConcat
+					case "JSONB_AGG", "JSON_AGG", "JSON_ARRAYAGG":
+						fnType = aggJsonArrayAgg
 					}
 
 					alias := extractedAlias
@@ -1503,6 +1509,30 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 					}
 					val = strings.Join(list, sep)
 				}
+			case aggJsonArrayAgg:
+				list := acc.strLists[fIdx]
+				if len(list) == 0 {
+					val = nil
+				} else {
+					var sb strings.Builder
+					sb.WriteString("[")
+					for i, it := range list {
+						if i > 0 {
+							sb.WriteString(",")
+						}
+						trimmed := strings.TrimSpace(it)
+						if (strings.HasPrefix(trimmed, "{") && strings.HasSuffix(trimmed, "}")) ||
+							(strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]")) ||
+							(strings.HasPrefix(trimmed, "\"") && strings.HasSuffix(trimmed, "\"")) {
+							sb.WriteString(trimmed)
+						} else {
+							b, _ := json.Marshal(it)
+							sb.Write(b)
+						}
+					}
+					sb.WriteString("]")
+					val = sb.String()
+				}
 			case aggAvg:
 				if acc.counts[fIdx] == 0 {
 					val = nil
@@ -2282,7 +2312,7 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 					acc.maxs[fIdx] = val
 				}
 			}
-		case aggGroupConcat:
+		case aggGroupConcat, aggJsonArrayAgg:
 			if val != nil {
 				strVal := fmt.Sprintf("%v", val)
 				acc.strLists[fIdx] = append(acc.strLists[fIdx], strVal)
@@ -2392,6 +2422,7 @@ func exprHasAgg(expr proc.Expr) bool {
 			fnName := strings.ToUpper(node.Name)
 			if fnName == "COUNT" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" ||
 				fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" ||
+				fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" ||
 				fnName == "STDEV" || fnName == "STDEVP" || fnName == "VAR" || fnName == "VARP" ||
 				fnName == "MEDIAN" || fnName == "PERCENTILE_CONT" || fnName == "PERCENTILE_DISC" || fnName == "APPROX_PERCENTILE" {
 				hasAgg = true
@@ -2568,6 +2599,7 @@ func validateHavingClause(expr proc.Expr, groupKeys []string, fields []aggField)
 			}
 			if fnName == "COUNT" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" ||
 				fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" ||
+				fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" ||
 				fnName == "STDEV" || fnName == "STDEVP" || fnName == "VAR" || fnName == "VARP" {
 				for _, arg := range node.Args {
 					if err := check(arg, true); err != nil {

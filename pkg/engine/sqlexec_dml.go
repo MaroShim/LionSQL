@@ -1609,9 +1609,12 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 	if len(updateSchemas) > 0 {
 		targetSchema = updateSchemas[0]
 	}
-	updateScope := planner.NewTableScope()
-	if targetSchema != nil {
-		updateScope.Register(dml.Table, "", targetSchema)
+	var updateScope *planner.TableScope
+	if dml.From == "" {
+		updateScope = planner.NewTableScope()
+		if targetSchema != nil {
+			updateScope.Register(dml.Table, dml.TableAlias, targetSchema)
+		}
 	}
 
 	if err := ValidateSetClauseWithScope(dml.Set, targetSchema, updateScope); err != nil {
@@ -1634,7 +1637,18 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 			return nil, err
 		}
 	}
-	if err := ValidateWhereClauseWithSchemas(dml.Where, updateSchemas...); err != nil {
+	var deleteScope *planner.TableScope
+	if dml.From == "" {
+		deleteScope = planner.NewTableScope()
+		if len(updateSchemas) > 0 && updateSchemas[0] != nil {
+			deleteScope.Register(dml.Table, dml.TableAlias, updateSchemas[0])
+		}
+	}
+	if deleteScope != nil {
+		if err := ValidateWhereClauseWithScope(dml.Where, deleteScope); err != nil {
+			return nil, err
+		}
+	} else if err := ValidateWhereClauseWithSchemas(dml.Where, updateSchemas...); err != nil {
 		return nil, err
 	}
 
@@ -1676,17 +1690,12 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 	if schema != nil {
 		setPairs := sqlutil.SplitSetClauses(setClause)
 		for _, pair := range setPairs {
-			if _, _, ok := schema.FindColumn(pair.Column); !ok {
-				return nil, fmt.Errorf("column %q does not exist", pair.Column)
+			cleanCol := cleanIdentifier(pair.Column)
+			if dotIdx := strings.LastIndex(cleanCol, "."); dotIdx != -1 {
+				cleanCol = cleanCol[dotIdx+1:]
 			}
-			for _, ref := range planner.ExtractColumnRefs(pair.Value) {
-				if ref.TableOrAlias == "" || strings.EqualFold(ref.TableOrAlias, schema.Name) {
-					if _, _, ok := schema.FindColumn(ref.Column); !ok {
-						if !proc.IsBuiltinFunction(ref.Column) && !strings.HasPrefix(ref.Column, "@") {
-							return nil, fmt.Errorf("column %q does not exist", ref.Column)
-						}
-					}
-				}
+			if _, _, ok := schema.FindColumn(cleanCol); !ok {
+				return nil, fmt.Errorf("column %q does not exist", pair.Column)
 			}
 		}
 	}
@@ -2025,7 +2034,18 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 			return nil, err
 		}
 	}
-	if err := ValidateWhereClauseWithSchemas(dml.Where, updateSchemas...); err != nil {
+	var deleteScope *planner.TableScope
+	if dml.From == "" {
+		deleteScope = planner.NewTableScope()
+		if len(updateSchemas) > 0 && updateSchemas[0] != nil {
+			deleteScope.Register(dml.Table, dml.TableAlias, updateSchemas[0])
+		}
+	}
+	if deleteScope != nil {
+		if err := ValidateWhereClauseWithScope(dml.Where, deleteScope); err != nil {
+			return nil, err
+		}
+	} else if err := ValidateWhereClauseWithSchemas(dml.Where, updateSchemas...); err != nil {
 		return nil, err
 	}
 
@@ -2236,11 +2256,15 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 	}, nil
 }
 
-func resolveTargetTableAndRef(dmlTable, dmlFrom string, eng storage.Engine) (targetTable, targetRef, fromClause string) {
+func resolveTargetTableAndRef(dmlTable, dmlTableAlias, dmlFrom string, eng storage.Engine) (targetTable, targetRef, fromClause string) {
 	cleanTable := cleanIdentifier(dmlTable)
 	if _, err := eng.GetTable(cleanTable); err == nil {
 		targetTable = cleanTable
-		targetRef = cleanTable
+		if dmlTableAlias != "" {
+			targetRef = cleanIdentifier(dmlTableAlias)
+		} else {
+			targetRef = cleanTable
+		}
 	} else {
 		tokens := strings.Fields(dmlFrom)
 		for i, tok := range tokens {
@@ -2256,19 +2280,54 @@ func resolveTargetTableAndRef(dmlTable, dmlFrom string, eng storage.Engine) (tar
 		}
 		if targetTable == "" {
 			targetTable = cleanTable
-			targetRef = cleanTable
+			if dmlTableAlias != "" {
+				targetRef = cleanIdentifier(dmlTableAlias)
+			} else {
+				targetRef = cleanTable
+			}
+		}
+	}
+
+	fromItems := sqlutil.SplitTopLevel(dmlFrom, ',')
+	foundInFrom := false
+	for _, item := range fromItems {
+		item = strings.TrimSpace(item)
+		if strings.HasPrefix(item, "(") {
+			continue
+		}
+		tokens := strings.Fields(item)
+		if len(tokens) > 0 {
+			firstTok := cleanIdentifier(tokens[0])
+			if strings.EqualFold(firstTok, targetTable) || strings.EqualFold(firstTok, targetRef) {
+				foundInFrom = true
+				break
+			}
+			if len(tokens) > 1 {
+				secondTok := cleanIdentifier(tokens[1])
+				if strings.EqualFold(secondTok, "AS") && len(tokens) > 2 {
+					secondTok = cleanIdentifier(tokens[2])
+				}
+				if strings.EqualFold(secondTok, targetRef) {
+					foundInFrom = true
+					break
+				}
+			}
 		}
 	}
 
 	fromClause = dmlFrom
-	if !sqlutil.ContainsKeyword(fromClause, targetTable, false) && !sqlutil.ContainsKeyword(fromClause, targetRef, false) {
-		fromClause = targetTable + ", " + fromClause
+	if !foundInFrom {
+		if targetRef != targetTable {
+			fromClause = fmt.Sprintf("%s AS %s, %s", targetTable, targetRef, dmlFrom)
+		} else {
+			fromClause = fmt.Sprintf("%s, %s", targetTable, dmlFrom)
+		}
 	}
 	return targetTable, targetRef, fromClause
 }
 
 func (s *Coordinator) execDeleteFromJoin(dml *DMLStatement, start time.Time, cs *ClientSession) (*QueryResult, error) {
-	targetTable, targetRef, fromClause := resolveTargetTableAndRef(dml.Table, dml.From, s.engine)
+	targetTable, targetRef, fromClause := resolveTargetTableAndRef(dml.Table, dml.TableAlias, dml.From, s.engine)
 	schema, err := s.engine.GetTable(targetTable)
 	if err != nil {
 		return nil, fmt.Errorf("table %q not found: %w", targetTable, err)
@@ -2373,7 +2432,7 @@ func (s *Coordinator) execDeleteFromJoin(dml *DMLStatement, start time.Time, cs 
 }
 
 func (s *Coordinator) execUpdateFromJoin(dml *DMLStatement, start time.Time, cs *ClientSession) (*QueryResult, error) {
-	targetTable, targetRef, fromClause := resolveTargetTableAndRef(dml.Table, dml.From, s.engine)
+	targetTable, targetRef, fromClause := resolveTargetTableAndRef(dml.Table, dml.TableAlias, dml.From, s.engine)
 	schema, err := s.engine.GetTable(targetTable)
 	if err != nil {
 		return nil, fmt.Errorf("table %q not found: %w", targetTable, err)

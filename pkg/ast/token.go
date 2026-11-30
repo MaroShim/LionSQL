@@ -37,6 +37,11 @@ const (
 	TokenRParen    // )
 	TokenJSONExtract     // ->
 	TokenJSONExtractText // ->>
+	TokenJSONContains    // @>
+	TokenJSONContained   // <@
+	TokenJSONKeyExists   // ?
+	TokenJSONKeyExistsAny // ?|
+	TokenJSONKeyExistsAll // ?&
 	TokenDoubleColon     // ::
 	TokenConcat          // ||
 	TokenBitwiseOr       // |
@@ -388,6 +393,16 @@ func (t TokenType) String() string {
 		return "->"
 	case TokenJSONExtractText:
 		return "->>"
+	case TokenJSONContains:
+		return "@>"
+	case TokenJSONContained:
+		return "<@"
+	case TokenJSONKeyExists:
+		return "?"
+	case TokenJSONKeyExistsAny:
+		return "?|"
+	case TokenJSONKeyExistsAll:
+		return "?&"
 	case TokenDoubleColon:
 		return "::"
 	case TokenBitwiseOr:

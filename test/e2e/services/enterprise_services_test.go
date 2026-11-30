@@ -439,6 +439,25 @@ func testUmamiLifecycle(t *testing.T, pgDB *sql.DB) {
 	if err != nil || eventCount != 2 {
 		t.Fatalf("Umami aggregate query failed: %v (got %d)", err, eventCount)
 	}
+
+	// Umami Migration 05: UPDATE target alias SET col = sub.uuid FROM (derived subquery) alias WHERE ...
+	if _, err := pgDB.ExecContext(ctx, `ALTER TABLE umami_website_event ADD COLUMN visit_id VARCHAR(36);`); err != nil {
+		t.Fatalf("Umami ALTER TABLE ADD COLUMN visit_id failed: %v", err)
+	}
+	updateSQL := `
+		UPDATE umami_website_event we
+		SET visit_id = a.uuid
+		FROM (SELECT DISTINCT s.session_id, gen_random_uuid() AS uuid FROM (SELECT DISTINCT website_id AS session_id FROM umami_website_event) s) a
+		WHERE we.website_id = a.session_id;
+	`
+	if _, err := pgDB.ExecContext(ctx, updateSQL); err != nil {
+		t.Fatalf("Umami UPDATE FROM subquery failed: %v", err)
+	}
+	var visitCount int
+	err = pgDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM umami_website_event WHERE visit_id IS NOT NULL;`).Scan(&visitCount)
+	if err != nil || visitCount != 2 {
+		t.Fatalf("Umami visit_id count mismatch: %v (got %d)", err, visitCount)
+	}
 }
 
 // 8. Woodpecker CI Lifecycle

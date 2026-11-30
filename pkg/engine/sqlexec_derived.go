@@ -31,12 +31,80 @@ func findNextDerivedTable(sql string) (openParenIdx int, closeParenIdx int) {
 	i := 0
 	n := len(upper)
 	sqlLen := len(sql)
+	inFrom := false
+
 	for i < n {
 		ch := upper[i]
+
+		// Skip single-quoted string literals safely
+		if ch == '\'' {
+			i++
+			for i < n && upper[i] != '\'' {
+				if upper[i] == '\\' && i+1 < n {
+					i++
+				}
+				i++
+			}
+			if i < n {
+				i++
+			}
+			continue
+		}
+
+		// Skip double-quoted and backtick identifiers safely
+		if ch == '"' || ch == '`' {
+			quote := ch
+			i++
+			for i < n && upper[i] != quote {
+				if upper[i] == '\\' && i+1 < n {
+					i++
+				}
+				i++
+			}
+			if i < n {
+				i++
+			}
+			continue
+		}
+
+		// Skip bracketed identifiers safely
+		if ch == '[' {
+			i++
+			for i < n && upper[i] != ']' {
+				i++
+			}
+			if i < n {
+				i++
+			}
+			continue
+		}
+
+		// Skip line comments
+		if ch == '-' && i+1 < n && upper[i+1] == '-' {
+			i += 2
+			for i < n && upper[i] != '\n' && upper[i] != '\r' {
+				i++
+			}
+			continue
+		}
+
+		// Skip block comments
+		if ch == '/' && i+1 < n && upper[i+1] == '*' {
+			i += 2
+			for i+1 < n && !(upper[i] == '*' && upper[i+1] == '/') {
+				i++
+			}
+			if i+1 < n {
+				i += 2
+			}
+			continue
+		}
+
 		if ch == 'F' || ch == 'J' {
 			isFrom := strings.HasPrefix(upper[i:], "FROM") && (i == 0 || isSep(upper[i-1])) && (i+4 == n || (i+4 < n && isSep(upper[i+4])))
 			isJoin := strings.HasPrefix(upper[i:], "JOIN") && (i == 0 || isSep(upper[i-1])) && (i+4 == n || (i+4 < n && isSep(upper[i+4])))
 			if isFrom || isJoin {
+				inFrom = true
 				kwLen := 4
 				pos := i + kwLen
 				for pos < n && (upper[pos] == ' ' || upper[pos] == '\t' || upper[pos] == '\r' || upper[pos] == '\n') {
@@ -57,25 +125,58 @@ func findNextDerivedTable(sql string) (openParenIdx int, closeParenIdx int) {
 						}
 					}
 				}
+				i += kwLen
+				continue
 			}
 		}
-		// Skip single-quoted string literals safely
-		if ch == '\'' {
-			i++
-			for i < n && upper[i] != '\'' {
-				if upper[i] == '\\' && i+1 < n {
-					i++
+
+		// Check for comma in FROM clause: e.g. FROM target, (SELECT ...) a
+		if ch == ',' && inFrom {
+			pos := i + 1
+			for pos < n && (upper[pos] == ' ' || upper[pos] == '\t' || upper[pos] == '\r' || upper[pos] == '\n') {
+				pos++
+			}
+			if pos < n && upper[pos] == '(' && pos < sqlLen {
+				innerPos := pos + 1
+				for innerPos < n && (upper[innerPos] == ' ' || upper[innerPos] == '\t' || innerPos < n && (upper[innerPos] == '\r' || upper[innerPos] == '\n')) {
+					innerPos++
 				}
-				i++
+				isSelect := strings.HasPrefix(upper[innerPos:], "SELECT") && (innerPos+6 == n || (innerPos+6 < n && isSep(upper[innerPos+6])))
+				isValues := strings.HasPrefix(upper[innerPos:], "VALUES") && (innerPos+6 == n || (innerPos+6 < n && isSep(upper[innerPos+6])))
+				isWith := strings.HasPrefix(upper[innerPos:], "WITH") && (innerPos+4 == n || (innerPos+4 < n && isSep(upper[innerPos+4])))
+				if isSelect || isValues || isWith {
+					cIdx := sqlutil.FindMatchingParen(sql, pos)
+					if cIdx != -1 {
+						return pos, cIdx
+					}
+				}
 			}
-			if i < n {
-				i++
-			}
-			if i >= n {
-				break
-			}
+			i++
 			continue
 		}
+
+		// Check for clause keywords that terminate the FROM/JOIN table list
+		if inFrom && (i == 0 || isSep(upper[i-1])) {
+			switch {
+			case strings.HasPrefix(upper[i:], "WHERE") && (i+5 == n || isSep(upper[i+5])):
+				inFrom = false
+			case strings.HasPrefix(upper[i:], "GROUP") && (i+5 == n || isSep(upper[i+5])):
+				inFrom = false
+			case strings.HasPrefix(upper[i:], "HAVING") && (i+6 == n || isSep(upper[i+6])):
+				inFrom = false
+			case strings.HasPrefix(upper[i:], "ORDER") && (i+5 == n || isSep(upper[i+5])):
+				inFrom = false
+			case strings.HasPrefix(upper[i:], "LIMIT") && (i+5 == n || isSep(upper[i+5])):
+				inFrom = false
+			case strings.HasPrefix(upper[i:], "OFFSET") && (i+6 == n || isSep(upper[i+6])):
+				inFrom = false
+			case strings.HasPrefix(upper[i:], "UNION") && (i+5 == n || isSep(upper[i+5])):
+				inFrom = false
+			case strings.HasPrefix(upper[i:], "WINDOW") && (i+6 == n || isSep(upper[i+6])):
+				inFrom = false
+			}
+		}
+
 		i++
 	}
 	return -1, -1

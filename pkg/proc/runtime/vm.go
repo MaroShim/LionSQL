@@ -3551,6 +3551,21 @@ func (f *VMFrame) evalUpdateExprFast(expr proc.Expr, tableSchema *storage.TableS
 			}
 		}
 
+		// JSONB delete key operator: jsonb - text / jsonb - int
+		if e.Op == proc.TokenMinus {
+			leftStr := left.String()
+			if storage.IsValidJSON(leftStr) {
+				rightVal := any(right.SVal)
+				if right.Type == storage.TypeInt {
+					rightVal = right.IVal
+				}
+				res, err := storage.DeleteJSONKey(leftStr, rightVal)
+				if err == nil {
+					return storage.StringValue(res), true
+				}
+			}
+		}
+
 		return storage.NullValue(storage.TypeUnknown), false
 
 	default:

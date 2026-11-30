@@ -1491,6 +1491,27 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 			}
 			return diff, nil
 		}
+
+		// PostgreSQL jsonb - text / jsonb - int operator: delete key from json object or array
+		leftStr := fmt.Sprintf("%v", left)
+		if v, ok := left.(storage.Value); ok {
+			leftStr = v.String()
+		}
+		if storage.IsValidJSON(leftStr) {
+			rightVal := right
+			if v, ok := right.(storage.Value); ok {
+				if v.Type == storage.TypeVarChar {
+					rightVal = v.SVal
+				} else if v.Type == storage.TypeInt {
+					rightVal = v.IVal
+				}
+			}
+			res, err := storage.DeleteJSONKey(leftStr, rightVal)
+			if err == nil {
+				return res, nil
+			}
+		}
+
 		return nil, fmt.Errorf("conversion failed when converting varchar value to numeric: invalid input syntax")
 
 	case TokenAsterisk:
@@ -1671,6 +1692,14 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		if isNullVal(left) || isNullVal(right) {
 			return nil, nil
 		}
+		s1 := fmt.Sprintf("%v", left)
+		s2 := fmt.Sprintf("%v", right)
+		if ((strings.HasPrefix(s1, "{") && strings.HasSuffix(s1, "}")) || (strings.HasPrefix(s1, "[") && strings.HasSuffix(s1, "]"))) &&
+			((strings.HasPrefix(s2, "{") && strings.HasSuffix(s2, "}")) || (strings.HasPrefix(s2, "[") && strings.HasSuffix(s2, "]"))) {
+			if merged, err := storage.ConcatJSON(s1, s2); err == nil {
+				return merged, nil
+			}
+		}
 		return fmt.Sprintf("%v%v", left, right), nil
 
 	case TokenBitwiseOr, TokenBitwiseAnd, TokenBitwiseXor:
@@ -1690,6 +1719,76 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 			}
 		}
 		return nil, fmt.Errorf("bitwise operands must be integers")
+
+	case TokenJSONContains:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, nil
+		}
+		s1 := fmt.Sprintf("%v", left)
+		if sv, ok := left.(storage.Value); ok {
+			s1 = sv.String()
+		}
+		s2 := fmt.Sprintf("%v", right)
+		if sv, ok := right.(storage.Value); ok {
+			s2 = sv.String()
+		}
+		return storage.JSONContains(s1, s2), nil
+
+	case TokenJSONContained:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, nil
+		}
+		s1 := fmt.Sprintf("%v", left)
+		if sv, ok := left.(storage.Value); ok {
+			s1 = sv.String()
+		}
+		s2 := fmt.Sprintf("%v", right)
+		if sv, ok := right.(storage.Value); ok {
+			s2 = sv.String()
+		}
+		return storage.JSONContains(s2, s1), nil
+
+	case TokenJSONKeyExists:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, nil
+		}
+		s1 := fmt.Sprintf("%v", left)
+		if sv, ok := left.(storage.Value); ok {
+			s1 = sv.String()
+		}
+		s2 := fmt.Sprintf("%v", right)
+		if sv, ok := right.(storage.Value); ok {
+			s2 = sv.String()
+		}
+		return storage.JSONKeyExists(s1, s2), nil
+
+	case TokenJSONKeyExistsAny:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, nil
+		}
+		s1 := fmt.Sprintf("%v", left)
+		if sv, ok := left.(storage.Value); ok {
+			s1 = sv.String()
+		}
+		s2 := fmt.Sprintf("%v", right)
+		if sv, ok := right.(storage.Value); ok {
+			s2 = sv.String()
+		}
+		return storage.JSONKeyExistsAny(s1, storage.ParseStringArray(s2)), nil
+
+	case TokenJSONKeyExistsAll:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, nil
+		}
+		s1 := fmt.Sprintf("%v", left)
+		if sv, ok := left.(storage.Value); ok {
+			s1 = sv.String()
+		}
+		s2 := fmt.Sprintf("%v", right)
+		if sv, ok := right.(storage.Value); ok {
+			s2 = sv.String()
+		}
+		return storage.JSONKeyExistsAll(s1, storage.ParseStringArray(s2)), nil
 
 	case TokenBitwiseNot, TokenRegexMatch:
 		if isNullVal(left) || isNullVal(right) {

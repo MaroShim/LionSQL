@@ -1221,7 +1221,7 @@ func (s *TableScope) validateExprInternal(expr proc.Expr, allowProjectionAlias b
 		// 1. Static validation: Arithmetic operators must not operate on non-numeric string literals
 		if bin, ok := node.(*proc.BinaryExpr); ok {
 			switch bin.Op {
-			case proc.TokenSlash, proc.TokenAsterisk, proc.TokenMinus, proc.TokenPercent, proc.TokenDiv:
+			case proc.TokenSlash, proc.TokenAsterisk, proc.TokenPercent, proc.TokenDiv:
 				if isNonNumericStringLiteral(bin.Left) || isNonNumericStringLiteral(bin.Right) {
 					var nonNum string
 					if isNonNumericStringLiteral(bin.Left) {
@@ -1229,6 +1229,17 @@ func (s *TableScope) validateExprInternal(expr proc.Expr, allowProjectionAlias b
 					} else {
 						nonNum = bin.Right.(*proc.LiteralExpr).Val.SVal
 					}
+					return fmt.Errorf("conversion failed when converting the varchar value %q to data type numeric", nonNum)
+				}
+			case proc.TokenMinus:
+				if isNonNumericStringLiteral(bin.Left) {
+					nonNum := bin.Left.(*proc.LiteralExpr).Val.SVal
+					return fmt.Errorf("conversion failed when converting the varchar value %q to data type numeric", nonNum)
+				}
+				// In PostgreSQL / pragmatic SQL, jsonb - text / jsonb - int is the delete-key operator.
+				// Only reject if left expression is known to be numeric and right is a non-numeric string literal.
+				if s.isNumericExpr(bin.Left) && isNonNumericStringLiteral(bin.Right) {
+					nonNum := bin.Right.(*proc.LiteralExpr).Val.SVal
 					return fmt.Errorf("conversion failed when converting the varchar value %q to data type numeric", nonNum)
 				}
 			}
@@ -1275,6 +1286,39 @@ func (s *TableScope) validateExprInternal(expr proc.Expr, allowProjectionAlias b
 		_ = res // ResolveDefinite or ResolveIndeterminate passes
 		return nil
 	})
+}
+
+func (s *TableScope) isNumericExpr(expr proc.Expr) bool {
+	if expr == nil || s == nil {
+		return false
+	}
+	if lit, ok := expr.(*proc.LiteralExpr); ok {
+		return isNumericType(lit.Val.Type)
+	}
+	if col, ok := expr.(*proc.ColumnRefExpr); ok {
+		cleanCol := sqlutil.CleanIdentifier(col.Name)
+		if idx := strings.LastIndex(cleanCol, "."); idx != -1 {
+			cleanCol = cleanCol[idx+1:]
+		}
+		for cur := s; cur != nil; cur = cur.parent {
+			for _, inst := range cur.instances {
+				if inst.Schema != nil {
+					if c, _, found := inst.Schema.FindColumn(cleanCol); found {
+						return isNumericType(c.Type)
+					}
+				}
+			}
+		}
+	}
+	if bin, ok := expr.(*proc.BinaryExpr); ok {
+		switch bin.Op {
+		case proc.TokenSlash, proc.TokenAsterisk, proc.TokenPercent, proc.TokenDiv:
+			return true
+		case proc.TokenMinus, proc.TokenPlus:
+			return s.isNumericExpr(bin.Left)
+		}
+	}
+	return false
 }
 
 func isNonNumericStringLiteral(expr proc.Expr) bool {

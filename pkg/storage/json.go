@@ -304,6 +304,141 @@ func ExtractJSONText(doc string, keyOrIndex any) (string, bool) {
 	}
 }
 
+// DeleteJSONKey implements PostgreSQL jsonb - text / jsonb - integer operator:
+// deletes a key from a JSON object, or an element from a JSON array.
+func DeleteJSONKey(doc string, keyOrIndex any) (string, error) {
+	trimmed := strings.TrimSpace(doc)
+	if trimmed == "" {
+		return doc, nil
+	}
+	var root any
+	if err := json.Unmarshal([]byte(trimmed), &root); err != nil {
+		return doc, err
+	}
+
+	switch v := root.(type) {
+	case map[string]any:
+		keyStr := fmt.Sprintf("%v", keyOrIndex)
+		keyStr = strings.Trim(keyStr, "'\"`")
+		delete(v, keyStr)
+		out, err := json.Marshal(v)
+		if err != nil {
+			return doc, err
+		}
+		return string(out), nil
+	case []any:
+		var intIdx int
+		isInt := false
+		switch iv := keyOrIndex.(type) {
+		case int:
+			intIdx = iv
+			isInt = true
+		case int64:
+			intIdx = int(iv)
+			isInt = true
+		case string:
+			if n, err := strconv.Atoi(strings.Trim(iv, "'\"`")); err == nil {
+				intIdx = n
+				isInt = true
+			}
+		}
+		if isInt {
+			if intIdx < 0 {
+				intIdx = len(v) + intIdx
+			}
+			if intIdx >= 0 && intIdx < len(v) {
+				v = append(v[:intIdx], v[intIdx+1:]...)
+			}
+		} else {
+			keyStr := fmt.Sprintf("%v", keyOrIndex)
+			keyStr = strings.Trim(keyStr, "'\"`")
+			filtered := make([]any, 0, len(v))
+			for _, item := range v {
+				if fmt.Sprintf("%v", item) != keyStr {
+					filtered = append(filtered, item)
+				}
+			}
+			v = filtered
+		}
+		out, err := json.Marshal(v)
+		if err != nil {
+			return doc, err
+		}
+		return string(out), nil
+	default:
+		return doc, nil
+	}
+}
+
+// JSONContains implements PostgreSQL jsonb @> jsonb:
+// reports whether doc1 contains doc2.
+func JSONContains(doc1, doc2 string) bool {
+	doc1 = strings.TrimSpace(doc1)
+	doc2 = strings.TrimSpace(doc2)
+	if doc1 == "" || doc2 == "" {
+		return false
+	}
+	var r1, r2 any
+	if err := json.Unmarshal([]byte(doc1), &r1); err != nil {
+		return false
+	}
+	if err := json.Unmarshal([]byte(doc2), &r2); err != nil {
+		return false
+	}
+	return jsonValueContains(r1, r2)
+}
+
+func jsonValueContains(v1, v2 any) bool {
+	switch val2 := v2.(type) {
+	case map[string]any:
+		val1, ok1 := v1.(map[string]any)
+		if !ok1 {
+			return false
+		}
+		for k, exp := range val2 {
+			act, exists := val1[k]
+			if !exists {
+				return false
+			}
+			if !jsonValueContains(act, exp) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		val1, ok1 := v1.([]any)
+		if !ok1 {
+			if len(val2) == 1 {
+				return jsonValueContains(v1, val2[0])
+			}
+			return false
+		}
+		for _, exp := range val2 {
+			found := false
+			for _, act := range val1 {
+				if jsonValueContains(act, exp) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return false
+			}
+		}
+		return true
+	default:
+		if arr1, ok1 := v1.([]any); ok1 {
+			for _, act := range arr1 {
+				if jsonValueContains(act, val2) {
+					return true
+				}
+			}
+			return false
+		}
+		return fmt.Sprintf("%v", v1) == fmt.Sprintf("%v", val2)
+	}
+}
+
 func accessElement(root any, keyOrIndex any) (any, bool) {
 	switch r := root.(type) {
 	case map[string]any:
@@ -622,4 +757,159 @@ func ExtractJSONIndexKey(docStr string, path string) Value {
 		return StringValue(fmt.Sprintf("%v", v))
 	}
 }
+
+// JSONKeyExists checks if key exists in the top-level of JSON object, or as an element if JSON array.
+func JSONKeyExists(doc, key string) bool {
+	doc = strings.TrimSpace(doc)
+	if doc == "" {
+		return false
+	}
+	root, err := getParsedJSONDOM(doc)
+	if err != nil || root == nil {
+		return false
+	}
+	switch m := root.(type) {
+	case map[string]any:
+		_, exists := m[key]
+		return exists
+	case []any:
+		for _, item := range m {
+			if s, ok := item.(string); ok && s == key {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// JSONKeyExistsAny checks if any key in keys exists in the top-level of JSON doc.
+func JSONKeyExistsAny(doc string, keys []string) bool {
+	for _, k := range keys {
+		if JSONKeyExists(doc, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// JSONKeyExistsAll checks if all keys exist in the top-level of JSON doc.
+func JSONKeyExistsAll(doc string, keys []string) bool {
+	if len(keys) == 0 {
+		return true
+	}
+	for _, k := range keys {
+		if !JSONKeyExists(doc, k) {
+			return false
+		}
+	}
+	return true
+}
+
+// ConcatJSON concatenates or merges two JSON documents according to PostgreSQL JSONB || rules.
+// If both are objects, their key/value pairs are merged (right overrides left).
+// If both are arrays, they are concatenated.
+// If one is array and one is element, the element is appended/prepended.
+func ConcatJSON(doc1, doc2 string) (string, error) {
+	doc1 = strings.TrimSpace(doc1)
+	doc2 = strings.TrimSpace(doc2)
+	if doc1 == "" {
+		return doc2, nil
+	}
+	if doc2 == "" {
+		return doc1, nil
+	}
+
+	r1, err1 := getParsedJSONDOM(doc1)
+	r2, err2 := getParsedJSONDOM(doc2)
+	if err1 != nil || err2 != nil {
+		return "", fmt.Errorf("invalid json in concat")
+	}
+
+	// Both objects -> merge keys
+	m1, ok1 := r1.(map[string]any)
+	m2, ok2 := r2.(map[string]any)
+	if ok1 && ok2 {
+		merged := make(map[string]any, len(m1)+len(m2))
+		for k, v := range m1 {
+			merged[k] = v
+		}
+		for k, v := range m2 {
+			merged[k] = v
+		}
+		b, err := json.Marshal(merged)
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	}
+
+	// Both arrays -> concatenate elements
+	a1, isArr1 := r1.([]any)
+	a2, isArr2 := r2.([]any)
+	if isArr1 && isArr2 {
+		merged := make([]any, 0, len(a1)+len(a2))
+		merged = append(merged, a1...)
+		merged = append(merged, a2...)
+		b, err := json.Marshal(merged)
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	}
+
+	if isArr1 {
+		merged := append(a1, r2)
+		b, err := json.Marshal(merged)
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	}
+
+	if isArr2 {
+		merged := append([]any{r1}, a2...)
+		b, err := json.Marshal(merged)
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	}
+
+	// Both scalars -> array of two elements
+	b, err := json.Marshal([]any{r1, r2})
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+// ParseStringArray parses a Postgres string array literal '{a, b}' or JSON array '["a", "b"]'.
+func ParseStringArray(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+		var arr []string
+		if err := json.Unmarshal([]byte(s), &arr); err == nil {
+			return arr
+		}
+	}
+	if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
+		inner := strings.Trim(s, "{}")
+		parts := strings.Split(inner, ",")
+		res := make([]string, 0, len(parts))
+		for _, p := range parts {
+			p = strings.TrimSpace(p)
+			p = strings.Trim(p, "\"")
+			if p != "" {
+				res = append(res, p)
+			}
+		}
+		return res
+	}
+	return []string{s}
+}
+
+
 

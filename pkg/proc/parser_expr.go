@@ -959,6 +959,46 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 		}
 	}
 
+	if strings.EqualFold(name, "SUBSTRING") {
+		strExpr := p.parseExpression(precLowest)
+		if p.curTokenIs(TokenFrom) {
+			p.nextToken() // eat FROM
+			startExpr := p.parseExpression(precLowest)
+			var args []Expr
+			args = append(args, strExpr, startExpr)
+			if p.curTokenIs(TokenFor) || strings.EqualFold(p.curToken.Literal, "FOR") {
+				p.nextToken() // eat FOR
+				lenExpr := p.parseExpression(precLowest)
+				args = append(args, lenExpr)
+			}
+			if p.curTokenIs(TokenRParen) {
+				p.nextToken() // eat )
+			}
+			return &FunctionCallExpr{
+				Name: "SUBSTRING",
+				Args: args,
+			}
+		}
+		var args []Expr
+		if strExpr != nil {
+			args = append(args, strExpr)
+		}
+		for p.curTokenIs(TokenComma) {
+			p.nextToken() // eat ,
+			arg := p.parseExpression(precLowest)
+			if arg != nil {
+				args = append(args, arg)
+			}
+		}
+		if p.curTokenIs(TokenRParen) {
+			p.nextToken() // eat )
+		}
+		return &FunctionCallExpr{
+			Name: "SUBSTRING",
+			Args: args,
+		}
+	}
+
 	if strings.EqualFold(name, "JSON_OBJECT") || strings.EqualFold(name, "JSON_OBJECTAGG") {
 		var args []Expr
 		nullOption := "ABSENT"
