@@ -83,6 +83,13 @@ Vaultwarden의 Diesel ORM 마이그레이션 및 런타임 질의 수행 중 발
   2. `pkg/wire/server.go`의 `cleanColumnIdentifier`에서 `DISTINCT` 및 외곽 괄호를 정제하고, `TypeDateTime`을 PostgreSQL OID 1114(`TIMESTAMP`)로 바인딩.
   3. 조인 테이블 및 카탈로그 전역 컬럼 타입 해석 폴백 메커니즘을 추가하여 바이너리 8바이트 정수 전송 보장.
 
+### 이슈 6: Bitwarden Web Crypto 보안 정책 및 HTTPS 필수 규격
+- **현상**: Bitwarden 공식 클라이언트(확장 프로그램, 모바일 앱, 데스크톱)는 종단간 암호화(E2E)를 위해 브라우저의 Web Crypto API(`window.crypto.subtle`)를 필수 요구하므로, `http://` 접속 시 `Insecure URL not allowed. All URLs must use HTTPS.` 에러를 띄우며 접속을 차단함. 또한 최신 Vaultwarden 컨테이너는 `/data` 영구 볼륨이 없으면 `[ERROR] No persistent volume!`으로 즉시 정지됨.
+- **해결**:
+  1. `openssl`로 `localhost` 및 `127.0.0.1` 전용 SAN SSL 인증서(`cert.pem`, `key.pem`)를 생성.
+  2. Vaultwarden 내장 Rocket TLS 엔진(`ROCKET_TLS='{certs="/ssl/cert.pem",key="/ssl/key.pem"}'`) 및 영구 볼륨(`-v $(pwd)/vw-data:/data`)을 구성하여 `https://localhost:8443`으로 안전하게 서비스 배포.
+  3. 공식 연동 가이드(`guide/VAULTWARDEN_INTEGRATION_GUIDE.ko.md`, `guide/VAULTWARDEN_INTEGRATION_GUIDE.md`)에 HTTPS 구성 및 트러블슈팅 절차를 전수 갱신.
+
 ---
 
 ## 4. E2E 검증 결과 상세

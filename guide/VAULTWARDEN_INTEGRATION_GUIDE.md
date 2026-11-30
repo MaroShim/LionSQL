@@ -1,9 +1,9 @@
 # Official Vaultwarden Integration & Deployment Guide with LionSQL (`guide/VAULTWARDEN_INTEGRATION_GUIDE.md`)
 
-> - **Document Version**: v1.2.0
+> - **Document Version**: v1.3.0
 > - **Initial Created**: 2026-11-01
-> - **Last Updated**: 2026-11-16
-> - **Target Release**: LionSQL v0.93.0+
+> - **Last Updated**: 2026-11-30
+> - **Target Release**: LionSQL v0.95.0+
 > - **Integration Target**: Vaultwarden (Stock official Docker image `vaultwarden/server:latest` without modifications)
 > - **Supported Wire Protocol**:
 >   - **PostgreSQL Wire Protocol v3** (Default TCP `:5433`)
@@ -83,25 +83,44 @@ mkdir -p data_vaultwarden
 ./bin/lionsql -dir data_vaultwarden -engine wiredtiger -pg 0.0.0.0:5433 -admin-pass="VaultwardenDBPass2026!"
 ```
 
-### 3.2 Launch Vaultwarden Container
+### 3.2 Launch Vaultwarden Container (HTTPS Recommended)
+
+Bitwarden clients (Web Vault, Chrome/Firefox/Safari extensions, mobile apps) strictly require **HTTPS connections** due to Web Crypto API (`window.crypto.subtle`) security constraints. Connecting over insecure `http://` causes clients to throw `Insecure URL not allowed. All URLs must use HTTPS.`. It is strongly recommended to enable Vaultwarden's built-in Rocket TLS engine.
+
+#### 1) Generate SSL Certificate (Host Terminal)
+```bash
+mkdir -p data_vaultwarden/ssl
+openssl req -x509 -newkey rsa:2048 -nodes \
+  -keyout data_vaultwarden/ssl/key.pem \
+  -out data_vaultwarden/ssl/cert.pem \
+  -days 3650 \
+  -subj "/CN=localhost" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+```
+
+#### 2) Launch Container
 Connect Vaultwarden to the host LionSQL instance:
 
 ```bash
 docker run -d --name vaultwarden \
+  -v "$(pwd)/data_vaultwarden/vw-data:/data" \
+  -v "$(pwd)/data_vaultwarden/ssl:/ssl:ro" \
   -e DATABASE_URL="postgresql://admin:VaultwardenDBPass2026!@host.docker.internal:5433/vaultwarden" \
   -e SIGNUPS_ALLOWED="true" \
-  -p 8080:80 \
-  -v $(pwd)/vw-data:/data \
+  -e ROCKET_TLS='{certs="/ssl/cert.pem",key="/ssl/key.pem"}' \
+  -p 8443:80 \
   vaultwarden/server:latest
 ```
 
-Upon launch, Vaultwarden's output confirms pending Diesel migrations:
+> **Important**: Vaultwarden persists RSA keys and attachments inside `/data`. Without a persistent volume mount (`-v ...:/data`), the container halts immediately with `[ERROR] No persistent volume!`.
+
+Upon launch, Vaultwarden's output confirms pending Diesel migrations and starts the HTTPS listener:
 ```
 [INFO] Running all pending migrations...
 [INFO] Executing migration: 2019-09-12-100000_create_tables
 [INFO] Executing migration: ...
 [INFO] Executing migration: 2026-10-07-120000_add_org_policy_revision_date
-[INFO] Rocket has launched from http://0.0.0.0:80
+[INFO] Rocket has launched from https://0.0.0.0:80
 ```
 
 ---
@@ -117,7 +136,7 @@ tar -czvf vaultwarden_backup_$(date +%Y%m%d).tar.gz data_vaultwarden/
 ```
 
 ### 4.2 Health Inspection via CLI or Web Studio
-Inspect schema migration status using standard PostgreSQL CLI (`psql`) or LionSQL Web Studio (`http://localhost:8090/_/`):
+Inspect schema migration status using standard PostgreSQL CLI (`psql`) or LionSQL Web Studio (`http://localhost:8090/_/` or `:8091`):
 
 ```bash
 psql -h 127.0.0.1 -p 5433 -U admin -d vaultwarden -c "SELECT count(*) FROM __diesel_schema_migrations;"
@@ -128,8 +147,22 @@ psql -h 127.0.0.1 -p 5433 -U admin -d vaultwarden -c "SELECT count(*) FROM __die
 
 ## 5. Troubleshooting & FAQ
 
+### Q: Bitwarden client displays "Insecure URL not allowed. All URLs must use HTTPS."
+* **Cause**: Bitwarden Web Vault and extension rely on browser Web Crypto API (`window.crypto.subtle`) for end-to-end encryption. W3C specifications disable this API in non-secure contexts (`http://`), prompting the client to reject the URL.
+* **Resolution**:
+  1. Configure `ROCKET_TLS` and SSL certificates as described in Section 3.2, then connect to `https://localhost:8443`.
+  2. On initial browser visit, bypass the self-signed warning via `[Advanced] -> [Proceed to localhost (unsafe)]`.
+  3. To trust the certificate on macOS without browser warnings:
+     ```bash
+     security add-trusted-cert -d -r trustRoot -k ~/Library/Keychains/login.keychain-db data_vaultwarden/ssl/cert.pem
+     ```
+
+### Q: Container exits immediately with "No persistent volume!"
+* **Cause**: Modern Vaultwarden container releases require an explicit persistent volume to guard against accidental data loss.
+* **Resolution**: Ensure `-v $(pwd)/vw-data:/data` is present in your docker command, or supply `-e I_REALLY_WANT_VOLATILE_STORAGE=true` for ephemeral testing.
+
 ### Q: Does LionSQL handle multi-action `ALTER TABLE` statements?
 Yes. LionSQL natively splits and executes compound `ALTER TABLE` statements (e.g. `ALTER COLUMN ... TYPE ..., ALTER COLUMN ... SET NOT NULL`) sequentially, guaranteeing complete compatibility with Diesel ORM migrations.
 
 ### Q: Are timestamps properly synchronized across official clients?
-Yes. LionSQL maps PostgreSQL datetime types to OID 1114 (`TIMESTAMP`) with 8-byte binary integer encoding (microseconds since 2000-01-01), preventing deserialization panics in Rust client runtimes.
+Yes. LionSQL maps PostgreSQL datetime types to OID 1114 (`TIMESTAMP`) with 8-byte binary integer encoding (microseconds since 2000-01-01), preventing deserialization panics in Rust client runtimes. Configure client server URL to `https://<host>:8443`.
