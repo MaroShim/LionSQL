@@ -2631,8 +2631,16 @@ func (tx *Transaction) Commit() error {
 	}
 
 	// 2. Acquire Intent-Shared RLock on affected tables (prevents concurrent DDL DROP/TRUNCATE)
-	for _, tName := range tx.tableNames {
-		tx.tableSet[tName].mu.RLock()
+	for i, tName := range tx.tableNames {
+		td := tx.tableSet[tName]
+		td.mu.RLock()
+		if td.dropped {
+			td.mu.RUnlock()
+			for j := i - 1; j >= 0; j-- {
+				tx.tableSet[tx.tableNames[j]].mu.RUnlock()
+			}
+			return fmt.Errorf("%w: table %q was dropped concurrently", storage.ErrTableNotFound, tName)
+		}
 	}
 
 	var shardsLocked bool

@@ -446,6 +446,7 @@ func (e *Engine) DropTable(tableName string) error {
 		}
 	}
 
+	td.dropped = true
 	sqlutil.MapDeleteFold(e.tables, targetName)
 	e.rebuildFKCacheLocked()
 	if !storage.IsTemporaryTable(td.Schema.Name) {

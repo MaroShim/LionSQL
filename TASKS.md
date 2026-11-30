@@ -691,6 +691,8 @@
 | `PENDING` | **`TDS-COMPAT-6`** | `v1.99.0` | Wire | P2 | TDS 7.x/8.0 MARS (Multiple Active Result Sets) 스트리밍 | [`notes/POST_1.0_CANDIDATES.ko.md`](notes/POST_1.0_CANDIDATES.ko.md) |  |
 | `DONE` | **`TDS-MOD-1`** |  | Architecture | P3 | TDS 대규모 파일 모듈 분할 기각 (Spec-Out) | [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md) |  |
 | `DONE` | **`TEST-BABELFISH-GROUND-TRUTH-ANSWERS-1`** | `1.0-GA` | Testing | P2 | Populate value-verified expected answers for Babelfish Oracle suites | [`notes/plans/BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md`](notes/plans/BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md) |  |
+| `DONE` | **`TEST-CHAOS-TIER1-MATRIX-1`** | `v0.96.0` | Test | P1 | Tier 1: 100대 직교 매트릭스 결함 주입 및 충돌 복구 하네스 구축 | [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md) |  |
+| `PENDING` | **`TEST-CHAOS-TIER2-MATRIX-1`** | `v0.97.0` | Test | P1 | Tier 2: 1,000대 전수 매트릭스 결함 주입 하네스 확장 (12장애x12시점x8서브시스템) | [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`TEST-DURA-CRASHTEST-ROUND-50-1`** | `v0.95.0` | Durability | P1 | WiredTiger 및 Pure Binary WAL 50라운드 불시 사살(SIGKILL) 복구 정합성 검증 |  |  |
 | `DONE` | **`TEST-E2E-SERVICES-1`** | `1.0-GA` | Test | P1 | E2E Enterprise Services & GUI Tools (DBeaver/Beekeeper) Dual-Engine Regression Suite | [`notes/E2E_SERVICE_REGRESSION_SUITE_PLAN.ko.md`](notes/E2E_SERVICE_REGRESSION_SUITE_PLAN.ko.md) |  |
 | `DONE` | **`TEST-GORM-SQLSERVER-ORACLE-1`** | `1.0-GA` | Engine | P1 | go-gorm/sqlserver 드라이버 핵심 쿼리(MERGE USING VALUES, OUTPUT INSERTED, sp_rename, sys.indexes/foreign_keys/check_constraints 조인, IDENTITY_INSERT) 호환성 오라클 검증 | [`1.0-GA`](1.0-GA) |  |
@@ -6435,6 +6437,20 @@ SSMS Object Explorer 테이블 하위 트리(Columns, Keys, Indexes, Triggers) �
 - **Domain**: Testing | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`notes/plans/BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md`](notes/plans/BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md)
+
+---
+
+### [DONE] Tier 1: 100대 직교 매트릭스 결함 주입 및 충돌 복구 하네스 구축 `TEST-CHAOS-TIER1-MATRIX-1`
+- **Domain**: Test | **Priority**: P1 | **Updated**: 2026-11-30 00:01:04
+- **Milestone**: `v0.96.0`
+- **Plan Doc**: [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md)
+
+---
+
+### [PENDING] Tier 2: 1,000대 전수 매트릭스 결함 주입 하네스 확장 (12장애x12시점x8서브시스템) `TEST-CHAOS-TIER2-MATRIX-1`
+- **Domain**: Test | **Priority**: P1 | **Updated**: 2026-11-29 23:41:32
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md)
 
 ---
 

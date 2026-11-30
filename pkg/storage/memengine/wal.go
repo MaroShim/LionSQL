@@ -88,6 +88,7 @@ type WALWriter struct {
 	writeSeq  int64
 	syncedSeq int64
 	syncFn    func(*os.File) error
+	writeFn   func(*os.File, []byte) (int, error)
 }
 
 // NewWALWriter opens or creates a WAL file at the given path.
@@ -132,6 +133,14 @@ func (w *WALWriter) SetPolicy(policy FsyncPolicy) {
 // Policy returns the current fsync policy.
 func (w *WALWriter) Policy() FsyncPolicy {
 	return FsyncPolicy(w.policy.Load())
+}
+
+// SetHooks configures custom write and sync hooks (e.g. for testing and fault injection).
+func (w *WALWriter) SetHooks(writeFn func(*os.File, []byte) (int, error), syncFn func(*os.File) error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.writeFn = writeFn
+	w.syncFn = syncFn
 }
 
 func (w *WALWriter) startPeriodicSync() {
@@ -473,7 +482,12 @@ func (w *WALWriter) writeFrame(rec WALRecord) (int64, error) {
 	}
 
 	prevOffset := w.bytesTotal
-	n, err := w.file.Write(frame)
+	var n int
+	if w.writeFn != nil {
+		n, err = w.writeFn(w.file, frame)
+	} else {
+		n, err = w.file.Write(frame)
+	}
 	if err == nil && n != len(frame) {
 		err = io.ErrShortWrite
 	}

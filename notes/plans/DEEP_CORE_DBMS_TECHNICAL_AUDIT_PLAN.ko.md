@@ -182,45 +182,52 @@ LionSQL은 44만 건 이상의 Dual-Engine Differential Fuzzing(NoREC, TLP, PQS)
   2. **1.0-GA 릴리스의 핵심 전제조건**: 44만 건의 Dual-Fuzzing으로 관계대수적 연산자 무결성은 입증되었으나, 스토리지 복구와 트랜잭션 정합성이 증명되지 않으면 1.0-GA의 프로덕션 투입은 불가능합니다.
   3. **따라서 v0.96.0의 개발 테마를 "Engine Concurrency & Crash Recovery Hardening"으로 공식 명명하고 본 작업을 최우선으로 진행해야 합니다.**
 
-### 3.2. v0.96.0 권장 단계별 실행 로드맵 (Stage 0 ~ Stage 4)
+### 3.2. 실행 로드맵 및 결함 주입(Fault Injection) 계층화 계획
 
 ```
-[v0.96.0 실행 로드맵]
-Stage 0: Fast-Track P1 즉시 패치 (CHECK 에러 전파, Restore 에러 묵살 제거, MergeJoin/CloseSession 락)
+[결함 주입(Fault Injection) & 기술 감사 로드맵]
+Stage 0: Fast-Track P1 즉시 패치 (CHECK 에러 전파, Restore 에러 묵살 제거, MergeJoin/CloseSession 락) [완료: origin/main]
    │
    ▼
-Stage 1: 패키지 골조 공사 (REFAC-CODEBASE-MODULAR-ARCHITECTURE-1 Phase 1: pkg/ast 신설 및 DAG 정리)
+Stage 1: Tier 1: 100대 직교 매트릭스 결함 주입 및 충돌 복구 하네스 구축 (TEST-CHAOS-TIER1-MATRIX-1, v0.96.0 - 현 작업)
    │
    ▼
-Stage 2: 스토리지 엔진 정합성 & 장애 복구 심층 완치 (AOF SnapshotLSN Barrier, DROP 세대, FK UPDATE 락)
+Stage 2: 패키지 골조 공사 (REFAC-CODEBASE-MODULAR-ARCHITECTURE-1 Phase 1: pkg/ast 신설 및 DAG 정리)
    │
    ▼
-Stage 3: 세션 옵션 합성 뷰 및 백업/CDC 계약 (REFAC-SESSION-SYNTHESIZED-OPTIONS-1 & Backup 정합성)
+Stage 3: 스토리지 엔진 정합성 & 장애 복구 심층 완치 (AOF SnapshotLSN Barrier, DROP 세대, FK UPDATE 락)
    │
    ▼
-Stage 4: 10대 동시성/장애 주입(Fault Injection) 테스트 스위트 검증 및 v0.96.0 공식 릴리스
+Stage 4: 세션 옵션 합성 뷰 및 백업/CDC 계약 (REFAC-SESSION-SYNTHESIZED-OPTIONS-1 & Backup 정합성)
+   │
+   ▼
+Post-v0.96.0 / v0.97.0:
+Stage 5: Tier 2: 1,000대 전수 매트릭스 결함 주입 하네스 확장 (TEST-CHAOS-TIER2-MATRIX-1, v0.97.0)
 ```
 
-1. **Stage 0 (Fast-Track P1 즉시 패치 - 착수 즉시)**:
-   - 변경 범위가 국소적이고 위험도가 0에 수렴하는 명확한 결함들 우선 완치:
-     - `ValidateRecordChecks()` 평가 에러 전파 (`pkg/proc/eval.go`)
-     - `RestoreBackup` 내 `_ = err` 에러 전파 (`pkg/backup/restore.go`)
-     - `MergeJoinIterator.Open()` 수명주기 상태 리셋 (`pkg/execution/merge_join.go`)
-     - `CloseSession` Generation ID 기반 임시 테이블 소유권 정리 (`pkg/engine/coordinator_impl.go`)
-2. **Stage 1 (패키지 골조 공사 - `pkg/ast` 신설 및 분리)**:
+1. **Stage 0 (Fast-Track P1 즉시 패치 - 완료)**:
+   - `ad7bce90`: `ValidateRecordChecks()` 평가 에러 전파 (`pkg/proc/eval.go`)
+   - `d5b35e2f`: `MergeJoinIterator.Open()` 수명주기 상태 리셋 (`pkg/execution/merge_join.go`)
+   - `5538f4a4`: `RestoreBackup` 내 `_ = err` 에러 전파 (`pkg/backup/restore.go`)
+   - `831b0821`: `CloseSession` Generation ID 기반 임시 테이블 소유권 정리 (`pkg/engine/coordinator_impl.go`)
+2. **Stage 1 (Tier 1: 100대 직교 매트릭스 결함 주입 하네스 구축 - v0.96.0 착수)**:
+   - 감사관 지적 및 Red-First TDD 원칙에 따라, 스토리지/트랜잭션 골조 수정 전 **선제적 결함 주입 하네스(`test/fault_injection/`)**를 구축.
+   - 단일 `FaultFS / FaultInterceptor` 코어를 기반으로 **[5대 장애 유형] × [5대 주입 시점] × [4대 서브시스템] = 100개 직교 결함 시나리오**를 즉시 가동.
+   - 현 엔진의 결함 베이스라인을 명확히 붉은색(RED)으로 확정하고 회귀 방지 안전망 완비.
+3. **Stage 2 (패키지 골조 공사 - `pkg/ast` 신설 및 분리)**:
    - 기합의된 `pkg/ast` 신규 패키지 생성 및 118개 파일 임포트 정리 (패키지 DAG 단방향화).
    - 깨끗해진 구조 위에서 복잡한 스토리지/트랜잭션 수술 진행 기반 마련.
-3. **Stage 2 (스토리지 엔진 정합성 & 장애 복구 심층 완치)**:
+4. **Stage 3 (스토리지 엔진 정합성 & 장애 복구 심층 완치)**:
    - AOF Rewrite / SnapshotLSN Commit Barrier 확립 (`pkg/storage/memengine/persistence.go`)
    - MemEngine `DROP TABLE` 시 `td.dropped = true` 마킹 및 `Commit()` 시 검증 차단
    - FK 부모 키 UPDATE 시 참조 잠금 충돌 검사 통합 (`pkg/storage/memengine/tx.go`)
    - WiredTiger 스키마 캐시 세대(Generation) 카운터 도입
    - `Sort.compareTuples` ORDER BY 표현식 사전 평가 전환
-4. **Stage 3 (세션 옵션 합성 프로젝션 뷰 및 백업 일관성)**:
+5. **Stage 4 (세션 옵션 합성 프로젝션 뷰 및 백업 일관성)**:
    - `REFAC-SESSION-SYNTHESIZED-OPTIONS-1` (세션 옵션 1급 필드 단일화 및 `cs.Vars` 이중 쓰기 제거)
    - 백업 및 CDC의 Point-in-Time 일관성 계약 문서화 및 안전 가드 보강
-5. **Stage 4 (10대 장애 주입 테스트 스위트 및 릴리스)**:
-   - 감사 보고서가 제시한 10대 동시성/장애 주입(Fault Injection) 테스트를 작성하고 `-race` 100% PASS 확인 후 v0.96.0 공식 배포.
+6. **Stage 5 / v0.97.0 (Tier 2: 1,000대 전수 매트릭스 결함 주입 하네스 확장 - v0.97.0)**:
+   - Stage 1의 `FaultInterceptor` 인터페이스를 재사용하여 **12대 장애 × 12대 생명주기 × 8대 서브시스템 = 1,152개 전수 매트릭스**로 확장 (`TEST-CHAOS-TIER2-MATRIX-1`).
 
 ---
 

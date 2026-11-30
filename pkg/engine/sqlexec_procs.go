@@ -592,13 +592,6 @@ func (s *Coordinator) execBuiltinSystemProc(procLower string, rawArgs []string, 
 			DurationUS: time.Since(start).Microseconds(),
 		}, nil
 
-		return &QueryResult{
-			Success:    true,
-			Command:    "EXEC",
-			Messages:   []string{"Caution: Changing any part of an object name could break scripts and stored procedures."},
-			DurationUS: time.Since(start).Microseconds(),
-		}, nil
-
 	case "sp_tables":
 		params := parseProcParams(rawArgs, []string{"@table_name", "@table_owner", "@table_qualifier", "@table_type", "@fusepattern"})
 		dbName := "master"

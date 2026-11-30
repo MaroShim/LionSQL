@@ -171,6 +171,15 @@ func (e *Engine) SetWALHook(fn func(rec WALRecord)) {
 	e.walHook = fn
 }
 
+// SetWALHooks sets custom low-level write and sync hooks for testing and fault injection.
+func (e *Engine) SetWALHooks(writeFn func(*os.File, []byte) (int, error), syncFn func(*os.File) error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.wal != nil {
+		e.wal.SetHooks(writeFn, syncFn)
+	}
+}
+
 // AddWALHook registers an additional callback invoked whenever a new WAL record is committed.
 func (e *Engine) AddWALHook(fn func(rec WALRecord)) {
 	e.mu.Lock()

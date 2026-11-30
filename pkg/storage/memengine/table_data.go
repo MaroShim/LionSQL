@@ -217,6 +217,7 @@ type tableShard struct {
 // TableData stores rows in memory for a single table with fine-grained sharded OCC version tracking and secondary indexes.
 type TableData struct {
 	mu         sync.RWMutex                   // Table-level RW lock for DDL (DROP, TRUNCATE) and table-wide schema changes
+	dropped    bool                           // Marked true on DROP TABLE to fail in-flight commits ([발굴 결함 3-2])
 	partMu     sync.RWMutex                   // Lock for partition metadata
 	shards     [numTableShards]tableShard
 	initOnce   sync.Once

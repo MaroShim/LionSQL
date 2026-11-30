@@ -642,8 +642,18 @@ func (c *Catalog) listStatisticsLocked() []*StatisticDef {
 func (c *Catalog) listSequencesLocked() []*SequenceDef {
 	res := make([]*SequenceDef, 0, len(c.sequences))
 	for _, s := range c.sequences {
-		cp := *s
-		res = append(res, &cp)
+		res = append(res, &SequenceDef{
+			Name:      s.Name,
+			StartWith: s.StartWith,
+			Increment: s.Increment,
+			MinValue:  s.MinValue,
+			MaxValue:  s.MaxValue,
+			Cycle:     s.Cycle,
+			Current:   s.Current,
+			HasNext:   s.HasNext,
+			CreatedAt: s.CreatedAt,
+			UpdatedAt: s.UpdatedAt,
+		})
 	}
 	return res
 }

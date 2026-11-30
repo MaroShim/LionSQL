@@ -90,6 +90,42 @@ func TestArch_EngineCodeGuard(t *testing.T) {
 			}
 			return true
 		})
+
+		// 4. Forbid silently swallowing errors via "_ = err" or empty error handlers ([RULE:ExplicitError])
+		ast.Inspect(f, func(n ast.Node) bool {
+			if assign, ok := n.(*ast.AssignStmt); ok {
+				for i, lhs := range assign.Lhs {
+					ident, ok := lhs.(*ast.Ident)
+					if !ok || ident.Name != "_" {
+						continue
+					}
+					if i < len(assign.Rhs) {
+						if rhsIdent, ok := assign.Rhs[i].(*ast.Ident); ok {
+							lower := strings.ToLower(rhsIdent.Name)
+							if lower == "err" || strings.HasPrefix(lower, "err") || strings.HasSuffix(lower, "err") {
+								pos := fset.Position(assign.Pos())
+								t.Errorf("[ARCH-GUARD] %s:%d silently swallows error via %s = %s ([RULE:ExplicitError])",
+									filename, pos.Line, ident.Name, rhsIdent.Name)
+							}
+						}
+					}
+				}
+			}
+			if ifStmt, ok := n.(*ast.IfStmt); ok {
+				if binExpr, ok := ifStmt.Cond.(*ast.BinaryExpr); ok && binExpr.Op == token.NEQ {
+					if xIdent, ok := binExpr.X.(*ast.Ident); ok && (strings.ToLower(xIdent.Name) == "err" || strings.HasPrefix(strings.ToLower(xIdent.Name), "err")) {
+						if yIdent, ok := binExpr.Y.(*ast.Ident); ok && yIdent.Name == "nil" {
+							if len(ifStmt.Body.List) == 0 {
+								pos := fset.Position(ifStmt.Pos())
+								t.Errorf("[ARCH-GUARD] %s:%d defines empty error handling block ([RULE:ExplicitError])",
+									filename, pos.Line)
+							}
+						}
+					}
+				}
+			}
+			return true
+		})
 	}
 }
 
@@ -116,6 +152,62 @@ func TestArch_NoRegexpInQueryPath(t *testing.T) {
 							filepath.Base(filePath), pos.Line)
 					}
 				}
+			}
+		}
+	}
+}
+
+// TestArch_NoSwallowedErrors verifies that production files across critical DBMS packages never silently swallow errors via "_ = err" or empty error handlers ([RULE:ExplicitError]).
+func TestArch_NoSwallowedErrors(t *testing.T) {
+	packages := []string{"./", "../planner", "../execution", "../storage/memengine", "../storage/wiredtiger"}
+	fset := token.NewFileSet()
+
+	for _, pkgDir := range packages {
+		pkgs, err := parser.ParseDir(fset, pkgDir, func(fi fs.FileInfo) bool {
+			return !strings.HasSuffix(fi.Name(), "_test.go")
+		}, 0)
+		if err != nil {
+			t.Fatalf("failed to parse directory %s: %v", pkgDir, err)
+		}
+
+		for _, pkg := range pkgs {
+			for filePath, f := range pkg.Files {
+				ast.Inspect(f, func(n ast.Node) bool {
+					// 1. Detect "_ = err"
+					if assign, ok := n.(*ast.AssignStmt); ok {
+						for i, lhs := range assign.Lhs {
+							ident, ok := lhs.(*ast.Ident)
+							if !ok || ident.Name != "_" {
+								continue
+							}
+							if i < len(assign.Rhs) {
+								if rhsIdent, ok := assign.Rhs[i].(*ast.Ident); ok {
+									lower := strings.ToLower(rhsIdent.Name)
+									if lower == "err" || strings.HasPrefix(lower, "err") || strings.HasSuffix(lower, "err") {
+										pos := fset.Position(assign.Pos())
+										t.Errorf("[ARCH-GUARD] %s:%d silently swallows error via %s = %s ([RULE:ExplicitError])",
+											filepath.Base(filePath), pos.Line, ident.Name, rhsIdent.Name)
+									}
+								}
+							}
+						}
+					}
+					// 2. Detect empty "if err != nil {}"
+					if ifStmt, ok := n.(*ast.IfStmt); ok {
+						if binExpr, ok := ifStmt.Cond.(*ast.BinaryExpr); ok && binExpr.Op == token.NEQ {
+							if xIdent, ok := binExpr.X.(*ast.Ident); ok && (strings.ToLower(xIdent.Name) == "err" || strings.HasPrefix(strings.ToLower(xIdent.Name), "err")) {
+								if yIdent, ok := binExpr.Y.(*ast.Ident); ok && yIdent.Name == "nil" {
+									if len(ifStmt.Body.List) == 0 {
+										pos := fset.Position(ifStmt.Pos())
+										t.Errorf("[ARCH-GUARD] %s:%d defines empty error handling block ([RULE:ExplicitError])",
+											filepath.Base(filePath), pos.Line)
+									}
+								}
+							}
+						}
+					}
+					return true
+				})
 			}
 		}
 	}
