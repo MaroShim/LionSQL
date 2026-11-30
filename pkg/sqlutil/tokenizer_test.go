@@ -950,6 +950,29 @@ func TestNormalizeSequenceName(t *testing.T) {
 	}
 }
 
+func TestNormalizeRelationName(t *testing.T) {
+	tests := []struct {
+		input      string
+		wantSchema string
+		wantRel    string
+	}{
+		{"'pgbench_accounts'", "", "pgbench_accounts"},
+		{"'public.pgbench_accounts'", "public", "pgbench_accounts"},
+		{`"Public"."Accounts"`, "public", "accounts"},
+		{"[dbo].[Orders]", "dbo", "orders"},
+		{"'pgbench_branches'::regclass", "", "pgbench_branches"},
+		{"'public.pgbench_branches'::pg_catalog.regclass", "public", "pgbench_branches"},
+		{"pg_catalog.pg_class", "pg_catalog", "pg_class"},
+	}
+
+	for _, tt := range tests {
+		gotSchema, gotRel := NormalizeRelationName(tt.input)
+		if gotSchema != tt.wantSchema || gotRel != tt.wantRel {
+			t.Errorf("NormalizeRelationName(%q) = (%q, %q), want (%q, %q)", tt.input, gotSchema, gotRel, tt.wantSchema, tt.wantRel)
+		}
+	}
+}
+
 
 
 

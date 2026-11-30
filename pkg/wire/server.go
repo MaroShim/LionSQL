@@ -2706,6 +2706,8 @@ func (s *Server) resolveColumnOIDs(query string, colNames []string, sampleRow ma
 				oid = 18
 			case "typtypmod", "attnum", "numeric_version":
 				oid = 23
+			case "to_regclass", "regclass":
+				oid = 2205 // regclass
 			}
 		}
 		if oid == 0 {
@@ -2822,6 +2824,11 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 	}
 	if !isBinary {
 		switch v := val.(type) {
+		case bool:
+			if v {
+				return []byte("t")
+			}
+			return []byte("f")
 		case time.Time:
 			if oid == 1184 { // TIMESTAMPTZ
 				return []byte(v.Format("2006-01-02 15:04:05.999999-07"))
@@ -2848,6 +2855,12 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 			if oid == 17 || v.Type == storage.TypeBinary {
 				return []byte("\\x" + hex.EncodeToString([]byte(v.BinVal)))
 			}
+			if oid == 16 || v.Type == storage.TypeBool {
+				if v.BVal {
+					return []byte("t")
+				}
+				return []byte("f")
+			}
 			return []byte(v.String())
 		case *storage.Value:
 			if v == nil || v.IsNull {
@@ -2861,6 +2874,12 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 			}
 			if oid == 17 || v.Type == storage.TypeBinary {
 				return []byte("\\x" + hex.EncodeToString([]byte(v.BinVal)))
+			}
+			if oid == 16 || v.Type == storage.TypeBool {
+				if v.BVal {
+					return []byte("t")
+				}
+				return []byte("f")
 			}
 			return []byte(v.String())
 		case []byte:
@@ -2894,6 +2913,13 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 			}
 			return []byte(v)
 		default:
+			if oid == 16 {
+				str := strings.ToLower(fmt.Sprintf("%v", val))
+				if str == "true" || str == "t" || str == "1" {
+					return []byte("t")
+				}
+				return []byte("f")
+			}
 			return []byte(fmt.Sprintf("%v", val))
 		}
 	}
@@ -2966,6 +2992,14 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 		switch v := val.(type) {
 		case bool:
 			if v {
+				b = 1
+			}
+		case storage.Value:
+			if v.BVal {
+				b = 1
+			}
+		case *storage.Value:
+			if v != nil && v.BVal {
 				b = 1
 			}
 		default:

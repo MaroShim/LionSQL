@@ -1570,6 +1570,11 @@ func (p *Parser) ParseAlterTable() (*AlterTableStmt, error) {
 	}
 	p.nextToken() // eat TABLE
 
+	// Support PostgreSQL ALTER TABLE ONLY ...
+	if strings.EqualFold(p.curToken.Literal, "ONLY") {
+		p.nextToken()
+	}
+
 	ifExists := false
 	if p.curTokenIs(TokenIf) || strings.EqualFold(p.curToken.Literal, "IF") {
 		p.nextToken()
@@ -1577,6 +1582,11 @@ func (p *Parser) ParseAlterTable() (*AlterTableStmt, error) {
 			ifExists = true
 			p.nextToken()
 		}
+	}
+
+	// Also support IF EXISTS ONLY
+	if strings.EqualFold(p.curToken.Literal, "ONLY") {
+		p.nextToken()
 	}
 
 	if p.curToken.Literal == "" || p.curTokenIs(TokenEOF) || p.curTokenIs(TokenSemicolon) {
@@ -1801,6 +1811,24 @@ func (p *Parser) parseAlterTableAction(tableName string) ([]AlterTableAction, er
 		case "TYPE":
 			p.nextToken() // eat TYPE
 			return p.parseAlterColumnTypeAction(colName)
+
+		case "ADD":
+			p.nextToken() // eat ADD
+			if strings.EqualFold(p.curToken.Literal, "GENERATED") {
+				// Parse GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY [ ( sequence_options ) ]
+				for !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEOF) && !p.curTokenIs(TokenComma) {
+					if p.curTokenIs(TokenLParen) {
+						_ = p.parseRawParenContent()
+						break
+					}
+					p.nextToken()
+				}
+				return []AlterTableAction{{
+					Type:       AlterColumnAddIdentity,
+					ColumnName: colName,
+				}}, nil
+			}
+			return nil, fmt.Errorf("unsupported ALTER COLUMN ADD target: %s", p.curToken.Literal)
 
 		default:
 			// T-SQL style: ALTER TABLE t ALTER COLUMN c <new_type> [NOT NULL | NULL]

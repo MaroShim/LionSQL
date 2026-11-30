@@ -412,3 +412,41 @@ func TestPredicate_HardeningProbes(t *testing.T) {
 		t.Fatalf("ExtractEqualityFilter should skip identifier join condition and extract literal, got %q, ok=%v", v, ok)
 	}
 }
+
+func TestNormalizePgCurrentSchemas(t *testing.T) {
+	cases := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "Metabase Liquibase full query",
+			input:    "SELECT nspname FROM pg_namespace WHERE (nspname !~ '^pg_temp_' OR nspname = (pg_catalog.current_schemas(true))[1]) AND (nspname !~ '^pg_toast_temp_' OR nspname = replace((pg_catalog.current_schemas(true))[1], 'pg_temp_', 'pg_toast_temp_'))",
+			expected: "SELECT nspname FROM pg_namespace WHERE (nspname !~ '^pg_temp_' OR nspname = 'public') AND (nspname !~ '^pg_toast_temp_' OR nspname = replace('public', 'pg_temp_', 'pg_toast_temp_'))",
+		},
+		{
+			name:     "Without outer paren",
+			input:    "SELECT current_schemas(true)[1] AS cur",
+			expected: "SELECT 'public' AS cur",
+		},
+		{
+			name:     "Literal containing current_schemas is untouched",
+			input:    "SELECT '(current_schemas(true))[1]' AS str",
+			expected: "SELECT '(current_schemas(true))[1]' AS str",
+		},
+		{
+			name:     "Comments containing pattern are untouched",
+			input:    "-- (current_schemas(true))[1]\nSELECT 1",
+			expected: "-- (current_schemas(true))[1]\nSELECT 1",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := NormalizePgCurrentSchemas(tc.input)
+			if got != tc.expected {
+				t.Fatalf("expected:\n%s\ngot:\n%s", tc.expected, got)
+			}
+		})
+	}
+}

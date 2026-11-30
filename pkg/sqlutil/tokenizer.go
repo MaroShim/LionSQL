@@ -1564,6 +1564,23 @@ func NormalizeSequenceName(s string) string {
 	return strings.ToLower(s)
 }
 
+// NormalizeRelationName sanitizes relation names for functions like to_regclass('public.accounts') or 'tbl'::regclass.
+// Returns (schema, relname). If no schema is specified, schema is empty and relname is lowercased.
+// Strictly conforms to [Invariant 7: Zero-Regex] and [RULE:ModularAbstraction].
+func NormalizeRelationName(s string) (string, string) {
+	s = strings.TrimSpace(s)
+	if castIdx := strings.Index(s, "::"); castIdx != -1 {
+		s = strings.TrimSpace(s[:castIdx])
+	}
+	s = strings.Trim(s, "'\"[] \t\r\n")
+	if dot := strings.Index(s, "."); dot != -1 {
+		schema := strings.Trim(s[:dot], "'\"[] \t\r\n")
+		rel := strings.Trim(s[dot+1:], "'\"[] \t\r\n")
+		return strings.ToLower(schema), strings.ToLower(rel)
+	}
+	return "", strings.ToLower(s)
+}
+
 // UnescapePostgresStringLiteral decodes PostgreSQL E'...' escape sequences.
 func UnescapePostgresStringLiteral(s string) string {
 	var b strings.Builder

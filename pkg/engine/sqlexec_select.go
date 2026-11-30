@@ -397,6 +397,46 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		return fmt.Errorf("catalog not initialized"), seqName
 	}
 
+	// PostgreSQL to_regclass(text) -> regclass
+	if (strings.HasPrefix(upper, "TO_REGCLASS(") || strings.HasPrefix(upper, "PG_CATALOG.TO_REGCLASS(")) && strings.HasSuffix(upper, ")") {
+		openParen := strings.Index(trimmed, "(")
+		inner := strings.TrimSpace(trimmed[openParen+1 : len(trimmed)-1])
+		if inner == "" || strings.EqualFold(inner, "NULL") {
+			return nil, "to_regclass"
+		}
+		schema, rel := sqlutil.NormalizeRelationName(inner)
+		if rel == "" {
+			return nil, "to_regclass"
+		}
+
+		// 1. Check user and session-local tables
+		if sch, err := s.getTable(cs, rel); err == nil && sch != nil {
+			if schema != "" && schema != "public" && schema != "dbo" {
+				return nil, "to_regclass"
+			}
+			return rel, "to_regclass"
+		}
+
+		// 2. Check sequences
+		if s.catalog != nil {
+			if _, err := s.catalog.GetSequence(rel); err == nil {
+				return rel, "to_regclass"
+			}
+		}
+
+		// 3. Check virtual catalog views (pg_catalog.*, information_schema.*, sys.*)
+		qualified := rel
+		if schema != "" {
+			qualified = schema + "." + rel
+		}
+		if virtual.IsVirtualTable(qualified) || virtual.IsVirtualTable(rel) {
+			return qualified, "to_regclass"
+		}
+
+		// Not found: PostgreSQL to_regclass returns NULL without error
+		return nil, "to_regclass"
+	}
+
 	// PostgreSQL Sequence Functions: NEXTVAL, CURRVAL, LASTVAL, SETVAL
 	if strings.HasPrefix(upper, "NEXTVAL(") && strings.HasSuffix(upper, ")") {
 		inner := strings.TrimSpace(trimmed[len("NEXTVAL(") : len(trimmed)-1])
@@ -1371,6 +1411,7 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 
 func (s *Coordinator) execScalarSelect(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	cleaned := strings.TrimRight(strings.TrimSpace(query), ";")
+	cleaned = sqlutil.NormalizePgCurrentSchemas(cleaned)
 	if !sqlutil.HasPrefixKeyword(cleaned, "SELECT") {
 		return nil, fmt.Errorf("invalid SELECT statement")
 	}
@@ -2258,6 +2299,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 
 	cleaned = normalizeMSSQLPagination(cleaned)
 	cleaned = desugarBareTableIn(cleaned)
+	cleaned = sqlutil.NormalizePgCurrentSchemas(cleaned)
 
 	// -1. T-SQL FOR JSON clause: SELECT ... FOR JSON PATH / AUTO [,...]
 	if hasForJSON(cleaned) {
@@ -2330,7 +2372,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 	// 0. Table-less scalar SELECT: e.g. SELECT 1, SELECT current_database(), SELECT @@VERSION
 	if sqlutil.FindTopLevelKeyword(cleaned, "FROM") == -1 {
 		upperClean := strings.ToUpper(cleaned)
-		if !strings.Contains(upperClean, "WHERE") && !strings.Contains(upperClean, "ORDER BY") && !strings.Contains(upperClean, "GROUP BY") && !strings.Contains(upperClean, "@@") && !strings.Contains(upperClean, "XACT_STATE") && !strings.Contains(upperClean, "SCOPE_IDENTITY") && !strings.Contains(upperClean, "IDENT_") && !strings.Contains(upperClean, "OBJECT_ID") && !strings.Contains(upperClean, "OBJECT_NAME") && !strings.Contains(upperClean, "DB_NAME") && !strings.Contains(upperClean, "CURRENT_DATABASE") && !strings.Contains(upperClean, "CURRENT_SETTING") && !strings.Contains(upperClean, "SET_CONFIG") && !strings.Contains(upperClean, "PG_CANCEL_BACKEND") && !strings.Contains(upperClean, "PG_TERMINATE_BACKEND") && !strings.Contains(upperClean[6:], "SELECT") && !strings.Contains(cleaned, "->") && !strings.Contains(upperClean, "NEXTVAL") && !strings.Contains(upperClean, "CURRVAL") && !strings.Contains(upperClean, "LASTVAL") && !strings.Contains(upperClean, "SETVAL") {
+		if !strings.Contains(upperClean, "WHERE") && !strings.Contains(upperClean, "ORDER BY") && !strings.Contains(upperClean, "GROUP BY") && !strings.Contains(upperClean, "@@") && !strings.Contains(upperClean, "XACT_STATE") && !strings.Contains(upperClean, "SCOPE_IDENTITY") && !strings.Contains(upperClean, "IDENT_") && !strings.Contains(upperClean, "OBJECT_ID") && !strings.Contains(upperClean, "OBJECT_NAME") && !strings.Contains(upperClean, "DB_NAME") && !strings.Contains(upperClean, "CURRENT_DATABASE") && !strings.Contains(upperClean, "CURRENT_SETTING") && !strings.Contains(upperClean, "SET_CONFIG") && !strings.Contains(upperClean, "PG_CANCEL_BACKEND") && !strings.Contains(upperClean, "PG_TERMINATE_BACKEND") && !strings.Contains(upperClean[6:], "SELECT") && !strings.Contains(cleaned, "->") && !strings.Contains(upperClean, "NEXTVAL") && !strings.Contains(upperClean, "CURRVAL") && !strings.Contains(upperClean, "LASTVAL") && !strings.Contains(upperClean, "SETVAL") && !strings.Contains(upperClean, "TO_REGCLASS") {
 			if res, err := s.execVDBESelect(cleaned, start, cs); err == nil && res != nil {
 				return res, nil
 			}

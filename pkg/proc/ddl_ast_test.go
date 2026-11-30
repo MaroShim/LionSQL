@@ -218,3 +218,25 @@ func TestParser_CreateTable_Devices(t *testing.T) {
 		t.Fatalf("expected 4 columns, got %d", len(stmt.Columns))
 	}
 }
+
+func TestParser_AlterTable_PostgresOnlyAndMultiPart(t *testing.T) {
+	sql := `ALTER TABLE ONLY public.activity ADD CONSTRAINT activity_pkey PRIMARY KEY (id);`
+	p := NewParser(NewLexer(sql))
+	stmt, err := p.ParseAlterTable()
+	if err != nil {
+		t.Fatalf("ParseAlterTable failed: %v", err)
+	}
+	if stmt.Table != "activity" {
+		t.Fatalf("expected table 'activity', got %q", stmt.Table)
+	}
+	if len(stmt.Actions) != 1 {
+		t.Fatalf("expected 1 action, got %d", len(stmt.Actions))
+	}
+	act := stmt.Actions[0]
+	if act.Type != AlterAddPrimaryKey {
+		t.Fatalf("expected AlterAddPrimaryKey, got %v", act.Type)
+	}
+	if len(act.ConstraintCols) != 1 || act.ConstraintCols[0] != "id" {
+		t.Fatalf("expected constraint cols ['id'], got %v", act.ConstraintCols)
+	}
+}

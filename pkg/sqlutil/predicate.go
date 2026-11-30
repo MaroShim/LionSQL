@@ -905,15 +905,164 @@ func ExtractRegclassCall(sql string) (string, bool) {
 			if eqIdx := FindTopLevelChar(prefix, '='); eqIdx != -1 {
 				prefix = strings.TrimSpace(prefix[eqIdx+1:])
 			}
-			cleaned := strings.Trim(prefix, "'\"[] \t\r\n")
-			if dot := strings.LastIndex(cleaned, "."); dot != -1 {
-				cleaned = cleaned[dot+1:]
-			}
-			cleaned = strings.Trim(cleaned, "'\"[] \t\r\n")
-			if len(cleaned) > 0 {
-				return cleaned, true
+			_, rel := NormalizeRelationName(prefix)
+			if len(rel) > 0 {
+				return rel, true
 			}
 		}
 	}
 	return "", false
+}
+
+// NormalizePgCurrentSchemas normalizes pgjdbc-style array subscriptions on current_schemas calls:
+// e.g. `(pg_catalog.current_schemas(true))[1]` -> `'public'` or `current_schemas(true)[1]` -> `'public'`
+// respecting SQL string literals, identifiers, and comments without using regular expressions ([Invariant 7: Zero-Regex], [Invariant 12: Context-Blind strings.*]).
+func NormalizePgCurrentSchemas(sql string) string {
+	upper := strings.ToUpper(sql)
+	if !strings.Contains(upper, "CURRENT_SCHEMAS") || !strings.Contains(upper, "[") {
+		return sql
+	}
+
+	n := len(sql)
+	var sb strings.Builder
+	sb.Grow(n)
+
+	inSingle := false
+	inDouble := false
+	inLineComment := false
+	inBlockComment := false
+
+	for i := 0; i < n; {
+		ch := sql[i]
+
+		// Line comment --
+		if inLineComment {
+			sb.WriteByte(ch)
+			if ch == '\n' {
+				inLineComment = false
+			}
+			i++
+			continue
+		}
+
+		// Block comment /* */
+		if inBlockComment {
+			sb.WriteByte(ch)
+			if ch == '*' && i+1 < n && sql[i+1] == '/' {
+				sb.WriteByte('/')
+				i += 2
+				inBlockComment = false
+				continue
+			}
+			i++
+			continue
+		}
+
+		// Comment start triggers
+		if ch == '-' && i+1 < n && sql[i+1] == '-' {
+			sb.WriteString("--")
+			i += 2
+			inLineComment = true
+			continue
+		}
+		if ch == '/' && i+1 < n && sql[i+1] == '*' {
+			sb.WriteString("/*")
+			i += 2
+			inBlockComment = true
+			continue
+		}
+
+		// String literals '...' and "..."
+		if ch == '\'' && !inDouble {
+			inSingle = !inSingle
+			sb.WriteByte(ch)
+			i++
+			continue
+		}
+		if ch == '"' && !inSingle {
+			inDouble = !inDouble
+			sb.WriteByte(ch)
+			i++
+			continue
+		}
+		if inSingle || inDouble {
+			sb.WriteByte(ch)
+			i++
+			continue
+		}
+
+		// Check for (pg_catalog.current_schemas...)[1] or current_schemas...[1]
+		rem := upper[i:]
+		hasOuterParen := false
+		fnStart := -1
+
+		if strings.HasPrefix(rem, "(") {
+			inner := strings.TrimLeft(rem[1:], " \t\r\n")
+			if strings.HasPrefix(inner, "PG_CATALOG.CURRENT_SCHEMAS") || strings.HasPrefix(inner, "CURRENT_SCHEMAS") {
+				hasOuterParen = true
+				fnStart = i + 1 + (len(rem[1:]) - len(inner))
+			}
+		} else if strings.HasPrefix(rem, "PG_CATALOG.CURRENT_SCHEMAS") || strings.HasPrefix(rem, "CURRENT_SCHEMAS") {
+			fnStart = i
+		}
+
+		if fnStart != -1 {
+			fnRem := upper[fnStart:]
+			openParenOffset := strings.IndexByte(fnRem, '(')
+			if openParenOffset != -1 {
+				callOpen := fnStart + openParenOffset
+				depth := 1
+				j := callOpen + 1
+				for j < n && depth > 0 {
+					if sql[j] == '(' {
+						depth++
+					} else if sql[j] == ')' {
+						depth--
+					}
+					j++
+				}
+				if depth == 0 {
+					afterFn := j
+					if hasOuterParen {
+						k := afterFn
+						for k < n && (sql[k] == ' ' || sql[k] == '\t' || sql[k] == '\r' || sql[k] == '\n') {
+							k++
+						}
+						if k < n && sql[k] == ')' {
+							afterFn = k + 1
+						} else {
+							hasOuterParen = false
+						}
+					}
+
+					k := afterFn
+					for k < n && (sql[k] == ' ' || sql[k] == '\t' || sql[k] == '\r' || sql[k] == '\n') {
+						k++
+					}
+					if k < n && sql[k] == '[' {
+						bDepth := 1
+						m := k + 1
+						for m < n && bDepth > 0 {
+							if sql[m] == '[' {
+								bDepth++
+							} else if sql[m] == ']' {
+								bDepth--
+							}
+							m++
+						}
+						if bDepth == 0 {
+							sb.WriteString("'public'")
+							i = m
+							continue
+						}
+					}
+				}
+			}
+		}
+
+		sb.WriteByte(ch)
+		i++
+	}
+
+	return sb.String()
 }

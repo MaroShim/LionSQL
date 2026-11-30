@@ -12,6 +12,7 @@ import (
 
 	"lionsql/pkg/auth"
 	"lionsql/pkg/catalog"
+	"lionsql/pkg/catalog/virtual"
 	"lionsql/pkg/execution"
 	"lionsql/pkg/planner"
 	"lionsql/pkg/proc"
@@ -251,6 +252,37 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 		default:
 			return 0, fmt.Errorf("unsupported sequence operation %q", op)
 		}
+	})
+
+	// Register global to_regclass handler
+	proc.RegisterGlobalRegclassHandler(func(sessID string, rawName string) (string, bool) {
+		var cs *ClientSession
+		if sessID != "" {
+			cs = coord.GetSession(sessID)
+		}
+		schema, rel := sqlutil.NormalizeRelationName(rawName)
+		if rel == "" {
+			return "", false
+		}
+		if sch, err := coord.getTable(cs, rel); err == nil && sch != nil {
+			if schema != "" && schema != "public" && schema != "dbo" {
+				return "", false
+			}
+			return rel, true
+		}
+		if coord.catalog != nil {
+			if _, err := coord.catalog.GetSequence(rel); err == nil {
+				return rel, true
+			}
+		}
+		qualified := rel
+		if schema != "" {
+			qualified = schema + "." + rel
+		}
+		if virtual.IsVirtualTable(qualified) || virtual.IsVirtualTable(rel) {
+			return qualified, true
+		}
+		return "", false
 	})
 
 	executor.SetQueryExecutor(func(ctx context.Context, sql string, stx storage.Transaction, vars map[string]storage.Value) ([]map[string]any, []string, error) {

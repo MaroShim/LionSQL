@@ -174,7 +174,7 @@ func validateDropDependenciesLocked(e *Engine, oldSchema, nextSchema *storage.Ta
 	}
 
 	for _, col := range oldSchema.Columns {
-		if col.PrimaryKey && droppedCols[strings.ToLower(col.Name)] {
+		if col.PrimaryKey && !storage.IsSyntheticPKName(col.Name) && droppedCols[strings.ToLower(col.Name)] {
 			return fmt.Errorf("%w: cannot drop primary key column %q on table %q",
 				storage.ErrDependentObjectsExist, col.Name, oldSchema.Name)
 		}

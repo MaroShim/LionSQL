@@ -110,7 +110,10 @@ func appendColumnValueFast(dst []byte, val any, oid int32, isBinary bool) ([]byt
 		case float32:
 			return strconv.AppendFloat(dst, float64(v), 'g', -1, 32), true, false
 		case bool:
-			return strconv.AppendBool(dst, v), true, false
+			if v {
+				return append(dst, 't'), true, false
+			}
+			return append(dst, 'f'), true, false
 		case time.Time:
 			if oid == 1184 { // TIMESTAMPTZ
 				return v.AppendFormat(dst, "2006-01-02 15:04:05.999999-07"), true, false
@@ -210,7 +213,10 @@ func appendStorageValueText(dst []byte, v storage.Value, oid int32) ([]byte, boo
 	case storage.TypeVarChar, storage.TypeJSON, storage.TypeUUID:
 		return append(dst, v.SVal...), true, false
 	case storage.TypeBool:
-		return strconv.AppendBool(dst, v.BVal), true, false
+		if v.BVal {
+			return append(dst, 't'), true, false
+		}
+		return append(dst, 'f'), true, false
 	case storage.TypeDateTime:
 		if !v.TVal.IsZero() {
 			if oid == 1184 {

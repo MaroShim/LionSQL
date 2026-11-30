@@ -1603,6 +1603,16 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 
 	case proc.AlterAddPrimaryKey:
 		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+			// If table currently has a synthetic PK (e.g. _row_id), remove it now that explicit PK is added
+			if sch.HasSyntheticPK() {
+				filtered := make([]storage.Column, 0, len(sch.Columns))
+				for _, c := range sch.Columns {
+					if !c.Hidden && !storage.IsSyntheticPKName(c.Name) {
+						filtered = append(filtered, c)
+					}
+				}
+				sch.Columns = filtered
+			}
 			for i := range sch.Columns {
 				sch.Columns[i].PrimaryKey = false
 			}
@@ -1803,6 +1813,32 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			Command:    "ALTER TABLE",
 			DurationUS: time.Since(start).Microseconds(),
 			Messages:   []string{fmt.Sprintf("Column %q renamed to %q on table %q", oldName, newName, tableName)},
+		}, nil
+
+	case proc.AlterColumnAddIdentity:
+		colName := act.ColumnName
+		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+			found := false
+			for i := range sch.Columns {
+				if strings.EqualFold(sch.Columns[i].Name, colName) {
+					sch.Columns[i].Identity = true
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		s.InvalidatePKBypassCache()
+		return &QueryResult{
+			Success:    true,
+			Command:    "ALTER TABLE",
+			DurationUS: time.Since(start).Microseconds(),
+			Messages:   []string{fmt.Sprintf("Identity added to column %q in table %q", colName, tableName)},
 		}, nil
 
 	case proc.AlterColumnSetNotNull, proc.AlterColumnDropNotNull:

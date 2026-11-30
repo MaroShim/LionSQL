@@ -23,6 +23,9 @@ import (
 // SequenceHandlerFunc defines the callback for evaluating sequence operations (nextval, currval, lastval, setval).
 type SequenceHandlerFunc func(sessID string, op string, seqName string, val int64, isCalled bool) (int64, error)
 
+// RegclassHandlerFunc defines the callback for evaluating to_regclass.
+type RegclassHandlerFunc func(sessID string, relName string) (string, bool)
+
 var (
 	uuidv7Mu sync.Mutex
 	lastV7Ms int64
@@ -30,6 +33,9 @@ var (
 
 	globalSeqMu           sync.RWMutex
 	globalSequenceHandler SequenceHandlerFunc
+
+	globalRegclassMu      sync.RWMutex
+	globalRegclassHandler RegclassHandlerFunc
 )
 
 // RegisterGlobalSequenceHandler registers the engine's sequence handler callback.
@@ -43,6 +49,20 @@ func getGlobalSequenceHandler() SequenceHandlerFunc {
 	globalSeqMu.RLock()
 	fn := globalSequenceHandler
 	globalSeqMu.RUnlock()
+	return fn
+}
+
+// RegisterGlobalRegclassHandler registers the engine's to_regclass callback.
+func RegisterGlobalRegclassHandler(fn RegclassHandlerFunc) {
+	globalRegclassMu.Lock()
+	globalRegclassHandler = fn
+	globalRegclassMu.Unlock()
+}
+
+func getGlobalRegclassHandler() RegclassHandlerFunc {
+	globalRegclassMu.RLock()
+	fn := globalRegclassHandler
+	globalRegclassMu.RUnlock()
 	return fn
 }
 
@@ -163,7 +183,7 @@ func parseObjectPieces(s string) []string {
 func isSysBuiltin(name string) bool {
 	switch name {
 	case "ISNULL", "COALESCE", "NULLIF", "IFNULL", "NVL", "ISNUMERIC", "IIF", "CHOOSE", "GREATEST", "LEAST",
-		"NEWID", "NEWID7", "UUIDV7", "UUID_GENERATE_V7", "NEWSEQUENTIALID", "GEN_RANDOM_UUID", "SETVAL", "NEXTVAL", "CURRVAL", "LASTVAL",
+		"NEWID", "NEWID7", "UUIDV7", "UUID_GENERATE_V7", "NEWSEQUENTIALID", "GEN_RANDOM_UUID", "SETVAL", "NEXTVAL", "CURRVAL", "LASTVAL", "TO_REGCLASS",
 		"SCOPE_IDENTITY", "SERVERPROPERTY", "SESSIONPROPERTY", "CONNECTIONPROPERTY", "COLLATIONPROPERTY", "SESSION_CONTEXT",
 		"ERROR_NUMBER", "ERROR_MESSAGE", "ERROR_LINE", "ERROR_SEVERITY", "ERROR_STATE", "ERROR_PROCEDURE", "@@ERROR",
 		"XACT_STATE", "CONTEXT_INFO",
@@ -191,6 +211,21 @@ func isSysBuiltin(name string) bool {
 
 func evalSysBuiltinWithErrAndSession(upper string, args []storage.Value, sessID string) (storage.Value, error) {
 	switch upper {
+	case "TO_REGCLASS":
+		if len(args) == 0 || args[0].IsNull {
+			return storage.NullValue(storage.TypeVarChar), nil
+		}
+		rawName := valToString(args[0])
+		fn := getGlobalRegclassHandler()
+		if fn == nil {
+			return storage.NullValue(storage.TypeVarChar), nil
+		}
+		rel, ok := fn(sessID, rawName)
+		if !ok || rel == "" {
+			return storage.NullValue(storage.TypeVarChar), nil
+		}
+		return storage.StringValue(rel), nil
+
 	case "HASHBYTES":
 		if len(args) >= 1 && !args[0].IsNull {
 			algo := strings.ToUpper(strings.TrimSpace(valToString(args[0])))

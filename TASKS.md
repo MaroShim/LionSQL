@@ -629,6 +629,7 @@
 | `DONE` | **`PERF-VDBE-EXTREME-OPT-1`** |  | Durability | P2 | T-SQL VDBE 바이트코드 VM 극강의 성능 쥐어짜기 5대 혁신 | [`notes/plans/VDBE_VM_EXTREME_OPTIMIZATION_PLAN.ko.md`](notes/plans/VDBE_VM_EXTREME_OPTIMIZATION_PLAN.ko.md) | - [x] **Phase 1 (`PERF-VDBE-SLOT-1`)*... |
 | `DONE` | **`PERF-VDBE-FRAME-SLIM-1`** | `v0.95.0` | Engine | P2 | VDBE 프레임/레지스터 슬림 초기화 및 포지셔널 파라미터 슬라이스 직결 | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-VDBE-HOTPATH-EXPANSION-1`** | `v1.1.0` | Execution | P1 | 단일 테이블 포인트 룩업 및 단일 행 DML 핫패스 VDBE 바이트코드 직결 (300ns & 0-Alloc) | [`notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md`](notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-VDBE-ZERO-ALLOC-ACCELERATION-1`** | `v0.96.0` | Engine | P1 | VDBE 제로-얼로케이션 및 슬롯 직접 참조 가속 (evalCtx 제거, TxReadCache 풀링, OpUpdate 인플레이스 갱신) | [`notes/VDBE_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/VDBE_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-VECTOR-PRIMITIVE-ACCUM-1`** | `v0.95.0` | Execution | P1 | Vectorized Primitive Accumulator: Interface 언박싱 제거 및 타입 특화 집계 루프 | [`notes/plans/VECTOR_PRIMITIVE_ACCUM_PLAN.ko.md`](notes/plans/VECTOR_PRIMITIVE_ACCUM_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-WAL-ZERO-ALLOC-1`** | `v1.10.0` | Storage | P2 | In-Memory OCC WAL 단일 풀 버퍼 직렬화 및 writeFrame Zero-Alloc | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WIRE-ZEROALLOC-1`** |  | Wire | P1 | 와이어 프로토콜(PGWire / TDS) 직렬화 제로 할당 및 청크 스트리밍 버퍼 결합 | [`notes/plans/WIRE_PROTOCOL_ZERO_ALLOC_STREAMING_PLAN.ko.md`](notes/plans/WIRE_PROTOCOL_ZERO_ALLOC_STREAMING_PLAN.ko.md) |  |
@@ -5962,6 +5963,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 - **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-11-25 02:42:38
 - **Milestone**: `v1.1.0`
 - **Plan Doc**: [`notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md`](notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md)
+
+---
+
+### [PENDING] VDBE 제로-얼로케이션 및 슬롯 직접 참조 가속 (evalCtx 제거, TxReadCache 풀링, OpUpdate 인플레이스 갱신) `PERF-VDBE-ZERO-ALLOC-ACCELERATION-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-30 12:41:50
+- **Milestone**: `v0.96.0`
+- **Plan Doc**: [`notes/VDBE_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/VDBE_PERFORMANCE_ACCELERATION_PLAN.ko.md)
 
 ---
 

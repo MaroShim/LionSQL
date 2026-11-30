@@ -111,6 +111,7 @@ const (
 	AlterColumnDropDefault = ast.AlterColumnDropDefault
 	AlterColumnSetNotNull  = ast.AlterColumnSetNotNull
 	AlterColumnDropNotNull = ast.AlterColumnDropNotNull
+	AlterColumnAddIdentity = ast.AlterColumnAddIdentity
 	AlterColumnType        = ast.AlterColumnType
 	AlterRenameTable       = ast.AlterRenameTable
 	AlterRenameColumn      = ast.AlterRenameColumn
