@@ -42,6 +42,10 @@ const (
 	TokenBitwiseAnd = ast.TokenBitwiseAnd
 	TokenBitwiseXor = ast.TokenBitwiseXor
 	TokenBitwiseNot = ast.TokenBitwiseNot
+	TokenRegexMatch = ast.TokenRegexMatch
+	TokenRegexMatchCI = ast.TokenRegexMatchCI
+	TokenNotRegexMatch = ast.TokenNotRegexMatch
+	TokenNotRegexMatchCI = ast.TokenNotRegexMatchCI
 	TokenCreate = ast.TokenCreate
 	TokenAlter = ast.TokenAlter
 	TokenProcedure = ast.TokenProcedure

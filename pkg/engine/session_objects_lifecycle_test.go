@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -169,5 +170,117 @@ func TestCoordinator_CloseSession_GlobalTempTable_Race(t *testing.T) {
 		if activeSess != nil && !newTblOwnerExists {
 			t.Fatalf("iter %d: [RACE DETECTED] active session %s lost its global temp table %s due to recycled CloseSession!", iter, sessID, newTbl)
 		}
+	}
+}
+
+// TestCoordinator_CloseSession_GlobalTempTable_BarrierDeterministic deterministically forces the exact 5-step
+// lifecycle interleaving requested in architecture review:
+// 1. Old session close begins (deletes session from registry)
+// 2. New session created with same session ID (receives new InstanceID)
+// 3. New global temp table registered under new InstanceID
+// 4. Old session cleanup completes (drops tables belonging to old InstanceID)
+// 5. New global temp table survives with case-normalization verified
+func TestCoordinator_CloseSession_GlobalTempTable_BarrierDeterministic(t *testing.T) {
+	coord, cleanup := setupTestCoordinator(t)
+	defer cleanup()
+
+	sessID := "recycled_sess_barrier"
+	oldTbl := "##OLD_TEMP_UPPER"
+	newTbl := "##NEW_TEMP_UPPER"
+
+	// Create physical tables in engine
+	schemaOld := &storage.TableSchema{
+		Name: oldTbl,
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+		},
+	}
+	schemaNew := &storage.TableSchema{
+		Name: newTbl,
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+		},
+	}
+	if err := coord.engine.CreateTable(schemaOld); err != nil {
+		t.Fatalf("CreateTable old failed: %v", err)
+	}
+	if err := coord.engine.CreateTable(schemaNew); err != nil {
+		t.Fatalf("CreateTable new failed: %v", err)
+	}
+
+	// 1. Session 1 created
+	s1, err := coord.GetOrCreateSession(sessID)
+	if err != nil {
+		t.Fatalf("GetOrCreateSession s1 failed: %v", err)
+	}
+	coord.RegisterGlobalTemp(oldTbl, sessID, s1.InstanceID)
+
+	step2Done := make(chan struct{})
+	step3Done := make(chan struct{})
+	allowStep4 := make(chan struct{})
+
+	coord.SetOnCloseSessionMidway(func(closedID string) {
+		if closedID == sessID {
+			// Step 1 is in progress (session removed, but cleanup not yet done).
+			// Execute Step 2 & 3 in another goroutine.
+			go func() {
+				// Step 2: New session created with recycled session ID
+				s2, err := coord.GetOrCreateSession(sessID)
+				if err != nil {
+					t.Errorf("GetOrCreateSession s2 failed: %v", err)
+					return
+				}
+				if s2.InstanceID == s1.InstanceID {
+					t.Errorf("expected new InstanceID, got same %d", s2.InstanceID)
+					return
+				}
+				close(step2Done)
+
+				// Step 3: New global temp table registered under new session
+				coord.RegisterGlobalTemp(newTbl, sessID, s2.InstanceID)
+				close(step3Done)
+
+				// Allow Step 4 (old session cleanup) to proceed
+				close(allowStep4)
+			}()
+
+			<-allowStep4
+		}
+	})
+
+	// Trigger Step 1
+	coord.CloseSession(sessID)
+
+	// Wait for goroutines
+	<-step2Done
+	<-step3Done
+
+	// Step 5: Verification
+	// 5a. Old table must be dropped from engine and registry
+	_, errOld := coord.engine.GetTable(oldTbl)
+	if errOld == nil {
+		t.Fatalf("expected %s to be dropped from engine, but it still exists", oldTbl)
+	}
+
+	// 5b. New table must survive in engine and registry
+	_, errNew := coord.engine.GetTable(newTbl)
+	if errNew != nil {
+		t.Fatalf("expected %s to survive in engine, got error: %v", newTbl, errNew)
+	}
+
+	// 5c. Case normalization: check lower and upper case in global temp registry
+	coord.globalTempMu.RLock()
+	owner, exists := coord.globalTempCreators[strings.ToLower(newTbl)]
+	coord.globalTempMu.RUnlock()
+	if !exists {
+		t.Fatalf("expected %s (lowercased) in globalTempCreators, but not found", strings.ToLower(newTbl))
+	}
+
+	s2Current, err := coord.GetOrCreateSession(sessID)
+	if err != nil {
+		t.Fatalf("GetOrCreateSession s2Current failed: %v", err)
+	}
+	if owner.instanceID != s2Current.InstanceID {
+		t.Fatalf("expected owner.instanceID to match s2 (%d), got %d", s2Current.InstanceID, owner.instanceID)
 	}
 }

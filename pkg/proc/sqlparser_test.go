@@ -1020,6 +1020,17 @@ func TestParseSQL_ILikeAndCollate(t *testing.T) {
 		t.Fatalf("expected CollateExpr with Latin1_General_BIN, got %+v", bin4.Left)
 	}
 
+	// 5. POSIX Regex operators (~, ~*, !~, !~*)
+	q5 := "SELECT * FROM users WHERE name ~ '^ali' AND email ~* '@gmail\\.com' AND name !~ '^[0-9]' AND tag !~* 'test';"
+	stmt5, err := proc.ParseSQL(q5)
+	if err != nil {
+		t.Fatalf("ParseSQL POSIX Regex operators failed: %v", err)
+	}
+	sel5, ok := stmt5.(*proc.GeneralSelectStmt)
+	if !ok || sel5.Where == nil {
+		t.Fatalf("expected parsed select with where clause, got: %+v", stmt5)
+	}
+
 	// 5. Evaluation tests
 	rowLower := map[string]any{"name": "alice", "email": "alice@gmail.com"}
 	rowUpper := map[string]any{"name": "Alice", "email": "ALICE@GMAIL.COM"}

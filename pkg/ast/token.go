@@ -43,6 +43,10 @@ const (
 	TokenBitwiseAnd      // &
 	TokenBitwiseXor      // ^
 	TokenBitwiseNot      // ~
+	TokenRegexMatch      // ~ (infix regex match)
+	TokenRegexMatchCI    // ~* (case-insensitive regex match)
+	TokenNotRegexMatch   // !~ (regex not match)
+	TokenNotRegexMatchCI // !~* (case-insensitive regex not match)
 
 	// Keywords
 	TokenCreate
@@ -392,8 +396,14 @@ func (t TokenType) String() string {
 		return "&"
 	case TokenBitwiseXor:
 		return "^"
-	case TokenBitwiseNot:
+	case TokenBitwiseNot, TokenRegexMatch:
 		return "~"
+	case TokenRegexMatchCI:
+		return "~*"
+	case TokenNotRegexMatch:
+		return "!~"
+	case TokenNotRegexMatchCI:
+		return "!~*"
 	case TokenPlusAssign:
 		return "+="
 	case TokenMinusAssign:

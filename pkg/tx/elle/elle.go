@@ -29,13 +29,17 @@ func (o OpType) String() string {
 
 // Operation represents an individual read or write access on a specific key.
 type Operation struct {
-	Type  OpType
-	Key   string
-	Value int64
-	Time  time.Time
+	Type       OpType
+	Key        string
+	Value      int64
+	Time       time.Time
+	WriterTxID uint64 // Optional explicit writer txID if known by the test harness or storage engine
 }
 
 func (op Operation) String() string {
+	if op.WriterTxID != 0 {
+		return fmt.Sprintf("%s(%s, %d, writer=T%d)", op.Type, op.Key, op.Value, op.WriterTxID)
+	}
 	return fmt.Sprintf("%s(%s, %d)", op.Type, op.Key, op.Value)
 }
 
@@ -81,18 +85,36 @@ func NewHistory() *History {
 }
 
 // Record appends a completed transaction record to the history thread-safely.
+// It creates an immutable deep copy of rec and its Ops slice ([RULE:AtomicSaves]).
 func (h *History) Record(rec *TxRecord) {
+	if rec == nil {
+		return
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.records = append(h.records, rec)
+
+	cloned := *rec
+	if rec.Ops != nil {
+		cloned.Ops = make([]Operation, len(rec.Ops))
+		copy(cloned.Ops, rec.Ops)
+	}
+	h.records = append(h.records, &cloned)
 }
 
-// Records returns a shallow copy of all recorded transactions.
+// Records returns an immutable snapshot deep-copy of all recorded transactions.
 func (h *History) Records() []*TxRecord {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+
 	cp := make([]*TxRecord, len(h.records))
-	copy(cp, h.records)
+	for i, rec := range h.records {
+		cloned := *rec
+		if rec.Ops != nil {
+			cloned.Ops = make([]Operation, len(rec.Ops))
+			copy(cloned.Ops, rec.Ops)
+		}
+		cp[i] = &cloned
+	}
 	return cp
 }
 
@@ -195,6 +217,134 @@ func (g *DirectSerializationGraph) AddEdge(e Edge) {
 	toM[e.ToTxID] = append(toM[e.ToTxID], e)
 }
 
+// KeyWriteInfo tracks a write operation on a key, its value, installation time, and lifecycle status.
+type KeyWriteInfo struct {
+	TxID           uint64
+	Val            int64
+	Time           time.Time
+	TxStartTime    time.Time
+	TxEndTime      time.Time
+	Status         TxStatus
+	IsIntermediate bool
+}
+
+type readResolution struct {
+	writerTxID     uint64
+	versionIdx     int
+	isAborted      bool
+	isIntermediate bool
+	isInitial      bool
+}
+
+// resolveReadVersion resolves which transaction and version a read operation observed.
+// It uses explicit WriterTxID if present, or deterministic temporal interval matching across version chains.
+func resolveReadVersion(
+	k string,
+	v int64,
+	readTime time.Time,
+	readerTxID uint64,
+	explicitWriter uint64,
+	committedWrites []KeyWriteInfo,
+	abortedWrites []KeyWriteInfo,
+	intermediateWrites []KeyWriteInfo,
+	abortedTxIDs map[uint64]bool,
+) readResolution {
+	if explicitWriter != 0 {
+		if abortedTxIDs[explicitWriter] {
+			return readResolution{writerTxID: explicitWriter, versionIdx: -1, isAborted: true}
+		}
+		for _, iw := range intermediateWrites {
+			if iw.TxID == explicitWriter && iw.Val == v {
+				return readResolution{writerTxID: explicitWriter, versionIdx: -1, isIntermediate: true}
+			}
+		}
+		for idx, cw := range committedWrites {
+			if cw.TxID == explicitWriter {
+				return readResolution{writerTxID: explicitWriter, versionIdx: idx}
+			}
+		}
+		return readResolution{writerTxID: explicitWriter, versionIdx: -1, isInitial: true}
+	}
+
+	// 1. Search committed versions matching value v
+	matchingIndices := make([]int, 0, len(committedWrites))
+	for idx, cw := range committedWrites {
+		if cw.Val == v {
+			matchingIndices = append(matchingIndices, idx)
+		}
+	}
+
+	if len(matchingIndices) > 0 {
+		if !readTime.IsZero() {
+			// Find interval [ValidFrom, ValidTo) containing readTime
+			for _, idx := range matchingIndices {
+				cw := committedWrites[idx]
+				validFrom := cw.Time
+				var validTo time.Time
+				if idx+1 < len(committedWrites) {
+					validTo = committedWrites[idx+1].Time
+				}
+
+				if !readTime.Before(validFrom) && (validTo.IsZero() || readTime.Before(validTo)) {
+					return readResolution{writerTxID: cw.TxID, versionIdx: idx}
+				}
+			}
+
+			// If not strictly inside an interval, pick the latest matching version with ValidFrom <= readTime
+			var bestIdx = -1
+			for _, idx := range matchingIndices {
+				cw := committedWrites[idx]
+				if !readTime.Before(cw.Time) {
+					bestIdx = idx
+				}
+			}
+			if bestIdx >= 0 {
+				return readResolution{writerTxID: committedWrites[bestIdx].TxID, versionIdx: bestIdx}
+			}
+
+			// If readTime is before all matching committed versions, check if an aborted/intermediate write happened before readTime
+			for _, aw := range abortedWrites {
+				if aw.Val == v && !readTime.Before(aw.Time) {
+					return readResolution{writerTxID: aw.TxID, versionIdx: -1, isAborted: true}
+				}
+			}
+			for _, iw := range intermediateWrites {
+				if iw.Val == v && !readTime.Before(iw.Time) {
+					return readResolution{writerTxID: iw.TxID, versionIdx: -1, isIntermediate: true}
+				}
+			}
+
+			// Fallback to earliest matching committed version (closest future write)
+			firstIdx := matchingIndices[0]
+			return readResolution{writerTxID: committedWrites[firstIdx].TxID, versionIdx: firstIdx}
+		}
+
+		if len(matchingIndices) == 1 {
+			idx := matchingIndices[0]
+			return readResolution{writerTxID: committedWrites[idx].TxID, versionIdx: idx}
+		}
+		lastIdx := matchingIndices[len(matchingIndices)-1]
+		return readResolution{writerTxID: committedWrites[lastIdx].TxID, versionIdx: lastIdx}
+	}
+
+	// 2. Value not written by any committed transaction: check aborted writes (G1a)
+	for _, aw := range abortedWrites {
+		if aw.Val == v {
+			return readResolution{writerTxID: aw.TxID, versionIdx: -1, isAborted: true}
+		}
+	}
+
+	// 3. Check intermediate writes (G1b)
+	for _, iw := range intermediateWrites {
+		if iw.Val == v {
+			return readResolution{writerTxID: iw.TxID, versionIdx: -1, isIntermediate: true}
+		}
+	}
+
+	// 4. Initial version
+	return readResolution{writerTxID: 0, versionIdx: -1, isInitial: true}
+}
+
 // Analyze processes the transaction history and detects G0, G1a, G1b, G1c, and G2 anomalies.
 func (h *History) Analyze() Report {
 	records := h.Records()
@@ -206,19 +356,9 @@ func (h *History) Analyze() Report {
 	abortedTxIDs := make(map[uint64]bool)
 	committedTxIDs := make(map[uint64]bool)
 
-	// Key -> Value -> WriterTxID
-	// Tracks which transaction wrote which value on which key
-	keyValWriter := make(map[string]map[int64]uint64)
-	// Key -> Value -> intermediate?
-	keyValIntermediate := make(map[string]map[int64]bool)
-
-	type keyWriteInfo struct {
-		txID uint64
-		val  int64
-		time time.Time
-	}
-
-	keyWrites := make(map[string][]keyWriteInfo)
+	committedWrites := make(map[string][]KeyWriteInfo)
+	abortedWrites := make(map[string][]KeyWriteInfo)
+	intermediateWrites := make(map[string][]KeyWriteInfo)
 
 	for _, rec := range records {
 		txMap[rec.TxID] = rec
@@ -231,65 +371,132 @@ func (h *History) Analyze() Report {
 		}
 
 		// Track writes per key in this tx
-		writesPerKey := make(map[string][]int64)
+		writesPerKey := make(map[string][]Operation)
 		for _, op := range rec.Ops {
 			if op.Type == OpWrite {
-				writesPerKey[op.Key] = append(writesPerKey[op.Key], op.Value)
-				if _, ok := keyValWriter[op.Key]; !ok {
-					keyValWriter[op.Key] = make(map[int64]uint64)
-					keyValIntermediate[op.Key] = make(map[int64]bool)
+				opTime := op.Time
+				if opTime.IsZero() {
+					opTime = rec.EndTime
+					if opTime.IsZero() {
+						opTime = rec.StartTime
+					}
 				}
-				keyValWriter[op.Key][op.Value] = rec.TxID
+				opCopy := op
+				opCopy.Time = opTime
+				writesPerKey[op.Key] = append(writesPerKey[op.Key], opCopy)
 			}
 		}
 
-		// Check intermediate writes (if tx wrote multiple values to the same key, all but the last are intermediate)
-		for k, vals := range writesPerKey {
-			if len(vals) > 1 {
-				for _, v := range vals[:len(vals)-1] {
-					keyValIntermediate[k][v] = true
+		for k, ops := range writesPerKey {
+			if rec.Status == TxAborted {
+				for _, op := range ops {
+					abortedWrites[k] = append(abortedWrites[k], KeyWriteInfo{
+						TxID:           rec.TxID,
+						Val:            op.Value,
+						Time:           op.Time,
+						TxStartTime:    rec.StartTime,
+						TxEndTime:      rec.EndTime,
+						Status:         TxAborted,
+						IsIntermediate: false,
+					})
 				}
-			}
-			// Only the final write per key is committed and installed into the database
-			if rec.Status == TxCommitted && len(vals) > 0 {
-				finalVal := vals[len(vals)-1]
-				writeTime := rec.EndTime
-				for _, op := range rec.Ops {
-					if op.Type == OpWrite && op.Key == k && op.Value == finalVal && !op.Time.IsZero() {
-						writeTime = op.Time
-						break
+			} else {
+				// Committed transaction
+				if len(ops) > 1 {
+					for _, op := range ops[:len(ops)-1] {
+						intermediateWrites[k] = append(intermediateWrites[k], KeyWriteInfo{
+							TxID:           rec.TxID,
+							Val:            op.Value,
+							Time:           op.Time,
+							TxStartTime:    rec.StartTime,
+							TxEndTime:      rec.EndTime,
+							Status:         TxCommitted,
+							IsIntermediate: true,
+						})
 					}
 				}
-				keyWrites[k] = append(keyWrites[k], keyWriteInfo{
-					txID: rec.TxID,
-					val:  finalVal,
-					time: writeTime,
+
+				finalOp := ops[len(ops)-1]
+				installTime := finalOp.Time
+				if installTime.IsZero() {
+					installTime = rec.EndTime
+					if installTime.IsZero() {
+						installTime = rec.StartTime
+					}
+				}
+				committedWrites[k] = append(committedWrites[k], KeyWriteInfo{
+					TxID:           rec.TxID,
+					Val:            finalOp.Value,
+					Time:           installTime,
+					TxStartTime:    rec.StartTime,
+					TxEndTime:      rec.EndTime,
+					Status:         TxCommitted,
+					IsIntermediate: false,
 				})
 			}
 		}
 	}
 
+	// Order writes chronologically for deterministic version sequencing
+	for k := range committedWrites {
+		sort.SliceStable(committedWrites[k], func(i, j int) bool {
+			if !committedWrites[k][i].Time.Equal(committedWrites[k][j].Time) {
+				return committedWrites[k][i].Time.Before(committedWrites[k][j].Time)
+			}
+			return committedWrites[k][i].TxID < committedWrites[k][j].TxID
+		})
+	}
+	for k := range abortedWrites {
+		sort.SliceStable(abortedWrites[k], func(i, j int) bool {
+			return abortedWrites[k][i].Time.Before(abortedWrites[k][j].Time)
+		})
+	}
+	for k := range intermediateWrites {
+		sort.SliceStable(intermediateWrites[k], func(i, j int) bool {
+			return intermediateWrites[k][i].Time.Before(intermediateWrites[k][j].Time)
+		})
+	}
+
 	// 1. Check G1a (Aborted Read) & G1b (Intermediate Read)
 	for _, rec := range records {
 		if rec.Status != TxCommitted {
-			continue // Only committed readers create observable anomalies
+			continue // Only committed readers create observable isolation anomalies
 		}
 		for _, op := range rec.Ops {
 			if op.Type == OpRead {
-				writerTxID, hasWriter := keyValWriter[op.Key][op.Value]
-				if hasWriter && writerTxID != rec.TxID {
-					if abortedTxIDs[writerTxID] {
+				readTime := op.Time
+				if readTime.IsZero() {
+					readTime = rec.StartTime
+					if readTime.IsZero() {
+						readTime = rec.EndTime
+					}
+				}
+
+				res := resolveReadVersion(
+					op.Key,
+					op.Value,
+					readTime,
+					rec.TxID,
+					op.WriterTxID,
+					committedWrites[op.Key],
+					abortedWrites[op.Key],
+					intermediateWrites[op.Key],
+					abortedTxIDs,
+				)
+
+				if res.writerTxID != rec.TxID {
+					if res.isAborted {
 						rep.Anomalies = append(rep.Anomalies, Anomaly{
 							Code: "G1a",
 							Description: fmt.Sprintf("Aborted Read: T%d read value %d on key %q written by aborted T%d",
-								rec.TxID, op.Value, op.Key, writerTxID),
+								rec.TxID, op.Value, op.Key, res.writerTxID),
 						})
 					}
-					if keyValIntermediate[op.Key][op.Value] {
+					if res.isIntermediate {
 						rep.Anomalies = append(rep.Anomalies, Anomaly{
 							Code: "G1b",
 							Description: fmt.Sprintf("Intermediate Read: T%d read non-final intermediate value %d on key %q from T%d",
-								rec.TxID, op.Value, op.Key, writerTxID),
+								rec.TxID, op.Value, op.Key, res.writerTxID),
 						})
 					}
 				}
@@ -305,26 +512,19 @@ func (h *History) Analyze() Report {
 		}
 	}
 
-	// Order keyWrites chronologically
-	for k := range keyWrites {
-		sort.SliceStable(keyWrites[k], func(i, j int) bool {
-			return keyWrites[k][i].time.Before(keyWrites[k][j].time)
-		})
-	}
-
 	// 2a. Add ww (Write-Write) version order edges
-	for k, writes := range keyWrites {
+	for k, writes := range committedWrites {
 		for i := 0; i < len(writes)-1; i++ {
 			w1 := writes[i]
 			w2 := writes[i+1]
-			if w1.txID != w2.txID {
+			if w1.TxID != w2.TxID {
 				dsg.AddEdge(Edge{
-					FromTxID: w1.txID,
-					ToTxID:   w2.txID,
+					FromTxID: w1.TxID,
+					ToTxID:   w2.TxID,
 					Type:     EdgeWW,
 					Key:      k,
-					ValFrom:  w1.val,
-					ValTo:    w2.val,
+					ValFrom:  w1.Val,
+					ValTo:    w2.Val,
 				})
 			}
 		}
@@ -337,13 +537,31 @@ func (h *History) Analyze() Report {
 		}
 		for _, op := range rj.Ops {
 			if op.Type == OpRead {
-				writes := keyWrites[op.Key]
-				writerTxID, hasCommittedWriter := keyValWriter[op.Key][op.Value]
+				readTime := op.Time
+				if readTime.IsZero() {
+					readTime = rj.StartTime
+					if readTime.IsZero() {
+						readTime = rj.EndTime
+					}
+				}
+
+				writes := committedWrites[op.Key]
+				res := resolveReadVersion(
+					op.Key,
+					op.Value,
+					readTime,
+					rj.TxID,
+					op.WriterTxID,
+					writes,
+					abortedWrites[op.Key],
+					intermediateWrites[op.Key],
+					abortedTxIDs,
+				)
 
 				// wr edge
-				if hasCommittedWriter && writerTxID != rj.TxID && committedTxIDs[writerTxID] {
+				if !res.isInitial && !res.isAborted && !res.isIntermediate && res.writerTxID != rj.TxID && committedTxIDs[res.writerTxID] {
 					dsg.AddEdge(Edge{
-						FromTxID: writerTxID,
+						FromTxID: res.writerTxID,
 						ToTxID:   rj.TxID,
 						Type:     EdgeWR,
 						Key:      op.Key,
@@ -353,41 +571,29 @@ func (h *History) Analyze() Report {
 				}
 
 				// rw edge (anti-dependency)
-				if hasCommittedWriter && committedTxIDs[writerTxID] {
-					// op.Value was written by writerTxID. Find successors in keyWrites
-					foundIdx := -1
-					for idx, w := range writes {
-						if w.val == op.Value && w.txID == writerTxID {
-							foundIdx = idx
-							break
-						}
-					}
-					if foundIdx >= 0 {
-						for _, successor := range writes[foundIdx+1:] {
-							if successor.txID != rj.TxID {
-								dsg.AddEdge(Edge{
-									FromTxID: rj.TxID,
-									ToTxID:   successor.txID,
-									Type:     EdgeRW,
-									Key:      op.Key,
-									ValFrom:  op.Value,
-									ValTo:    successor.val,
-								})
-							}
-						}
-					}
-				} else {
-					// Initial version (not written by any committed transaction in history)
-					// Any committed write to this key is a successor version
-					for _, successor := range writes {
-						if successor.txID != rj.TxID {
+				if !res.isInitial && res.versionIdx >= 0 {
+					for _, successor := range writes[res.versionIdx+1:] {
+						if successor.TxID != rj.TxID {
 							dsg.AddEdge(Edge{
 								FromTxID: rj.TxID,
-								ToTxID:   successor.txID,
+								ToTxID:   successor.TxID,
 								Type:     EdgeRW,
 								Key:      op.Key,
 								ValFrom:  op.Value,
-								ValTo:    successor.val,
+								ValTo:    successor.Val,
+							})
+						}
+					}
+				} else if res.isInitial {
+					for _, successor := range writes {
+						if successor.TxID != rj.TxID {
+							dsg.AddEdge(Edge{
+								FromTxID: rj.TxID,
+								ToTxID:   successor.TxID,
+								Type:     EdgeRW,
+								Key:      op.Key,
+								ValFrom:  op.Value,
+								ValTo:    successor.Val,
 							})
 						}
 					}

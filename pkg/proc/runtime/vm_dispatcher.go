@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -900,6 +901,23 @@ vmLoop:
 		} else {
 			str := valToString(f.regs[inst.B])
 			pat := valToString(f.regs[inst.C])
+			if inst.Flags&8 != 0 {
+				ci := inst.Flags&4 != 0
+				rxPattern := pat
+				if ci {
+					rxPattern = "(?i)" + rxPattern
+				}
+				re, err := regexp.Compile(rxPattern)
+				if err != nil {
+					return nil, err
+				}
+				matched := re.MatchString(str)
+				if inst.Flags&1 != 0 {
+					matched = !matched
+				}
+				f.regs[inst.A] = storage.BoolValue(matched)
+				break
+			}
 			esc := ""
 			if auxData := f.aux(&inst); auxData != nil {
 				hasEsc := false

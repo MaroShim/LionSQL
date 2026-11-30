@@ -366,11 +366,12 @@ func hashWTLockKey(key string) int {
 // session-scoped temporary tables and table variables transparently to an
 // embedded ephemeral in-memory OCC engine ([PERF-HYBRID-TEMPMEM-1]).
 type Engine struct {
-	mu          sync.RWMutex
-	conn        *C.WT_CONNECTION
-	homeDir     string
-	tables      map[string]*storage.TableSchema
-	schemaEpoch atomic.Uint64
+	mu              sync.RWMutex
+	schemaEpochLock sync.RWMutex
+	conn            *C.WT_CONNECTION
+	homeDir         string
+	tables          map[string]*storage.TableSchema
+	schemaEpoch     atomic.Uint64
 	tempEng     *memengine.Engine
 	nextLSN     atomic.Int64
 	nextTxID    atomic.Uint64
@@ -1039,6 +1040,8 @@ func (e *Engine) CreateTable(schema *storage.TableSchema) error {
 		return e.tempEng.CreateTable(schema)
 	}
 
+	e.schemaEpochLock.Lock()
+	defer e.schemaEpochLock.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -1110,6 +1113,8 @@ func (e *Engine) DropTable(tableName string) error {
 		return e.tempEng.DropTable(tableName)
 	}
 
+	e.schemaEpochLock.Lock()
+	defer e.schemaEpochLock.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -1581,6 +1586,8 @@ func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
 		return e.tempEng.AddColumn(tableName, col)
 	}
 
+	e.schemaEpochLock.Lock()
+	defer e.schemaEpochLock.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -1640,6 +1647,8 @@ func (e *Engine) RenameTable(oldName, newName string) error {
 		return fmt.Errorf("cannot rename across temporary and permanent table namespaces (%q -> %q)", oldName, newName)
 	}
 
+	e.schemaEpochLock.Lock()
+	defer e.schemaEpochLock.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -1746,6 +1755,8 @@ func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.Table
 		return e.tempEng.AlterTable(tableName, mutator)
 	}
 
+	e.schemaEpochLock.Lock()
+	defer e.schemaEpochLock.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -2363,6 +2374,8 @@ func (e *Engine) CreateIndex(index *storage.IndexSchema) error {
 		return e.tempEng.CreateIndex(index)
 	}
 
+	e.schemaEpochLock.Lock()
+	defer e.schemaEpochLock.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -2435,6 +2448,8 @@ func (e *Engine) DropIndex(tableName, indexName string) error {
 		return e.tempEng.DropIndex(tableName, indexName)
 	}
 
+	e.schemaEpochLock.Lock()
+	defer e.schemaEpochLock.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -5405,7 +5420,16 @@ func (tx *WTTx) Commit() error {
 
 	// Schema Generation Barrier ([C.4]): If writes occurred, verify no concurrent
 	// DDL (CreateIndex, DropIndex, AlterTable, DropTable) mutated the schemas of modified tables.
+	var schemaLockHeld bool
+	defer func() {
+		if schemaLockHeld {
+			tx.sess.engine.schemaEpochLock.RUnlock()
+		}
+	}()
+
 	if tx.hasWrites && len(tx.writtenTables) > 0 {
+		tx.sess.engine.schemaEpochLock.RLock()
+		schemaLockHeld = true
 		currentEpoch := tx.sess.engine.schemaEpoch.Load()
 		if currentEpoch != tx.lastSeenEpoch {
 			for tblName, expectedGen := range tx.writtenTables {
@@ -5473,6 +5497,10 @@ func (tx *WTTx) Commit() error {
 	}
 
 	ret := C.go_wt_session_commit(tx.sess.sess, commitCfg)
+	if schemaLockHeld {
+		tx.sess.engine.schemaEpochLock.RUnlock()
+		schemaLockHeld = false
+	}
 	_ = C.go_wt_session_reset(tx.sess.sess)
 	tx.sess.mu.Lock()
 	tx.sess.activeTx = false

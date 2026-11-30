@@ -39,6 +39,11 @@ var precedences = map[TokenType]int{
 	TokenBetween:         precEquals,
 	TokenLike:            precEquals,
 	TokenILike:           precEquals,
+	TokenBitwiseNot:      precEquals, // when used in infix position (regex match ~)
+	TokenRegexMatch:      precEquals,
+	TokenRegexMatchCI:    precEquals,
+	TokenNotRegexMatch:   precEquals,
+	TokenNotRegexMatchCI: precEquals,
 	TokenIs:              precEquals,
 	TokenEq:              precEquals,
 	TokenNeq:             precEquals,

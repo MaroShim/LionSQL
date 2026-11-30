@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+- implement Elle temporal interval version resolution and immutable history defensive copy (ELLE-WRITER-TEMPORAL-INTERVAL-1)
+- enforce WiredTiger schemaEpoch RWMutex commit latch preventing DDL TOCTOU races (WT-COMMIT-SCHEMA-TOCTOU-LATCH-1)
+- establish 3-tier chaos testing hierarchy (Integration/Component/Simulation) across 1,152 scenarios (CHAOS-TIERED-INTEGRATION-EXPANSION-1)
+- implement deterministic 5-step barrier test for session recycling and global temp table isolation (SESSION-BARRIER-RACE-DETERMINISTIC-1)
+- verify multi-action DDL undo fail-closed error propagation and LIFO cleanup on savepoint rollback (TX-SAVEPOINT-MULTI-UNDO-FAULT-1)
+- pre-resolve integer slot indices in ProjectIterator and WindowIterator for O(1) zero-alloc lookups (PERF-PROJ-WINDOW-SLOT-RESOLVE-1)
+- support POSIX regex operators (~, !~, ~*, !~*) and ILIKE evaluation with modular sqlutil caching (FEAT-PG-ILIKE-AND-REGEX-OPS-1)
+- add sequence catalog metadata reflection in information_schema and pg_catalog (FEAT-PG-SEQUENCE-OBJECTS-1)
+
 ## [0.95.0] - 2026-11-30
 
 ### Added

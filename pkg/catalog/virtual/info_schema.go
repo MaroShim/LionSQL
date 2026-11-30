@@ -584,7 +584,28 @@ func generateInfoSchemaSequences(src Source, whereClause string) ([]string, []ma
 		"data_type", "numeric_precision", "numeric_precision_radix",
 		"numeric_scale", "start_value", "minimum_value", "maximum_value",
 		"increment", "cycle_option"}
-	return columns, []map[string]any{}
+	var allRows []map[string]any
+	for _, seq := range src.ListSequences() {
+		cycleOpt := "NO"
+		if seq.Cycle {
+			cycleOpt = "YES"
+		}
+		allRows = append(allRows, map[string]any{
+			"sequence_catalog":        "lionsql",
+			"sequence_schema":         "public",
+			"sequence_name":           seq.Name,
+			"data_type":               "bigint",
+			"numeric_precision":       int64(64),
+			"numeric_precision_radix": int64(2),
+			"numeric_scale":           int64(0),
+			"start_value":             fmt.Sprintf("%d", seq.StartWith),
+			"minimum_value":           fmt.Sprintf("%d", seq.MinValue),
+			"maximum_value":           fmt.Sprintf("%d", seq.MaxValue),
+			"increment":               fmt.Sprintf("%d", seq.Increment),
+			"cycle_option":            cycleOpt,
+		})
+	}
+	return columns, allRows
 }
 
 func generateInfoSchemaEnabledRoles(src Source, whereClause string) ([]string, []map[string]any) {

@@ -269,6 +269,7 @@
 | `DONE` | **`CBO-STATS-HISTOGRAM-1`** | `v0.95.0` | Planner | P1 | CBO 64-버킷 등고선 히스토그램 및 MCV 카디널리티 엔진 | [`--priority`](--priority) |  |
 | `DONE` | **`CFG-MEMORY-COMPACT-DEFAULT-1`** |  | STORAGE | P1 | 인메모리 컴팩트(compact) 모드 4대 게이트 검증 및 기본값 공식 승격 | [`notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md`](notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md) |  |
 | `DONE` | **`CFG-STORAGE-OPT-1`** |  | CONFIG | P1 | 스토리지 옵션 계층 분리(--disk/--memory) 및 하위 호환성 매핑 | [`notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md`](notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md) |  |
+| `COMPLETED` | **`CHAOS-TIERED-INTEGRATION-EXPANSION-1`** | `v0.97.0` | Test | P2 | 카오스 테스트 3-Tier 분류체계 및 WiredTiger 실제 크래시 복구 통합 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`CI-RELEASE-MULTI-OS-WT-1`** | `v0.94.0` | CI/CD | P1 | GitHub Actions Multi-OS (macOS/Linux/Windows) Native WiredTiger Release Workflow | [`.github/workflows/release.yml`](.github/workflows/release.yml) |  |
 | `DONE` | **`COMPAT-BABELFISH-CALIBRATION-86`** | `v0.94.0` | Compatibility | P2 | Babelfish 잔여 86개 오라클 스위트 Microsoft SQL Server 2022 실측 정답지 전수 캘리브레이션 | [`notes/plans/BABELFISH_SQLSERVER_CALIBRATION_PLAN.ko.md`](notes/plans/BABELFISH_SQLSERVER_CALIBRATION_PLAN.ko.md) |  |
 | `DONE` | **`COMPAT-BABELFISH-CALIBRATION-P2`** | `Compatibility` | --milestone | P2 | Babelfish 2차 실측 캘리브레이션 (1608 누적합, 1572-1574 바이너리, 1562-1349 하베스터 더미 제거) | [`--category`](--category) |  |
@@ -313,6 +314,7 @@
 | `DONE` | **`DURA-SLT-1`** |  | Durability | P2 | SQLLogicTest (SLT) 블랙박스 정합성 오라클 검증 | [`notes/plans/SQLLOGICTEST_INTEGRATION_PLAN.ko.md`](notes/plans/SQLLOGICTEST_INTEGRATION_PLAN.ko.md) |  |
 | `DONE` | **`DURA-SLT-2`** |  | Durability | P2 | SQLLogicTest 1.0 릴리즈 풀 스위트 (60,000+ 쿼리) 전수 인증 | [`notes/plans/SQLLOGICTEST_FULL_SET_AND_USER_GUIDE_PLAN.ko.md`](notes/plans/SQLLOGICTEST_FULL_SET_AND_USER_GUIDE_PLAN.ko.md) |  |
 | `DONE` | **`DURA-SOAK-1`** | `v0.95.0` | Durability | P2 | 24h ~ 72h 장기 소크 테스트 |  |  |
+| `COMPLETED` | **`ELLE-WRITER-TEMPORAL-INTERVAL-1`** | `v0.97.0` | Tx | P1 | Elle 다중 Writer 시간 간격 기반 버전 해결 및 History 불변 복사 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `PENDING` | **`EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1`** | `Post-1.0` | Execution | P2 | Simplified Spill Hash Join (Fixed 16-Bucket Out-of-Core Spill Join) | [`notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md`](notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-ALTER-COLUMN-ONLINE-EXPANSION-1`** | `v0.95.0` | Storage | P2 | ALTER TABLE ALTER COLUMN 가변길이 컬럼 온라인 확장 지원 |  |  |
 | `DONE` | **`FEAT-CDC-DUCKDB-INITIAL-SNAPSHOT-CHECKPOINT-1`** | `1.0-GA` | Ecosystem | P2 | CDC 및 DuckDB 연동 최초 스냅샷 적재, LSN 체크포인트 영속화 및 자동 재연결 파이프라인 | [`guide/DUCKDB_INTEGRATION_GUIDE.ko.md`](guide/DUCKDB_INTEGRATION_GUIDE.ko.md) |  |
@@ -331,10 +333,10 @@
 | `PENDING` | **`FEAT-PG-DISTINCT-ON-1`** | `v1.1.0` | Engine | P2 | SELECT DISTINCT ON (...) 구문 지원 및 정렬 기반 중복 제거 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-DOUBLE-COLON-CAST-ALL-1`** | `v0.96.0` | Engine | P2 | 범용 expr::type 캐스팅 전면 지원 (SELECT, WHERE, VALUES, JOIN, FUNC) | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-PG-E2E-TOOLING-VALIDATION-1`** | `v1.2.0` | Test | P2 | psql, Prisma, GORM, DBeaver PGWire E2E 통합 테스트 스위트 구축 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
-| `PENDING` | **`FEAT-PG-ILIKE-AND-REGEX-OPS-1`** | `v0.97.0` | Engine | P2 | ILIKE, NOT ILIKE 및 POSIX 정규식 연산자 (~, !~, ~*, !~*) 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `COMPLETED` | **`FEAT-PG-ILIKE-AND-REGEX-OPS-1`** | `v0.97.0` | Engine | P2 | ILIKE, NOT ILIKE 및 POSIX 정규식 연산자 (~, !~, ~*, !~*) 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-PG-JSONB-OPERATORS-1`** | `v1.2.0` | Engine | P2 | JSONB 탐색 연산자 (->, ->>, #>, ?) 및 빌더 함수 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
-| `PENDING` | **`FEAT-PG-SEQUENCE-FUNCS-1`** | `v0.97.0` | Engine | P2 | nextval(), currval(), setval() 시퀀스 함수 및 SERIAL 연동 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
-| `PENDING` | **`FEAT-PG-SEQUENCE-OBJECTS-1`** | `v0.97.0` | Catalog | P2 | CREATE/ALTER/DROP SEQUENCE DDL 및 원자적 카운터 엔진 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `IN_PROGRESS` | **`FEAT-PG-SEQUENCE-FUNCS-1`** | `v0.97.0` | Engine | P2 | nextval(), currval(), setval() 시퀀스 함수 및 SERIAL 연동 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `COMPLETED` | **`FEAT-PG-SEQUENCE-OBJECTS-1`** | `v0.97.0` | Catalog | P2 | CREATE/ALTER/DROP SEQUENCE DDL 및 원자적 카운터 엔진 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-SESSION-SETTINGS-PARITY-1`** | `v0.96.0` | Wire | P2 | SET/SHOW search_path, timezone, current_setting(), set_config() | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-PG-STAT-ACTIVITY-AND-SETTINGS-1`** | `v1.2.0` | Catalog | P2 | pg_stat_activity, pg_settings 가상 뷰 확충 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-POSTGRES-SYNTAX-SUGAR-1`** | `v0.94.0` | Engine | P2 | PostgreSQL 호환 문법 슈가 지원 (CREATE TEMP TABLE DDL 라우팅 및 RETURNING -> OUTPUT AST 로워링) | [`notes/plans/PARSER_ENHANCEMENT_V2_PLAN.ko.md`](notes/plans/PARSER_ENHANCEMENT_V2_PLAN.ko.md) |  |
@@ -606,7 +608,7 @@
 | `DONE` | **`PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1`** | `v0.95.0` | Execution | P1 | Parallel Hash Join 및 워커 로컬 부분 집계 (Local Aggregation & Gather Sum) | [`notes/PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md`](notes/PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-PGWIRE-POINT-LOOKUP-FASTPATH-1`** | `v0.95.0` | Wire | P1 | PGWire 단일 PK 포인트 룩업(WHERE pk = ?) Fast-Path tryPointLookup 직결 및 복잡 쿼리 플랜 캐싱 Spec-Out | [`notes/plans/POINT_LOOKUP_FASTPATH_PLAN.ko.md`](notes/plans/POINT_LOOKUP_FASTPATH_PLAN.ko.md) |  |
 | `DONE` | **`PERF-PGWIRE-ZERO-COPY-CHUNK-FLUSH-1`** | `v0.95.0` | Wire | P1 | 1만 건 데이터 전송을 위한 PGWire 직렬화 버퍼 Zero-Copy 및 Chunk Flush 파이프라인 구축 | [`1만 건 데이터 전송을 위한 PGWire 직렬화 버퍼 Zero-Copy 및 Chunk Flush 파이프라인 구축`](1만 건 데이터 전송을 위한 PGWire 직렬화 버퍼 Zero-Copy 및 Chunk Flush 파이프라인 구축) |  |
-| `PENDING` | **`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`** | `v0.97.0` | Execution | P2 | ProjectIterator 및 WindowIterator Open() 시점 정수 슬롯 사전 캐싱 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
+| `COMPLETED` | **`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`** | `v0.97.0` | Execution | P2 | ProjectIterator 및 WindowIterator Open() 시점 정수 슬롯 사전 캐싱 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-PROJECTION-PUSHDOWN-1`** | `Post-1.0` | Engine | P3 | WiredTiger & MemoryCompact LazyTuple 제거 및 Projection Pushdown 선택 컬럼 디코딩 (DecodeTupleSelectedWithArena / DecodeFlatSelectedWithArena + ArenaRowCursor) 동시 적용 (Post-1.0) |  |  |
 | `DONE` | **`PERF-REGRESSION-RECOVERY-1`** |  | Performance | P1 | 성능 회귀 정상화 및 회귀 방지 게이트 구축 |  | - [x] **Phase 3 (`VERIFY-BENCH-RESTOR... |
 | `PENDING` | **`PERF-REPL-SONIC-1`** | `v1.10.0` | Replication | P2 | 고성능 SIMD JSON (ByteDance Sonic) 기반 복제 스트리밍 가속 |  |  |
@@ -669,6 +671,7 @@
 | `DONE` | **`SEC-BOOT-DEFAULT-PASS-WARN`** |  | SEC | P2 | 초기 패스워드 미변경 시 부팅 출력 최후행 대문자 보안 경고 불변식 | [`notes/plans/BOOT_DEFAULT_PASSWORD_WARNING_PLAN.ko.md`](notes/plans/BOOT_DEFAULT_PASSWORD_WARNING_PLAN.ko.md) |  |
 | `DONE` | **`SEC-PGWIRE-PARAM-1`** |  | Wire | P2 | PGWire 달러 파라미터() 상태머신 토크나이저 전환 및 보안 강화 | [`notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md`](notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md) |  |
 | `DONE` | **`SEED-EMBED-UNIFY-1`** | `Ecosystem` | --milestone | P1 | 데모 시드 스크립트(demo_seed.sql) 단일 바이너리 내장 및 Web Studio 시드 데이터 일치화 | [`--domain`](--domain) |  |
+| `COMPLETED` | **`SESSION-BARRIER-RACE-DETERMINISTIC-1`** | `v0.97.0` | Engine | P2 | 세션 임시 테이블 배리어 기반 결정적 레이스 테스트 및 케이스 정규화 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`SLT-DUALITY-DUALPATH-1`** | `1.0-GA` | Test | P2 | Duality SLT Scenario E: Protocol Dual-Path Symmetry SLT (TDS Batch/RPC & PGWire Simple/Extended) | [`doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md`](doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md) |  |
 | `DONE` | **`SLT-DUALITY-PARSER-1`** | `1.0-GA` | Test | P2 | Duality SLT Scenario C: Dual-Parser Differential Equivalence SQLLogicTest Runner | [`doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md`](doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md) |  |
 | `DONE` | **`SLT-DUALITY-PLANCACHE-1`** | `1.0-GA` | Test | P2 | Duality SLT Scenario F: Cold Compilation vs Hot PlanCache Duality (Cache Mutation Safety) | [`doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md`](doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md) |  |
@@ -723,10 +726,12 @@
 | `DONE` | **`TX-RIGOR-PHASE-4`** | `v0.95.0` | 1 | P1 | Engine | [`다중 세션 동시성 격리 및 카오스 스트레스 TDD 검증 (비차단 읽기, Write-Write 충돌, 32워커 카오스 레이스)`](다중 세션 동시성 격리 및 카오스 스트레스 TDD 검증 (비차단 읽기, Write-Write 충돌, 32워커 카오스 레이스)) |  |
 | `DONE` | **`TX-RIGOR-STAGE-2`** | `v0.95.0` | 1 | P2 | 트랜잭셔널 DDL 및 임시 객체(#temp vs @var) 차등 롤백 TDD 검증 | [`doc/internal/TX_MODULE_RIGOROUS_TEST_SPEC.ko.md`](doc/internal/TX_MODULE_RIGOROUS_TEST_SPEC.ko.md) |  |
 | `DONE` | **`TX-SAVEPOINT-BOUND-1`** | `v0.95.0` | Transaction | P1 | 세이브포인트 스택 무제한 누적 방어 상한선 가드 (Max 128) | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
+| `COMPLETED` | **`TX-SAVEPOINT-MULTI-UNDO-FAULT-1`** | `v0.97.0` | Transaction | P2 | 다중 DDL Undo 실패 시 Fail-Closed 예외 전파 및 롤백 무결성 검증 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`TX-SESSION-TIMEOUT-1`** | `v0.95.0` | Session | P1 | 세션 비정상 단절 시 1.5초 롤백 타임아웃 강제 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`WAL-DELTA-1`** | `Spec-Out` | Engine | P2 | Partial / Delta WAL 로깅 (UPDATE 컬럼 차분 비트마스킹) |  |  |
 | `DONE` | **`WEB-SPA-1`** |  | Ecosystem | P3 | 단일 바이너리 내장 SPA 웹 서버 호스팅 | [`notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md`](notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md) |  |
 | `PENDING` | **`WIRE-FLATBUFFERS-BINARY-RPC-1`** |  | --priority | P3 | FlatBuffers Zero-Copy Binary RPC Protocol for Game Servers (LionSQL & Lioness Shared) |  |  |
+| `COMPLETED` | **`WT-COMMIT-SCHEMA-TOCTOU-LATCH-1`** | `v0.97.0` | Storage | P1 | WiredTiger SchemaEpoch RWMutex 동시성 래치 및 배리어 레이스 테스트 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`WT-LOCKDOWN-1`** |  | Storage | P1 | WiredTiger 고동시성 4계층 잠금 및 transaction_sync 영구 배제 | [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md) |  |
 
 ---
@@ -3258,6 +3263,13 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
+### [COMPLETED] 카오스 테스트 3-Tier 분류체계 및 WiredTiger 실제 크래시 복구 통합 `CHAOS-TIERED-INTEGRATION-EXPANSION-1`
+- **Domain**: Test | **Priority**: P2 | **Updated**: 2026-11-30 03:24:05
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md)
+
+---
+
 ### [DONE] GitHub Actions Multi-OS (macOS/Linux/Windows) Native WiredTiger Release Workflow `CI-RELEASE-MULTI-OS-WT-1`
 - **Domain**: CI/CD | **Priority**: P1 | **Updated**: 2026-11-22 08:02:14
 - **Milestone**: `v0.94.0`
@@ -3656,6 +3668,13 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
+### [COMPLETED] Elle 다중 Writer 시간 간격 기반 버전 해결 및 History 불변 복사 `ELLE-WRITER-TEMPORAL-INTERVAL-1`
+- **Domain**: Tx | **Priority**: P1 | **Updated**: 2026-11-30 03:14:55
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md)
+
+---
+
 ### [PENDING] Simplified Spill Hash Join (Fixed 16-Bucket Out-of-Core Spill Join) `EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1`
 - **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-26 06:20:56
 - **Milestone**: `Post-1.0`
@@ -3781,8 +3800,8 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
-### [PENDING] ILIKE, NOT ILIKE 및 POSIX 정규식 연산자 (~, !~, ~*, !~*) 지원 `FEAT-PG-ILIKE-AND-REGEX-OPS-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-30 02:04:29
+### [COMPLETED] ILIKE, NOT ILIKE 및 POSIX 정규식 연산자 (~, !~, ~*, !~*) 지원 `FEAT-PG-ILIKE-AND-REGEX-OPS-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-30 03:00:52
 - **Milestone**: `v0.97.0`
 - **Plan Doc**: [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
 
@@ -3795,15 +3814,15 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
-### [PENDING] nextval(), currval(), setval() 시퀀스 함수 및 SERIAL 연동 `FEAT-PG-SEQUENCE-FUNCS-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-30 02:04:29
+### [IN_PROGRESS] nextval(), currval(), setval() 시퀀스 함수 및 SERIAL 연동 `FEAT-PG-SEQUENCE-FUNCS-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-30 03:03:22
 - **Milestone**: `v0.97.0`
 - **Plan Doc**: [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
 
 ---
 
-### [PENDING] CREATE/ALTER/DROP SEQUENCE DDL 및 원자적 카운터 엔진 `FEAT-PG-SEQUENCE-OBJECTS-1`
-- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-11-30 02:04:29
+### [COMPLETED] CREATE/ALTER/DROP SEQUENCE DDL 및 원자적 카운터 엔진 `FEAT-PG-SEQUENCE-OBJECTS-1`
+- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-11-30 03:03:12
 - **Milestone**: `v0.97.0`
 - **Plan Doc**: [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
 
@@ -5780,8 +5799,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] ProjectIterator 및 WindowIterator Open() 시점 정수 슬롯 사전 캐싱 `PERF-PROJ-WINDOW-SLOT-RESOLVE-1`
-- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-30 02:04:29
+### [COMPLETED] ProjectIterator 및 WindowIterator Open() 시점 정수 슬롯 사전 캐싱 `PERF-PROJ-WINDOW-SLOT-RESOLVE-1`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-30 02:51:00
 - **Milestone**: `v0.97.0`
 - **Plan Doc**: [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md)
 
@@ -6259,6 +6278,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
+### [COMPLETED] 세션 임시 테이블 배리어 기반 결정적 레이스 테스트 및 케이스 정규화 `SESSION-BARRIER-RACE-DETERMINISTIC-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-30 03:26:29
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md)
+
+---
+
 ### [DONE] Duality SLT Scenario E: Protocol Dual-Path Symmetry SLT (TDS Batch/RPC & PGWire Simple/Extended) `SLT-DUALITY-DUALPATH-1`
 - **Domain**: Test | **Priority**: P2 | **Updated**: 2026-11-22 14:07:25
 - **Milestone**: `1.0-GA`
@@ -6702,6 +6728,13 @@ SQL Server 호환성 매트릭스 §9.9 잔여 항목(Post-1.0). 클라이언트
 
 ---
 
+### [COMPLETED] 다중 DDL Undo 실패 시 Fail-Closed 예외 전파 및 롤백 무결성 검증 `TX-SAVEPOINT-MULTI-UNDO-FAULT-1`
+- **Domain**: Transaction | **Priority**: P2 | **Updated**: 2026-11-30 03:28:09
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md)
+
+---
+
 ### [DONE] 세션 비정상 단절 시 1.5초 롤백 타임아웃 강제 `TX-SESSION-TIMEOUT-1`
 - **Domain**: Session | **Priority**: P1 | **Updated**: 2026-11-29 00:59:59
 - **Milestone**: `v0.95.0`
@@ -6726,6 +6759,13 @@ SQL Server 호환성 매트릭스 §9.9 잔여 항목(Post-1.0). 클라이언트
 
 ### [PENDING] FlatBuffers Zero-Copy Binary RPC Protocol for Game Servers (LionSQL & Lioness Shared) `WIRE-FLATBUFFERS-BINARY-RPC-1`
 - **Domain**: --priority | **Priority**: P3 | **Updated**: 2026-11-19 12:57:29
+
+---
+
+### [COMPLETED] WiredTiger SchemaEpoch RWMutex 동시성 래치 및 배리어 레이스 테스트 `WT-COMMIT-SCHEMA-TOCTOU-LATCH-1`
+- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-11-30 03:22:03
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md)
 
 ---
 

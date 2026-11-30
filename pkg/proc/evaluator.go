@@ -3,6 +3,7 @@ package proc
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -450,6 +451,46 @@ func evalBinary(op TokenType, left, right storage.Value) (storage.Value, error) 
 			return storage.IntValue(i1 ^ i2), nil
 		}
 		return storage.Value{}, fmt.Errorf("bitwise XOR requires integer operands")
+
+	case TokenBitwiseNot, TokenRegexMatch:
+		if left.IsNull || right.IsNull {
+			return storage.NullValue(storage.TypeBool), nil
+		}
+		re, err := regexp.Compile(right.String())
+		if err != nil {
+			return storage.Value{}, err
+		}
+		return storage.BoolValue(re.MatchString(left.String())), nil
+
+	case TokenRegexMatchCI:
+		if left.IsNull || right.IsNull {
+			return storage.NullValue(storage.TypeBool), nil
+		}
+		re, err := regexp.Compile("(?i)" + right.String())
+		if err != nil {
+			return storage.Value{}, err
+		}
+		return storage.BoolValue(re.MatchString(left.String())), nil
+
+	case TokenNotRegexMatch:
+		if left.IsNull || right.IsNull {
+			return storage.NullValue(storage.TypeBool), nil
+		}
+		re, err := regexp.Compile(right.String())
+		if err != nil {
+			return storage.Value{}, err
+		}
+		return storage.BoolValue(!re.MatchString(left.String())), nil
+
+	case TokenNotRegexMatchCI:
+		if left.IsNull || right.IsNull {
+			return storage.NullValue(storage.TypeBool), nil
+		}
+		re, err := regexp.Compile("(?i)" + right.String())
+		if err != nil {
+			return storage.Value{}, err
+		}
+		return storage.BoolValue(!re.MatchString(left.String())), nil
 	}
 
 	return storage.Value{}, fmt.Errorf("invalid binary operator %v on %s and %s", op, left.Type, right.Type)

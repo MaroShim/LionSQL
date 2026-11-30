@@ -13,6 +13,7 @@ type Source interface {
 	ListFunctions() []*catalog.Function
 	ListViews() []*catalog.View
 	GetView(name string) (*catalog.View, error)
+	ListSequences() []*catalog.SequenceDef
 	GetSortedTables() []*storage.TableSchema
 	GetSortedViews() []*catalog.View
 	GetSortedProcedures() []*catalog.Procedure

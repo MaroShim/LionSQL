@@ -207,6 +207,11 @@ func (l *Lexer) scanToken(tokLine, tokCol int) Token {
 		l.readChar()
 		return Token{Type: TokenBitwiseXor, Literal: "^", Line: tokLine, Col: tokCol}
 	case '~':
+		if l.peekChar() == '*' {
+			l.readChar()
+			l.readChar()
+			return Token{Type: TokenRegexMatchCI, Literal: "~*", Line: tokLine, Col: tokCol}
+		}
 		l.readChar()
 		return Token{Type: TokenBitwiseNot, Literal: "~", Line: tokLine, Col: tokCol}
 	case '\'':
@@ -338,6 +343,13 @@ func (l *Lexer) readBangComparison(tokLine, tokCol int) Token {
 		case '>':
 			l.advancePastIndex(pPos)
 			return Token{Type: TokenLte, Literal: "!>", Line: tokLine, Col: tokCol}
+		case '~':
+			l.advancePastIndex(pPos)
+			if l.ch == '*' {
+				l.readChar()
+				return Token{Type: TokenNotRegexMatchCI, Literal: "!~*", Line: tokLine, Col: tokCol}
+			}
+			return Token{Type: TokenNotRegexMatch, Literal: "!~", Line: tokLine, Col: tokCol}
 		}
 	}
 	chLit := string(l.ch)

@@ -1537,6 +1537,16 @@ func (c *Compiler) compileExpr(expr Expr) (int32, error) {
 			c.emit(OpBitAnd, leftReg, leftReg, rightReg, nil)
 		case TokenBitwiseXor:
 			c.emit(OpBitXor, leftReg, leftReg, rightReg, nil)
+		case TokenBitwiseNot, TokenRegexMatch:
+			c.emitWithFlags(OpLike, 8, leftReg, leftReg, rightReg, nil)
+		case TokenRegexMatchCI:
+			c.emitWithFlags(OpLike, 12, leftReg, leftReg, rightReg, nil)
+		case TokenNotRegexMatch:
+			c.emitWithFlags(OpLike, 8, leftReg, leftReg, rightReg, nil)
+			c.emit(OpNot, leftReg, leftReg, 0, nil)
+		case TokenNotRegexMatchCI:
+			c.emitWithFlags(OpLike, 12, leftReg, leftReg, rightReg, nil)
+			c.emit(OpNot, leftReg, leftReg, 0, nil)
 		default:
 			return 0, fmt.Errorf("unsupported binary operator: %v", e.Op)
 		}

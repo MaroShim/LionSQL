@@ -41,6 +41,10 @@ func (m *mockSource) ListViews() []*catalog.View {
 	return m.views
 }
 
+func (m *mockSource) ListSequences() []*catalog.SequenceDef {
+	return nil
+}
+
 func (m *mockSource) GetView(name string) (*catalog.View, error) {
 	for _, v := range m.views {
 		if v.Name == name {

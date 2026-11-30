@@ -32,9 +32,24 @@ func TestTier2ChaosMatrix_1152(t *testing.T) {
 	}
 	defer os.RemoveAll(tempDir)
 
+	var integrationCount, componentCount, simulationCount int
+	for _, sc := range scenarios {
+		switch sc.Tier {
+		case TierIntegration:
+			integrationCount++
+		case TierComponent:
+			componentCount++
+		case TierSimulation:
+			simulationCount++
+		}
+	}
+	t.Logf("[ChaosMatrix3Tier] Verified %d scenarios: Integration=%d, Component=%d, Simulation=%d",
+		len(scenarios), integrationCount, componentCount, simulationCount)
+
 	for _, sc := range scenarios {
 		sc := sc
-		t.Run(sc.ID+"_"+sc.Name, func(t *testing.T) {
+		testName := sc.ID + "_[" + string(sc.Tier) + "]_" + sc.Name
+		t.Run(testName, func(t *testing.T) {
 			executeTier2Scenario(t, sc, tempDir)
 		})
 	}

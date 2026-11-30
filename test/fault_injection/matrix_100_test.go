@@ -20,9 +20,24 @@ func TestTier1_100_Orthogonal_Matrix(t *testing.T) {
 		t.Fatalf("expected exactly 100 scenarios in Tier 1 matrix, got %d", len(scenarios))
 	}
 
+	var integrationCount, componentCount, simulationCount int
+	for _, sc := range scenarios {
+		switch sc.Tier {
+		case TierIntegration:
+			integrationCount++
+		case TierComponent:
+			componentCount++
+		case TierSimulation:
+			simulationCount++
+		}
+	}
+	t.Logf("[ChaosMatrix3Tier] Tier 1 Verified %d scenarios: Integration=%d, Component=%d, Simulation=%d",
+		len(scenarios), integrationCount, componentCount, simulationCount)
+
 	for _, sc := range scenarios {
 		sc := sc
-		t.Run(sc.ID+"_"+sc.Name, func(t *testing.T) {
+		testName := sc.ID + "_[" + string(sc.Tier) + "]_" + sc.Name
+		t.Run(testName, func(t *testing.T) {
 			executeMatrixScenario(t, sc)
 		})
 	}

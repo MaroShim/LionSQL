@@ -1035,7 +1035,7 @@ func evaluateSingleConditionMap(rec map[string]any, whereStr string) bool {
 		return !ok || val == nil
 	}
 
-	ops := []string{" NOT LIKE ", " NOT ILIKE ", "!=", "<>", "<=", ">=", "!<", "!>", "=", "<", ">", " LIKE ", " ILIKE "}
+	ops := []string{" NOT LIKE ", " NOT ILIKE ", "!~*", "!~", "~*", "~", "!=", "<>", "<=", ">=", "!<", "!>", "=", "<", ">", " LIKE ", " ILIKE "}
 	for _, op := range ops {
 		idx := strings.Index(strings.ToUpper(whereStr), op)
 		if idx != -1 {
@@ -1156,6 +1156,30 @@ func evaluateSingleConditionMap(rec map[string]any, whereStr string) bool {
 			case "NOT LIKE", "NOT ILIKE":
 				isCS := strings.TrimSpace(op) != "NOT ILIKE" && collate != "" && sqlutil.IsCaseSensitiveCollation(collate)
 				return !sqlutil.MatchLike(rightVal, strVal, !isCS)
+			case "~":
+				matched, err := sqlutil.MatchPOSIXRegex(rightVal, strVal, false)
+				if err != nil {
+					return false
+				}
+				return matched
+			case "~*":
+				matched, err := sqlutil.MatchPOSIXRegex(rightVal, strVal, true)
+				if err != nil {
+					return false
+				}
+				return matched
+			case "!~":
+				matched, err := sqlutil.MatchPOSIXRegex(rightVal, strVal, false)
+				if err != nil {
+					return false
+				}
+				return !matched
+			case "!~*":
+				matched, err := sqlutil.MatchPOSIXRegex(rightVal, strVal, true)
+				if err != nil {
+					return false
+				}
+				return !matched
 			}
 		}
 	}

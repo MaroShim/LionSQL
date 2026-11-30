@@ -194,6 +194,24 @@ func (p *ProjectionIterator) Open(ctx context.Context) error {
 		return err
 	}
 	p.colIndexMap = NewColumnIndexMapFromCols(p.Schema())
+
+	// Pre-resolve source column index for simple column references to enable O(1) direct slot lookup
+	childMap := p.child.ColIndexMap()
+	if childMap != nil {
+		for i := range p.fields {
+			if p.fields[i].srcIdx < 0 {
+				if colRef, isColRef := p.fields[i].parsed.(*proc.ColumnRefExpr); isColRef {
+					if idx, ok := childMap.Index(colRef.Name); ok && idx >= 0 {
+						p.fields[i].srcIdx = idx
+					}
+				} else if p.fields[i].parsed == nil {
+					if idx, ok := childMap.Index(p.fields[i].expr); ok && idx >= 0 {
+						p.fields[i].srcIdx = idx
+					}
+				}
+			}
+		}
+	}
 	return nil
 }
 

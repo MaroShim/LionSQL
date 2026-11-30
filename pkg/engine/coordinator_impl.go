@@ -94,6 +94,14 @@ type Coordinator struct {
 	stopCh               chan struct{}
 	bgWg                 sync.WaitGroup
 	closeOnce            sync.Once
+	onCloseSessionMidway func(sessID string) // Test hook for deterministic session race validation ([RULE:DeterministicTesting])
+}
+
+// SetOnCloseSessionMidway installs a test hook called after session removal but before table cleanup.
+func (c *Coordinator) SetOnCloseSessionMidway(fn func(sessID string)) {
+	c.sessMu.Lock()
+	defer c.sessMu.Unlock()
+	c.onCloseSessionMidway = fn
 }
 
 // NewCoordinator creates a new SQL Coordinator instance.
@@ -736,7 +744,12 @@ func (c *Coordinator) CloseSession(id string) {
 		}
 		c.globalTempMu.Unlock()
 	}
+	midwayHook := c.onCloseSessionMidway
 	c.sessMu.Unlock()
+
+	if midwayHook != nil {
+		midwayHook(id)
+	}
 
 	if c.engine != nil {
 		for _, tbl := range toDrop {

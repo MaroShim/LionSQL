@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -1689,6 +1690,46 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 			}
 		}
 		return nil, fmt.Errorf("bitwise operands must be integers")
+
+	case TokenBitwiseNot, TokenRegexMatch:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, nil
+		}
+		re, err := regexp.Compile(fmt.Sprintf("%v", right))
+		if err != nil {
+			return nil, err
+		}
+		return re.MatchString(fmt.Sprintf("%v", left)), nil
+
+	case TokenRegexMatchCI:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, nil
+		}
+		re, err := regexp.Compile("(?i)" + fmt.Sprintf("%v", right))
+		if err != nil {
+			return nil, err
+		}
+		return re.MatchString(fmt.Sprintf("%v", left)), nil
+
+	case TokenNotRegexMatch:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, nil
+		}
+		re, err := regexp.Compile(fmt.Sprintf("%v", right))
+		if err != nil {
+			return nil, err
+		}
+		return !re.MatchString(fmt.Sprintf("%v", left)), nil
+
+	case TokenNotRegexMatchCI:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, nil
+		}
+		re, err := regexp.Compile("(?i)" + fmt.Sprintf("%v", right))
+		if err != nil {
+			return nil, err
+		}
+		return !re.MatchString(fmt.Sprintf("%v", left)), nil
 	}
 
 	return nil, fmt.Errorf("unsupported binary operator %v", op)

@@ -107,6 +107,41 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 			return err
 		}
 
+		// Pre-resolve partition and order column indices for O(1) direct slot lookup
+		pColIdxs := make([]int, len(winDef.PartitionKeys))
+		for k, pCol := range winDef.PartitionKeys {
+			pColIdxs[k] = -1
+			cleanPCol := strings.TrimSpace(cleanIdentifierParts(pCol))
+			if idx, ok := currIndexMap.Index(cleanPCol); ok {
+				pColIdxs[k] = idx
+			} else {
+				bare := cleanPCol
+				if dot := strings.Index(bare, "."); dot != -1 {
+					bare = bare[dot+1:]
+				}
+				if idx2, ok2 := currIndexMap.Index(bare); ok2 {
+					pColIdxs[k] = idx2
+				}
+			}
+		}
+
+		ordColIdxs := make([]int, len(winDef.OrderByKeys))
+		for k, ord := range winDef.OrderByKeys {
+			ordColIdxs[k] = -1
+			cleanOrd := strings.TrimSpace(cleanIdentifierParts(ord.Column))
+			if idx, ok := currIndexMap.Index(cleanOrd); ok {
+				ordColIdxs[k] = idx
+			} else {
+				bare := cleanOrd
+				if dot := strings.Index(bare, "."); dot != -1 {
+					bare = bare[dot+1:]
+				}
+				if idx2, ok2 := currIndexMap.Index(bare); ok2 {
+					ordColIdxs[k] = idx2
+				}
+			}
+		}
+
 		winValues := make([]any, len(w.rows))
 
 		// 1. Group rows into partitions: map of partitionKey -> []int (row indices)
@@ -117,8 +152,13 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 			pKey := ""
 			if len(winDef.PartitionKeys) > 0 {
 				var b strings.Builder
-				for _, pCol := range winDef.PartitionKeys {
-					val := t.Get(pCol)
+				for k, pCol := range winDef.PartitionKeys {
+					var val any
+					if pIdx := pColIdxs[k]; pIdx >= 0 {
+						val, _ = t.GetIdx(pIdx)
+					} else {
+						val = t.Get(pCol)
+					}
 					if val == nil {
 						b.WriteString("\x00NULL\x1f")
 					} else if nc, ok := val.(interface{ IsNullValue() bool }); ok && nc.IsNullValue() {
@@ -151,9 +191,15 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 				sort.SliceStable(indices, func(i, j int) bool {
 					ti := w.rows[indices[i]]
 					tj := w.rows[indices[j]]
-					for _, ord := range winDef.OrderByKeys {
-						vi := ti.Get(ord.Column)
-						vj := tj.Get(ord.Column)
+					for k, ord := range winDef.OrderByKeys {
+						var vi, vj any
+						if ordIdx := ordColIdxs[k]; ordIdx >= 0 {
+							vi, _ = ti.GetIdx(ordIdx)
+							vj, _ = tj.GetIdx(ordIdx)
+						} else {
+							vi = ti.Get(ord.Column)
+							vj = tj.Get(ord.Column)
+						}
 						if vi == nil && vj == nil {
 							continue
 						}
@@ -909,8 +955,19 @@ func getFrameBounds(frame *planner.WindowFrame, i, total int, rows []Tuple, indi
 
 func sameSortKeys(t1, t2 Tuple, orderKeys []planner.SortKeyDef) bool {
 	for _, ord := range orderKeys {
-		v1 := t1.Get(ord.Column)
-		v2 := t2.Get(ord.Column)
+		var v1, v2 any
+		if t1.Index != nil {
+			if idx, ok := t1.Index.Index(ord.Column); ok && idx >= 0 {
+				v1, _ = t1.GetIdx(idx)
+				v2, _ = t2.GetIdx(idx)
+			} else {
+				v1 = t1.Get(ord.Column)
+				v2 = t2.Get(ord.Column)
+			}
+		} else {
+			v1 = t1.Get(ord.Column)
+			v2 = t2.Get(ord.Column)
+		}
 		if CompareValues(v1, v2) != 0 {
 			return false
 		}

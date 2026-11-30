@@ -37,6 +37,10 @@ func (m *mockVirtualSource) ListViews() []*catalog.View {
 	return nil
 }
 
+func (m *mockVirtualSource) ListSequences() []*catalog.SequenceDef {
+	return nil
+}
+
 func (m *mockVirtualSource) GetView(name string) (*catalog.View, error) {
 	return nil, nil
 }

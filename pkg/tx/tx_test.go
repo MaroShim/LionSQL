@@ -386,6 +386,77 @@ func TestTxManager_RollbackTo_DDLUndoFailure_TransitionsToStateInError(t *testin
 	}
 }
 
+func TestTxManager_RollbackTo_MultiDDLUndo_PartialFailure_FailClosed(t *testing.T) {
+	mgr, _, cleanup := setupTestTxManager(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	txCtx, err := mgr.Begin(ctx, tx.Options{Isolation: tx.ReadCommitted})
+	if err != nil {
+		t.Fatalf("Begin failed: %v", err)
+	}
+
+	if err := mgr.Savepoint("sp_multi"); err != nil {
+		t.Fatalf("Savepoint failed: %v", err)
+	}
+
+	var executionOrder []string
+	errAction2 := errors.New("simulated action 2 failure")
+
+	// Action 1: added first, should run third (LIFO)
+	txCtx.AddRollbackAction(func() error {
+		executionOrder = append(executionOrder, "action1")
+		return nil
+	})
+
+	// Action 2: added second, fails in the middle
+	txCtx.AddRollbackAction(func() error {
+		executionOrder = append(executionOrder, "action2")
+		return errAction2
+	})
+
+	// Action 3: added third, should run first (LIFO)
+	txCtx.AddRollbackAction(func() error {
+		executionOrder = append(executionOrder, "action3")
+		return nil
+	})
+
+	// RollbackTo must return error, transition transaction into StateInError,
+	// while still executing all rollback actions in LIFO order without leaking orphans ([RULE:ExplicitError], [RULE:CleanTeardown])
+	err = mgr.RollbackTo("sp_multi")
+	if err == nil {
+		t.Fatalf("expected RollbackTo to fail due to action 2 error, got nil")
+	}
+	if !errors.Is(err, errAction2) {
+		t.Fatalf("expected error to wrap errAction2, got %v", err)
+	}
+
+	// Verify LIFO execution order: action3 -> action2 -> action1
+	if len(executionOrder) != 3 {
+		t.Fatalf("expected all 3 actions to execute, got %d: %v", len(executionOrder), executionOrder)
+	}
+	if executionOrder[0] != "action3" || executionOrder[1] != "action2" || executionOrder[2] != "action1" {
+		t.Fatalf("expected LIFO execution [action3, action2, action1], got %v", executionOrder)
+	}
+
+	// Verify Fail-Closed state
+	if mgr.State() != tx.StateInError {
+		t.Fatalf("expected transaction to be in StateInError, got %v", mgr.State())
+	}
+
+	// Commit must be rejected in StateInError (auto-aborting to StateIdle per PG wire spec)
+	commitErr := mgr.Commit(ctx)
+	if commitErr == nil {
+		t.Fatalf("expected Commit to fail in StateInError, got nil")
+	}
+	if !errors.Is(commitErr, tx.ErrTxInError) {
+		t.Fatalf("expected ErrTxInError, got %v", commitErr)
+	}
+	if mgr.State() != tx.StateIdle {
+		t.Fatalf("expected StateIdle after auto-aborting Commit, got %v", mgr.State())
+	}
+}
+
 func TestTxManager_Close_PropagatesSessionCloseError(t *testing.T) {
 	eng := memengine.New()
 	sess, _ := eng.NewSession()

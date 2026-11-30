@@ -1764,7 +1764,23 @@ func generatePgSequences(src Source, whereClause string) ([]string, []map[string
 		"data_type", "start_value", "min_value", "max_value",
 		"increment_by", "cycle", "cache_size", "last_value",
 	}
-	return columns, []map[string]any{}
+	var allRows []map[string]any
+	for _, seq := range src.ListSequences() {
+		allRows = append(allRows, map[string]any{
+			"schemaname":    "public",
+			"sequencename":  seq.Name,
+			"sequenceowner": "postgres",
+			"data_type":     "bigint",
+			"start_value":   seq.StartWith,
+			"min_value":     seq.MinValue,
+			"max_value":     seq.MaxValue,
+			"increment_by":  seq.Increment,
+			"cycle":         seq.Cycle,
+			"cache_size":    int64(1),
+			"last_value":    seq.Current,
+		})
+	}
+	return columns, allRows
 }
 
 func generatePgViews(src Source, whereClause string) ([]string, []map[string]any) {

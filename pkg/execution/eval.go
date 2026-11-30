@@ -1136,6 +1136,43 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 			res, ok := storage.ExtractJSONText(docStr, fmt.Sprintf("%v", right))
 			return res, ok
 		}
+
+	// 4. POSIX Regular Expression Operators (~, ~*, !~, !~*)
+	case proc.TokenBitwiseNot, proc.TokenRegexMatch:
+		leftStr := fmt.Sprintf("%v", left)
+		rightStr := fmt.Sprintf("%v", right)
+		matched, err := sqlutil.MatchPOSIXRegex(rightStr, leftStr, false)
+		if err != nil {
+			return err, true
+		}
+		return matched, true
+
+	case proc.TokenRegexMatchCI:
+		leftStr := fmt.Sprintf("%v", left)
+		rightStr := fmt.Sprintf("%v", right)
+		matched, err := sqlutil.MatchPOSIXRegex(rightStr, leftStr, true)
+		if err != nil {
+			return err, true
+		}
+		return matched, true
+
+	case proc.TokenNotRegexMatch:
+		leftStr := fmt.Sprintf("%v", left)
+		rightStr := fmt.Sprintf("%v", right)
+		matched, err := sqlutil.MatchPOSIXRegex(rightStr, leftStr, false)
+		if err != nil {
+			return err, true
+		}
+		return !matched, true
+
+	case proc.TokenNotRegexMatchCI:
+		leftStr := fmt.Sprintf("%v", left)
+		rightStr := fmt.Sprintf("%v", right)
+		matched, err := sqlutil.MatchPOSIXRegex(rightStr, leftStr, true)
+		if err != nil {
+			return err, true
+		}
+		return !matched, true
 	}
 
 	return nil, false

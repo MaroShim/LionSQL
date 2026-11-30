@@ -52,6 +52,14 @@ func (s *Coordinator) ListViews() []*catalog.View {
 	return s.catalog.ListViews()
 }
 
+// ListSequences satisfies virtual.Source.
+func (s *Coordinator) ListSequences() []*catalog.SequenceDef {
+	if s.catalog == nil {
+		return nil
+	}
+	return s.catalog.ListSequences()
+}
+
 // GetView satisfies virtual.Source.
 func (s *Coordinator) GetView(name string) (*catalog.View, error) {
 	if s.catalog == nil {

@@ -4,6 +4,7 @@ package wiredtiger
 
 import (
 	"errors"
+	"sync"
 	"testing"
 
 	"lionsql/pkg/storage"
@@ -373,5 +374,122 @@ func TestFault_WT_AlterTable_vs_Concurrent_Write(t *testing.T) {
 	}
 	if !errors.Is(err, storage.ErrSerializationFailure) {
 		t.Fatalf("expected ErrSerializationFailure, got: %v", err)
+	}
+}
+
+// TestWiredTiger_DDL_Commit_BarrierRace runs concurrent goroutines for DDL (CreateIndex/AddColumn)
+// and transaction Commit() synchronized via channel barriers, verifying that the TOCTOU latch
+// guarantees strict atomicity: either Commit() completes before DDL begins (and DDL indexes the row),
+// or Commit() fails closed with ErrSerializationFailure ([Invariant 10], [Invariant 15]).
+func TestWiredTiger_DDL_Commit_BarrierRace(t *testing.T) {
+	dir := t.TempDir()
+	eng := New()
+	if err := eng.Open(dir); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer eng.Close()
+
+	for iter := 0; iter < 10; iter++ {
+		tblName := "race_tbl"
+		schema := &storage.TableSchema{
+			Name: tblName,
+			Columns: []storage.Column{
+				{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+				{Name: "val", Type: storage.TypeInt},
+			},
+		}
+		if err := eng.CreateTable(schema); err != nil {
+			t.Fatalf("iter %d CreateTable failed: %v", iter, err)
+		}
+
+		sess1, err := eng.NewSession()
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx1, err := sess1.BeginTx(storage.TxOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Insert row into table before DDL
+		if err := tx1.Insert(tblName, storage.Record{"id": storage.IntValue(42), "val": storage.IntValue(1042)}); err != nil {
+			t.Fatalf("Insert failed: %v", err)
+		}
+
+		barrier := make(chan struct{})
+		var commitErr error
+		var ddlErr error
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+
+		// Goroutine 1: Commit()
+		go func() {
+			defer wg.Done()
+			<-barrier
+			commitErr = tx1.Commit()
+		}()
+
+		// Goroutine 2: CreateIndex()
+		go func() {
+			defer wg.Done()
+			<-barrier
+			ddlErr = eng.CreateIndex(&storage.IndexSchema{
+				Name:      "ix_race_val",
+				TableName: tblName,
+				Columns:   []string{"val"},
+			})
+		}()
+
+		close(barrier)
+		wg.Wait()
+		sess1.Close()
+
+		if ddlErr != nil {
+			t.Fatalf("iter %d CreateIndex failed: %v", iter, ddlErr)
+		}
+
+		// Atomicity assertion:
+		// If Commit succeeded, the row MUST be in the newly created index.
+		// If Commit failed, it MUST be ErrSerializationFailure.
+		if commitErr != nil {
+			if !errors.Is(commitErr, storage.ErrSerializationFailure) {
+				t.Fatalf("iter %d: expected ErrSerializationFailure on commit conflict, got: %v", iter, commitErr)
+			}
+		} else {
+			// Row must be indexed properly
+			vSess, err := eng.NewSession()
+			if err != nil {
+				t.Fatal(err)
+			}
+			vTx, err := vSess.BeginTx(storage.TxOptions{ReadOnly: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cur, err := vTx.IndexScan(tblName, "ix_race_val", nil, nil)
+			if err != nil {
+				t.Fatalf("iter %d: IndexScan failed: %v", iter, err)
+			}
+			foundRow := false
+			for cur.Next() {
+				row, err := cur.Row()
+				if err == nil && len(row.Values) > 0 && row.Values[0].Equal(storage.IntValue(42)) {
+					foundRow = true
+					break
+				}
+			}
+			cur.Close()
+			_ = vTx.Rollback()
+			vSess.Close()
+
+			if !foundRow {
+				t.Fatalf("iter %d: FATAL: Commit() returned success but row 42 was MISSING from index ix_race_val! TOCTOU corruption occurred.", iter)
+			}
+		}
+
+		// Clean up table for next iteration
+		if err := eng.DropTable(tblName); err != nil {
+			t.Fatalf("iter %d: DropTable failed: %v", iter, err)
+		}
 	}
 }
