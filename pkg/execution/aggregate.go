@@ -49,21 +49,22 @@ const (
 )
 
 type aggField struct {
-	fnType      aggFuncType
-	argCol      string
-	argColIdx   int
-	separator   string
-	alias       string
-	rawExpr     string
-	origExpr    string
-	isStar      bool
-	isLiteral   bool
-	isDistinct  bool
-	percentile  float64
-	parsed      proc.Expr
-	fnExpr      proc.Expr
-	orderByExpr proc.Expr
-	orderByDesc bool
+	fnType        aggFuncType
+	argCol        string
+	argColIdx     int
+	separator     string
+	alias         string
+	rawExpr       string
+	origExpr      string
+	isStar        bool
+	isLiteral     bool
+	isWildcardCol bool
+	isDistinct    bool
+	percentile    float64
+	parsed        proc.Expr
+	fnExpr        proc.Expr
+	orderByExpr   proc.Expr
+	orderByDesc   bool
 }
 
 type strOrderItem struct {
@@ -442,14 +443,58 @@ func (a *AggregateIterator) parseFields() {
 		if strings.HasPrefix(strings.ToUpper(p), "ALL ") {
 			p = strings.TrimSpace(p[4:])
 		}
-		if p == "*" {
-			if a.child != nil {
-				for _, col := range a.child.Schema() {
-					if storage.IsSyntheticPKName(col) {
-						continue
+		if isWildcard(p) {
+			prefix := ""
+			if dot := strings.Index(p, "."); dot != -1 {
+				prefix = strings.TrimSpace(p[:dot])
+			}
+			if prefix == "" || prefix == "*" {
+				if a.child != nil {
+					for _, col := range a.child.Schema() {
+						if storage.IsSyntheticPKName(col) {
+							continue
+						}
+						a.fields = append(a.fields, aggField{isLiteral: true, isWildcardCol: true, argCol: col, alias: col, rawExpr: col})
+						a.schema = append(a.schema, col)
 					}
-					a.fields = append(a.fields, aggField{isLiteral: true, argCol: col, alias: col, rawExpr: col})
-					a.schema = append(a.schema, col)
+				}
+			} else {
+				cleanPrefix := sqlutil.CleanIdentifier(prefix)
+				var tblCols []string
+				if a.child != nil && a.child.ColIndexMap() != nil {
+					tblCols = a.child.ColIndexMap().TableColumns(cleanPrefix)
+				}
+				if len(tblCols) > 0 {
+					for _, col := range tblCols {
+						if storage.IsSyntheticPKName(col) {
+							continue
+						}
+						colName := cleanPrefix + "." + col
+						a.fields = append(a.fields, aggField{isLiteral: true, isWildcardCol: true, argCol: colName, alias: col, rawExpr: colName})
+						a.schema = append(a.schema, col)
+					}
+				} else if a.child != nil {
+					matchedAny := false
+					for _, col := range a.child.Schema() {
+						if storage.IsSyntheticPKName(col) {
+							continue
+						}
+						if strings.HasPrefix(strings.ToLower(col), strings.ToLower(cleanPrefix)+".") {
+							colName := col[len(cleanPrefix)+1:]
+							a.fields = append(a.fields, aggField{isLiteral: true, isWildcardCol: true, argCol: col, alias: colName, rawExpr: col})
+							a.schema = append(a.schema, colName)
+							matchedAny = true
+						}
+					}
+					if !matchedAny {
+						for _, col := range a.child.Schema() {
+							if storage.IsSyntheticPKName(col) {
+								continue
+							}
+							a.fields = append(a.fields, aggField{isLiteral: true, isWildcardCol: true, argCol: col, alias: col, rawExpr: col})
+							a.schema = append(a.schema, col)
+						}
+					}
 				}
 			}
 			continue
@@ -1021,7 +1066,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 	}
 
 	if a.parsedHaving != nil {
-		if err := validateHavingClause(a.parsedHaving, a.groupKeys, a.fields); err != nil {
+		if err := validateHavingClause(a.parsedHaving, a.groupKeys, a.fields, childMap); err != nil {
 			return err
 		}
 	}
@@ -1036,6 +1081,11 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 	}
 	if len(a.groupKeys) > 0 || hasAggFuncs {
 		for _, f := range a.fields {
+			if f.isWildcardCol {
+				if childMap != nil && childMap.IsColumnCoveredByPK(f.argCol, makeGroupKeySet(a.groupKeys, nil)) {
+					continue
+				}
+			}
 			exprToCheck := f.fnExpr
 			if exprToCheck == nil {
 				exprToCheck = f.parsed
@@ -1044,7 +1094,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				exprToCheck = parseExprOrLiteral(f.rawExpr)
 			}
 			if exprToCheck != nil && !exprHasAgg(exprToCheck) {
-				if err := validateHavingClause(exprToCheck, a.groupKeys, nil); err != nil {
+				if err := validateHavingClause(exprToCheck, a.groupKeys, nil, childMap); err != nil {
 					return err
 				}
 			}
@@ -2524,11 +2574,7 @@ func isConstantNull(e proc.Expr) bool {
 	return false
 }
 
-func validateHavingClause(expr proc.Expr, groupKeys []string, fields []aggField) error {
-	if expr == nil {
-		return nil
-	}
-
+func makeGroupKeySet(groupKeys []string, fields []aggField) map[string]struct{} {
 	norm := func(s string) string {
 		return strings.ToLower(strings.ReplaceAll(cleanIdentifierParts(s), " ", ""))
 	}
@@ -2557,6 +2603,18 @@ func validateHavingClause(expr proc.Expr, groupKeys []string, fields []aggField)
 			}
 		}
 	}
+	return groupKeySet
+}
+
+func validateHavingClause(expr proc.Expr, groupKeys []string, fields []aggField, childMap *ColumnIndexMap) error {
+	if expr == nil {
+		return nil
+	}
+
+	norm := func(s string) string {
+		return strings.ToLower(strings.ReplaceAll(cleanIdentifierParts(s), " ", ""))
+	}
+	groupKeySet := makeGroupKeySet(groupKeys, fields)
 
 	var check func(e proc.Expr, inAgg bool) error
 	check = func(e proc.Expr, inAgg bool) error {
@@ -2580,6 +2638,9 @@ func validateHavingClause(expr proc.Expr, groupKeys []string, fields []aggField)
 				return nil
 			}
 			if _, ok := groupKeySet[bareCol]; ok {
+				return nil
+			}
+			if childMap != nil && childMap.IsColumnCoveredByPK(node.Name, groupKeySet) {
 				return nil
 			}
 			return fmt.Errorf("column %q must appear in the GROUP BY clause or be used in an aggregate function", node.Name)

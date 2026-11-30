@@ -181,3 +181,169 @@ func TestVikunja_WhereOrPredicate(t *testing.T) {
 		t.Fatalf("expected username=maro, got %+v", res.Rows[0])
 	}
 }
+
+func TestVikunja_SubscriptionHierarchyQuery(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
+	defer coord.Close()
+
+	_, err := coord.ExecuteSQL(`CREATE TABLE projects (id INT PRIMARY KEY, parent_project_id INT);`)
+	if err != nil {
+		t.Fatalf("CREATE TABLE projects failed: %v", err)
+	}
+	_, err = coord.ExecuteSQL(`CREATE TABLE subscriptions (id INT PRIMARY KEY, entity_type INT, entity_id INT, created TIMESTAMP, user_id INT, muted BOOLEAN);`)
+	if err != nil {
+		t.Fatalf("CREATE TABLE subscriptions failed: %v", err)
+	}
+	_, err = coord.ExecuteSQL(`CREATE TABLE users (id INT PRIMARY KEY, username VARCHAR(50));`)
+	if err != nil {
+		t.Fatalf("CREATE TABLE users failed: %v", err)
+	}
+
+	_, err = coord.ExecuteSQL(`INSERT INTO projects VALUES (1, 0);`)
+	if err != nil {
+		t.Fatalf("INSERT projects failed: %v", err)
+	}
+	_, err = coord.ExecuteSQL(`INSERT INTO users VALUES (1, 'maro');`)
+	if err != nil {
+		t.Fatalf("INSERT users failed: %v", err)
+	}
+
+	q := `WITH RECURSIVE project_hierarchy AS (
+    SELECT
+        id,
+        parent_project_id,
+        0 AS level,
+        id AS original_project_id
+    FROM projects
+    WHERE id IN (1)
+
+    UNION ALL
+
+    SELECT
+        p.id,
+        p.parent_project_id,
+        ph.level + 1,
+        ph.original_project_id
+    FROM projects p
+             INNER JOIN project_hierarchy ph ON p.id = ph.parent_project_id
+),
+
+subscription_hierarchy AS (
+    SELECT
+        s.id,
+        s.entity_type,
+        s.entity_id,
+        s.created,
+        s.user_id,
+        s.muted,
+        CASE
+            WHEN s.entity_id = ph.original_project_id THEN 1
+            ELSE ph.level + 1
+            END AS priority,
+        ph.original_project_id
+    FROM subscriptions s
+             INNER JOIN project_hierarchy ph ON s.entity_id = ph.id
+    WHERE s.entity_type = 2 AND s.user_id = 1
+)
+
+SELECT
+    p.id AS original_entity_id,
+    sh.id AS subscription_id,
+    sh.entity_type,
+    sh.entity_id,
+    sh.created,
+    sh.user_id,
+    sh.muted,
+    CASE
+        WHEN sh.priority = 1 THEN 'Direct Project'
+        ELSE 'Parent Project'
+        END AS subscription_level,
+    users.*
+FROM projects p
+         LEFT JOIN (
+    SELECT *,
+           ROW_NUMBER() OVER (PARTITION BY original_project_id, user_id ORDER BY priority) AS rn
+    FROM subscription_hierarchy
+) sh ON p.id = sh.original_project_id AND sh.rn = 1
+    LEFT JOIN users ON sh.user_id = users.id
+WHERE p.id IN (1)
+ORDER BY p.id, sh.user_id;`
+
+	res, err := coord.ExecuteSQL(q)
+	if err != nil {
+		t.Fatalf("ExecuteSQL subscription hierarchy query failed: %v", err)
+	}
+	t.Logf("Result: %+v", res.Rows)
+}
+
+func TestVikunja_LabelsGroupByQuery(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
+	defer coord.Close()
+
+	_, err := coord.ExecuteSQL(`CREATE TABLE labels (
+		id INT PRIMARY KEY,
+		title VARCHAR(250),
+		description TEXT,
+		hex_color VARCHAR(6),
+		created_by_id INT,
+		created DATETIME,
+		updated DATETIME
+	);`)
+	if err != nil {
+		t.Fatalf("CREATE TABLE labels failed: %v", err)
+	}
+
+	_, err = coord.ExecuteSQL(`CREATE TABLE label_tasks (
+		label_id INT,
+		task_id INT,
+		created DATETIME,
+		PRIMARY KEY (label_id, task_id)
+	);`)
+	if err != nil {
+		t.Fatalf("CREATE TABLE label_tasks failed: %v", err)
+	}
+
+	_, err = coord.ExecuteSQL(`INSERT INTO labels (id, title, description, hex_color, created_by_id) VALUES (1, 'Bug', 'Bug label', 'FF0000', 1);`)
+	if err != nil {
+		t.Fatalf("INSERT labels failed: %v", err)
+	}
+	_, err = coord.ExecuteSQL(`INSERT INTO label_tasks (label_id, task_id) VALUES (1, 1);`)
+	if err != nil {
+		t.Fatalf("INSERT label_tasks failed: %v", err)
+	}
+
+	q := `SELECT labels.*, label_tasks.task_id 
+FROM "public"."labels" 
+LEFT JOIN "public"."label_tasks" ON label_tasks.label_id = labels.id 
+WHERE label_tasks.task_id IN (1) AND label_tasks.label_id IS NOT NULL 
+GROUP BY labels.id, label_tasks.task_id 
+ORDER BY labels.id ASC;`
+
+	res, err := coord.ExecuteSQL(q)
+	if err != nil {
+		t.Fatalf("ExecuteSQL labels group by query failed: %v", err)
+	}
+	if len(res.Rows) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(res.Rows))
+	}
+	row := res.Rows[0]
+	if fmt.Sprintf("%v", row["id"]) != "1" {
+		t.Errorf("expected id=1, got %v", row["id"])
+	}
+	if fmt.Sprintf("%v", row["title"]) != "Bug" {
+		t.Errorf("expected title='Bug', got %v", row["title"])
+	}
+	if fmt.Sprintf("%v", row["task_id"]) != "1" {
+		t.Errorf("expected task_id=1, got %v", row["task_id"])
+	}
+	t.Logf("Row: %+v", row)
+}
+

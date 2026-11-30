@@ -22,6 +22,7 @@ type ColumnIndexMap struct {
 	cols      []string
 	types     map[string]storage.DataType
 	tableCols map[string][]string
+	pkCols    map[string][]string
 }
 
 // TableColumns returns the unqualified column names belonging to the specified table/alias.
@@ -33,22 +34,93 @@ func (m *ColumnIndexMap) TableColumns(table string) []string {
 	return m.tableCols[clean]
 }
 
+// TablePrimaryKeys returns the primary key column names belonging to the specified table/alias.
+func (m *ColumnIndexMap) TablePrimaryKeys(table string) []string {
+	if m == nil || m.pkCols == nil {
+		return nil
+	}
+	clean := strings.ToLower(cleanIdentifierParts(table))
+	return m.pkCols[clean]
+}
+
+// IsTablePKCovered checks if all primary key columns of the given table/alias are present in groupKeySet.
+func (m *ColumnIndexMap) IsTablePKCovered(table string, groupKeySet map[string]struct{}) bool {
+	if m == nil || len(m.pkCols) == 0 {
+		return false
+	}
+	clean := strings.ToLower(cleanIdentifierParts(table))
+	pks, ok := m.pkCols[clean]
+	if !ok || len(pks) == 0 {
+		if dot := strings.LastIndex(clean, "."); dot != -1 {
+			pks, ok = m.pkCols[clean[dot+1:]]
+		}
+	}
+	if !ok || len(pks) == 0 {
+		return false
+	}
+	for _, pk := range pks {
+		lowerPK := strings.ToLower(cleanIdentifierParts(pk))
+		if _, ok := groupKeySet[clean+"."+lowerPK]; ok {
+			continue
+		}
+		if _, ok := groupKeySet[lowerPK]; ok {
+			continue
+		}
+		if dot := strings.LastIndex(clean, "."); dot != -1 {
+			bareTbl := clean[dot+1:]
+			if _, ok := groupKeySet[bareTbl+"."+lowerPK]; ok {
+				continue
+			}
+		}
+		return false
+	}
+	return true
+}
+
+// IsColumnCoveredByPK checks if the column belongs to a table whose primary key is covered in groupKeySet.
+func (m *ColumnIndexMap) IsColumnCoveredByPK(colName string, groupKeySet map[string]struct{}) bool {
+	if m == nil || len(m.pkCols) == 0 {
+		return false
+	}
+	clean := strings.ToLower(cleanIdentifierParts(colName))
+	if dotIdx := strings.Index(clean, "."); dotIdx != -1 {
+		tbl := clean[:dotIdx]
+		return m.IsTablePKCovered(tbl, groupKeySet)
+	}
+	// Unqualified column: find matching table
+	for tbl, cols := range m.tableCols {
+		for _, col := range cols {
+			if strings.EqualFold(cleanIdentifierParts(col), clean) {
+				if m.IsTablePKCovered(tbl, groupKeySet) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // NewColumnIndexMap builds a ColumnIndexMap from a TableSchema and optional alias.
 func NewColumnIndexMap(schema *storage.TableSchema, alias string) *ColumnIndexMap {
 	m := &ColumnIndexMap{
 		indices:   make(map[string]int),
 		types:     make(map[string]storage.DataType),
 		tableCols: make(map[string][]string),
+		pkCols:    make(map[string][]string),
 	}
 	if schema != nil {
 		m.cols = make([]string, len(schema.Columns))
 		cleanAlias := cleanIdentifierParts(alias)
 		cleanSchema := cleanIdentifierParts(schema.Name)
 		colNames := make([]string, len(schema.Columns))
+		var pks []string
 		for i, c := range schema.Columns {
 			m.cols[i] = c.Name
 			cleanCol := cleanIdentifierParts(c.Name)
 			colNames[i] = cleanCol
+			if c.PrimaryKey {
+				pks = append(pks, cleanCol)
+			}
 			m.indices[c.Name] = i
 			m.indices[strings.ToLower(c.Name)] = i
 			m.indices[cleanCol] = i
@@ -77,10 +149,28 @@ func NewColumnIndexMap(schema *storage.TableSchema, alias string) *ColumnIndexMa
 				m.types[strings.ToLower(cleanSchema+"."+cleanCol)] = c.Type
 			}
 		}
+		registerTable := func(tbl string) {
+			if tbl == "" {
+				return
+			}
+			tblLower := strings.ToLower(cleanIdentifierParts(tbl))
+			m.tableCols[tblLower] = colNames
+			if len(pks) > 0 {
+				m.pkCols[tblLower] = pks
+			}
+			if dot := strings.LastIndex(tblLower, "."); dot != -1 {
+				bare := tblLower[dot+1:]
+				m.tableCols[bare] = colNames
+				if len(pks) > 0 {
+					m.pkCols[bare] = pks
+				}
+			}
+		}
 		if cleanAlias != "" {
-			m.tableCols[strings.ToLower(cleanAlias)] = colNames
-		} else if cleanSchema != "" {
-			m.tableCols[strings.ToLower(cleanSchema)] = colNames
+			registerTable(cleanAlias)
+		}
+		if cleanSchema != "" {
+			registerTable(cleanSchema)
 		}
 	}
 	return m
@@ -545,6 +635,7 @@ func MergeColumnIndexMaps(left, right *ColumnIndexMap) *ColumnIndexMap {
 		indices:   make(map[string]int),
 		cols:      combinedCols,
 		tableCols: make(map[string][]string),
+		pkCols:    make(map[string][]string),
 	}
 	if left != nil {
 		for k, idx := range left.indices {
@@ -552,6 +643,9 @@ func MergeColumnIndexMaps(left, right *ColumnIndexMap) *ColumnIndexMap {
 		}
 		for k, v := range left.tableCols {
 			m.tableCols[k] = v
+		}
+		for k, v := range left.pkCols {
+			m.pkCols[k] = v
 		}
 	}
 	leftLen := len(leftCols)
@@ -574,6 +668,9 @@ func MergeColumnIndexMaps(left, right *ColumnIndexMap) *ColumnIndexMap {
 		}
 		for k, v := range right.tableCols {
 			m.tableCols[k] = v
+		}
+		for k, v := range right.pkCols {
+			m.pkCols[k] = v
 		}
 	}
 	return m

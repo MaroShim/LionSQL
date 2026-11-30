@@ -108,7 +108,11 @@ func NewProjectionIterator(child Iterator, projections []string) *ProjectionIter
 			}
 			if prefix == "" || prefix == "*" {
 				if child != nil {
-					for i, col := range child.Schema() {
+					colsToExpand := child.Schema()
+					if wIter, isWin := child.(*WindowIterator); isWin && wIter.child != nil {
+						colsToExpand = wIter.child.Schema()
+					}
+					for i, col := range colsToExpand {
 						if storage.IsSyntheticPKName(col) {
 							continue
 						}

@@ -33,11 +33,27 @@ type WindowIterator struct {
 
 // NewWindowIterator creates a new Volcano iterator for window functions.
 func NewWindowIterator(child Iterator, defs []planner.WindowDef) *WindowIterator {
+	var cols []string
+	if child != nil {
+		cols = append(cols, child.Schema()...)
+	}
+	for _, winDef := range defs {
+		newColName := winDef.Alias
+		if newColName == "" {
+			newColName = winDef.RawExpr
+		}
+		if newColName == "" {
+			newColName = winDef.Function
+		}
+		cols = append(cols, newColName)
+	}
 	return &WindowIterator{
-		child:      child,
-		windowDefs: defs,
-		currIdx:    0,
-		workMem:    DefaultWorkMem,
+		child:       child,
+		windowDefs:  defs,
+		currIdx:     0,
+		workMem:     DefaultWorkMem,
+		schema:      cols,
+		colIndexMap: NewColumnIndexMapFromCols(cols),
 	}
 }
 
@@ -93,9 +109,17 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 				_ = w.child.Close()
 				return err
 			}
+			newColName := winDef.Alias
+			if newColName == "" {
+				newColName = winDef.RawExpr
+			}
+			if newColName == "" {
+				newColName = winDef.Function
+			}
+			currCols = append(currCols, newColName)
 		}
-		w.schema = w.child.Schema()
-		w.colIndexMap = w.child.ColIndexMap()
+		w.schema = currCols
+		w.colIndexMap = NewColumnIndexMapFromCols(currCols)
 		return nil
 	}
 

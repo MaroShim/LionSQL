@@ -631,6 +631,10 @@ func (s *Coordinator) ValidatePreparedStatementSchema(query string) error {
 		return nil // Non-SELECT statements or complex queries defer to execution-time validation
 	}
 
+	if s.isVirtualCatalogTable(qInfo.TableName) || strings.HasPrefix(qInfo.TableName, "#") {
+		return nil
+	}
+
 	sch, err := s.engine.GetTable(qInfo.TableName)
 	if err != nil || sch == nil {
 		return fmt.Errorf("ERROR 42P01: relation %q does not exist", qInfo.TableName)
