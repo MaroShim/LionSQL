@@ -104,8 +104,36 @@ static int go_wt_session_rename(WT_SESSION *session, const char *uri, const char
     return session->rename(session, uri, newuri, NULL);
 }
 
-static int go_wt_session_truncate(WT_SESSION *session, const char *name) {
-    return session->truncate(session, name, NULL, NULL, NULL);
+static int go_wt_truncate_by_cursor(WT_SESSION *session, const char *uri) {
+    WT_CURSOR *cursor = NULL;
+    int ret = session->begin_transaction(session, NULL);
+    if (ret != 0) {
+        return ret;
+    }
+    ret = session->open_cursor(session, uri, NULL, NULL, &cursor);
+    if (ret != 0) {
+        session->rollback_transaction(session, NULL);
+        return ret;
+    }
+    while ((ret = cursor->next(cursor)) == 0) {
+        ret = cursor->remove(cursor);
+        if (ret != 0) {
+            break;
+        }
+    }
+    if (ret == WT_NOTFOUND) {
+        ret = 0;
+    }
+    int close_ret = cursor->close(cursor);
+    if (ret == 0) {
+        ret = close_ret;
+    }
+    if (ret == 0) {
+        ret = session->commit_transaction(session, NULL);
+    } else {
+        session->rollback_transaction(session, NULL);
+    }
+    return ret;
 }
 
 static int go_wt_session_checkpoint(WT_SESSION *session) {
@@ -1311,11 +1339,17 @@ func (e *Engine) truncatePermTables(tableNames []string, cascade bool) error {
 			e.evictAllCursors(tbl.PhysicalName)
 		}
 		uri := C.CString(tbl.TableURI())
-		if ret := C.go_wt_session_truncate(sess, uri); ret != 0 {
-			if dropRet := C.go_wt_session_drop(sess, uri); dropRet != 0 {
+		if dropRet := C.go_wt_session_drop(sess, uri); dropRet != 0 {
+			if dropRet == 16 {
+				if curRet := C.go_wt_truncate_by_cursor(sess, uri); curRet != 0 {
+					C.free(unsafe.Pointer(uri))
+					return fmt.Errorf("wiredtiger truncate cursor fallback failed for table %q (uri: %s): code %d", tbl.Name, tbl.TableURI(), curRet)
+				}
+			} else {
 				C.free(unsafe.Pointer(uri))
 				return fmt.Errorf("wiredtiger truncate drop failed for table %q (uri: %s): code %d", tbl.Name, tbl.TableURI(), dropRet)
 			}
+		} else {
 			config := C.CString("key_format=S,value_format=u")
 			createRet := C.go_wt_session_create(sess, uri, config)
 			C.free(unsafe.Pointer(config))
@@ -1343,6 +1377,7 @@ func (e *Engine) truncatePermTables(tableNames []string, cascade bool) error {
 				Table: tbl.Name,
 			})
 		}
+		_ = C.go_wt_session_reset(sess)
 	}
 
 	if len(walOps) > 0 {
@@ -1351,16 +1386,19 @@ func (e *Engine) truncatePermTables(tableNames []string, cascade bool) error {
 	return nil
 }
 
-// truncateIndexFile empties the table's multiplexed index file, falling back to drop+create when
-// WiredTiger refuses the in-place truncate.
+// truncateIndexFile empties the table's multiplexed index file via O(1) drop+create,
+// falling back to transactional cursor deletion if WiredTiger returns EBUSY.
 func truncateIndexFile(sess *C.WT_SESSION, tbl *storage.TableSchema) error {
 	idxFileURI := tbl.IndexFileURI()
 	cIdxURI := C.CString(idxFileURI)
 	defer C.free(unsafe.Pointer(cIdxURI))
-	if tret := C.go_wt_session_truncate(sess, cIdxURI); tret == 0 {
-		return nil
-	}
 	if dret := C.go_wt_session_drop(sess, cIdxURI); dret != 0 {
+		if dret == 16 {
+			if curRet := C.go_wt_truncate_by_cursor(sess, cIdxURI); curRet != 0 {
+				return fmt.Errorf("wiredtiger truncate cursor fallback failed for index file of table %q (uri: %s): code %d", tbl.Name, idxFileURI, curRet)
+			}
+			return nil
+		}
 		return fmt.Errorf("wiredtiger truncate drop failed for index file of table %q (uri: %s): code %d", tbl.Name, idxFileURI, dret)
 	}
 	cIdxConfig := C.CString(indexFileConfig)

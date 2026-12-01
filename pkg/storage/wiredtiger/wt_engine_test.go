@@ -2144,6 +2144,80 @@ func TestWT_BeginTx_ReadOnly_ConstantAllocBudget(t *testing.T) {
 	}
 }
 
+func TestWiredTiger_PgbenchTruncateHistory(t *testing.T) {
+	eng := New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer eng.Close()
+
+	for _, sch := range []*storage.TableSchema{
+		{
+			Name: "pgbench_branches",
+			Columns: []storage.Column{
+				{Name: "bid", Type: storage.TypeInt, PrimaryKey: true},
+				{Name: "bbalance", Type: storage.TypeInt},
+			},
+		},
+		{
+			Name: "pgbench_tellers",
+			Columns: []storage.Column{
+				{Name: "tid", Type: storage.TypeInt, PrimaryKey: true},
+				{Name: "bid", Type: storage.TypeInt},
+				{Name: "tbalance", Type: storage.TypeInt},
+			},
+		},
+		{
+			Name: "pgbench_accounts",
+			Columns: []storage.Column{
+				{Name: "aid", Type: storage.TypeInt, PrimaryKey: true},
+				{Name: "bid", Type: storage.TypeInt},
+				{Name: "abalance", Type: storage.TypeInt},
+			},
+		},
+		{
+			Name: "pgbench_history",
+			Columns: []storage.Column{
+				{Name: "_rowid", Type: storage.TypeInt, PrimaryKey: true},
+				{Name: "tid", Type: storage.TypeInt},
+				{Name: "bid", Type: storage.TypeInt},
+				{Name: "aid", Type: storage.TypeInt},
+				{Name: "delta", Type: storage.TypeInt},
+			},
+		},
+	} {
+		if err := eng.CreateTable(sch); err != nil {
+			t.Fatalf("CreateTable %s failed: %v", sch.Name, err)
+		}
+	}
+
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession failed: %v", err)
+	}
+	defer sess.Close()
+
+	tx, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx failed: %v", err)
+	}
+	if err := tx.Insert("pgbench_history", storage.Record{
+		"_rowid": storage.IntValue(1), "tid": storage.IntValue(1), "bid": storage.IntValue(1), "aid": storage.IntValue(1), "delta": storage.IntValue(10),
+	}); err != nil {
+		t.Fatalf("Insert failed: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("Commit failed: %v", err)
+	}
+
+	if err := eng.TruncateTables([]string{"pgbench_accounts", "pgbench_branches", "pgbench_tellers", "pgbench_history"}, false); err != nil {
+		t.Fatalf("TruncateTables failed: %v", err)
+	}
+	if err := eng.TruncateTable("pgbench_history"); err != nil {
+		t.Fatalf("TruncateTable pgbench_history failed: %v", err)
+	}
+}
+
 
 
 
