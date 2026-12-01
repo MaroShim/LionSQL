@@ -15,24 +15,30 @@
 
 ### Case 1. 단일 PK 점조회 Fast-Path 이중 구현
 - **관련 파일**:
-  - `pkg/engine/sqlexec_pointlookup.go` (`ParsePointLookupCandidate`, `ExecutePointLookup`)
-  - `pkg/engine/pk_bypass.go` (`tryPKLookupBypass`, 약 497줄)
-- **현황**:
-  - 동일한 목적의 PK 단건 점조회 우회 경로가 두 군데에 별도로 구현되어 있음.
-  - 앞단의 `ExecutePointLookup`이 일반 패턴(`WHERE id = 3`)을 먼저 가로채기 때문에, 뒤단의 `tryPKLookupBypass`는 역순(`WHERE 3 = id`) 등 일부 예외 케이스만 처리하는 중복 레이어 상태로 남아 있음.
-- **리뷰 포인트**:
-  - `ParsePointLookupCandidate`가 역순 리터럴 비교 등 나머지 케이스를 흡수할 수 있는지 확인 후 `pk_bypass.go`를 제거/통합할지 결정.
+  - `pkg/engine/sqlexec_pointlookup.go` (757줄: `ParsePointLookupCandidate`, `ExecutePointLookup`)
+  - `pkg/engine/pk_bypass.go` (497줄: `parsePKLookupQuery`, `tryPKLookupBypass`) — 합계 1,254줄
+- **호출 경로 및 코드 분석**:
+  - `sqlexec_pointlookup.go`는 4곳(`pkg/wire/server.go:1101, 2503`, `pkg/engine/sqlexec.go:418`, `pkg/api/server.go:457`)에서 호출되는 주력 경로이며 `TestParsePointLookupCandidate_AllocBudget`로 할당량 게이트가 걸려 있음.
+  - 반면 `pk_bypass.go`의 `tryPKLookupBypass`는 오직 `pkg/engine/sqlexec_select.go:2276` (`execSelect` 최상단) 단 한 곳에서만 호출됨.
+  - `sqlexec.go:418`에서 이미 `ParsePointLookupCandidate`를 먼저 태우기 때문에, `tryPKLookupBypass`가 실제로 추가로 받아주는 것은 `ParsePointLookupCandidate`가 놓치는 일부 패턴(예: `parsePKLookupQuery` L226-228의 역순 비교 `literal = col`, L173-176의 `TOP 1` 스트립, `execSelect` 직접 호출 경로)뿐임.
+  - 그 외 `FROM` 단일 테이블 검증, 별칭 처리, PK 값 파싱, 스토리지 점조회, 프로젝션 구성 로직은 두 파일에 중복 구현되어 있음.
+- **통합 방안 (Post-1.0)**:
+  - `ParsePointLookupCandidate`에 역순 비교(`literal = col`) 및 `TOP 1` 처리를 추가하고(0-alloc 예산 유지), `execSelect`의 `tryPKLookupBypass` 호출을 `ExecutePointLookup`으로 일원화한 뒤 `pkg/engine/pk_bypass.go`(497줄) 제거.
 
 ---
 
-### Case 2. 스칼라 `SELECT` 수동 분기 (~1,000줄 중복)
+### Case 2. 스칼라 `SELECT` 수동 분기 (~1,050줄)
 - **관련 파일**:
-  - `pkg/engine/sqlexec_select.go` (`evalScalarExprCore`, 라인 361~1410 부근)
-- **현황**:
-  - `evalScalarExprCore` 끝단에 이미 `proc.NewParser` + `proc.EvalRowExpr` 기반 AST 평가 폴백이 존재함.
-  - 그럼에도 앞단 약 1,000줄에 `strings.HasPrefix` 기반 함수/식별자별 수동 분기가 길게 남아 있어 AST 평가기와 기능이 중복됨.
-- **리뷰 포인트**:
-  - 앞단 수동 분기 중 `proc.EvalRowExpr`가 이미 동일하게 처리하는 항목부터 단계적으로 제거하고, `EvalRowExpr`에 누락된 내장 함수/세션 변수만 보강해 단일 경로로 수렴.
+  - `pkg/engine/sqlexec_select.go` (`evalScalarExprCore`, 라인 361~1410)
+- **코드 분석**:
+  - **앞단 수동 분기 (L377~L1379)**:
+    - `NEXT VALUE FOR`, `TO_REGCLASS`, `PG_ADVISORY_*` 락 함수, 세션 변수(`@var`), XML/UDT 메서드 오류(`@x.value(...)`), 카탈로그/DB 메타 함수 등 **상태(`s.catalog`, `cs`) 의존 분기**와
+    - 문자열 리터럴(L1343), 정수/실수/불리언/NULL 리터럴(L1360-1379) 및 일반 스칼라 내장 함수 등 **무상태(stateless) 분기**가 하나의 거대한 함수 안에 혼재되어 있음.
+  - **끝단 AST 폴백 (L1381~L1407)**:
+    - `proc.NewParser(proc.NewLexer(trimmed))` → `p.ParseExpr()` → `proc.EvalRowExpr(astExpr, cs.EvalContextMap(), nil)`를 이미 호출하고 있으며, `ColumnRefExpr`가 아니면 평가 결과/에러를 그대로 반환함.
+- **정리 방안 (Post-1.0 / 점진적 정리)**:
+  - **1단계 (무상태 분기 제거)**: 이미 `proc.EvalRowExpr`가 처리하는 리터럴/일반 스칼라 함수 분기를 제거(단, `?column?` / `bool` 등 기본 컬럼명 반환 규칙 호환성 테스트 확인).
+  - **2단계 (상태 의존 분기 분리)**: `s.catalog` / `cs`가 필요한 함수(`NEXT VALUE FOR`, `TO_REGCLASS`, `@var`, `PG_ADVISORY_*` 등)만 별도 `evalSessionOrCatalogScalar` 헬퍼로 분리해 `evalScalarExprCore`를 슬림화.
 
 ---
 
