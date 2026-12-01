@@ -428,9 +428,14 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 				} else if iVal, err := strconv.ParseInt(valPart, 10, 64); err == nil {
 					pkVal = storage.IntValue(iVal)
 				}
-				if pkVal.Type != storage.TypeUnknown {
-					if res, err := s.ExecutePointLookup(sessionID, cand.TableName, pkVal, cand.Projections); err == nil && res != nil {
-						return res, nil
+				if pkVal.Type != storage.TypeUnknown && s.engine != nil {
+					cleanTbl := cleanIdentifier(cand.TableName)
+					if sch, schErr := s.engine.GetTable(cleanTbl); schErr == nil && sch != nil && sch.HasPrimaryKey() && !sch.IsCompositePK() {
+						if pkCol, _ := sch.PrimaryKeyColumn(); pkCol != nil && strings.EqualFold(pkCol.Name, cand.PKColumn) {
+							if res, err := s.ExecutePointLookup(sessionID, cand.TableName, pkVal, cand.Projections); err == nil && res != nil {
+								return res, nil
+							}
+						}
 					}
 				}
 			}
