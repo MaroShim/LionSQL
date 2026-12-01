@@ -79,6 +79,32 @@ func TestParsePointLookupCandidate(t *testing.T) {
 			query: "SELECT COUNT(*) FROM users WHERE id = 1",
 			isNil: true,
 		},
+		{
+			name:      "Keywords inside string literal allowed",
+			query:     "SELECT name FROM users WHERE code = 'FROM WHERE AND OR JOIN'",
+			wantTbl:   "users",
+			wantCol:   "code",
+			wantLit:   "'FROM WHERE AND OR JOIN'",
+			wantProjs: 1,
+		},
+		{
+			name:      "Identifier containing keyword prefix allowed (order_id, is_active)",
+			query:     "SELECT order_id, is_active FROM orders AS o WHERE o.order_id = $1",
+			wantTbl:   "orders",
+			wantCol:   "order_id",
+			wantParam: "$1",
+			wantProjs: 2,
+		},
+		{
+			name:  "Disallowed GROUP BY",
+			query: "SELECT id FROM users WHERE id = 1 GROUP BY id",
+			isNil: true,
+		},
+		{
+			name:  "Disallowed subquery in FROM",
+			query: "SELECT id FROM (SELECT id FROM users) u WHERE id = 1",
+			isNil: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -172,5 +198,52 @@ func TestExecutePointLookup_DirectFastPath(t *testing.T) {
 	}
 	if len(resSQL.Rows) != 1 || resSQL.Rows[0]["name"] != "Alice" {
 		t.Fatalf("expected 1 row with Alice, got %+v", resSQL.Rows)
+	}
+}
+
+// TestParsePointLookupCandidate_AllocBudget enforces [RULE:ZeroAllocation] on the
+// ParsePointLookupCandidate hot-path gate so future edits cannot reintroduce
+// strings.ToUpper, strings.Fields, or repeated ContainsKeyword scans.
+func TestParsePointLookupCandidate_AllocBudget(t *testing.T) {
+	var sink *PointLookupCandidate
+
+	// 1. Fast-reject paths must perform 0 heap allocations
+	for _, q := range []string{
+		"INSERT INTO users VALUES (1, 'a')",
+		"SELECT u.id FROM users u JOIN orders o ON u.id = o.user_id WHERE u.id = 1",
+		"SELECT * FROM users WHERE id = 1 ORDER BY id",
+		"SELECT * FROM users WHERE id = 1 AND active = 1",
+	} {
+		allocs := testing.AllocsPerRun(100, func() {
+			sink = ParsePointLookupCandidate(q)
+		})
+		if sink != nil {
+			t.Fatalf("expected nil for %q", q)
+		}
+		if allocs > 0 {
+			t.Fatalf("expected 0 allocs on fast-reject %q, got %.1f", q, allocs)
+		}
+	}
+
+	// 2. Wildcard point lookup must allocate at most 1 object (*PointLookupCandidate)
+	allocsStar := testing.AllocsPerRun(100, func() {
+		sink = ParsePointLookupCandidate("SELECT * FROM users WHERE id = $1;")
+	})
+	if sink == nil {
+		t.Fatal("expected non-nil candidate for wildcard point lookup")
+	}
+	if allocsStar > 1 {
+		t.Fatalf("expected <= 1 alloc for wildcard point lookup, got %.1f", allocsStar)
+	}
+
+	// 3. Projected point lookup must allocate at most 2 objects (candidate + projections slice)
+	allocsProj := testing.AllocsPerRun(100, func() {
+		sink = ParsePointLookupCandidate("SELECT id, name FROM users WHERE id = $1;")
+	})
+	if sink == nil {
+		t.Fatal("expected non-nil candidate for projected point lookup")
+	}
+	if allocsProj > 2 {
+		t.Fatalf("expected <= 2 allocs for projected point lookup, got %.1f", allocsProj)
 	}
 }

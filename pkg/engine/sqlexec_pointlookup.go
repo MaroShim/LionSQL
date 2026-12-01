@@ -3,7 +3,6 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,96 +20,141 @@ type PointLookupCandidate struct {
 	Projections  []string
 }
 
-var disallowedPointLookupKeywords = []string{
-	"JOIN", "GROUP BY", "ORDER BY", "HAVING", "LIMIT", "TOP",
-	"UNION", "INTERSECT", "EXCEPT", "WITH", "DISTINCT",
-}
+var starProjection = []string{"*"}
 
 // ParsePointLookupCandidate inspects an SQL query to determine if it is a pure single-table
 // point lookup on an equality predicate (e.g. SELECT * FROM tbl WHERE pk = $1 or WHERE pk = 123).
 //
-// Conforms strictly to [Invariant 7: Zero-Regex] and [RULE:RadicalKISS].
+// Uses a single-pass, context-aware linear scanner with zero temporary string/slice allocations
+// on fast-reject and wildcard paths. Conforms strictly to [Invariant 7], [Invariant 12], and [RULE:ZeroAllocation].
 func ParsePointLookupCandidate(query string) *PointLookupCandidate {
-	trimmed := strings.TrimRight(strings.TrimSpace(query), ";")
-	if !sqlutil.HasPrefixKeyword(trimmed, "SELECT") {
+	s := trimSQLQuery(query)
+	if len(s) < 7 || !hasPrefixKeywordASCII(s, "SELECT") {
 		return nil
 	}
 
-	upper := strings.ToUpper(trimmed)
-	for _, kw := range disallowedPointLookupKeywords {
-		if sqlutil.ContainsKeyword(upper, kw, true) {
-			return nil
+	parenDepth := 0
+	fromIdx := -1
+	whereIdx := -1
+	eqIdx := -1
+
+	for i := 6; i < len(s); {
+		b := s[i]
+		switch b {
+		case '\'':
+			i = skipQuotedLiteral(s, i, '\'')
+			continue
+		case '"':
+			i = skipQuotedLiteral(s, i, '"')
+			continue
+		case '`':
+			i = skipQuotedLiteral(s, i, '`')
+			continue
+		case '[':
+			i = skipBracketIdent(s, i)
+			continue
+		case '-':
+			if i+1 < len(s) && s[i+1] == '-' {
+				i += 2
+				for i < len(s) && s[i] != '\n' {
+					i++
+				}
+				continue
+			}
+		case '/':
+			if i+1 < len(s) && s[i+1] == '*' {
+				i += 2
+				for i+1 < len(s) && !(s[i] == '*' && s[i+1] == '/') {
+					i++
+				}
+				if i+1 < len(s) {
+					i += 2
+				} else {
+					i = len(s)
+				}
+				continue
+			}
+		case '(':
+			parenDepth++
+			i++
+			continue
+		case ')':
+			if parenDepth == 0 {
+				return nil
+			}
+			parenDepth--
+			i++
+			continue
 		}
+
+		if parenDepth == 0 {
+			switch b {
+			case ',':
+				if fromIdx != -1 && whereIdx == -1 {
+					return nil
+				}
+			case '<', '>', '!':
+				if whereIdx != -1 {
+					return nil
+				}
+			case '=':
+				if whereIdx != -1 {
+					if eqIdx != -1 {
+						return nil
+					}
+					eqIdx = i
+				}
+			default:
+				if isSQLWordStart(b) && (i == 0 || !isSQLWordChar(s[i-1])) {
+					j := i + 1
+					for j < len(s) && isSQLWordChar(s[j]) {
+						j++
+					}
+					word := s[i:j]
+					switch classifyPointLookupKeyword(word, s, j, whereIdx != -1) {
+					case kwDisallowed:
+						return nil
+					case kwFrom:
+						if fromIdx != -1 {
+							return nil
+						}
+						fromIdx = i
+					case kwWhere:
+						if fromIdx == -1 || whereIdx != -1 {
+							return nil
+						}
+						whereIdx = i
+					}
+					i = j
+					continue
+				}
+			}
+		}
+		i++
 	}
 
-	fromIdx := sqlutil.FindTopLevelKeyword(trimmed, "FROM")
-	if fromIdx == -1 {
+	if parenDepth != 0 || fromIdx == -1 || whereIdx == -1 || eqIdx == -1 {
 		return nil
 	}
 
-	projStr := strings.TrimSpace(trimmed[6:fromIdx])
+	projStr := trimASCIISpace(s[6:fromIdx])
 	if projStr == "" {
 		return nil
 	}
 
-	afterFrom := strings.TrimSpace(trimmed[fromIdx+4:])
-	whereIdx := sqlutil.FindTopLevelKeyword(afterFrom, "WHERE")
-	if whereIdx == -1 {
+	tablePart := trimASCIISpace(s[fromIdx+4 : whereIdx])
+	if tablePart == "" || tablePart[0] == '(' {
 		return nil
 	}
 
-	tablePart := strings.TrimSpace(afterFrom[:whereIdx])
-	if tablePart == "" || sqlutil.FindTopLevelChar(tablePart, ',') != -1 {
-		return nil
-	}
-
-	// Reject subqueries in FROM e.g. FROM (SELECT ...)
-	if strings.HasPrefix(tablePart, "(") {
-		return nil
-	}
-
-	wherePart := strings.TrimSpace(afterFrom[whereIdx+5:])
-	if wherePart == "" {
-		return nil
-	}
-
-	// Disallow complex boolean disjunctions and range/set operators in WHERE
-	disallowedWhereKeywords := []string{"AND", "OR", "LIKE", "IN", "BETWEEN", "IS", "NOT"}
-	for _, kw := range disallowedWhereKeywords {
-		if sqlutil.ContainsKeyword(wherePart, kw, true) {
-			return nil
-		}
-	}
-
-	if sqlutil.FindTopLevelChar(wherePart, '<') != -1 ||
-		sqlutil.FindTopLevelChar(wherePart, '>') != -1 ||
-		sqlutil.FindTopLevelChar(wherePart, '!') != -1 {
-		return nil
-	}
-
-	eqIdx := sqlutil.FindTopLevelChar(wherePart, '=')
-	if eqIdx == -1 {
-		return nil
-	}
-	if sqlutil.FindTopLevelChar(wherePart[eqIdx+1:], '=') != -1 {
-		return nil
-	}
-
-	leftPart := strings.TrimSpace(wherePart[:eqIdx])
-	rightPart := strings.TrimSpace(wherePart[eqIdx+1:])
+	leftPart := trimASCIISpace(s[whereIdx+5 : eqIdx])
+	rightPart := trimASCIISpace(s[eqIdx+1:])
 	if leftPart == "" || rightPart == "" {
 		return nil
 	}
 
-	// Normalize table name and optional alias
-	tableFields := strings.Fields(tablePart)
-	tblName := tableFields[0]
-	tblAlias := ""
-	if len(tableFields) == 2 {
-		tblAlias = tableFields[1]
-	} else if len(tableFields) == 3 && strings.EqualFold(tableFields[1], "AS") {
-		tblAlias = tableFields[2]
-	} else if len(tableFields) > 3 {
+	tblName, tblAlias, ok := parseTableAndAlias(tablePart)
+	if !ok {
 		return nil
 	}
 
@@ -123,47 +167,34 @@ func ParsePointLookupCandidate(query string) *PointLookupCandidate {
 		colPart = rightPart
 		valPart = leftPart
 	} else {
-		// Fallback check
 		colPart = leftPart
 		valPart = rightPart
 	}
 
-	cleanCol := cleanIdentifier(colPart)
+	cleanCol := cleanSimpleIdent(colPart)
+	cleanTbl := cleanSimpleIdent(tblName)
 	// Strip optional table/alias qualifier: e.g. u.id -> id
-	if dotIdx := strings.LastIndex(cleanCol, "."); dotIdx != -1 {
+	if dotIdx := strings.LastIndexByte(cleanCol, '.'); dotIdx != -1 {
 		qual := cleanCol[:dotIdx]
-		if !strings.EqualFold(qual, cleanIdentifier(tblName)) && (tblAlias == "" || !strings.EqualFold(qual, cleanIdentifier(tblAlias))) {
+		if !strings.EqualFold(qual, cleanTbl) && (tblAlias == "" || !strings.EqualFold(qual, cleanIdentifier(tblAlias))) {
 			return nil
 		}
 		cleanCol = cleanCol[dotIdx+1:]
 	}
 
-	// Split projections
-	rawProjs := sqlutil.SplitTopLevel(projStr, ',')
-	var projections []string
-	for _, p := range rawProjs {
-		pt := strings.TrimSpace(p)
-		if pt == "" {
-			continue
-		}
-		fnName := pt
-		if openParen := strings.Index(pt, "("); openParen != -1 {
-			fnName = strings.TrimSpace(pt[:openParen])
-		}
-		if proc.IsAggregateFunctionName(fnName) {
-			return nil
-		}
-		projections = append(projections, pt)
+	projections, ok := parsePointLookupProjections(projStr)
+	if !ok {
+		return nil
 	}
 
 	cand := &PointLookupCandidate{
-		TableName:   cleanIdentifier(tblName),
+		TableName:   cleanTbl,
 		PKColumn:    cleanCol,
 		Projections: projections,
 	}
 
 	if isParamMarker(valPart) {
-		cand.ParamMarker = strings.ToUpper(valPart)
+		cand.ParamMarker = toUpperASCIIIfNeeded(valPart)
 	} else {
 		cand.LiteralValue = valPart
 	}
@@ -171,30 +202,378 @@ func ParsePointLookupCandidate(query string) *PointLookupCandidate {
 	return cand
 }
 
+type pointLookupKW uint8
+
+const (
+	kwNone pointLookupKW = iota
+	kwFrom
+	kwWhere
+	kwDisallowed
+)
+
+func classifyPointLookupKeyword(word, full string, endIdx int, inWhere bool) pointLookupKW {
+	if len(word) < 2 {
+		return kwNone
+	}
+	first := word[0] | 0x20
+	switch len(word) {
+	case 2:
+		if inWhere {
+			if (first == 'o' && eqFoldASCII(word, "OR")) ||
+				(first == 'i' && (eqFoldASCII(word, "IN") || eqFoldASCII(word, "IS"))) {
+				return kwDisallowed
+			}
+		}
+	case 3:
+		if first == 't' && eqFoldASCII(word, "TOP") {
+			return kwDisallowed
+		}
+		if inWhere && ((first == 'a' && eqFoldASCII(word, "AND")) || (first == 'n' && eqFoldASCII(word, "NOT"))) {
+			return kwDisallowed
+		}
+	case 4:
+		switch first {
+		case 'f':
+			if eqFoldASCII(word, "FROM") {
+				return kwFrom
+			}
+		case 'j':
+			if eqFoldASCII(word, "JOIN") {
+				return kwDisallowed
+			}
+		case 'w':
+			if eqFoldASCII(word, "WITH") {
+				return kwDisallowed
+			}
+		case 'l':
+			if inWhere && eqFoldASCII(word, "LIKE") {
+				return kwDisallowed
+			}
+		}
+	case 5:
+		switch first {
+		case 'w':
+			if eqFoldASCII(word, "WHERE") {
+				return kwWhere
+			}
+		case 'l':
+			if eqFoldASCII(word, "LIMIT") {
+				return kwDisallowed
+			}
+		case 'u':
+			if eqFoldASCII(word, "UNION") {
+				return kwDisallowed
+			}
+		case 'g':
+			if eqFoldASCII(word, "GROUP") && followedByKeywordASCII(full, endIdx, "BY") {
+				return kwDisallowed
+			}
+		case 'o':
+			if eqFoldASCII(word, "ORDER") && followedByKeywordASCII(full, endIdx, "BY") {
+				return kwDisallowed
+			}
+		}
+	case 6:
+		if (first == 'h' && eqFoldASCII(word, "HAVING")) ||
+			(first == 'e' && eqFoldASCII(word, "EXCEPT")) {
+			return kwDisallowed
+		}
+	case 7:
+		if inWhere && first == 'b' && eqFoldASCII(word, "BETWEEN") {
+			return kwDisallowed
+		}
+	case 8:
+		if first == 'd' && eqFoldASCII(word, "DISTINCT") {
+			return kwDisallowed
+		}
+	case 9:
+		if first == 'i' && eqFoldASCII(word, "INTERSECT") {
+			return kwDisallowed
+		}
+	}
+	return kwNone
+}
+
+func trimASCIISpace(s string) string {
+	start := 0
+	for start < len(s) && isASCIISpace(s[start]) {
+		start++
+	}
+	end := len(s)
+	for end > start && isASCIISpace(s[end-1]) {
+		end--
+	}
+	return s[start:end]
+}
+
+func trimSQLQuery(s string) string {
+	s = trimASCIISpace(s)
+	for len(s) > 0 && s[len(s)-1] == ';' {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+func isASCIISpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+func isSQLWordStart(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_'
+}
+
+func isSQLWordChar(b byte) bool {
+	return isSQLWordStart(b) || (b >= '0' && b <= '9')
+}
+
+func eqFoldASCII(a, upperLit string) bool {
+	if len(a) != len(upperLit) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		c := a[i]
+		if c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		if c != upperLit[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func hasPrefixKeywordASCII(s, upperKW string) bool {
+	if len(s) < len(upperKW) || !eqFoldASCII(s[:len(upperKW)], upperKW) {
+		return false
+	}
+	return len(s) == len(upperKW) || !isSQLWordChar(s[len(upperKW)])
+}
+
+func followedByKeywordASCII(s string, idx int, upperKW string) bool {
+	if idx >= len(s) || !isASCIISpace(s[idx]) {
+		return false
+	}
+	for idx < len(s) && isASCIISpace(s[idx]) {
+		idx++
+	}
+	if idx+len(upperKW) > len(s) || !eqFoldASCII(s[idx:idx+len(upperKW)], upperKW) {
+		return false
+	}
+	end := idx + len(upperKW)
+	return end == len(s) || !isSQLWordChar(s[end])
+}
+
+func skipQuotedLiteral(s string, i int, quote byte) int {
+	i++
+	for i < len(s) {
+		if s[i] == quote {
+			if i+1 < len(s) && s[i+1] == quote {
+				i += 2
+				continue
+			}
+			return i + 1
+		}
+		i++
+	}
+	return len(s)
+}
+
+func skipBracketIdent(s string, i int) int {
+	i++
+	for i < len(s) {
+		if s[i] == ']' {
+			if i+1 < len(s) && s[i+1] == ']' {
+				i += 2
+				continue
+			}
+			return i + 1
+		}
+		i++
+	}
+	return len(s)
+}
+
+func parseTableAndAlias(tablePart string) (tblName, tblAlias string, ok bool) {
+	var tokens [3]string
+	count := 0
+	i := 0
+	for i < len(tablePart) {
+		for i < len(tablePart) && isASCIISpace(tablePart[i]) {
+			i++
+		}
+		if i >= len(tablePart) {
+			break
+		}
+		start := i
+		for i < len(tablePart) && !isASCIISpace(tablePart[i]) {
+			i++
+		}
+		if count >= 3 {
+			return "", "", false
+		}
+		tokens[count] = tablePart[start:i]
+		count++
+	}
+	switch count {
+	case 1:
+		return tokens[0], "", true
+	case 2:
+		return tokens[0], tokens[1], true
+	case 3:
+		if !eqFoldASCII(tokens[1], "AS") {
+			return "", "", false
+		}
+		return tokens[0], tokens[2], true
+	default:
+		return "", "", false
+	}
+}
+
+func parsePointLookupProjections(projStr string) ([]string, bool) {
+	if projStr == "*" {
+		return starProjection, true
+	}
+
+	commas := 0
+	parenDepth := 0
+	for i := 0; i < len(projStr); {
+		switch projStr[i] {
+		case '\'':
+			i = skipQuotedLiteral(projStr, i, '\'')
+			continue
+		case '"':
+			i = skipQuotedLiteral(projStr, i, '"')
+			continue
+		case '`':
+			i = skipQuotedLiteral(projStr, i, '`')
+			continue
+		case '[':
+			i = skipBracketIdent(projStr, i)
+			continue
+		case '(':
+			parenDepth++
+		case ')':
+			if parenDepth > 0 {
+				parenDepth--
+			}
+		case ',':
+			if parenDepth == 0 {
+				commas++
+			}
+		}
+		i++
+	}
+
+	projections := make([]string, 0, commas+1)
+	parenDepth = 0
+	segStart := 0
+	for i := 0; i <= len(projStr); {
+		atEnd := i == len(projStr)
+		if !atEnd {
+			switch projStr[i] {
+			case '\'':
+				i = skipQuotedLiteral(projStr, i, '\'')
+				continue
+			case '"':
+				i = skipQuotedLiteral(projStr, i, '"')
+				continue
+			case '`':
+				i = skipQuotedLiteral(projStr, i, '`')
+				continue
+			case '[':
+				i = skipBracketIdent(projStr, i)
+				continue
+			case '(':
+				parenDepth++
+				i++
+				continue
+			case ')':
+				if parenDepth > 0 {
+					parenDepth--
+				}
+				i++
+				continue
+			}
+		}
+		if atEnd || (projStr[i] == ',' && parenDepth == 0) {
+			pt := trimASCIISpace(projStr[segStart:i])
+			if pt != "" {
+				if openParen := strings.IndexByte(pt, '('); openParen != -1 {
+					fnName := trimASCIISpace(pt[:openParen])
+					if proc.IsAggregateFunctionName(fnName) {
+						return nil, false
+					}
+				}
+				projections = append(projections, pt)
+			}
+			segStart = i + 1
+		}
+		i++
+	}
+	return projections, true
+}
+
+func toUpperASCIIIfNeeded(s string) string {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 'a' && s[i] <= 'z' {
+			return strings.ToUpper(s)
+		}
+	}
+	return s
+}
+
+func cleanSimpleIdent(s string) string {
+	if len(s) == 0 {
+		return ""
+	}
+	for i := 0; i < len(s); i++ {
+		if !isSQLWordChar(s[i]) {
+			return cleanIdentifier(s)
+		}
+	}
+	return s
+}
+
+func isASCIIUint(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIInt(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	if s[0] == '-' || s[0] == '+' {
+		s = s[1:]
+	}
+	return isASCIIUint(s)
+}
+
 func isParameterOrLiteral(s string) bool {
 	if isParamMarker(s) {
 		return true
 	}
-	if (strings.HasPrefix(s, "'") && strings.HasSuffix(s, "'") && len(s) >= 2) ||
-		(strings.HasPrefix(s, "\"") && strings.HasSuffix(s, "\"") && len(s) >= 2) {
+	if len(s) >= 2 && ((s[0] == '\'' && s[len(s)-1] == '\'') || (s[0] == '"' && s[len(s)-1] == '"')) {
 		return true
 	}
-	if _, err := strconv.ParseInt(s, 10, 64); err == nil {
-		return true
-	}
-	return false
+	return isASCIIInt(s)
 }
 
 func isParamMarker(s string) bool {
 	if s == "?" {
 		return true
 	}
-	if strings.HasPrefix(s, "$") && len(s) > 1 {
-		if _, err := strconv.Atoi(s[1:]); err == nil {
-			return true
-		}
+	if len(s) > 1 && s[0] == '$' && isASCIIUint(s[1:]) {
+		return true
 	}
-	if strings.HasPrefix(s, "@") && len(s) > 1 {
+	if len(s) > 1 && s[0] == '@' {
 		return true
 	}
 	return false
@@ -290,16 +669,20 @@ func (s *Coordinator) ExecutePointLookup(
 	}
 
 	// Prepare column metadata
-	cols := make([]string, 0, len(projections))
+	var cols []string
 	var colIndices []int
 
 	isWildcard := len(projections) == 0 || (len(projections) == 1 && strings.TrimSpace(projections[0]) == "*")
 	if isWildcard {
+		cols = make([]string, len(schema.Columns))
+		colIndices = make([]int, len(schema.Columns))
 		for idx, col := range schema.Columns {
-			cols = append(cols, col.Name)
-			colIndices = append(colIndices, idx)
+			cols[idx] = col.Name
+			colIndices[idx] = idx
 		}
 	} else {
+		cols = make([]string, 0, len(projections))
+		colIndices = make([]int, 0, len(projections))
 		for _, proj := range projections {
 			projTrim := strings.TrimSpace(proj)
 			if projTrim == "*" {
