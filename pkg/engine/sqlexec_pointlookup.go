@@ -235,45 +235,51 @@ func (s *Coordinator) ExecutePointLookup(
 	// If session has an active transaction (explicit BEGIN), reuse it.
 	// Otherwise, run within an ephemeral autocommit read-only transaction on the client session's storage session.
 	cs.Mu.Lock()
-	var tx storage.Transaction
-	if cs.Tx() != nil {
-		tx = cs.Tx()
-	}
-	activeSess := cs.Session
+	tx := cs.Tx()
 	cs.Mu.Unlock()
 
-	var rollbackOnExit bool
 	if tx == nil {
-		if activeSess == nil {
-			if err := s.ensureClientStorageSession(cs); err != nil {
-				return nil, err
+		var leasedSess storage.Session
+		var releasePool bool
+		if s.pool != nil {
+			var sessErr error
+			leasedSess, sessErr = s.pool.AcquireSession()
+			if sessErr != nil {
+				return nil, fmt.Errorf("failed to acquire storage session: %w", sessErr)
 			}
-			cs.Mu.Lock()
-			activeSess = cs.Session
-			cs.Mu.Unlock()
-		}
-		if activeSess == nil {
+			releasePool = true
+		} else {
 			if s.engine == nil {
 				return nil, fmt.Errorf("no storage engine configured")
 			}
 			var sessErr error
-			activeSess, sessErr = s.engine.NewSession()
+			leasedSess, sessErr = s.engine.NewSession()
 			if sessErr != nil {
 				return nil, fmt.Errorf("failed to create storage session: %w", sessErr)
 			}
-			defer activeSess.Close()
 		}
 
 		var beginErr error
-		tx, beginErr = activeSess.BeginTx(storage.TxOptions{ReadOnly: true})
+		tx, beginErr = leasedSess.BeginTx(storage.TxOptions{ReadOnly: true})
 		if beginErr != nil {
+			if releasePool {
+				s.pool.ReleaseSession(leasedSess)
+			} else {
+				_ = leasedSess.Close()
+			}
 			return nil, fmt.Errorf("failed to begin autocommit transaction: %w", beginErr)
 		}
-		rollbackOnExit = true
-	}
-	if rollbackOnExit {
 		defer func() {
-			_ = tx.Rollback()
+			rbErr := tx.Rollback()
+			if releasePool {
+				if rbErr != nil {
+					s.pool.ReleaseSession(leasedSess)
+				} else {
+					s.pool.ReleaseCleanSession(leasedSess)
+				}
+			} else {
+				_ = leasedSess.Close()
+			}
 		}()
 	}
 

@@ -655,17 +655,6 @@ func (c *Coordinator) GetOrCreateSession(id string) (*ClientSession, error) {
 		return cs, nil
 	}
 
-	var sess storage.Session
-	var err error
-	if c.pool != nil {
-		sess, err = c.pool.AcquireSession()
-	} else if c.engine != nil {
-		sess, err = c.engine.NewSession()
-	}
-	if err != nil {
-		return nil, err
-	}
-
 	if c.spidCounter < 50 {
 		c.spidCounter = 50
 	}
@@ -687,7 +676,8 @@ func (c *Coordinator) GetOrCreateSession(id string) (*ClientSession, error) {
 		InstanceID:      c.sessionInstanceGen,
 		SPID:            c.spidCounter,
 		Dialect:         dialect,
-		Session:         sess,
+		Session:         nil,
+		pool:            c.pool,
 		Database:        defaultDB,
 		sysRegs:         SystemRegisters{FetchStatus: -1},
 		arithAbort:      true,
@@ -705,7 +695,7 @@ func (c *Coordinator) GetOrCreateSession(id string) (*ClientSession, error) {
 		lastUsedAt:      time.Now(),
 		lastSeqVals:     make(map[string]int64),
 	}
-	cs.TxMgr = tx.NewManager(id, sess, c.engine, nil)
+	cs.TxMgr = tx.NewManager(id, nil, c.engine, nil)
 	c.sessions[id] = cs
 	return cs, nil
 }
@@ -736,13 +726,38 @@ func (c *Coordinator) acquireSessionForQuery(cs *ClientSession) (storage.Session
 		if err != nil {
 			return nil, nil, err
 		}
-		return sess, func() { c.pool.ReleaseSession(sess) }, nil
+		return sess, func() { c.pool.ReleaseCleanSession(sess) }, nil
 	}
 	sess, err := c.engine.NewSession()
 	if err != nil {
 		return nil, nil, err
 	}
 	return sess, func() { _ = sess.Close() }, nil
+}
+
+// detachClientStorageSession detaches a pinned storage.Session from cs once no top-level transaction is active,
+// returning it to the SessionPool (clean if idle, or closing if pool is nil).
+func (c *Coordinator) detachClientStorageSession(cs *ClientSession) {
+	if cs == nil {
+		return
+	}
+	cs.Mu.Lock()
+	if cs.Session == nil || cs.Tx() != nil || cs.TranCount() > 0 || cs.sessInUse {
+		cs.Mu.Unlock()
+		return
+	}
+	sess := cs.Session
+	cs.Session = nil
+	if cs.TxMgr != nil {
+		cs.TxMgr.SetSession(nil)
+	}
+	cs.Mu.Unlock()
+
+	if c.pool != nil {
+		c.pool.ReleaseCleanSession(sess)
+	} else {
+		_ = sess.Close()
+	}
 }
 
 // ClientSessionIdleTTL returns the configured idle timeout for client sessions and uncommitted transactions.
@@ -1049,6 +1064,7 @@ func (c *Coordinator) ResetSessionWithOptions(id string, opts SessionResetOption
 	// Step 3: Rollback transaction outside lock strictly via TxMgr (SSOT)
 	if txMgrToRollback != nil {
 		_ = txMgrToRollback.Rollback(context.Background())
+		c.detachClientStorageSession(cs)
 	}
 
 	// Step 4: Drop physical temp tables outside lock

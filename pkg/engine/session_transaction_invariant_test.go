@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+
+	"lionsql/pkg/storage"
 )
 
 // TestSessionTransactionInvariant_Serialization verifies that concurrent queries
@@ -129,9 +131,17 @@ func TestSessionTransactionInvariant_ZeroPoolBypass(t *testing.T) {
 		t.Fatalf("GetOrCreateSession failed: %v", err)
 	}
 
+	if cs.Session != nil {
+		t.Fatalf("expected nil cs.Session before active transaction (lazy TX-only pinning)")
+	}
+
+	if err := coord.BeginSessionTx("bypass-test-sess", storage.TxOptions{}); err != nil {
+		t.Fatalf("BeginSessionTx failed: %v", err)
+	}
+
 	origSession := cs.Session
 	if origSession == nil {
-		t.Fatalf("expected non-nil cs.Session")
+		t.Fatalf("expected non-nil cs.Session during active transaction")
 	}
 
 	// Multiple calls to acquireSessionForQuery must return the identical session
@@ -144,5 +154,12 @@ func TestSessionTransactionInvariant_ZeroPoolBypass(t *testing.T) {
 			t.Fatalf("CRITICAL BUG: acquireSessionForQuery bypassed pinned session! got %v, expected %v", sess, origSession)
 		}
 		closeFn()
+	}
+
+	if err := coord.RollbackSessionTx("bypass-test-sess"); err != nil {
+		t.Fatalf("RollbackSessionTx failed: %v", err)
+	}
+	if cs.Session != nil {
+		t.Fatalf("expected cs.Session to be detached (nil) after transaction rollback")
 	}
 }

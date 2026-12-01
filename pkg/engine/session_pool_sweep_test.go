@@ -295,7 +295,12 @@ func TestCoordinator_IdleReapedSession_ReacquiresOnNextQuery(t *testing.T) {
 		t.Fatalf("session %s not found", sessID)
 	}
 
-	// Forcibly reap idle session
+	// Pin storage session by starting an explicit transaction
+	if err := coord.BeginSessionTx(sessID, storage.TxOptions{}); err != nil {
+		t.Fatalf("BeginSessionTx failed: %v", err)
+	}
+
+	// Forcibly reap idle-in-transaction session
 	reaped := coord.ReapIdleClientSessions(1 * time.Nanosecond)
 	if reaped != 1 {
 		t.Fatalf("expected 1 session reaped, got %d", reaped)
@@ -317,11 +322,16 @@ func TestCoordinator_IdleReapedSession_ReacquiresOnNextQuery(t *testing.T) {
 		t.Fatalf("unexpected res2: %+v", res2.Rows)
 	}
 
+	// Starting a new transaction must reattach a storage session seamlessly
+	if err := coord.BeginSessionTx(sessID, storage.TxOptions{}); err != nil {
+		t.Fatalf("BeginSessionTx after reap failed: %v", err)
+	}
 	cs.Mu.Lock()
 	sessReattached := (cs.Session != nil)
 	cs.Mu.Unlock()
 	if !sessReattached {
-		t.Fatal("expected cs.Session to be reattached after query")
+		t.Fatal("expected cs.Session to be reattached on subsequent transaction")
 	}
+	_ = coord.RollbackSessionTx(sessID)
 }
 

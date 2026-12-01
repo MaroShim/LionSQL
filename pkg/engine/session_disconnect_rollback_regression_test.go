@@ -138,6 +138,11 @@ func TestSession_Regression_P0_26_DisconnectDuringInFlightQuery_NoEarlyPoolRelea
 		t.Fatalf("failed to create session: %v", err)
 	}
 
+	// Pin storage session via an explicit transaction so CloseSession exercises in-flight drain
+	if err := coord.BeginSessionTx(sessID, storage.TxOptions{}); err != nil {
+		t.Fatalf("BeginSessionTx failed: %v", err)
+	}
+
 	cs.Mu.Lock()
 	underlyingSess := cs.Session
 	cs.Mu.Unlock()

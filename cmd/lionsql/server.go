@@ -564,8 +564,19 @@ func runServer(args []string) error {
 		}
 		if cfg.Resources.WTSessionMax > 0 {
 			wtEng.SetSessionMax(cfg.Resources.WTSessionMax)
-		} else if cfg.Resources.MaxConnections > 0 {
-			wtEng.SetSessionMax(cfg.Resources.MaxConnections + 64)
+		} else {
+			maxActive := api.DefaultPoolConfig().MaxActiveSessions
+			if cfg.Resources.MaxWorkers > maxActive {
+				maxActive = cfg.Resources.MaxWorkers
+			}
+			if cfg.Resources.MaxIdleSessions > maxActive {
+				maxActive = cfg.Resources.MaxIdleSessions
+			}
+			wtSessionMax := maxActive + 256
+			if wtSessionMax < 2000 {
+				wtSessionMax = 2000
+			}
+			wtEng.SetSessionMax(wtSessionMax)
 		}
 		if err := wtEng.Open(cfg.Server.DataDir); err != nil {
 			log.Fatalf("[LionSQL] Failed to open WiredTiger storage: %v", err)

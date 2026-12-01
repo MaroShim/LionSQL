@@ -126,7 +126,12 @@ func TestSavepoint_SetActiveStorageTx_And_DirectTxMgrSavepoint(t *testing.T) {
 	}
 
 	// Simulate transaction attached via SetActiveStorageTx (as done by stored procedure VM)
-	stx, err := cs.Session.BeginTx(storage.TxOptions{})
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession failed: %v", err)
+	}
+	defer sess.Close()
+	stx, err := sess.BeginTx(storage.TxOptions{})
 	if err != nil {
 		t.Fatalf("BeginTx failed: %v", err)
 	}

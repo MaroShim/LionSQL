@@ -451,12 +451,6 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 		return nil, err
 	}
 
-	if !isNested {
-		if err := s.ensureClientStorageSession(cs); err != nil {
-			return nil, err
-		}
-	}
-
 	// [RULE:ConcurrencySafety] 1-Session 1-Transaction Invariant:
 	// Top-level queries on the same session are strictly serialized via TxMgr.
 	if !isNested && cs.TxMgr != nil {
@@ -688,6 +682,7 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 				// [RULE:CleanTeardown] Semicolon batch atomicity:
 				// If a multi-statement batch initiated an explicit transaction (initialTranCount == 0 && cs.TranCount() > 0)
 				// and failed mid-batch, cleanly rollback the abandoned transaction to prevent dangling transaction leaks and uncommitted mutations.
+				batchRolledBack := false
 				if len(stmts) > 1 && initialTranCount == 0 && cs.TranCount() > 0 {
 					if cs.TxMgr != nil {
 						_ = cs.TxMgr.Rollback(context.Background())
@@ -696,6 +691,7 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 					}
 					cs.ResetTranCount()
 					cs.ClearTxFailed()
+					batchRolledBack = true
 				}
 				cs.Mu.Lock()
 				errNum := int64(50000)
@@ -717,6 +713,9 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 					cs.MarkTxFailed()
 				}
 				cs.Mu.Unlock()
+				if batchRolledBack {
+					s.detachClientStorageSession(cs)
+				}
 			}
 			if errors.Is(err, context.DeadlineExceeded) || (queryCtx.Err() != nil && errors.Is(queryCtx.Err(), context.DeadlineExceeded)) {
 				execErr = fmt.Errorf("canceling statement due to statement timeout")
@@ -842,6 +841,15 @@ func (s *Coordinator) BeginSessionTx(sessionID string, opts storage.TxOptions) e
 
 func (s *Coordinator) beginSessionTxUnderTxMgrLock(cs *ClientSession, opts storage.TxOptions) error {
 	cs.Mu.Lock()
+	needsSess := cs.Session == nil && !cs.closed && !cs.InTransaction() && cs.Tx() == nil
+	cs.Mu.Unlock()
+	if needsSess {
+		if err := s.ensureClientStorageSession(cs); err != nil {
+			return err
+		}
+	}
+
+	cs.Mu.Lock()
 	defer cs.Mu.Unlock()
 
 	cs.lastUsedAt = time.Now()
@@ -919,6 +927,7 @@ func (s *Coordinator) commitSessionTxUnderTxMgrLock(cs *ClientSession) error {
 			}
 		}
 		cs.Mu.Unlock()
+		s.detachClientStorageSession(cs)
 		if s.Metrics() != nil {
 			s.Metrics().RecordTransaction("rollback")
 		}
@@ -990,6 +999,7 @@ func (s *Coordinator) commitSessionTxUnderTxMgrLock(cs *ClientSession) error {
 		}
 	}
 	cs.Mu.Unlock()
+	s.detachClientStorageSession(cs)
 
 	if s.Metrics() != nil {
 		s.Metrics().RecordTransaction("commit")
@@ -1049,6 +1059,7 @@ func (s *Coordinator) rollbackSessionTxUnderTxMgrLock(cs *ClientSession) error {
 		}
 	}
 	cs.Mu.Unlock()
+	s.detachClientStorageSession(cs)
 
 	if rollErr != nil {
 		return fmt.Errorf("rollback error: %w", rollErr)

@@ -105,6 +105,7 @@ type ClientSession struct {
 	QueryStartTime  time.Time
 	CancelRequested bool
 	IsReadOnlyFn    func() bool // reports whether the engine/host is running in read-only replica mode
+	pool            *SessionPool          // bounded storage session pool for ephemeral autocommit leases
 	sessInUse       bool                  // whether Session is currently leased to an active autocommit execution
 	activeQueries   int                   // number of active top-level queries on this session
 	closed          bool                  // whether CloseSession has been called on this session
@@ -1462,7 +1463,26 @@ func (cs *ClientSession) ExecuteProgram(
 		res, err = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, sess, txOpts)
 		return res, false, err
 	}
+	pool := cs.pool
 	cs.Mu.Unlock()
+	txOpts := cs.TxOptions()
+
+	if pool != nil {
+		sess, err := pool.AcquireSessionContext(ctx)
+		if err != nil {
+			return nil, false, err
+		}
+		res, runErr := exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, sess, txOpts)
+		if runErr != nil {
+			pool.ReleaseSession(sess)
+		} else {
+			pool.ReleaseCleanSession(sess)
+		}
+		cs.Mu.Lock()
+		syncIdentity(res)
+		cs.Mu.Unlock()
+		return res, false, runErr
+	}
 
 	if eng != nil {
 		sess, err := eng.NewSession()
@@ -1470,10 +1490,6 @@ func (cs *ClientSession) ExecuteProgram(
 			return nil, false, err
 		}
 		defer sess.Close()
-		var txOpts storage.TxOptions
-		if cs != nil {
-			txOpts = cs.TxOptions()
-		}
 		res, err = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, sess, txOpts)
 		cs.Mu.Lock()
 		syncIdentity(res)
