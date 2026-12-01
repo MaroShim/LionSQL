@@ -1,0 +1,88 @@
+name: Nightly 6-Gate Release Verification
+
+on:
+  schedule:
+    # Runs daily at 18:00 UTC (03:00 KST)
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nightly-gates:
+    name: Release Gates 0-5 (Ubuntu WiredTiger)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          check-latest: true
+
+      - name: Install WiredTiger and CLI Test Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwiredtiger-dev postgresql-client netcat-openbsd
+
+      - name: Gate 0.2 - Zero-Tampering Oracle Check
+        run: bash scripts/verify_no_slt_mutation.sh
+
+      - name: Build WiredTiger Binaries
+        run: |
+          mkdir -p bin
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/lionsql ./cmd/lionsql
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/sqllogictest ./cmd/sqllogictest
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/tpcc-runtime ./cmd/tpcc_runtime
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/crashtest ./cmd/crashtest
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/soaktest ./cmd/soaktest
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/spec_fuzz ./cmd/spec_fuzz
+          ./bin/lionsql version | grep -q "WiredTiger"
+
+      - name: Gate 1 - Semantic Binder, Core Packages, E2E and Spec Defects
+        run: |
+          go test -tags wiredtiger -race -count=1 -run "TestMetaValidatorAndBinder|TestBinder_Phase1" ./pkg/engine/...
+          go test -tags wiredtiger -count=1 ./pkg/... ./test/e2e/... ./test/spec_defects/...
+          go test -tags wiredtiger -race -count=1 ./test/spec_defects/...
+
+      - name: Gate 2 - 13-Domain Smoke (Memory & WiredTiger) and psql Compatibility
+        run: |
+          bash scripts/verify_report.sh --engine=memory
+          bash scripts/verify_report.sh --engine=wiredtiger
+          PSQL_TEST_PORT=15433
+          PSQL_TMP_DIR=$(mktemp -d -t lionsql_psql_gate_XXXXXX)
+          ./bin/lionsql -data-dir "${PSQL_TMP_DIR}" -pg "127.0.0.1:${PSQL_TEST_PORT}" -tds "" -http "" -admin-pass "psql_gate_pass" >/dev/null 2>&1 &
+          PSQL_PID=$!
+          trap 'kill -9 "${PSQL_PID}" 2>/dev/null || true; rm -rf "${PSQL_TMP_DIR}"' EXIT
+          for _ in {1..30}; do
+            if nc -z 127.0.0.1 "${PSQL_TEST_PORT}" 2>/dev/null; then break; fi
+            sleep 0.1
+          done
+          PGPASSWORD="psql_gate_pass" psql -h 127.0.0.1 -p "${PSQL_TEST_PORT}" -U admin -d lionsql -c "\l" -c "\dt" -c "\di" -c "\df" -c "\dn" -c "\du" -c "\dx"
+          PGPASSWORD="psql_gate_pass" psql -h 127.0.0.1 -p "${PSQL_TEST_PORT}" -U admin -d lionsql -c "CREATE TABLE gate_test (id INT PRIMARY KEY, name VARCHAR(50));" -c "\d gate_test"
+
+      - name: Gate 3 - SQLLogicTest, T-SQL Proc, PGWire DualPath and 5s Differential Fuzz
+        run: |
+          ./bin/sqllogictest -dir test/slt -parallel 16
+          go test -count=1 ./test/slt_proc/...
+          go test -count=1 ./test/slt -run TestSQLLogicTest_Duality_DualPath_PGWire
+          ./bin/spec_fuzz -duration 5s -workers 4 -oracle dualengine -v=false
+
+      - name: Gate 4 - Chaos Stress (-race), Kill -9 Crash Recovery and Soak
+        run: |
+          go test -tags wiredtiger -race -count=1 -run "TestTxRigor_" ./pkg/engine/...
+          ./bin/crashtest -rounds 3 -workers 4 -engine memory
+          ./bin/crashtest -rounds 3 -workers 4 -engine wiredtiger
+          ./bin/soaktest -duration 5s -engine memory -workers 4 -sample 1s
+
+      - name: Gate 5 - TPC-C OLTP Benchmark Verification
+        run: |
+          ./bin/tpcc-runtime -engine memory -warehouses 2 -workers 10 -duration 5s
+          ./bin/tpcc-runtime -engine wiredtiger -warehouses 2 -workers 10 -duration 5s
