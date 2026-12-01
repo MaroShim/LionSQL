@@ -1581,6 +1581,25 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 			}
 			if sqlutil.HasPrefixKeyword(selectPart, "DISTINCT") {
 				selectPart = strings.TrimSpace(selectPart[8:])
+			} else if sqlutil.HasPrefixKeyword(selectPart, "ALL") {
+				selectPart = strings.TrimSpace(selectPart[3:])
+			}
+			if sqlutil.HasPrefixKeyword(selectPart, "TOP") {
+				rest := strings.TrimSpace(selectPart[3:])
+				if strings.HasPrefix(rest, "(") {
+					if endParen := sqlutil.FindMatchingParen(rest, 0); endParen != -1 {
+						rest = strings.TrimSpace(rest[endParen+1:])
+					}
+				} else {
+					sp := strings.IndexAny(rest, " \t\n\r")
+					if sp != -1 {
+						rest = strings.TrimSpace(rest[sp:])
+					}
+				}
+				if sqlutil.HasPrefixKeyword(rest, "PERCENT") {
+					rest = strings.TrimSpace(rest[7:])
+				}
+				selectPart = rest
 			}
 			qc := proc.ExtractQueryCharacteristics(query)
 			if len(qc.TargetTables) > 0 && !qc.HasSubquery {
@@ -1619,9 +1638,13 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 				}
 
 				rawCols := sqlutil.SplitTopLevel(selectPart, ',')
+				var progCols []string
+				if stmt != nil && stmt.Program != nil {
+					progCols = stmt.Program.ResultColumns()
+				}
 				var cols []ColumnMeta
 				canResolveStatic := true
-				for _, rawCol := range rawCols {
+				for colIdx, rawCol := range rawCols {
 					colName := strings.TrimSpace(rawCol)
 					if colName == "" {
 						continue
@@ -1657,6 +1680,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 					var outColName string
 					lookupName := colName
 					rawExpr := colName
+					isAggFunc := false
 					if expr, alias, hasAs := sqlutil.SplitAsAlias(colName); hasAs {
 						outColName = cleanColumnIdentifier(alias)
 						rawExpr = strings.TrimSpace(expr)
@@ -1668,11 +1692,15 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 							switch fn {
 							case "count", "sum", "avg", "min", "max", "total", "group_concat", "string_agg":
 								outColName = fn
+								isAggFunc = true
 							default:
 								outColName = cleanColumnIdentifier(colName)
 							}
 						} else {
 							outColName = cleanColumnIdentifier(colName)
+						}
+						if !isAggFunc && len(progCols) == len(rawCols) && colIdx < len(progCols) && progCols[colIdx] != "" {
+							outColName = cleanColumnIdentifier(progCols[colIdx])
 						}
 						lookupName = outColName
 					}
