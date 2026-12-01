@@ -24,12 +24,12 @@ func (s *Coordinator) ValidateDMLTableTarget(tableName string) error {
 
 // ValidateDMLStatementAST validates a DML query against the canonical planner.ValidateDMLStmt contracts.
 func (s *Coordinator) ValidateDMLStatementAST(query string, cs *ClientSession) error {
-	// Multi-table JOIN DML (UPDATE ... FROM ... or DELETE ... JOIN ...)
-	// has aliases in target and is validated by dedicated join executors.
+	// Multi-table JOIN DML: UPDATE ... FROM ... validates target, SET LHS, top-level agg/window,
+	// and driving SELECT scope; DELETE ... JOIN ... is validated by its join executor.
 	if sqlutil.FindTopLevelKeyword(query, "FROM") != -1 {
 		upper := strings.ToUpper(strings.TrimSpace(query))
 		if strings.HasPrefix(upper, "UPDATE") {
-			return nil
+			return s.validateUpdateFromAST(query, cs)
 		}
 		if strings.HasPrefix(upper, "DELETE") && sqlutil.FindTopLevelKeyword(query, "JOIN") != -1 {
 			return nil
@@ -41,6 +41,11 @@ func (s *Coordinator) ValidateDMLStatementAST(query string, cs *ClientSession) e
 		// Non-standard vendor syntax or expressions fallback gracefully to string-based checks
 		return nil
 	}
+	schemas := s.buildValidationSchemas(cs)
+	return planner.ValidateDMLStmt(parsed, schemas)
+}
+
+func (s *Coordinator) buildValidationSchemas(cs *ClientSession) map[string]*storage.TableSchema {
 	schemas := make(map[string]*storage.TableSchema)
 	if s.engine != nil {
 		if tables, err := s.engine.ListTables(); err == nil {
@@ -80,7 +85,109 @@ func (s *Coordinator) ValidateDMLStatementAST(query string, cs *ClientSession) e
 		}
 		cs.Mu.Unlock()
 	}
-	return planner.ValidateDMLStmt(parsed, schemas)
+	return schemas
+}
+
+// validateUpdateFromAST validates UPDATE ... SET ... FROM ... statements by combining:
+// 1. Target table & SET LHS column existence checks (fail-closed even on 0 matched rows)
+// 2. Top-level aggregate & window function rejection on SET RHS and WHERE (subqueries allowed)
+// 3. Canonical SELECT AST scope validation on the lowered driving query
+func (s *Coordinator) validateUpdateFromAST(query string, cs *ClientSession) error {
+	cleaned := strings.TrimRight(strings.TrimSpace(query), ";")
+	dml, err := ParseDMLCommand(cleaned)
+	if err != nil {
+		return err
+	}
+	if dml == nil || dml.From == "" {
+		return nil
+	}
+	if err := s.ValidateDMLTableTarget(dml.Table); err != nil {
+		return err
+	}
+	if dml.HasWhere && dml.Where == "" {
+		return fmt.Errorf("syntax error: empty or invalid expression in WHERE clause")
+	}
+
+	targetTable, targetRef, fromClause := resolveTargetTableAndRef(dml.Table, dml.TableAlias, dml.From, s.engine)
+	schema, tblErr := s.getTable(cs, targetTable)
+	if tblErr != nil || schema == nil {
+		if baseSch, _, _, ok := s.resolveUpdatableView(cs, dml.Table); ok && baseSch != nil {
+			schema = baseSch
+		} else if tblErr != nil {
+			return fmt.Errorf("table %q not found: %w", targetTable, tblErr)
+		} else {
+			return fmt.Errorf("table %q not found", targetTable)
+		}
+	}
+
+	assignments := splitAssignments(dml.Set)
+	if len(assignments) == 0 {
+		return fmt.Errorf("empty SET clause in UPDATE")
+	}
+
+	var selectExprs []string
+	if pkCols := schema.PrimaryKeyColumns(); len(pkCols) > 0 {
+		for i, col := range pkCols {
+			selectExprs = append(selectExprs, fmt.Sprintf("%s.%s AS __lionsql_pk_%d__", targetRef, col.Name, i))
+		}
+	}
+
+	for i, a := range assignments {
+		eqIdx := sqlutil.FindTopLevelChar(a, '=')
+		if eqIdx == -1 {
+			return fmt.Errorf("invalid assignment in SET: %q", a)
+		}
+		targetCol := cleanIdentifier(a[:eqIdx])
+		if dotIdx := strings.Index(targetCol, "."); dotIdx != -1 {
+			targetCol = cleanIdentifier(targetCol[dotIdx+1:])
+		}
+		if _, _, ok := schema.FindColumn(targetCol); !ok {
+			return fmt.Errorf("column %q does not exist in table %q", targetCol, schema.Name)
+		}
+
+		exprVal := strings.TrimSpace(a[eqIdx+1:])
+		if exprVal == "" {
+			return fmt.Errorf("invalid empty expression in SET assignment for column %q", targetCol)
+		}
+		if rhsParser := proc.NewParser(proc.NewLexer(exprVal)); rhsParser != nil {
+			if rhsExpr := rhsParser.ParseExpr(); rhsExpr != nil && len(rhsParser.Errors()) == 0 {
+				if err := planner.CheckDisallowedExprs(rhsExpr, planner.ScopeUpdateSet); err != nil {
+					return err
+				}
+			}
+		}
+		selectExprs = append(selectExprs, fmt.Sprintf("(%s) AS __upd_%d__", exprVal, i))
+	}
+
+	if dml.Where != "" {
+		if whereParser := proc.NewParser(proc.NewLexer(dml.Where)); whereParser != nil {
+			if whereExpr := whereParser.ParseExpr(); whereExpr != nil && len(whereParser.Errors()) == 0 {
+				if err := planner.CheckDisallowedExprs(whereExpr, planner.ScopeWhere); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	if dml.Output != "" {
+		if err := ValidateOutputClause(dml.Output, schema); err != nil {
+			return err
+		}
+	}
+
+	drivingQuery := fmt.Sprintf("SELECT %s FROM %s", strings.Join(selectExprs, ", "), fromClause)
+	if dml.Where != "" {
+		drivingQuery += " WHERE " + dml.Where
+	}
+	if parsedSel, selErr := proc.ParseSQL(drivingQuery); selErr == nil {
+		if selStmt, ok := parsedSel.(*proc.GeneralSelectStmt); ok {
+			schemas := s.buildValidationSchemas(cs)
+			if err := planner.ValidateQueryAST(selStmt, schemas); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // ValidateOutputClause verifies that column references in RETURNING / OUTPUT exist on schema.

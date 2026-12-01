@@ -330,6 +330,7 @@
 | `PENDING` | **`FEAT-PG-AGG-FILTER-CLAUSE-1`** | `v1.1.0` | Engine | P2 | 집계 함수 FILTER (WHERE ...) 구문 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1`** | `v1.2.0` | Engine | P2 | 배열 리터럴, 인덱싱 arr[1], UNNEST(), ANY() 연산자 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-PG-CATALOG-FUNCTIONS-1`** | `v1.2.0` | Catalog | P2 | format_type(), pg_get_expr(), pg_get_constraintdef() 등 메타 함수 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `PENDING` | **`FEAT-PG-COMPAT-5`** | `v0.96.0` | Engine | P2 | Implement PG compat 5 items: FROM current_schema/to_regclass, IS DISTINCT FROM, typed literals, EXTRACT FROM, pg_typeof |  |  |
 | `DONE` | **`FEAT-PG-DISCARD-COMMANDS-1`** | `v0.95.0` | Wire | P2 | 커넥션 풀러용 DISCARD ALL / PLANS / SEQUENCES / TEMP 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-PG-DISTINCT-ON-1`** | `v1.1.0` | Engine | P2 | SELECT DISTINCT ON (...) 구문 지원 및 정렬 기반 중복 제거 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-DOUBLE-COLON-CAST-ALL-1`** | `v0.96.0` | Engine | P2 | 범용 expr::type 캐스팅 전면 지원 (SELECT, WHERE, VALUES, JOIN, FUNC) | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
@@ -498,6 +499,7 @@
 | `DONE` | **`FIX-TX-WRITE-WRITE-CONFLICT-ISOLATION-1`** | `v0.94.0` | Storage | P1 | 동시 트랜잭션 Write-Write 충돌 방지 및 직렬화 충돌 감지 (Last-Write-Wins 차단 및 WT 동작 일치) |  |  |
 | `DONE` | **`FIX-TYPE-REAL-FLOAT-DISTINCTION-1`** | `1.0-GA` | Storage | P2 | REAL(4-byte float32) vs FLOAT(8-byte float64) 데이터 타입 분리 및 스토리지/프로토콜 정합성 보장 | [`notes/plans/ACID_CORE_INTEGRITY_STABILIZATION_PLAN.ko.md`](notes/plans/ACID_CORE_INTEGRITY_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`FIX-UPDATE-FROM-JOIN-PROPAGATION-1`** |  | Engine | P2 | UPDATE/DELETE ... FROM JOIN 조인 결과 타깃 테이블 반영 결함 수정 | [`notes/20261118_UPDATE_FROM_JOIN_PLAN.ko.md`](notes/20261118_UPDATE_FROM_JOIN_PLAN.ko.md) |  |
+| `DONE` | **`FIX-UPDATE-FROM-VALIDATOR-1`** | `v0.96.0` | Engine | P2 | Unify UPDATE ... FROM under canonical DML validator with top-level agg/window rejection and SELECT scope binding | [`notes/UPDATE_FROM_CANONICAL_VALIDATOR_PLAN.ko.md`](notes/UPDATE_FROM_CANONICAL_VALIDATOR_PLAN.ko.md) |  |
 | `DONE` | **`FIX-UPDATE-SNAPSHOT-COLUMN-SWAP-1`** | `1.0-GA` | Engine | P2 | UPDATE 다중 컬럼 대입 시 원본 튜플 스냅샷 기반 평가(SET a = b, b = a 원자적 스왑 보장) | [`notes/plans/ACID_CORE_INTEGRITY_STABILIZATION_PLAN.ko.md`](notes/plans/ACID_CORE_INTEGRITY_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`FIX-VM-HIDDEN-ROWID-1`** |  | Engine | P1 | PK 없는 테이블에 대한 VDBE VM OpInsert 실행 시 숨은 _row_id 자동 발번 누락 수정 | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`FIX-WIN-NEGATIVE-DEFAULT-1`** | `1.0-GA` | Engine | P2 | LAG/LEAD 윈도우 함수 음수 기본값 인자(LEAD(val, 1, -1)) 파싱 시 0 반환 오류 수정 | [`1.0-GA`](1.0-GA) |  |
@@ -3783,6 +3785,12 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
+### [PENDING] Implement PG compat 5 items: FROM current_schema/to_regclass, IS DISTINCT FROM, typed literals, EXTRACT FROM, pg_typeof `FEAT-PG-COMPAT-5`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-01 08:30:41
+- **Milestone**: `v0.96.0`
+
+---
+
 ### [DONE] 커넥션 풀러용 DISCARD ALL / PLANS / SEQUENCES / TEMP 지원 `FEAT-PG-DISCARD-COMMANDS-1`
 - **Domain**: Wire | **Priority**: P2 | **Updated**: 2026-11-23 15:06:15
 - **Milestone**: `v0.95.0`
@@ -4912,6 +4920,13 @@ MemoryCompact 기본값 전환(af21018)에 따른 2단계 Audit 결함 수정 (�
 ### [DONE] UPDATE/DELETE ... FROM JOIN 조인 결과 타깃 테이블 반영 결함 수정 `FIX-UPDATE-FROM-JOIN-PROPAGATION-1`
 - **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-18 07:28:02
 - **Plan Doc**: [`notes/20261118_UPDATE_FROM_JOIN_PLAN.ko.md`](notes/20261118_UPDATE_FROM_JOIN_PLAN.ko.md)
+
+---
+
+### [DONE] Unify UPDATE ... FROM under canonical DML validator with top-level agg/window rejection and SELECT scope binding `FIX-UPDATE-FROM-VALIDATOR-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-01 08:48:03
+- **Milestone**: `v0.96.0`
+- **Plan Doc**: [`notes/UPDATE_FROM_CANONICAL_VALIDATOR_PLAN.ko.md`](notes/UPDATE_FROM_CANONICAL_VALIDATOR_PLAN.ko.md)
 
 ---
 
