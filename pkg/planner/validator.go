@@ -286,12 +286,36 @@ func validateQueryASTInternal(stmt *proc.GeneralSelectStmt, schemas map[string]*
 // Consolidated Clause-Level Validation Contracts
 // -----------------------------------------------------------------------------
 
-func validateLimitOffset(limit, offset proc.Expr) error {
-	if limit != nil && isNegativeLiteral(limit) {
-		return fmt.Errorf("LIMIT must not be negative (SQLSTATE 2201W)")
+func validateLimitOffsetExpr(expr proc.Expr, clause string, allowAll bool) error {
+	if expr == nil {
+		return nil
 	}
-	if offset != nil && isNegativeLiteral(offset) {
+	if isNegativeLiteral(expr) {
+		if clause == "LIMIT" {
+			return fmt.Errorf("LIMIT must not be negative (SQLSTATE 2201W)")
+		}
 		return fmt.Errorf("OFFSET must not be negative (SQLSTATE 2201X)")
+	}
+	switch e := expr.(type) {
+	case *proc.ColumnRefExpr:
+		if allowAll && strings.EqualFold(e.Name, "ALL") {
+			return nil
+		}
+		return fmt.Errorf("syntax error: argument of %s must be type bigint, not column %q", clause, e.Name)
+	case *proc.LiteralExpr:
+		if !e.Val.IsNull && e.Val.Type != storage.TypeInt {
+			return fmt.Errorf("syntax error: argument of %s must be an integer", clause)
+		}
+	}
+	return nil
+}
+
+func validateLimitOffset(limit, offset proc.Expr) error {
+	if err := validateLimitOffsetExpr(limit, "LIMIT", true); err != nil {
+		return err
+	}
+	if err := validateLimitOffsetExpr(offset, "OFFSET", false); err != nil {
+		return err
 	}
 	return nil
 }

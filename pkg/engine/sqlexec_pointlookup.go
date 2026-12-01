@@ -712,6 +712,9 @@ func (s *Coordinator) ExecutePointLookup(
 
 	// If key not found or row empty, return 0 rows
 	if errors.Is(getErr, storage.ErrKeyNotFound) || len(row.Values) == 0 {
+		if s.metrics != nil {
+			s.metrics.RecordPKBypassHit()
+		}
 		return &QueryResult{
 			Success:      true,
 			Command:      "SELECT",
@@ -729,13 +732,17 @@ func (s *Coordinator) ExecutePointLookup(
 	for i, colIdx := range colIndices {
 		if colIdx >= 0 && colIdx < len(row.Values) {
 			v := row.Values[colIdx]
-			anyVal := v.Interface()
+			anyVal := formatStorageValue(v)
 			rowMap[cols[i]] = anyVal
 			vals[i] = anyVal
 		} else {
 			rowMap[cols[i]] = nil
 			vals[i] = nil
 		}
+	}
+
+	if s.metrics != nil {
+		s.metrics.RecordPKBypassHit()
 	}
 
 	return &QueryResult{
