@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -28,6 +29,9 @@ type SeqScanIterator struct {
 	filterCond   string
 	filterExpr   proc.Expr
 	sessionVars  map[string]any
+	pkMode       bool
+	pkHasRow     bool
+	pkRow        storage.Row
 }
 
 // SetArena configures an optional memory arena for zero-GC tuple allocation.
@@ -414,6 +418,9 @@ type IndexScanIterator struct {
 	filterCond   string
 	filterExpr   proc.Expr
 	sessionVars  map[string]any
+	pkMode       bool
+	pkHasRow     bool
+	pkRow        storage.Row
 }
 
 // SetArena configures an optional memory arena for zero-GC tuple allocation.
@@ -472,6 +479,30 @@ func (s *IndexScanIterator) Open(ctx context.Context) error {
 	s.bufChunk.Reset()
 	s.bufIdx = 0
 	s.eof = false
+	s.pkMode = false
+	s.pkHasRow = false
+	if s.indexName == "__pk__" {
+		if s.low != nil && s.high != nil {
+			s.pkMode = true
+			row, err := s.tx.GetRow(s.tableName, *s.low)
+			if err != nil {
+				if errors.Is(err, storage.ErrKeyNotFound) {
+					s.eof = true
+					return nil
+				}
+				return fmt.Errorf("pk seek on %q: %w", s.tableName, err)
+			}
+			s.pkRow = row
+			s.pkHasRow = true
+			return nil
+		}
+		cur, err := s.tx.Scan(s.tableName)
+		if err != nil {
+			return fmt.Errorf("pk fallback scan on %q: %w", s.tableName, err)
+		}
+		s.cursor = cur
+		return nil
+	}
 	var cur storage.Cursor
 	var err error
 	if s.Desc {
@@ -489,6 +520,31 @@ func (s *IndexScanIterator) Open(ctx context.Context) error {
 }
 
 func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
+	if s.pkMode {
+		dest.Reset()
+		if s.eof || !s.pkHasRow {
+			s.eof = true
+			return io.EOF
+		}
+		s.eof = true
+		var tuple Tuple
+		if len(s.requiredCols) > 0 {
+			tuple = FormatRowWithSelectedCols(s.pkRow, s.schema, s.alias, s.colIndexMap, s.requiredCols, s.arena)
+		} else {
+			tuple = FormatRow(s.pkRow, s.schema, s.alias, s.colIndexMap)
+		}
+		if s.filterExpr != nil {
+			matched, evalErr := EvalTupleBoolExprWithContextErr(tuple, s.filterExpr, nil, s.sessionVars)
+			if evalErr != nil {
+				return evalErr
+			}
+			if !matched {
+				return io.EOF
+			}
+		}
+		dest.Tuples = append(dest.Tuples, tuple)
+		return nil
+	}
 	return fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, &s.eof, dest)
 }
 

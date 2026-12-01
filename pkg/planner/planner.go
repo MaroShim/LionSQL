@@ -1513,7 +1513,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 					}
 					colName := cleanIdent(rawCol)
 
-				if idx, found := schema.FindIndexByColumn(colName); found {
+				if idx, found := findIndexOrPK(schema, colName, op); found {
 					if len(idx.Columns) > 1 && op != "=" && op != "==" {
 						var singleIdx *storage.IndexSchema
 						for i := range schema.Indexes {
@@ -3466,7 +3466,7 @@ func buildRightJoinScanNode(join *JoinInfo, rAlias string, rSchema *storage.Tabl
 				rawCol = rawCol[dotIdx+1:]
 			}
 			colName := cleanIdent(rawCol)
-			idx, found := rSchema.FindIndexByColumn(colName)
+			idx, found := findIndexOrPK(rSchema, colName, op)
 			if !found || (len(idx.Columns) > 1 && op != "=" && op != "==") {
 				continue
 			}
@@ -3535,4 +3535,25 @@ func buildRightJoinScanNode(join *JoinInfo, rAlias string, rSchema *storage.Tabl
 		}
 	}
 	return baseScan
+}
+
+// findIndexOrPK resolves a secondary index on colName, or synthesizes a "__pk__" sentinel
+// for single-column Primary Key equality seeks when no secondary index exists on the PK.
+func findIndexOrPK(schema *storage.TableSchema, colName, op string) (*storage.IndexSchema, bool) {
+	if schema == nil {
+		return nil, false
+	}
+	if idx, found := schema.FindIndexByColumn(colName); found {
+		return idx, true
+	}
+	if op == "=" || op == "==" {
+		if pkCol, err := schema.PrimaryKeyColumn(); err == nil && pkCol != nil && !schema.IsCompositePK() && strings.EqualFold(pkCol.Name, colName) {
+			return &storage.IndexSchema{
+				Name:    "__pk__",
+				Columns: []string{pkCol.Name},
+				Unique:  true,
+			}, true
+		}
+	}
+	return nil, false
 }

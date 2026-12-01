@@ -973,4 +973,30 @@ func TestBuildMultiJoinPlan_RightSideIndexSeekPushdown(t *testing.T) {
 	if !strings.Contains(planStr, "Index Scan") || !strings.Contains(planStr, "pk_tellers") {
 		t.Fatalf("expected Index Scan using pk_tellers on right join input, got:\n%s", planStr)
 	}
+
+	// Verify PK-only schema (no secondary Indexes slice, real pgbench DDL) still selects __pk__ Index Scan
+	tellersPKOnly := &storage.TableSchema{
+		Name: "pgbench_tellers",
+		Columns: []storage.Column{
+			{Name: "tid", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "bid", Type: storage.TypeInt},
+			{Name: "tbalance", Type: storage.TypeInt},
+		},
+	}
+	branchesPKOnly := &storage.TableSchema{
+		Name: "pgbench_branches",
+		Columns: []storage.Column{
+			{Name: "bid", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "bbalance", Type: storage.TypeInt},
+		},
+	}
+	rSchemasPKOnly := map[string]*storage.TableSchema{
+		"pgbench_tellers": tellersPKOnly,
+		"t":               tellersPKOnly,
+	}
+	planPKOnly := p.BuildMultiJoinPlanWithStats(q, branchesPKOnly, &planner.TableStats{RowCount: 10}, rSchemasPKOnly, rStats)
+	planPKStr := strings.Join(planner.FormatPlanText(planPKOnly, false), "\n")
+	if !strings.Contains(planPKStr, "Index Scan") || !strings.Contains(planPKStr, "__pk__") {
+		t.Fatalf("expected Index Scan using __pk__ on PK-only join input, got:\n%s", planPKStr)
+	}
 }
