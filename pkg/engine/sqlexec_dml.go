@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -13,6 +14,34 @@ import (
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
+
+func scanMaxIdentity(tx storage.Transaction, tableName, colName string) (int64, bool) {
+	var maxID int64
+	hasRows := false
+	cur, err := tx.Scan(tableName)
+	if err != nil {
+		log.Printf("[WARN] identity scan open failed on %s: %v", tableName, err)
+		return 0, false
+	}
+	defer cur.Close()
+	for cur.Next() {
+		r, recErr := cur.Record()
+		if recErr != nil {
+			log.Printf("[WARN] identity scan record error on %s: %v", tableName, recErr)
+			continue
+		}
+		if v, ok := r.Get(colName); ok && v.Type == storage.TypeInt && !v.IsNull {
+			if !hasRows || v.IVal > maxID {
+				maxID = v.IVal
+			}
+			hasRows = true
+		}
+	}
+	if scanErr := cur.Err(); scanErr != nil {
+		log.Printf("[WARN] identity scan cursor error on %s: %v", tableName, scanErr)
+	}
+	return maxID, hasRows
+}
 
 func (s *Coordinator) fireVolcanoTriggers(tx storage.Transaction, cs *ClientSession, tableName, event string, insertedRecs, deletedRecs []storage.Record) error {
 	if s.executor == nil || !s.executor.HasTriggers(tableName, event) {
@@ -307,25 +336,7 @@ func (s *Coordinator) routeOutputRowDirect(tx storage.Transaction, outInfo outpu
 					seed := col.GetIdentitySeed()
 					step := col.GetIdentityIncrement()
 					nextID := s.AllocTableIdentityWithStep(targetTable, 1, seed, step, func() (int64, bool) {
-						var maxID int64 = 0
-						hasRows := false
-						var identScanErr error
-						if cur, err := tx.Scan(targetTable); err == nil {
-							for cur.Next() {
-								if r, err := cur.Record(); err == nil {
-									if v, ok := r.Get(col.Name); ok && v.Type == storage.TypeInt && !v.IsNull {
-										if !hasRows || v.IVal > maxID {
-											maxID = v.IVal
-										}
-										hasRows = true
-									}
-								}
-							}
-							identScanErr = cur.Err()
-							cur.Close()
-						}
-						_ = identScanErr
-						return maxID, hasRows
+						return scanMaxIdentity(tx, targetTable, col.Name)
 					})
 					targetRec[col.Name] = storage.IntValue(nextID)
 					if cs != nil {
@@ -587,25 +598,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 		seed := identityCol.GetIdentitySeed()
 		step := identityCol.GetIdentityIncrement()
 		nextAllocID = s.AllocTableIdentityWithStep(schema.Name, count, seed, step, func() (int64, bool) {
-			var scanMax int64 = 0
-			hasRows := false
-			var identScanErr error
-			if cur, err := tx.Scan(tableName); err == nil {
-				for cur.Next() {
-					if r, err := cur.Record(); err == nil {
-						if v, ok := r[identityCol.Name]; ok && v.Type == storage.TypeInt && !v.IsNull {
-							if !hasRows || v.IVal > scanMax {
-								scanMax = v.IVal
-							}
-							hasRows = true
-						}
-					}
-				}
-				identScanErr = cur.Err()
-				cur.Close()
-			}
-			_ = identScanErr
-			return scanMax, hasRows
+			return scanMaxIdentity(tx, tableName, identityCol.Name)
 		})
 	}
 
@@ -1188,25 +1181,7 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 		seed := identityCol.GetIdentitySeed()
 		step := identityCol.GetIdentityIncrement()
 		nextAllocID = s.AllocTableIdentityWithStep(schema.Name, count, seed, step, func() (int64, bool) {
-			var scanMax int64 = 0
-			hasRows := false
-			var identScanErr error
-			if cur, err := tx.Scan(tableName); err == nil {
-				for cur.Next() {
-					if r, err := cur.Record(); err == nil {
-						if v, ok := r[identityCol.Name]; ok && v.Type == storage.TypeInt && !v.IsNull {
-							if !hasRows || v.IVal > scanMax {
-								scanMax = v.IVal
-							}
-							hasRows = true
-						}
-					}
-				}
-				identScanErr = cur.Err()
-				cur.Close()
-			}
-			_ = identScanErr
-			return scanMax, hasRows
+			return scanMaxIdentity(tx, tableName, identityCol.Name)
 		})
 	}
 
