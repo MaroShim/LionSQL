@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-11-30
+> - **Last Synced**: 2026-12-01
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -36,6 +36,7 @@
 | `COMPLETED` | **`ARCH-SEMANTIC-VALIDATOR-GATEKEEPER-1`** | `v0.95.0` | Architecture | P1 | 단일 시맨틱 검증 게이트웨이(Scope Gatekeeper & DML Contract) 아키텍처 구축 | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
 | `PENDING` | **`ARCH-STANDALONE-OUTBOX-CDC-STREAMING-1`** | `Post-1.0` | ARCHITECTURE | P2 | Decouple Outbox Dispatcher into Standalone Subsystem Worker via CDC Streaming Socket | [`notes/plans/STANDALONE_OUTBOX_WORKER_CDC_STREAMING_PLAN.ko.md`](notes/plans/STANDALONE_OUTBOX_WORKER_CDC_STREAMING_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-TOAST-OUT-OF-ROW-CHUNKS-1`** | `v0.95.0` | Storage | P2 | TOAST (Out-of-Row LOB) 청크 아키텍처 기반 설계 및 8,060B 분리 | [`notes/plans/v0.95.0_PLAN.ko.md`](notes/plans/v0.95.0_PLAN.ko.md) |  |
+| `PENDING` | **`ARCH-TRUE-SESSION-POOLING-10K-1`** | `v0.96.0` | Engine | P1 | 진정한 내장 트랜잭션/스테이트먼트 세션 풀링 (10,000+ 연결 -> <=256 WT 세션 멀티플렉싱, -31802 근절) | [`notes/TRUE_SESSION_POOLING_10K_PLAN.ko.md`](notes/TRUE_SESSION_POOLING_10K_PLAN.ko.md) |  |
 | `SPEC_OUT` | **`ARCH-UNIFIED-TUPLE-PROTOCOL-1`** | `Post-1.0` | Architecture | P2 | 타입 타워 3중화 해소: storage.Row 기반 Positional Tuple 결과셋 및 Wire 직결 | [`notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md`](notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-UNIFIED-TX-MANAGER`** | `1.0-GA` | ENGINE | P1 | Unified TxManager (DDL + DML) Architecture | [`notes/plans/UNIFIED_TX_MANAGER_PLAN.ko.md`](notes/plans/UNIFIED_TX_MANAGER_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-VDBE-ROUTING-1`** |  | Ecosystem | P3 | AST 및 카탈로그 기반 2-Tier 쿼리 라우팅 정규화 (Anti-Heuristic Refactoring) | [`notes/plans/ARCH_VDBE_ROUTING_1_PLAN.ko.md`](notes/plans/ARCH_VDBE_ROUTING_1_PLAN.ko.md) |  |
@@ -946,6 +947,13 @@
 - **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-11-26 01:52:40
 - **Milestone**: `v0.95.0`
 - **Plan Doc**: [`notes/plans/v0.95.0_PLAN.ko.md`](notes/plans/v0.95.0_PLAN.ko.md)
+
+---
+
+### [PENDING] 진정한 내장 트랜잭션/스테이트먼트 세션 풀링 (10,000+ 연결 -> <=256 WT 세션 멀티플렉싱, -31802 근절) `ARCH-TRUE-SESSION-POOLING-10K-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-12-01 01:28:58
+- **Milestone**: `v0.96.0`
+- **Plan Doc**: [`notes/TRUE_SESSION_POOLING_10K_PLAN.ko.md`](notes/TRUE_SESSION_POOLING_10K_PLAN.ko.md)
 
 ---
 
