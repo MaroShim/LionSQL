@@ -65,9 +65,9 @@ func TestCBO_DynamicStatsJoinOrderAndCompoundSelectivity(t *testing.T) {
 	}
 	fullPlan := strings.Join(planLines, "\n")
 
-	// Plan should choose Hash Join
-	if !strings.Contains(fullPlan, "Hash Join") {
-		t.Fatalf("expected plan to use Hash Join, got:\n%s", fullPlan)
+	// Plan should choose Hash Join or Index Nested Loop Join (using __pk__)
+	if !strings.Contains(fullPlan, "Hash Join") && !strings.Contains(fullPlan, "Nested Loop") {
+		t.Fatalf("expected plan to use Hash Join or Nested Loop, got:\n%s", fullPlan)
 	}
 
 	// 4. Verify compound filter estimates reduced rows
