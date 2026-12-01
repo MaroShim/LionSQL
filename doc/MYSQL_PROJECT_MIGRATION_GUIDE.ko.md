@@ -18,7 +18,7 @@ LionSQL은 **MySQL Wire Protocol (`:3306`)을 의도적으로 지원하지 않�
 
 따라서 MySQL/MariaDB 프로젝트 마이그레이션의 핵심은 다음 3가지입니다.
 1. **드라이버 교체**: MySQL 클라이언트 드라이버(`mysql2`, `PyMySQL`, `go-sql-driver/mysql`)를 **PostgreSQL 드라이버(`pgx`, `pg`, `psycopg`)** 로 교체 (권장).
-2. **방언 정규화**: 백틱(`` ` ``), `AUTO_INCREMENT`, `ON DUPLICATE KEY UPDATE`, MySQL 전용 DDL 옵션을 표준 SQL / PG-T-SQL 슈퍼셋 문법으로 변환.
+2. **방언 정규화**: `AUTO_INCREMENT`, `ON DUPLICATE KEY UPDATE`, MySQL 전용 DDL 옵션을 표준 SQL / PG-T-SQL 슈퍼셋 문법으로 변환 (백틱 `` ` `` 식별자는 LionSQL이 네이티브로 지원하므로 그대로 유지 가능).
 3. **엄격한 트랜잭션 및 타입 규율 적용**: MySQL의 비엄격 모드(`sql_mode` 암묵적 형변환/잘림 허용)에 의존하던 쿼리를 명시적 타입과 표준 트랜잭션으로 정리.
 
 ---
@@ -60,7 +60,7 @@ MySQL `:3306` 드라이버 대신 **PGWire `:5433`** 드라이버로 전환하�
 | `ENUM('a','b')` / `SET(...)` | `VARCHAR` + `CHECK` | `CHECK (col IN ('a', 'b'))` 또는 정규화 테이블로 변환 |
 
 ### 3.2. MySQL DDL 변환 필수 규칙
-1. **식별자 인용부호**: 백틱(`` `table_name` ``) 대신 인용부호 생략 또는 표준 큰따옴표(`"table_name"`) / 대괄호(`[table_name]`) 사용.
+1. **식별자 인용부호**: 백틱(`` `table_name` ``)은 LionSQL 렉서(`pkg/proc`)와 `pkg/sqlutil`에서 **네이티브로 지원**되므로 기존 쿼리나 DDL의 백틱을 굳이 제거하거나 바꿀 필요가 없습니다. (표준 `"table_name"` 및 T-SQL `[table_name]`도 동일하게 혼용 가능)
 2. **자동 증가 컬럼**: `id BIGINT NOT NULL AUTO_INCREMENT` ➔ `id BIGINT IDENTITY(1, 1) PRIMARY KEY`로 변환.
 3. **테이블/컬럼 메타 옵션 제거**:
    - `ENGINE=InnoDB`, `DEFAULT CHARSET=utf8mb4`, `COLLATE=utf8mb4_unicode_ci`, `ROW_FORMAT=DYNAMIC`, `COMMENT '...'` 제거.
@@ -83,7 +83,7 @@ LionSQL은 다중 방언 마이그레이션 편의를 위해 다음 함수를 �
 ### 4.2. 반드시 수정이 필요한 MySQL 전용 문법
 | MySQL 구문 | LionSQL 전환 방안 |
 |---|---|
-| `` `col` `` (백틱 식별자) | `"col"` 또는 `[col]` 또는 비인용 식별자 |
+| `` `col` `` (백틱 식별자) | **수정 불필요** (LionSQL 렉서가 백틱 식별자를 네이티브 지원) |
 | `INSERT ... ON DUPLICATE KEY UPDATE ...` | **`INSERT ... ON CONFLICT (...) DO UPDATE SET ...`** (표준 PG Upsert 문법 지원) |
 | `REPLACE INTO tbl ...` | `INSERT ... ON CONFLICT (pk) DO UPDATE SET ...` 또는 `DELETE` + `INSERT` |
 | `GROUP_CONCAT(col SEPARATOR ',')` | `STRING_AGG(col, ',')` |
