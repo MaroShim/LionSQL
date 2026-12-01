@@ -1873,126 +1873,108 @@ func (s *Coordinator) execVBDEDML(command, cleaned string, start time.Time, cs *
 	}
 
 	isExplicitTx := (cs != nil && cs.Tx() != nil)
-	maxAttempts := 1
-	if !isExplicitTx {
-		maxAttempts = 32
-	}
 
-	var lastErr error
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		if attempt > 0 {
-			time.Sleep(time.Duration(attempt*500+storage.FastRandN(1500)) * time.Microsecond)
-		}
-
-		var tx storage.Transaction
-		var isEphemeral bool
-		var closeFn func()
-		if isExplicitTx {
-			tx = cs.Tx()
-		} else {
-			session, fn, err := s.acquireSessionForQuery(cs)
-			if err != nil {
-				return nil, err
-			}
-			closeFn = fn
-
-			t, err := session.BeginTx(cs.TxOptions())
-			if err != nil {
-				closeFn()
-				return nil, err
-			}
-			tx = t
-			isEphemeral = true
-		}
-
-		var params map[string]any
-		if cs != nil {
-			cs.Mu.Lock()
-			if len(cs.Vars) > 0 {
-				params = make(map[string]any, len(cs.Vars)+2)
-				for k, v := range cs.Vars {
-					params[k] = v
-				}
-			}
-			if cs.IsPostgres() {
-				if params == nil {
-					params = make(map[string]any, 2)
-				}
-				params["identity_insert_all"] = true
-			}
-			tc := cs.TranCount()
-			cs.Mu.Unlock()
-			if params == nil {
-				params = make(map[string]any, 1)
-			}
-			params["__trancount__"] = tc
-		}
-
-		ctx := cs.GetQueryContext()
-		hasStmtSP := false
-		if isExplicitTx {
-			hasStmtSP = s.beginStmtSavepoint(cs)
-		}
-		execRes, err := s.executor.ExecuteInTxContext(ctx, prog, params, tx, nil)
+	var tx storage.Transaction
+	var isEphemeral bool
+	var closeFn func()
+	if isExplicitTx {
+		tx = cs.Tx()
+	} else {
+		session, fn, err := s.acquireSessionForQuery(cs)
 		if err != nil {
-			if isExplicitTx {
-				s.rollbackStmtSavepoint(cs, hasStmtSP)
-			}
-			if isEphemeral && tx != nil {
-				_ = tx.Rollback()
-			}
-			if closeFn != nil {
-				closeFn()
-			}
-			if errors.Is(err, context.Canceled) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled)) {
-				return nil, fmt.Errorf("canceling statement due to user request")
-			}
-			if isEphemeral && storage.IsWriteConflict(err) {
-				lastErr = err
-				continue
-			}
 			return nil, err
 		}
-		if isExplicitTx {
-			s.releaseStmtSavepoint(cs, hasStmtSP)
-		}
+		closeFn = fn
 
-		if isEphemeral {
-			if err := tx.Commit(); err != nil {
-				_ = tx.Rollback()
-				if closeFn != nil {
-					closeFn()
-				}
-				if storage.IsWriteConflict(err) {
-					lastErr = err
-					continue
-				}
-				return nil, fmt.Errorf("failed to commit transaction: %w", err)
+		t, err := session.BeginTx(cs.TxOptions())
+		if err != nil {
+			closeFn()
+			return nil, err
+		}
+		tx = t
+		isEphemeral = true
+	}
+
+	var params map[string]any
+	if cs != nil {
+		cs.Mu.Lock()
+		if len(cs.Vars) > 0 {
+			params = make(map[string]any, len(cs.Vars)+2)
+			for k, v := range cs.Vars {
+				params[k] = v
 			}
-			tx = nil
+		}
+		if cs.IsPostgres() {
+			if params == nil {
+				params = make(map[string]any, 2)
+			}
+			params["identity_insert_all"] = true
+		}
+		tc := cs.TranCount()
+		cs.Mu.Unlock()
+		if params == nil {
+			params = make(map[string]any, 1)
+		}
+		params["__trancount__"] = tc
+	}
+
+	ctx := cs.GetQueryContext()
+	hasStmtSP := false
+	if isExplicitTx {
+		hasStmtSP = s.beginStmtSavepoint(cs)
+	}
+	execRes, err := s.executor.ExecuteInTxContext(ctx, prog, params, tx, nil)
+	if err != nil {
+		if isExplicitTx {
+			s.rollbackStmtSavepoint(cs, hasStmtSP)
+		}
+		if isEphemeral && tx != nil {
+			_ = tx.Rollback()
+		}
+		if closeFn != nil {
+			closeFn()
+		}
+		if errors.Is(err, context.Canceled) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled)) {
+			return nil, fmt.Errorf("canceling statement due to user request")
+		}
+		return nil, err
+	}
+	if isExplicitTx {
+		s.releaseStmtSavepoint(cs, hasStmtSP)
+	}
+
+	if isEphemeral {
+		if err := tx.Commit(); err != nil {
+			_ = tx.Rollback()
 			if closeFn != nil {
 				closeFn()
 			}
+			return nil, fmt.Errorf("failed to commit transaction: %w", err)
 		}
+		_ = tx.Rollback()
+		tx = nil
+		if closeFn != nil {
+			closeFn()
+		}
+	}
 
-		targetID := execRes.ScopeIdentity
-		if targetID <= 0 {
-			targetID = execRes.LastIdentity
-		}
-		if targetID > 0 {
-			if kind, table, ok := dmlHead(cleaned); ok && kind == dmlInsert {
-				cleanTable := cleanIdentifier(table)
-				s.SetTableLastIdentity(cleanTable, targetID)
-				if s.catalog != nil {
-					if tbl, err := s.engine.GetTable(cleanTable); err == nil && tbl != nil {
-						for _, col := range tbl.Columns {
-							if col.Identity || col.RawType == "SERIAL" || col.RawType == "BIGSERIAL" || col.RawType == "SMALLSERIAL" {
-								seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(cleanTable), strings.ToLower(col.Name))
-								if seq, err := s.catalog.GetSequence(seqName); err == nil && seq != nil {
-									_, _ = seq.SetVal(targetID, true)
-									if cs != nil {
-										cs.SetLastSequenceVal(seqName, targetID)
-									}
+	targetID := execRes.ScopeIdentity
+	if targetID <= 0 {
+		targetID = execRes.LastIdentity
+	}
+	if targetID > 0 {
+		if kind, table, ok := dmlHead(cleaned); ok && kind == dmlInsert {
+			cleanTable := cleanIdentifier(table)
+			s.SetTableLastIdentity(cleanTable, targetID)
+			if s.catalog != nil {
+				if tbl, err := s.engine.GetTable(cleanTable); err == nil && tbl != nil {
+					for _, col := range tbl.Columns {
+						if col.Identity || col.RawType == "SERIAL" || col.RawType == "BIGSERIAL" || col.RawType == "SMALLSERIAL" {
+							seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(cleanTable), strings.ToLower(col.Name))
+							if seq, err := s.catalog.GetSequence(seqName); err == nil && seq != nil {
+								_, _ = seq.SetVal(targetID, true)
+								if cs != nil {
+									cs.SetLastSequenceVal(seqName, targetID)
 								}
 							}
 						}
@@ -2000,31 +1982,29 @@ func (s *Coordinator) execVBDEDML(command, cleaned string, start time.Time, cs *
 				}
 			}
 		}
-
-		s.RecordLastIdentity(execRes.LastIdentity, execRes.ScopeIdentity)
-
-		if cs != nil {
-			if execRes.LastIdentity > 0 || execRes.ScopeIdentity > 0 {
-				cs.SetIdentity(execRes.LastIdentity, execRes.ScopeIdentity)
-			}
-			cs.SetRowsAffected(execRes.RowsAffected)
-		}
-
-		msg := fmt.Sprintf("(%d rows affected)", execRes.RowsAffected)
-		if len(execRes.Logs) > 0 {
-			msg = strings.Join(execRes.Logs, "\n")
-		}
-
-		return &QueryResult{
-			Success:      true,
-			Command:      command,
-			RowsAffected: execRes.RowsAffected,
-			DurationUS:   time.Since(start).Microseconds(),
-			Messages:     []string{msg},
-		}, nil
 	}
 
-	return nil, lastErr
+	s.RecordLastIdentity(execRes.LastIdentity, execRes.ScopeIdentity)
+
+	if cs != nil {
+		if execRes.LastIdentity > 0 || execRes.ScopeIdentity > 0 {
+			cs.SetIdentity(execRes.LastIdentity, execRes.ScopeIdentity)
+		}
+		cs.SetRowsAffected(execRes.RowsAffected)
+	}
+
+	msg := fmt.Sprintf("(%d rows affected)", execRes.RowsAffected)
+	if len(execRes.Logs) > 0 {
+		msg = strings.Join(execRes.Logs, "\n")
+	}
+
+	return &QueryResult{
+		Success:      true,
+		Command:      command,
+		RowsAffected: execRes.RowsAffected,
+		DurationUS:   time.Since(start).Microseconds(),
+		Messages:     []string{msg},
+	}, nil
 }
 
 func (s *Coordinator) execVDBESelect(cleaned string, start time.Time, cs *ClientSession) (*QueryResult, error) {

@@ -1701,292 +1701,272 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 	}
 
 	isExplicitTx := (cs != nil && cs.Tx() != nil)
-	maxAttempts := 1
-	if !isExplicitTx {
-		maxAttempts = 5
-	}
 
-	var lastErr error
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		if attempt > 0 {
-			time.Sleep(time.Duration(attempt*5) * time.Millisecond)
-		}
-
-		var tx storage.Transaction
-		var isEphemeral bool
-		var closeFn func()
-		if isExplicitTx {
-			tx = wrapSessionTx(cs, cs.Tx())
-			isEphemeral = false
-		} else {
-			session, fn, err := s.acquireSessionForQuery(cs)
-			if err != nil {
-				return nil, err
-			}
-			closeFn = fn
-
-			t, err := session.BeginTx(cs.TxOptions())
-			if err != nil {
-				closeFn()
-				return nil, err
-			}
-			tx = wrapSessionTx(cs, t)
-			isEphemeral = true
-		}
-
-		cursor, err := tx.Scan(tableName)
+	var tx storage.Transaction
+	var isEphemeral bool
+	var closeFn func()
+	if isExplicitTx {
+		tx = wrapSessionTx(cs, cs.Tx())
+		isEphemeral = false
+	} else {
+		session, fn, err := s.acquireSessionForQuery(cs)
 		if err != nil {
-			if isEphemeral {
-				_ = tx.Rollback()
-				if closeFn != nil {
-					closeFn()
-				}
-			}
 			return nil, err
 		}
+		closeFn = fn
 
-		setPairs := sqlutil.SplitSetClauses(setClause)
-		for _, pair := range setPairs {
-			if _, _, found := schema.FindColumn(pair.Column); !found {
-				cursor.Close()
-				if isEphemeral && tx != nil {
-					_ = tx.Rollback()
-					if closeFn != nil {
-						closeFn()
-					}
-				}
-				return nil, fmt.Errorf("column %q does not exist in table %q", pair.Column, tableName)
+		t, err := session.BeginTx(cs.TxOptions())
+		if err != nil {
+			closeFn()
+			return nil, err
+		}
+		tx = wrapSessionTx(cs, t)
+		isEphemeral = true
+	}
+
+	cursor, err := tx.Scan(tableName)
+	if err != nil {
+		if isEphemeral {
+			_ = tx.Rollback()
+			if closeFn != nil {
+				closeFn()
 			}
 		}
+		return nil, err
+	}
 
-		type updateEntry struct {
-			pk   storage.Value
-			rec  storage.Record
-			orig storage.Record
-		}
-		toUpdate := make([]updateEntry, 0)
-
-		var subExec proc.SubqueryExecutor
-		if hasSubquery {
-			subExec = func(rawSubSQL string) ([]map[string]any, []string, error) {
-				res, err := s.executeNestedSessionSQL(cs, rawSubSQL)
-				if err != nil {
-					return nil, nil, err
-				}
-				return res.Rows, res.Columns, nil
-			}
-		}
-
-		var scanErr error
-		for cursor.Next() {
-			rec, err := cursor.Record()
-			if err != nil {
-				scanErr = fmt.Errorf("failed to read record during UPDATE scan: %w", err)
-				break
-			}
-
-			// Parameterize subquery if needed for correlated subqueries
-			var rowSubExec proc.SubqueryExecutor
-			if subExec != nil {
-				var evalMap map[string]any
-				rowSubExec = func(rawSubSQL string) ([]map[string]any, []string, error) {
-					if evalMap == nil {
-						evalMap = make(map[string]any, len(rec)*2)
-						for k, v := range rec {
-							sv := formatStorageValue(v)
-							evalMap[k] = sv
-							evalMap[tableName+"."+k] = sv
-						}
-					}
-					paramSQL := sqlutil.ParameterizeSubquery(rawSubSQL, evalMap)
-					return subExec(paramSQL)
-				}
-			}
-
-			if whereClause != "" {
-				matches, err := evaluateWhereConditionWithSubqueryErr(rec, whereClause, rowSubExec)
-				if err != nil {
-					scanErr = err
-					break
-				}
-				if !matches {
-					continue
-				}
-			}
-
-			pkVal, hasPK := schema.ResolveRecordPK(rec)
-			if !hasPK {
-				scanErr = fmt.Errorf("table %q has no primary key to identify row for update", tableName)
-				break
-			}
-
-			origSnapshot := rec.Clone()
-			recUpdates := make(storage.Record, len(setPairs))
-			var evalErr error
-			for _, pair := range setPairs {
-				colName := pair.Column
-				exprStr := pair.Value
-				colSchema, _, found := schema.FindColumn(colName)
-				targetType := storage.TypeVarChar
-				targetCol := colName
-				if found {
-					targetCol = colSchema.Name
-					targetType = colSchema.Type
-				}
-				val, err := EvalUpdateExprWithSubquery(exprStr, origSnapshot, targetType, rowSubExec)
-				if err != nil {
-					evalErr = err
-					break
-				}
-				recUpdates.Set(targetCol, val)
-			}
-			if evalErr != nil {
-				scanErr = evalErr
-				break
-			}
-
-			if hasPK {
-				toUpdate = append(toUpdate, updateEntry{pk: pkVal, rec: recUpdates, orig: origSnapshot})
-			}
-		}
-		cursor.Close()
-
-		if scanErr != nil {
+	setPairs := sqlutil.SplitSetClauses(setClause)
+	for _, pair := range setPairs {
+		if _, _, found := schema.FindColumn(pair.Column); !found {
+			cursor.Close()
 			if isEphemeral && tx != nil {
 				_ = tx.Rollback()
 				if closeFn != nil {
 					closeFn()
 				}
 			}
-			return nil, scanErr
+			return nil, fmt.Errorf("column %q does not exist in table %q", pair.Column, tableName)
 		}
+	}
 
-		var outInfo outputClauseInfo
-		if rawOutput != "" {
-			outInfo = parseOutputClauseInfo(rawOutput)
-		}
-		outputProjs := outInfo.Projs
-		var outputRows []map[string]any
-		var outputVals [][]any
-		var outputCols []string
-		if len(outputProjs) > 0 && outInfo.IntoTable == "" {
-			_, outputCols = evaluateOutputRow(outputProjs, nil, nil, schema)
-		}
+	type updateEntry struct {
+		pk   storage.Value
+		rec  storage.Record
+		orig storage.Record
+	}
+	toUpdate := make([]updateEntry, 0)
 
-		updatedCount := int64(0)
-		var updateErr error
-		hasUpdTriggers := s.executor != nil && s.executor.HasTriggers(tableName, "UPDATE")
-		var trigInserted []storage.Record
-		var trigDeleted []storage.Record
-		var hasStmtSP bool
-		if isExplicitTx {
-			hasStmtSP = s.beginStmtSavepoint(cs)
-		}
-		for _, item := range toUpdate {
-			if schema != nil && schema.HasCheckConstraints() {
-				merged := item.orig.Clone()
-				for k, v := range item.rec {
-					merged[k] = v
-				}
-				if err := proc.ValidateRecordChecks(schema, merged); err != nil {
-					updateErr = fmt.Errorf("check constraint violation on %q: %w", tableName, err)
-					break
-				}
+	var subExec proc.SubqueryExecutor
+	if hasSubquery {
+		subExec = func(rawSubSQL string) ([]map[string]any, []string, error) {
+			res, err := s.executeNestedSessionSQL(cs, rawSubSQL)
+			if err != nil {
+				return nil, nil, err
 			}
-			if err := tx.Update(tableName, item.pk, item.rec); err != nil {
-				if isEphemeral && storage.IsWriteConflict(err) {
-					updateErr = err
-					break
+			return res.Rows, res.Columns, nil
+		}
+	}
+
+	var scanErr error
+	for cursor.Next() {
+		rec, err := cursor.Record()
+		if err != nil {
+			scanErr = fmt.Errorf("failed to read record during UPDATE scan: %w", err)
+			break
+		}
+
+		// Parameterize subquery if needed for correlated subqueries
+		var rowSubExec proc.SubqueryExecutor
+		if subExec != nil {
+			var evalMap map[string]any
+			rowSubExec = func(rawSubSQL string) ([]map[string]any, []string, error) {
+				if evalMap == nil {
+					evalMap = make(map[string]any, len(rec)*2)
+					for k, v := range rec {
+						sv := formatStorageValue(v)
+						evalMap[k] = sv
+						evalMap[tableName+"."+k] = sv
+					}
 				}
-				if errors.Is(err, storage.ErrKeyExists) || errors.Is(err, storage.ErrUniqueViolation) {
-					updateErr = fmt.Errorf("duplicate key value violates unique constraint on %q: %w", tableName, err)
-					break
-				}
-				updateErr = fmt.Errorf("update row error: %w", err)
+				paramSQL := sqlutil.ParameterizeSubquery(rawSubSQL, evalMap)
+				return subExec(paramSQL)
+			}
+		}
+
+		if whereClause != "" {
+			matches, err := evaluateWhereConditionWithSubqueryErr(rec, whereClause, rowSubExec)
+			if err != nil {
+				scanErr = err
 				break
 			}
-			if hasUpdTriggers {
-				newRec := item.orig.Clone()
-				for k, v := range item.rec {
-					newRec[k] = v
-				}
-				trigInserted = append(trigInserted, newRec)
-				trigDeleted = append(trigDeleted, item.orig.Clone())
-			}
-
-			if len(outputProjs) > 0 {
-				newRec := make(storage.Record, len(item.orig))
-				for k, v := range item.orig {
-					newRec[k] = v
-				}
-				for k, v := range item.rec {
-					newRec[k] = v
-				}
-				if err := s.routeOutputRowDirect(tx, outInfo, item.orig, newRec, schema, cs, &outputRows, &outputVals); err != nil {
-					updateErr = err
-					break
-				}
-			}
-			updatedCount++
-		}
-
-		if updateErr == nil && hasUpdTriggers && len(trigInserted) > 0 {
-			if err := s.fireVolcanoTriggers(tx, cs, tableName, "UPDATE", trigInserted, trigDeleted); err != nil {
-				updateErr = err
+			if !matches {
+				continue
 			}
 		}
 
-		if updateErr != nil {
-			if isExplicitTx {
-				s.rollbackStmtSavepoint(cs, hasStmtSP)
-			}
-			if isEphemeral {
-				_ = tx.Rollback()
-				if closeFn != nil {
-					closeFn()
-				}
-				if storage.IsWriteConflict(updateErr) {
-					lastErr = updateErr
-					continue
-				}
-			}
-			return nil, updateErr
-		}
-		if isExplicitTx {
-			s.releaseStmtSavepoint(cs, hasStmtSP)
+		pkVal, hasPK := schema.ResolveRecordPK(rec)
+		if !hasPK {
+			scanErr = fmt.Errorf("table %q has no primary key to identify row for update", tableName)
+			break
 		}
 
-		if isEphemeral {
-			if err := tx.Commit(); err != nil {
-				_ = tx.Rollback()
-				if closeFn != nil {
-					closeFn()
-				}
-				if storage.IsWriteConflict(err) {
-					lastErr = err
-					continue
-				}
-				return nil, fmt.Errorf("commit error: %w", err)
+		origSnapshot := rec.Clone()
+		recUpdates := make(storage.Record, len(setPairs))
+		var evalErr error
+		for _, pair := range setPairs {
+			colName := pair.Column
+			exprStr := pair.Value
+			colSchema, _, found := schema.FindColumn(colName)
+			targetType := storage.TypeVarChar
+			targetCol := colName
+			if found {
+				targetCol = colSchema.Name
+				targetType = colSchema.Type
 			}
-			tx = nil
+			val, err := EvalUpdateExprWithSubquery(exprStr, origSnapshot, targetType, rowSubExec)
+			if err != nil {
+				evalErr = err
+				break
+			}
+			recUpdates.Set(targetCol, val)
+		}
+		if evalErr != nil {
+			scanErr = evalErr
+			break
+		}
+
+		if hasPK {
+			toUpdate = append(toUpdate, updateEntry{pk: pkVal, rec: recUpdates, orig: origSnapshot})
+		}
+	}
+	cursor.Close()
+
+	if scanErr != nil {
+		if isEphemeral && tx != nil {
+			_ = tx.Rollback()
 			if closeFn != nil {
 				closeFn()
 			}
 		}
-
-		return &QueryResult{
-			Success:      true,
-			Command:      "UPDATE",
-			Columns:      outputCols,
-			Rows:         outputRows,
-			Values:       outputVals,
-			RowsAffected: updatedCount,
-			DurationUS:   time.Since(start).Microseconds(),
-			Messages:     []string{fmt.Sprintf("%d rows updated in %q", updatedCount, tableName)},
-		}, nil
+		return nil, scanErr
 	}
 
-	return nil, lastErr
+	var outInfo outputClauseInfo
+	if rawOutput != "" {
+		outInfo = parseOutputClauseInfo(rawOutput)
+	}
+	outputProjs := outInfo.Projs
+	var outputRows []map[string]any
+	var outputVals [][]any
+	var outputCols []string
+	if len(outputProjs) > 0 && outInfo.IntoTable == "" {
+		_, outputCols = evaluateOutputRow(outputProjs, nil, nil, schema)
+	}
+
+	updatedCount := int64(0)
+	var updateErr error
+	hasUpdTriggers := s.executor != nil && s.executor.HasTriggers(tableName, "UPDATE")
+	var trigInserted []storage.Record
+	var trigDeleted []storage.Record
+	var hasStmtSP bool
+	if isExplicitTx {
+		hasStmtSP = s.beginStmtSavepoint(cs)
+	}
+	for _, item := range toUpdate {
+		if schema != nil && schema.HasCheckConstraints() {
+			merged := item.orig.Clone()
+			for k, v := range item.rec {
+				merged[k] = v
+			}
+			if err := proc.ValidateRecordChecks(schema, merged); err != nil {
+				updateErr = fmt.Errorf("check constraint violation on %q: %w", tableName, err)
+				break
+			}
+		}
+		if err := tx.Update(tableName, item.pk, item.rec); err != nil {
+			if isEphemeral && storage.IsWriteConflict(err) {
+				updateErr = err
+				break
+			}
+			if errors.Is(err, storage.ErrKeyExists) || errors.Is(err, storage.ErrUniqueViolation) {
+				updateErr = fmt.Errorf("duplicate key value violates unique constraint on %q: %w", tableName, err)
+				break
+			}
+			updateErr = fmt.Errorf("update row error: %w", err)
+			break
+		}
+		if hasUpdTriggers {
+			newRec := item.orig.Clone()
+			for k, v := range item.rec {
+				newRec[k] = v
+			}
+			trigInserted = append(trigInserted, newRec)
+			trigDeleted = append(trigDeleted, item.orig.Clone())
+		}
+
+		if len(outputProjs) > 0 {
+			newRec := make(storage.Record, len(item.orig))
+			for k, v := range item.orig {
+				newRec[k] = v
+			}
+			for k, v := range item.rec {
+				newRec[k] = v
+			}
+			if err := s.routeOutputRowDirect(tx, outInfo, item.orig, newRec, schema, cs, &outputRows, &outputVals); err != nil {
+				updateErr = err
+				break
+			}
+		}
+		updatedCount++
+	}
+
+	if updateErr == nil && hasUpdTriggers && len(trigInserted) > 0 {
+		if err := s.fireVolcanoTriggers(tx, cs, tableName, "UPDATE", trigInserted, trigDeleted); err != nil {
+			updateErr = err
+		}
+	}
+
+	if updateErr != nil {
+		if isExplicitTx {
+			s.rollbackStmtSavepoint(cs, hasStmtSP)
+		}
+		if isEphemeral {
+			_ = tx.Rollback()
+			if closeFn != nil {
+				closeFn()
+			}
+		}
+		return nil, updateErr
+	}
+	if isExplicitTx {
+		s.releaseStmtSavepoint(cs, hasStmtSP)
+	}
+
+	if isEphemeral {
+		if err := tx.Commit(); err != nil {
+			_ = tx.Rollback()
+			if closeFn != nil {
+				closeFn()
+			}
+			return nil, fmt.Errorf("commit error: %w", err)
+		}
+		_ = tx.Rollback()
+		tx = nil
+		if closeFn != nil {
+			closeFn()
+		}
+	}
+
+	return &QueryResult{
+		Success:      true,
+		Command:      "UPDATE",
+		Columns:      outputCols,
+		Rows:         outputRows,
+		Values:       outputVals,
+		RowsAffected: updatedCount,
+		DurationUS:   time.Since(start).Microseconds(),
+		Messages:     []string{fmt.Sprintf("%d rows updated in %q", updatedCount, tableName)},
+	}, nil
 }
 
 func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {

@@ -17,11 +17,14 @@ type MetricsCollector struct {
 	queryErrorsTotal     atomic.Int64
 	queryDurationNanos   atomic.Int64
 	slowQueriesTotal     atomic.Int64
-	transactionsCommit   atomic.Int64
-	transactionsRollback atomic.Int64
-	transactionsConflict atomic.Int64
-	pkBypassHits         atomic.Int64
-	commandCounts        sync.Map // string (e.g. "SELECT") -> *atomic.Int64
+	transactionsCommit       atomic.Int64
+	transactionsRollback     atomic.Int64
+	transactionsConflict     atomic.Int64
+	conflictRetriesTotal     atomic.Int64
+	conflictRetriesRecovered atomic.Int64
+	conflictRetriesExhausted atomic.Int64
+	pkBypassHits             atomic.Int64
+	commandCounts            sync.Map // string (e.g. "SELECT") -> *atomic.Int64
 }
 
 // NewMetricsCollector initializes a new atomic MetricsCollector.
@@ -62,6 +65,36 @@ func (m *MetricsCollector) RecordTransaction(action string) {
 // RecordConflict increments the transaction conflict counter.
 func (m *MetricsCollector) RecordConflict() {
 	m.transactionsConflict.Add(1)
+}
+
+// RecordConflictRetry increments the total zero-sleep spin/yield conflict retry attempts counter.
+func (m *MetricsCollector) RecordConflictRetry() {
+	m.conflictRetriesTotal.Add(1)
+}
+
+// RecordConflictRetryRecovered increments the counter for conflicts transparently resolved via spin/yield retry.
+func (m *MetricsCollector) RecordConflictRetryRecovered() {
+	m.conflictRetriesRecovered.Add(1)
+}
+
+// RecordConflictRetryExhausted increments the counter for conflicts that exhausted the retry budget and failed fast.
+func (m *MetricsCollector) RecordConflictRetryExhausted() {
+	m.conflictRetriesExhausted.Add(1)
+}
+
+// ConflictRetries returns the total number of spin/yield conflict retry attempts.
+func (m *MetricsCollector) ConflictRetries() int64 {
+	return m.conflictRetriesTotal.Load()
+}
+
+// ConflictRetriesRecovered returns the total number of conflicts recovered via spin/yield retry.
+func (m *MetricsCollector) ConflictRetriesRecovered() int64 {
+	return m.conflictRetriesRecovered.Load()
+}
+
+// ConflictRetriesExhausted returns the total number of conflicts that failed fast after exhausting retries.
+func (m *MetricsCollector) ConflictRetriesExhausted() int64 {
+	return m.conflictRetriesExhausted.Load()
 }
 
 // RecordPKBypassHit increments the fast-path PK point lookup bypass counter.
@@ -165,6 +198,19 @@ func (m *MetricsCollector) FormatPrometheus(st PrometheusServerState) string {
 	b.WriteString(fmt.Sprintf("lionsql_transactions_total{type=\"commit\"} %d\n", m.transactionsCommit.Load()))
 	b.WriteString(fmt.Sprintf("lionsql_transactions_total{type=\"rollback\"} %d\n", m.transactionsRollback.Load()))
 	b.WriteString(fmt.Sprintf("lionsql_transactions_total{type=\"conflict\"} %d\n\n", m.transactionsConflict.Load()))
+
+	// 7.05 Spin/Yield Conflict Retries
+	b.WriteString("# HELP lionsql_conflict_retries_total Total number of zero-sleep spin/yield conflict retry attempts.\n")
+	b.WriteString("# TYPE lionsql_conflict_retries_total counter\n")
+	b.WriteString(fmt.Sprintf("lionsql_conflict_retries_total %d\n\n", m.conflictRetriesTotal.Load()))
+
+	b.WriteString("# HELP lionsql_conflict_retries_recovered_total Total number of write conflicts transparently recovered via spin/yield retry.\n")
+	b.WriteString("# TYPE lionsql_conflict_retries_recovered_total counter\n")
+	b.WriteString(fmt.Sprintf("lionsql_conflict_retries_recovered_total %d\n\n", m.conflictRetriesRecovered.Load()))
+
+	b.WriteString("# HELP lionsql_conflict_retries_exhausted_total Total number of write conflicts that failed fast after exhausting the spin/yield retry budget.\n")
+	b.WriteString("# TYPE lionsql_conflict_retries_exhausted_total counter\n")
+	b.WriteString(fmt.Sprintf("lionsql_conflict_retries_exhausted_total %d\n\n", m.conflictRetriesExhausted.Load()))
 
 	// 7.1 Storage Engine Info
 	storageEngine := st.StorageEngine

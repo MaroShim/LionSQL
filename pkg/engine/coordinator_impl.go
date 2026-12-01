@@ -24,18 +24,22 @@ import (
 	"lionsql/pkg/tx"
 )
 
+// DefaultMaxConflictSpinRetries is the default zero-sleep spin/yield retry count for autocommit DML and pure SPs.
+const DefaultMaxConflictSpinRetries = runtime.DefaultMaxConflictSpinRetries
+
 // Config defines options for initializing a Coordinator.
 type Config struct {
-	DefaultWorkMem       int64
-	SlowThreshold        time.Duration
-	EnableGeneralLog     bool
-	AuthService          *auth.AuthService
-	EnableAuth           bool
-	PoolConfig           PoolConfig
-	ClientSessionIdleTTL time.Duration // Idle duration after which an inactive ClientSession releases its pinned storage session (default 5m)
-	SessionSweepInterval time.Duration // Interval for checking idle ClientSessions (default 10s)
-	MaxConnections       int           // Maximum concurrent client connections limit (default 200)
-	DialectPreference    string        // Server SQL dialect preference: "sqlserver" (default) or "postgres"
+	DefaultWorkMem         int64
+	SlowThreshold          time.Duration
+	EnableGeneralLog       bool
+	AuthService            *auth.AuthService
+	EnableAuth             bool
+	PoolConfig             PoolConfig
+	ClientSessionIdleTTL   time.Duration // Idle duration after which an inactive ClientSession releases its pinned storage session (default 5m)
+	SessionSweepInterval   time.Duration // Interval for checking idle ClientSessions (default 10s)
+	MaxConnections         int           // Maximum concurrent client connections limit (default 200)
+	DialectPreference      string        // Server SQL dialect preference: "sqlserver" (default) or "postgres"
+	MaxConflictSpinRetries int           // Zero-sleep spin/yield retry budget: 0 = default (3), < 0 = disabled, > 0 = explicit count
 }
 
 // DefaultConfig returns default configuration parameters.
@@ -81,9 +85,10 @@ type Coordinator struct {
 	autoAnalyzer         *AutoAnalyzer
 	startTime            time.Time
 	tolerantDDL          atomic.Bool
-	clientSessionIdleTTL atomic.Int64
-	maxConnections       atomic.Int64
-	dialectPreference    string
+	clientSessionIdleTTL   atomic.Int64
+	maxConnections         atomic.Int64
+	maxConflictSpinRetries atomic.Int32
+	dialectPreference      string
 	dbMailInitOnce       sync.Once
 	dbMailInitErr        error
 	dbMailItemCounter    atomic.Int64
@@ -103,6 +108,23 @@ func (c *Coordinator) SetOnCloseSessionMidway(fn func(sessID string)) {
 	c.sessMu.Lock()
 	defer c.sessMu.Unlock()
 	c.onCloseSessionMidway = fn
+}
+
+// SetMaxConflictSpinRetries updates the zero-sleep spin/yield retry budget for both Coordinator and Executor.
+// Values <= 0 disable automatic retries.
+func (c *Coordinator) SetMaxConflictSpinRetries(n int) {
+	if n < 0 {
+		n = 0
+	}
+	c.maxConflictSpinRetries.Store(int32(n))
+	if c.executor != nil {
+		c.executor.SetMaxConflictSpinRetries(n)
+	}
+}
+
+// MaxConflictSpinRetries returns the current zero-sleep spin/yield retry budget.
+func (c *Coordinator) MaxConflictSpinRetries() int {
+	return int(c.maxConflictSpinRetries.Load())
 }
 
 // NewCoordinator creates a new SQL Coordinator instance.
@@ -166,6 +188,27 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 		maxConns = 200
 	}
 	coord.maxConnections.Store(int64(maxConns))
+	maxSpinRetries := DefaultMaxConflictSpinRetries
+	if cfg.MaxConflictSpinRetries < 0 {
+		maxSpinRetries = 0
+	} else if cfg.MaxConflictSpinRetries > 0 {
+		maxSpinRetries = cfg.MaxConflictSpinRetries
+	}
+	coord.maxConflictSpinRetries.Store(int32(maxSpinRetries))
+	executor.SetMaxConflictSpinRetries(maxSpinRetries)
+	executor.SetConflictRetryHook(func(ev runtime.ConflictRetryEvent) {
+		if coord.metrics == nil {
+			return
+		}
+		switch ev {
+		case runtime.ConflictRetryAttempt:
+			coord.metrics.RecordConflictRetry()
+		case runtime.ConflictRetryRecovered:
+			coord.metrics.RecordConflictRetryRecovered()
+		case runtime.ConflictRetryExhausted:
+			coord.metrics.RecordConflictRetryExhausted()
+		}
+	})
 	dialect := strings.ToLower(strings.TrimSpace(cfg.DialectPreference))
 	if dialect == "" {
 		dialect = "sqlserver"

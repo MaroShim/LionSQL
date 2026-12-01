@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	goruntime "runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -213,24 +214,42 @@ type IdentityProvider interface {
 	AllocTableIdentityWithStep(tableName string, count int64, seed int64, step int64, initFn func() (int64, bool)) int64
 }
 
+// DefaultMaxConflictSpinRetries is the default number of zero-sleep micro-yield retries
+// performed on transient write-write conflicts for retry-safe ambient executions.
+const DefaultMaxConflictSpinRetries = 3
+
+// ConflictRetryEvent identifies lifecycle events during spin/yield conflict retries.
+type ConflictRetryEvent int
+
+const (
+	ConflictRetryAttempt ConflictRetryEvent = iota
+	ConflictRetryRecovered
+	ConflictRetryExhausted
+)
+
+// ConflictRetryHook receives lock-free notifications of spin/yield conflict retry outcomes.
+type ConflictRetryHook func(event ConflictRetryEvent)
+
 // Executor manages execution of compiled stored procedures, functions, and triggers within ambient ACID transactions.
 type Executor struct {
-	cache          *PlanCache
-	mu             sync.RWMutex
-	udfs           map[string]*UDFEntry
-	triggers       map[string]map[string][]*TriggerEntry // table (lower) -> event (upper) -> entries
-	framePool      sync.Pool
-	tableGetter    execution.TableGetter
-	tableManager   TableManager
-	queryExecutor  QueryExecutor
-	viewRewriter   ViewRewriter
-	procGetter     ProcedureGetter
-	identProvider  IdentityProvider
-	identMu        sync.RWMutex
-	lastIdentities map[string]int64
-	prepMu         sync.RWMutex
-	prepStmts      map[string]*prepStmtEntry
-	nextPrepID     atomic.Int64
+	cache                  *PlanCache
+	mu                     sync.RWMutex
+	udfs                   map[string]*UDFEntry
+	triggers               map[string]map[string][]*TriggerEntry // table (lower) -> event (upper) -> entries
+	framePool              sync.Pool
+	tableGetter            execution.TableGetter
+	tableManager           TableManager
+	queryExecutor          QueryExecutor
+	viewRewriter           ViewRewriter
+	procGetter             ProcedureGetter
+	identProvider          IdentityProvider
+	identMu                sync.RWMutex
+	lastIdentities         map[string]int64
+	prepMu                 sync.RWMutex
+	prepStmts              map[string]*prepStmtEntry
+	nextPrepID             atomic.Int64
+	maxConflictSpinRetries atomic.Int32
+	retryHook              atomic.Pointer[ConflictRetryHook]
 }
 
 type prepStmtEntry struct {
@@ -243,7 +262,7 @@ func NewExecutor(cache *PlanCache) *Executor {
 	if cache == nil {
 		cache = NewPlanCache()
 	}
-	return &Executor{
+	exec := &Executor{
 		cache:          cache,
 		udfs:           make(map[string]*UDFEntry),
 		triggers:       make(map[string]map[string][]*TriggerEntry),
@@ -264,6 +283,37 @@ func NewExecutor(cache *PlanCache) *Executor {
 				}
 			},
 		},
+	}
+	exec.maxConflictSpinRetries.Store(DefaultMaxConflictSpinRetries)
+	return exec
+}
+
+// SetMaxConflictSpinRetries configures the bounded zero-sleep spin/yield retry budget
+// for ambient retry-safe procedures. Values <= 0 disable automatic retries.
+func (e *Executor) SetMaxConflictSpinRetries(n int) {
+	if n < 0 {
+		n = 0
+	}
+	e.maxConflictSpinRetries.Store(int32(n))
+}
+
+// MaxConflictSpinRetries returns the configured zero-sleep spin/yield retry budget.
+func (e *Executor) MaxConflictSpinRetries() int {
+	return int(e.maxConflictSpinRetries.Load())
+}
+
+// SetConflictRetryHook registers an optional lock-free callback for retry observability.
+func (e *Executor) SetConflictRetryHook(fn ConflictRetryHook) {
+	if fn == nil {
+		e.retryHook.Store(nil)
+		return
+	}
+	e.retryHook.Store(&fn)
+}
+
+func (e *Executor) emitRetryEvent(ev ConflictRetryEvent) {
+	if h := e.retryHook.Load(); h != nil && *h != nil {
+		(*h)(ev)
 	}
 }
 
@@ -862,7 +912,44 @@ func (e *Executor) RunContext(ctx context.Context, prog *proc.Program, procName 
 }
 
 // RunContextWithOptions executes a precompiled bytecode program with ambient transaction and explicit transaction options.
+// If the program is marked RetrySafe at compile time and encounters a transient write-write conflict,
+// it performs bounded zero-sleep micro-yield retries (runtime.Gosched) with a fresh transaction snapshot.
 func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program, procName string, params map[string]any, session storage.Session, opts storage.TxOptions) (*ExecutionResult, error) {
+	maxRetries := 0
+	if prog != nil && prog.RetrySafe {
+		if budget := int(e.maxConflictSpinRetries.Load()); budget > 0 {
+			maxRetries = budget
+		}
+	}
+
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		if attempt > 0 {
+			if ctx != nil && ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			e.emitRetryEvent(ConflictRetryAttempt)
+			goruntime.Gosched()
+		}
+
+		res, err := e.runAmbientOnce(ctx, prog, params, session, opts)
+		if err == nil {
+			if attempt > 0 {
+				e.emitRetryEvent(ConflictRetryRecovered)
+			}
+			return res, nil
+		}
+		if !storage.IsWriteConflict(err) || attempt == maxRetries {
+			if maxRetries > 0 && storage.IsWriteConflict(err) {
+				e.emitRetryEvent(ConflictRetryExhausted)
+			}
+			return nil, err
+		}
+	}
+
+	return nil, storage.ErrSerializationFailure
+}
+
+func (e *Executor) runAmbientOnce(ctx context.Context, prog *proc.Program, params map[string]any, session storage.Session, opts storage.TxOptions) (*ExecutionResult, error) {
 	start := time.Now()
 
 	tx, err := session.BeginTx(opts)

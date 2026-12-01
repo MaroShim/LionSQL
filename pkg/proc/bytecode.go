@@ -609,7 +609,26 @@ type Program struct {
 	SlotCount    int32            // Total number of allocated variable slots
 	NumRegisters int32
 	QuerySQL     string       // Optional raw query SQL for ad-hoc / relational query programs
+	RetrySafe    bool         // Precomputed compile-time purity flag: safe for ambient spin/yield conflict retry
 	WireColMeta  atomic.Value // Thread-safe cached wire protocol column metadata
+}
+
+// ComputeRetrySafety reports whether an ambient execution of this compiled program
+// can be safely retried from scratch on a transient write-write conflict.
+// Programs containing explicit transaction control, dynamic SQL, nested procedure calls,
+// or PRINT side effects are conservatively marked non-retryable ([RULE:ExplicitError]).
+func (p *Program) ComputeRetrySafety() bool {
+	if p == nil {
+		return false
+	}
+	for i := range p.Instructions {
+		switch p.Instructions[i].Op {
+		case OpTxBegin, OpTxCommit, OpTxRollback, OpTxSavepoint, OpTxRollbackTo,
+			OpExecDynamic, OpCallProc, OpPrint:
+			return false
+		}
+	}
+	return true
 }
 
 // AddAux registers an auxiliary metadata object in Program.AuxData and returns a 1-based index.

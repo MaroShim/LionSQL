@@ -348,6 +348,7 @@ func (c *Compiler) finalizeProgram() *Program {
 	c.prog.VarSlots = c.varSlots
 	c.prog.SlotCount = int32(len(c.slotNames))
 	c.prog.VarNames = c.slotNames
+	c.prog.RetrySafe = c.prog.ComputeRetrySafety()
 	return c.prog
 }
 

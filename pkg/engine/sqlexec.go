@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"runtime"
 	"runtime/debug"
 	"sort"
 	"strconv"
@@ -21,6 +22,17 @@ import (
 	"lionsql/pkg/storage"
 	"lionsql/pkg/tx"
 )
+
+// isAutocommitRetryableDML reports whether stmt is a standalone DML statement eligible for
+// single-layer zero-sleep spin/yield retry when executed outside an explicit transaction.
+// EXEC/CALL statements are intentionally excluded because Executor.RunContextWithOptions
+// owns retry handling for ambient procedures (Single-Layer Invariant, TX-SPIN-YIELD-RETRY-1).
+func isAutocommitRetryableDML(stmt string) bool {
+	return sqlutil.HasPrefixKeyword(stmt, "INSERT") ||
+		sqlutil.HasPrefixKeyword(stmt, "UPDATE") ||
+		sqlutil.HasPrefixKeyword(stmt, "DELETE") ||
+		sqlutil.HasPrefixKeyword(stmt, "MERGE")
+}
 
 // QueryResult represents the outcome of a SQL statement execution (aliased from engine.QueryResult).
 
@@ -628,7 +640,42 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 			}
 		}
 
-		res, err := s.execSingleStatement(cs, stmt)
+		// Single-layer zero-sleep spin/yield conflict retry for standalone autocommit DML (TX-SPIN-YIELD-RETRY-1).
+		// Explicitly excludes active transactions (cs.Tx() != nil), multi-statement batches, DDL, and EXEC/CALL.
+		maxRetries := 0
+		if (cs == nil || cs.Tx() == nil) && len(stmts) == 1 && isAutocommitRetryableDML(stmt) {
+			if budget := int(s.maxConflictSpinRetries.Load()); budget > 0 {
+				maxRetries = budget
+			}
+		}
+
+		var res *QueryResult
+		var err error
+		for attempt := 0; attempt <= maxRetries; attempt++ {
+			if attempt > 0 {
+				if queryCtx.Err() != nil {
+					err = queryCtx.Err()
+					break
+				}
+				if s.Metrics() != nil {
+					s.Metrics().RecordConflictRetry()
+				}
+				runtime.Gosched()
+			}
+			res, err = s.execSingleStatement(cs, stmt)
+			if err == nil {
+				if attempt > 0 && s.Metrics() != nil {
+					s.Metrics().RecordConflictRetryRecovered()
+				}
+				break
+			}
+			if !storage.IsWriteConflict(err) {
+				break
+			}
+			if attempt == maxRetries && maxRetries > 0 && s.Metrics() != nil {
+				s.Metrics().RecordConflictRetryExhausted()
+			}
+		}
 		if err != nil {
 			isTimeoutOrCancel := errors.Is(err, context.DeadlineExceeded) ||
 				errors.Is(err, context.Canceled) ||
