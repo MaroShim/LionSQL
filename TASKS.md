@@ -623,7 +623,7 @@
 | `PENDING` | **`PERF-RUNTIME-BLOOM-FILTER-JOIN-1`** | `Post-1.0` | Execution | P2 | Runtime Bloom Filter Pushdown (Join Build-side 블룸 필터 Probe Scan 주입) | [`notes/plans/RUNTIME_BLOOM_FILTER_PLAN.ko.md`](notes/plans/RUNTIME_BLOOM_FILTER_PLAN.ko.md) |  |
 | `DONE` | **`PERF-SCAN-FILTER-FUSION-1`** | `v0.95.0` | Execution | P2 | Scan-Filter Operator Fusion (스캔 루프 내 조건 직결 평가 및 불일치 튜플 객체 생성 스킵) | [`notes/plans/SCAN_FILTER_FUSION_PLAN.ko.md`](notes/plans/SCAN_FILTER_FUSION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-SERVER-PIPELINE-P3-P4`** |  | Ecosystem | P3 | 서버 파이프라인 Phase 3/4 | [`notes/plans/SERVER_PIPELINE_PERFORMANCE_OPTIMIZATION_PLAN.ko.md`](notes/plans/SERVER_PIPELINE_PERFORMANCE_OPTIMIZATION_PLAN.ko.md) |  |
-| `PENDING` | **`PERF-SINGLE-PASS-LEXER-POOL-1`** | `v0.96.0` | Engine | P2 | Single-pass NewLexer + pooled token buffer & QueryCharacteristics on PointLookup miss | [`notes/SINGLE_PASS_LEXER_TOKEN_POOL_PLAN.ko.md`](notes/SINGLE_PASS_LEXER_TOKEN_POOL_PLAN.ko.md) |  |
+| `IN_PROGRESS` | **`PERF-SINGLE-PASS-LEXER-POOL-1`** | `v0.96.0` | Engine | P2 | Single-pass NewLexer + pooled token buffer & QueryCharacteristics on PointLookup miss | [`notes/SINGLE_PASS_LEXER_TOKEN_POOL_PLAN.ko.md`](notes/SINGLE_PASS_LEXER_TOKEN_POOL_PLAN.ko.md) |  |
 | `DONE` | **`PERF-SKIPLIST-BACKWARD-POINTER-1`** | `v0.95.0` | Storage | P3 | MemEngine SkipList 양방향 포인터 도입으로 IndexScanDesc Zero-Alloc 역방향 스캔 달성 | [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md) |  |
 | `DONE` | **`PERF-SORT-PREBOUND-COMPARATOR-1`** | `v0.95.0` | Execution | P1 | SortIterator 정렬 키 사전 바인딩 및 int64 전용 Primitive Fast-Path 비교기 | [`notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md`](notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-SORT-SPILL-BINARY-CODEC-1`** | `v0.95.0` | Execution | P2 | SortIterator 디스크 스필 시 JSON 직렬화 대체 및 고속 바이너리 튜플 인코딩 | [`notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md`](notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md) |  |
@@ -653,6 +653,7 @@
 | `DONE` | **`PLANNER-SLIM-1`** |  | Durability | P2 | & `PLANNER-AST-1~3` 플래너·엔진 정규식 완전 제거 및 순수 AST 전환 | [`notes/plans/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md`](notes/plans/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md) |  |
 | `DONE` | **`R-6`** |  | Ecosystem | P3 | 세션 캡슐화 및 모듈 디커플링 (Lean 3단계 리팩토링) | [`notes/plans/MODULAR_ARCHITECTURE_PLAN.ko.md`](notes/plans/MODULAR_ARCHITECTURE_PLAN.ko.md) |  |
 | `DONE` | **`REFAC-CODEBASE-MODULAR-ARCHITECTURE-1`** | `v0.96.0` | Architecture | P2 | 전체 코드베이스 모듈화 리팩토링 종합 마스터 플랜 (Phase 1~5) | [`notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md`](notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md) |  |
+| `PENDING` | **`REFAC-LEGACY-OVERLAP-PRUNING-1`** | `Post-1.0` | Refactoring | P3 | 4대 중복/우회 레이어 통합 정리 (PK Fast-Path, 스칼라 분기, 평가기 3중화, SQL 전처리) | [`notes/REDUNDANT_CODE_REVIEW_PLAN.ko.md`](notes/REDUNDANT_CODE_REVIEW_PLAN.ko.md) |  |
 | `COMPLETED` | **`REFAC-POST-BINDER-AD-HOC-IF-PRUNING-1`** | `v0.95.0` | Refactoring | P2 | 바인더 안착 후 다운스트림 산발적 if 문 및 방어적 분기 전면 걷어내기 (Radical KISS Deletion-First) | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
 | `DONE` | **`REFAC-SESSION-SYNTHESIZED-OPTIONS-1`** | `v0.96.0` | Engine | P1 | 세션 시스템 옵션 및 레지스터의 1급 필드 단일화 및 cs.Vars 합성 프로젝션 뷰 전환 | [`notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md`](notes/plans/SESSION_SYNTHESIZED_OPTIONS_PLAN.ko.md) |  |
 | `DONE` | **`REFAC-SESSION-SYSTEM-REGISTERS-AND-TX-OPTIONS-1`** | `v0.95.0` | Engine | P2 | 세션 시스템 레지스터(@@ROWCOUNT, @@IDENTITY 등) 및 트랜잭션 옵션 1급 시민 격상 리팩토링 | [`notes/plans/SESSION_STATE_AND_TX_OPTIONS_FIRST_CLASS_PLAN.ko.md`](notes/plans/SESSION_STATE_AND_TX_OPTIONS_FIRST_CLASS_PLAN.ko.md) |  |
@@ -5920,8 +5921,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] Single-pass NewLexer + pooled token buffer & QueryCharacteristics on PointLookup miss `PERF-SINGLE-PASS-LEXER-POOL-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-01 10:04:08
+### [IN_PROGRESS] Single-pass NewLexer + pooled token buffer & QueryCharacteristics on PointLookup miss `PERF-SINGLE-PASS-LEXER-POOL-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-01 13:01:28
 - **Milestone**: `v0.96.0`
 - **Plan Doc**: [`notes/SINGLE_PASS_LEXER_TOKEN_POOL_PLAN.ko.md`](notes/SINGLE_PASS_LEXER_TOKEN_POOL_PLAN.ko.md)
 
@@ -6155,6 +6156,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 - **Domain**: Architecture | **Priority**: P2 | **Updated**: 2026-11-30 01:05:19
 - **Milestone**: `v0.96.0`
 - **Plan Doc**: [`notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md`](notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md)
+
+---
+
+### [PENDING] 4대 중복/우회 레이어 통합 정리 (PK Fast-Path, 스칼라 분기, 평가기 3중화, SQL 전처리) `REFAC-LEGACY-OVERLAP-PRUNING-1`
+- **Domain**: Refactoring | **Priority**: P3 | **Updated**: 2026-12-01 14:09:27
+- **Milestone**: `Post-1.0`
+- **Plan Doc**: [`notes/REDUNDANT_CODE_REVIEW_PLAN.ko.md`](notes/REDUNDANT_CODE_REVIEW_PLAN.ko.md)
 
 ---
 
