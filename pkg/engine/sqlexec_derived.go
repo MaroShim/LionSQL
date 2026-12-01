@@ -32,6 +32,7 @@ func findNextDerivedTable(sql string) (openParenIdx int, closeParenIdx int) {
 	n := len(upper)
 	sqlLen := len(sql)
 	inFrom := false
+	parenDepth := 0
 
 	for i < n {
 		ch := upper[i]
@@ -100,7 +101,20 @@ func findNextDerivedTable(sql string) (openParenIdx int, closeParenIdx int) {
 			continue
 		}
 
-		if ch == 'F' || ch == 'J' {
+		if ch == '(' {
+			parenDepth++
+			i++
+			continue
+		}
+		if ch == ')' {
+			if parenDepth > 0 {
+				parenDepth--
+			}
+			i++
+			continue
+		}
+
+		if parenDepth == 0 && (ch == 'F' || ch == 'J') {
 			isFrom := strings.HasPrefix(upper[i:], "FROM") && (i == 0 || isSep(upper[i-1])) && (i+4 == n || (i+4 < n && isSep(upper[i+4])))
 			isJoin := strings.HasPrefix(upper[i:], "JOIN") && (i == 0 || isSep(upper[i-1])) && (i+4 == n || (i+4 < n && isSep(upper[i+4])))
 			if isFrom || isJoin {
@@ -131,7 +145,7 @@ func findNextDerivedTable(sql string) (openParenIdx int, closeParenIdx int) {
 		}
 
 		// Check for comma in FROM clause: e.g. FROM target, (SELECT ...) a
-		if ch == ',' && inFrom {
+		if parenDepth == 0 && ch == ',' && inFrom {
 			pos := i + 1
 			for pos < n && (upper[pos] == ' ' || upper[pos] == '\t' || upper[pos] == '\r' || upper[pos] == '\n') {
 				pos++
@@ -156,7 +170,7 @@ func findNextDerivedTable(sql string) (openParenIdx int, closeParenIdx int) {
 		}
 
 		// Check for clause keywords that terminate the FROM/JOIN table list
-		if inFrom && (i == 0 || isSep(upper[i-1])) {
+		if parenDepth == 0 && inFrom && (i == 0 || isSep(upper[i-1])) {
 			switch {
 			case strings.HasPrefix(upper[i:], "WHERE") && (i+5 == n || isSep(upper[i+5])):
 				inFrom = false
