@@ -1,9 +1,33 @@
 package storage
 
+import "sync"
+
 // TxReadCache provides a bounded, zero-allocation transaction-local read cache
 // shared across storage engines (memengine OCC, WiredTiger MVCC) per [RULE:ModularAbstraction] and [RULE:BoundedBuffers].
 type TxReadCache struct {
 	entries map[string]CachedRowEntry
+}
+
+var txReadCachePool = sync.Pool{
+	New: func() any {
+		return &TxReadCache{
+			entries: make(map[string]CachedRowEntry, 16),
+		}
+	},
+}
+
+// AcquireTxReadCache gets a TxReadCache from the pool.
+func AcquireTxReadCache() *TxReadCache {
+	return txReadCachePool.Get().(*TxReadCache)
+}
+
+// ReleaseTxReadCache resets and returns a TxReadCache to the pool.
+func ReleaseTxReadCache(c *TxReadCache) {
+	if c == nil {
+		return
+	}
+	c.Reset()
+	txReadCachePool.Put(c)
 }
 
 // CachedRowEntry holds a cached decoded row, optional record, and MVCC/OCC version.

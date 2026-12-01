@@ -2858,7 +2858,7 @@ func (s *WTSession) BeginTx(opts storage.TxOptions) (storage.Transaction, error)
 		snapshotLSN:       snapLSN,
 		snapshotTimestamp: snapTS,
 		snapTables:        snapTables,
-		readCache:         storage.NewTxReadCache(16),
+		readCache:         storage.AcquireTxReadCache(),
 		lastSeenEpoch:     startEpoch,
 	}
 	s.currentTx = wttx
@@ -5345,7 +5345,8 @@ func (tx *WTTx) Commit() error {
 	defer tx.closeOpenCursorsLocked()
 	defer tx.releaseTxCursors()
 	if tx.readCache != nil {
-		tx.readCache.Reset()
+		storage.ReleaseTxReadCache(tx.readCache)
+		tx.readCache = nil
 	}
 
 	if tx.closed {
@@ -5565,7 +5566,8 @@ func (tx *WTTx) Rollback() error {
 	defer tx.closeOpenCursorsLocked()
 	defer tx.releaseTxCursors()
 	if tx.readCache != nil {
-		tx.readCache.Reset()
+		storage.ReleaseTxReadCache(tx.readCache)
+		tx.readCache = nil
 	}
 
 	if tx.closed {

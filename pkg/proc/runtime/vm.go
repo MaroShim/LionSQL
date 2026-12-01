@@ -603,6 +603,7 @@ type VMFrame struct {
 	evalCtxDirty    bool            // True when f.slots or f.vars have been modified since last evalCtx sync
 	vars            map[string]storage.Value
 	evalCtx         map[string]any
+	rowScratchMap   map[string]any // Reusable scratch map for per-row expression evaluation ([RULE:ZeroAllocation])
 	cursors         map[string]*cursorState
 	transientTables   map[string][]map[string]any
 	tableVars         map[string]string
@@ -893,6 +894,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			_ = frame.tx.Rollback()
 			return nil, fmt.Errorf("failed to commit ambient transaction: %w", err)
 		}
+		_ = frame.tx.Rollback()
 	}
 
 	return frame.buildExecutionResult(start, retVal), nil
@@ -992,6 +994,7 @@ func (frame *VMFrame) buildExecutionResult(start time.Time, retVal any) *Executi
 			activeTx = frame.tx
 		} else if frame.tx != nil {
 			_ = frame.tx.Commit()
+			_ = frame.tx.Rollback()
 			activeTx = nil
 		}
 	} else {
@@ -1172,6 +1175,12 @@ func (f *VMFrame) resetForPool() {
 		f.evalCtx = make(map[string]any, 32)
 	} else if f.evalCtx != nil {
 		clear(f.evalCtx)
+	}
+
+	if len(f.rowScratchMap) > 64 {
+		f.rowScratchMap = make(map[string]any, 32)
+	} else if f.rowScratchMap != nil {
+		clear(f.rowScratchMap)
 	}
 
 	// 3. Clean up open cursors and transient tables ([RULE:HandleHygiene])
@@ -3313,11 +3322,33 @@ func (f *VMFrame) scanCursorRows(tableName string, whereExpr proc.Expr, userCols
 }
 
 func (f *VMFrame) sortCursorRows(rows []storage.Record, orderBy []proc.OrderByItem) {
+	if len(rows) <= 1 || len(orderBy) == 0 {
+		return
+	}
+	f.syncEvalCtx()
+	mapA := make(map[string]any, len(f.evalCtx)+16)
+	mapB := make(map[string]any, len(f.evalCtx)+16)
 	sort.SliceStable(rows, func(i, j int) bool {
 		rA := rows[i]
 		rB := rows[j]
-		mapA := f.buildRowEvalMap(recordToMap(rA))
-		mapB := f.buildRowEvalMap(recordToMap(rB))
+		clear(mapA)
+		for k, v := range f.evalCtx {
+			mapA[k] = v
+		}
+		for k, v := range rA {
+			anyVal := valToAny(v)
+			mapA[k] = anyVal
+			mapA[strings.ToLower(k)] = anyVal
+		}
+		clear(mapB)
+		for k, v := range f.evalCtx {
+			mapB[k] = v
+		}
+		for k, v := range rB {
+			anyVal := valToAny(v)
+			mapB[k] = anyVal
+			mapB[strings.ToLower(k)] = anyVal
+		}
 		for _, ob := range orderBy {
 			rawA, _ := proc.EvalRowExpr(ob.Expr, mapA, nil)
 			rawB, _ := proc.EvalRowExpr(ob.Expr, mapB, nil)
@@ -3381,20 +3412,25 @@ func (f *VMFrame) buildRowEvalMap(row map[string]any) map[string]any {
 	if len(row) == 0 {
 		return f.evalCtx
 	}
-	ctx := make(map[string]any, len(f.evalCtx)+len(row)*2)
+	if f.rowScratchMap == nil {
+		f.rowScratchMap = make(map[string]any, len(f.evalCtx)+len(row)*2)
+	} else {
+		clear(f.rowScratchMap)
+	}
 	for k, v := range f.evalCtx {
-		ctx[k] = v
+		f.rowScratchMap[k] = v
 	}
 	for k, v := range row {
-		ctx[k] = v
-		ctx[strings.ToLower(k)] = v
+		f.rowScratchMap[k] = v
+		f.rowScratchMap[strings.ToLower(k)] = v
 	}
-	return ctx
+	return f.rowScratchMap
 }
 
 // fillRowEvalMapFromRecord populates a reusable scratch map directly from a storage.Record
 // and f.evalCtx without per-row map allocations ([RULE:ZeroAllocation]).
 func (f *VMFrame) fillRowEvalMapFromRecord(dst map[string]any, rec storage.Record) map[string]any {
+	f.syncEvalCtx()
 	if dst == nil {
 		dst = make(map[string]any, len(f.evalCtx)+len(rec)*2)
 	} else {
