@@ -43,8 +43,7 @@ func IsStaticContradiction(cond string) bool {
 	if len(refs) > 0 {
 		return false
 	}
-	p := proc.NewParser(proc.NewLexer(cond))
-	expr := p.ParseExpr()
+	expr, _ := proc.ParseExpr(cond)
 	if expr == nil {
 		u := strings.ToUpper(cond)
 		if u == "1=0" || u == "1 = 0" || u == "0=1" || u == "0 = 1" || u == "FALSE" {

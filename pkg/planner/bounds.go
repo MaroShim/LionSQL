@@ -90,9 +90,8 @@ func isNullExpr(expr proc.Expr) bool {
 // parseASTComparison parses a single condition string using the Pratt AST parser
 // and returns (rawCol, op, rawVal, ok) if it is a binary comparison or LIKE on a column.
 func parseASTComparison(cond string) (rawCol string, op string, rawVal string, ok bool) {
-	p := proc.NewParser(proc.NewLexer(cond))
-	expr := p.ParseExpr()
-	if expr == nil || len(p.Errors()) > 0 {
+	expr, ok := proc.ParseExpr(cond)
+	if !ok {
 		return "", "", "", false
 	}
 	switch e := expr.(type) {
@@ -334,9 +333,8 @@ func ParseWhereConditions(where string) (map[string]string, map[string]*IndexRan
 		if HasDisjunction(part) {
 			continue
 		}
-		p := proc.NewParser(proc.NewLexer(part))
-		rootExpr := p.ParseExpr()
-		if rootExpr == nil || len(p.Errors()) > 0 {
+		rootExpr, ok := proc.ParseExpr(part)
+		if !ok {
 			continue
 		}
 		for _, expr := range splitASTAndExpr(rootExpr) {
@@ -557,8 +555,7 @@ func FindIndexAndBounds(schema *storage.TableSchema, whereClause string) (*stora
 		conds := sqlutil.SplitAndConditions(whereClause)
 		for _, cond := range conds {
 			cond = strings.TrimSpace(cond)
-			p := proc.NewParser(proc.NewLexer(cond))
-			if expr := p.ParseExpression(proc.PrecLowest); expr != nil {
+			if expr := proc.ParseExprLowest(cond); expr != nil {
 				if bin, ok := expr.(*proc.BinaryExpr); ok && (bin.Op == proc.TokenAssign || bin.Op == proc.TokenEq) {
 					colName, jsonPath, isJSON := proc.ExtractJSONExprInfo(bin.Left)
 					if isJSON {
@@ -592,8 +589,7 @@ func ParseIndexCond(cond string, schema *storage.TableSchema, targetIndexName ..
 	}
 
 	// 1. Try functional expression index condition first: e.g. "doc ->> 'city' = 'Seoul'" or "JSON_VALUE(doc, '$.city') = 'Seoul'"
-	p := proc.NewParser(proc.NewLexer(cond))
-	if expr := p.ParseExpression(proc.PrecLowest); expr != nil {
+	if expr := proc.ParseExprLowest(cond); expr != nil {
 		if bin, ok := expr.(*proc.BinaryExpr); ok && (bin.Op == proc.TokenAssign || bin.Op == proc.TokenEq) {
 			colName, _, isJSON := proc.ExtractJSONExprInfo(bin.Left)
 			if isJSON || colName != "" {

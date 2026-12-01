@@ -953,8 +953,7 @@ func (ts *TableStats) EstimateCompoundSelectivity(conds []string) float64 {
 		}
 
 		// 1. Parse predicate into an AST expression for full boolean tree (OR, NOT, AND, BETWEEN, IN, IS NULL, comparisons)
-		parser := proc.NewParser(proc.NewLexer(cond))
-		if expr := parser.ParseExpr(); expr != nil && len(parser.Errors()) == 0 {
+		if expr, ok := proc.ParseExpr(cond); ok {
 			if b, ok := expr.(*proc.BinaryExpr); ok && b.Op == proc.TokenEq {
 				col, val, isLeftCol, matchOk := extractColumnAndLiteral(b.Left, b.Right)
 				if matchOk {

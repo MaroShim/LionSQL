@@ -341,9 +341,8 @@ func qualifyUnqualifiedCols(whereStr string, alias string) string {
 	if whereStr == "" || alias == "" {
 		return whereStr
 	}
-	p := proc.NewParser(proc.NewLexer(whereStr))
-	expr := p.ParseExpr()
-	if expr == nil || len(p.Errors()) > 0 {
+	expr, ok := proc.ParseExpr(whereStr)
+	if !ok {
 		return whereStr
 	}
 	_ = WalkAST(expr, func(node proc.Expr) error {

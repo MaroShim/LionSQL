@@ -1656,8 +1656,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 				}
 			} else {
 				// --- Functional expression index match (e.g. doc->>'city' = 'Seoul' or JSON_VALUE(doc, '$.city') = 'Seoul') ---
-				pExpr := proc.NewParser(proc.NewLexer(cond))
-				if parsedExpr := pExpr.ParseExpression(proc.PrecLowest); parsedExpr != nil {
+				if parsedExpr := proc.ParseExprLowest(cond); parsedExpr != nil {
 					if bin, ok := parsedExpr.(*proc.BinaryExpr); ok && (bin.Op == proc.TokenAssign || bin.Op == proc.TokenEq) {
 						colName, jsonPath, isJSON := proc.ExtractJSONExprInfo(bin.Left)
 						if isJSON {
@@ -2556,9 +2555,8 @@ func ExtractWindowDefs(item string) []WindowDef {
 		exprStr = trimmed
 		alias = ""
 	}
-	p := proc.NewParser(proc.NewLexer(exprStr))
-	expr := p.ParseExpr()
-	if expr == nil || len(p.Errors()) > 0 {
+	expr, ok := proc.ParseExpr(exprStr)
+	if !ok {
 		return nil
 	}
 	return ExtractWindowDefsFromExpr(expr, alias)
@@ -2578,9 +2576,8 @@ func ParseWindowDef(item string) (*WindowDef, bool) {
 		exprStr = trimmed
 		alias = ""
 	}
-	p := proc.NewParser(proc.NewLexer(exprStr))
-	expr := p.ParseExpr()
-	if expr == nil || len(p.Errors()) > 0 {
+	expr, ok := proc.ParseExpr(exprStr)
+	if !ok {
 		return nil, false
 	}
 	return windowDefFromASTNode(expr, alias)

@@ -29,9 +29,8 @@ func PrunePartitions(schema *storage.TableSchema, conds []string, availableParti
 			continue
 		}
 
-		p := proc.NewParser(proc.NewLexer(trimmed))
-		expr := p.ParseExpr()
-		if expr == nil || len(p.Errors()) > 0 {
+		expr, ok := proc.ParseExpr(trimmed)
+		if !ok {
 			continue
 		}
 

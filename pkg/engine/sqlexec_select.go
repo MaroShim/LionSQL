@@ -1379,7 +1379,10 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 	}
 
 	// Try evaluating expression with proc Parser and EvalRowExpr
-	p := proc.NewParser(proc.NewLexer(trimmed))
+	l := proc.AcquireLexer(trimmed)
+	defer proc.ReleaseLexer(l)
+	p := proc.AcquireParser(l)
+	defer proc.ReleaseParser(p)
 	astExpr := p.ParseExpr()
 	if astExpr != nil && len(p.Errors()) == 0 {
 		for p.CurrentToken().Type == proc.TokenSemicolon {

@@ -201,19 +201,28 @@ func Parse(sql string) (*CreateProcStmt, error) {
 
 // ParseFunction parses a CREATE FUNCTION script.
 func ParseFunction(sql string) (*CreateFunctionStmt, error) {
-	p := NewParser(NewLexer(sql))
+	l := AcquireLexer(sql)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
 	return p.ParseFunction()
 }
 
 // ParseTrigger parses a CREATE TRIGGER script.
 func ParseTrigger(sql string) (*CreateTriggerStmt, error) {
-	p := NewParser(NewLexer(sql))
+	l := AcquireLexer(sql)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
 	return p.ParseTrigger()
 }
 
 // ParseScript parses any CREATE PROCEDURE, CREATE FUNCTION, or CREATE TRIGGER script.
 func ParseScript(sql string) (Node, error) {
-	p := NewParser(NewLexer(sql))
+	l := AcquireLexer(sql)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
 	return p.ParseScript()
 }
 
@@ -411,7 +420,10 @@ func parseDataType(s string) storage.DataType {
 
 // ParseSQL parses a single interactive or procedural SQL statement into an AST Statement.
 func ParseSQL(sql string) (Statement, error) {
-	p := NewParser(NewLexer(sql))
+	l := AcquireLexer(sql)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
 	stmt, err := p.ParseSQLStatement()
 	if err != nil {
 		return nil, err
@@ -427,5 +439,28 @@ func ParseSQL(sql string) (Statement, error) {
 		return nil, fmt.Errorf("syntax error: unexpected trailing token %q after statement", p.curToken.Literal)
 	}
 	return stmt, nil
+}
+
+// ParseExpr parses a SQL expression using pooled Lexer and Parser instances,
+// returning (expr, true) when parsing succeeds without lexical/syntax errors.
+func ParseExpr(expr string) (Expr, bool) {
+	l := AcquireLexer(expr)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
+	parsed := p.ParseExpr()
+	if parsed == nil || len(p.errors) > 0 {
+		return nil, false
+	}
+	return parsed, true
+}
+
+// ParseExprLowest parses a SQL expression at PrecLowest using pooled Lexer and Parser instances.
+func ParseExprLowest(expr string) Expr {
+	l := AcquireLexer(expr)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
+	return p.ParseExpression(PrecLowest)
 }
 
