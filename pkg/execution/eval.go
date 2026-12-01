@@ -649,6 +649,24 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		return nil, true
 
 	case *proc.FunctionCallExpr:
+		if e.HasOver && t.Index != nil {
+			if idx, ok := t.Index.Index(e.String()); ok {
+				val, _ := t.GetIdx(idx)
+				return val, true
+			}
+			uName := strings.ToUpper(strings.TrimSpace(e.Name))
+			argStrs := make([]string, 0, len(e.Args))
+			for _, a := range e.Args {
+				if a != nil {
+					argStrs = append(argStrs, a.String())
+				}
+			}
+			cand := fmt.Sprintf("%s(%s) OVER (%s)", uName, strings.Join(argStrs, ", "), e.OverClause)
+			if idx, ok := t.Index.Index(cand); ok {
+				val, _ := t.GetIdx(idx)
+				return val, true
+			}
+		}
 		uName := strings.ToUpper(e.Name)
 		if uName == "COALESCE" || uName == "IFNULL" || uName == "NVL" {
 			for _, a := range e.Args {
@@ -700,6 +718,20 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 			}
 			evalMap = combined
 		}
+		res, err := proc.EvalRowExpr(e, evalMap, execSubquery)
+		if err != nil {
+			return err, true
+		}
+		return res, true
+
+	case *proc.WithinGroupExpr:
+		if e.HasOver && t.Index != nil {
+			if idx, ok := t.Index.Index(e.String()); ok {
+				val, _ := t.GetIdx(idx)
+				return val, true
+			}
+		}
+		evalMap := t.ToEvalMap()
 		res, err := proc.EvalRowExpr(e, evalMap, execSubquery)
 		if err != nil {
 			return err, true

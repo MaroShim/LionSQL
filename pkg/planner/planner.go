@@ -367,10 +367,10 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 	}
 
 	var winDefs []WindowDef
-	for _, proj := range projections {
-		if w, ok := ParseWindowDef(proj); ok {
-			winDefs = append(winDefs, *w)
-		}
+	seenWinRaw := make(map[string]bool)
+	for _, p := range stmt.Projections {
+		defs := ExtractWindowDefsFromExpr(p.Expr, p.Alias)
+		winDefs = appendUniqueWindowDefs(winDefs, defs, seenWinRaw)
 	}
 
 	var joins []*JoinInfo
@@ -2033,10 +2033,10 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 	if len(q.WindowDefs) > 0 {
 		winDefs = q.WindowDefs
 	} else {
+		seenWinRaw := make(map[string]bool)
 		for _, proj := range q.Projections {
-			if w, ok := ParseWindowDef(proj); ok {
-				winDefs = append(winDefs, *w)
-			}
+			defs := ExtractWindowDefs(proj)
+			winDefs = appendUniqueWindowDefs(winDefs, defs, seenWinRaw)
 		}
 	}
 	if len(winDefs) > 0 {
@@ -2384,96 +2384,41 @@ func FormatPlanJSON(node *PlanNode) (string, error) {
 	return string(bytes), nil
 }
 
-// ParseWindowDef extracts a WindowDef from a projection item like "ROW_NUMBER() OVER (...) AS rn".
-func ParseWindowDef(item string) (*WindowDef, bool) {
-	trimmed := strings.TrimSpace(item)
-	overIdx := sqlutil.FindTopLevelKeyword(trimmed, "OVER")
-	if overIdx == -1 {
-		return nil, false
-	}
-
-	afterOver := strings.TrimSpace(trimmed[overIdx+4:])
-	if !strings.HasPrefix(afterOver, "(") {
-		return nil, false
-	}
-
-	depth := 0
-	closeParenIdx := -1
-	for i := 0; i < len(afterOver); i++ {
-		if afterOver[i] == '(' {
-			depth++
-		} else if afterOver[i] == ')' {
-			depth--
-			if depth == 0 {
-				closeParenIdx = i
-				break
+// appendUniqueWindowDefs appends extracted WindowDefs to dst while deduplicating
+// unaliased synthetic window expressions (e.g. repeated LAG(val) OVER (...) in CASE/arithmetic)
+// without dropping distinct aliased standalone window projections.
+func appendUniqueWindowDefs(dst []WindowDef, defs []WindowDef, seenRaw map[string]bool) []WindowDef {
+	for _, w := range defs {
+		key := strings.ToLower(strings.TrimSpace(w.RawExpr))
+		if w.Alias == "" && key != "" {
+			if seenRaw[key] {
+				continue
 			}
 		}
-	}
-	if closeParenIdx == -1 {
-		return nil, false
-	}
-
-	overContent := strings.TrimSpace(afterOver[1:closeParenIdx])
-	trailing := strings.TrimSpace(afterOver[closeParenIdx+1:])
-
-	funcPart := strings.TrimSpace(trimmed[:overIdx])
-	fnOpenParen := strings.Index(funcPart, "(")
-	fnCloseParen := strings.LastIndex(funcPart, ")")
-	if fnOpenParen == -1 || fnCloseParen == -1 || fnCloseParen < fnOpenParen {
-		return nil, false
-	}
-
-	fnName := strings.ToUpper(strings.TrimSpace(funcPart[:fnOpenParen]))
-	rawArgs := strings.TrimSpace(funcPart[fnOpenParen+1 : fnCloseParen])
-
-	var args []string
-	if sqlutil.ContainsKeyword(funcPart, "WITHIN GROUP", false) {
-		pWg := proc.NewParser(proc.NewLexer(funcPart))
-		if exprWg := pWg.ParseExpr(); exprWg != nil {
-			if wg, ok := exprWg.(*proc.WithinGroupExpr); ok && wg.Function != nil && len(wg.Function.Args) > 0 && wg.OrderBy != nil {
-				fnName = strings.ToUpper(wg.Function.Name)
-				targetCol := strings.Trim(wg.OrderBy.String(), "\"`[]'")
-				pctStr := wg.Function.Args[0].String()
-				args = []string{targetCol, pctStr} // [targetCol, percentile]
-			}
+		if key != "" {
+			seenRaw[key] = true
 		}
-	} else if rawArgs != "" {
-		for _, arg := range strings.Split(rawArgs, ",") {
-			a := strings.Trim(strings.TrimSpace(arg), "\"`[]'")
-			if a != "" {
-				args = append(args, a)
-			}
-		}
+		dst = append(dst, w)
 	}
+	return dst
+}
 
-	alias := ""
-	if trailing != "" {
-		aliasUpper := strings.ToUpper(trailing)
-		if strings.HasPrefix(aliasUpper, "AS ") {
-			alias = strings.Trim(strings.TrimSpace(trailing[3:]), "\"`[]")
-		} else {
-			alias = strings.Trim(strings.TrimSpace(trailing), "\"`[]")
-		}
-	}
-
-	rawExpr := trimmed
-	if alias != "" && trailing != "" {
-		rawExpr = strings.TrimSpace(trimmed[:overIdx+4]) + " (" + overContent + ")"
-	}
-
+// buildWindowDefFromOver constructs a WindowDef by parsing the OVER (...) clause
+// (frame bounds, PARTITION BY, ORDER BY) deterministically via sqlutil.
+func buildWindowDefFromOver(fnName string, args []string, rawExpr string, alias string, overContent string) *WindowDef {
 	w := &WindowDef{
-		Function: fnName,
+		Function: strings.ToUpper(strings.TrimSpace(fnName)),
 		Args:     args,
-		Alias:    alias,
-		RawExpr:  rawExpr,
+		Alias:    strings.Trim(strings.TrimSpace(alias), "\"`[]"),
+		RawExpr:  strings.TrimSpace(rawExpr),
 	}
 
+	overContent = strings.TrimSpace(overContent)
 	overContentUpper := strings.ToUpper(overContent)
 	frameIdx := -1
-	if idx := strings.Index(overContentUpper, "ROWS "); idx != -1 {
+	if idx := sqlutil.FindTopLevelKeyword(overContentUpper, "ROWS"); idx != -1 {
 		frameIdx = idx
-	} else if idx := strings.Index(overContentUpper, "RANGE "); idx != -1 {
+	} else if idx := sqlutil.FindTopLevelKeyword(overContentUpper, "RANGE"); idx != -1 {
 		frameIdx = idx
 	}
 
@@ -2482,7 +2427,6 @@ func ParseWindowDef(item string) (*WindowDef, bool) {
 	if frameIdx != -1 {
 		frameStr = strings.TrimSpace(overContent[frameIdx:])
 		cleanOverContent = strings.TrimSpace(overContent[:frameIdx])
-		overContentUpper = strings.ToUpper(cleanOverContent)
 	}
 
 	if frameStr != "" {
@@ -2510,7 +2454,7 @@ func ParseWindowDef(item string) (*WindowDef, bool) {
 	}
 
 	if partStr != "" {
-		for _, p := range strings.Split(partStr, ",") {
+		for _, p := range sqlutil.SplitTopLevel(partStr, ',') {
 			col := strings.Trim(strings.TrimSpace(p), "\"`[]")
 			if col != "" {
 				w.PartitionKeys = append(w.PartitionKeys, col)
@@ -2532,7 +2476,106 @@ func ParseWindowDef(item string) (*WindowDef, bool) {
 		}
 	}
 
-	return w, true
+	return w
+}
+
+// windowDefFromASTNode extracts a WindowDef if node is a window FunctionCallExpr or WithinGroupExpr.
+func windowDefFromASTNode(node proc.Expr, alias string) (*WindowDef, bool) {
+	switch n := node.(type) {
+	case *proc.FunctionCallExpr:
+		if !n.HasOver {
+			return nil, false
+		}
+		var args []string
+		for _, a := range n.Args {
+			if a == nil {
+				continue
+			}
+			argStr := strings.Trim(strings.TrimSpace(a.String()), "\"`[]'")
+			if argStr != "" {
+				args = append(args, argStr)
+			}
+		}
+		return buildWindowDefFromOver(n.Name, args, n.String(), alias, n.OverClause), true
+
+	case *proc.WithinGroupExpr:
+		if !n.HasOver || n.Function == nil || len(n.Function.Args) == 0 || n.OrderBy == nil {
+			return nil, false
+		}
+		targetCol := strings.Trim(strings.TrimSpace(n.OrderBy.String()), "\"`[]'")
+		pctStr := strings.TrimSpace(n.Function.Args[0].String())
+		args := []string{targetCol, pctStr}
+		return buildWindowDefFromOver(n.Function.Name, args, n.String(), alias, n.OverClause), true
+	}
+	return nil, false
+}
+
+// ExtractWindowDefsFromExpr walks an expression AST and returns all WindowDefs contained within it.
+// Standalone window projections preserve topAlias; embedded window functions (e.g. inside arithmetic,
+// CASE, or scalar function calls like "val - LAG(val) OVER (ORDER BY id)") are extracted with empty
+// Alias and canonical RawExpr so WindowIterator populates them for downstream expression evaluation.
+func ExtractWindowDefsFromExpr(expr proc.Expr, topAlias string) []WindowDef {
+	if expr == nil {
+		return nil
+	}
+	if w, ok := windowDefFromASTNode(expr, topAlias); ok {
+		return []WindowDef{*w}
+	}
+	var defs []WindowDef
+	seen := make(map[string]bool)
+	_ = WalkAST(expr, func(node proc.Expr) error {
+		if w, ok := windowDefFromASTNode(node, ""); ok {
+			key := strings.ToLower(w.RawExpr)
+			if !seen[key] {
+				seen[key] = true
+				defs = append(defs, *w)
+			}
+		}
+		return nil
+	})
+	return defs
+}
+
+// ExtractWindowDefs parses a projection string and returns all WindowDefs within it,
+// supporting both standalone window projections and compound expressions containing window functions.
+func ExtractWindowDefs(item string) []WindowDef {
+	trimmed := strings.TrimSpace(item)
+	if trimmed == "" || !sqlutil.ContainsKeyword(trimmed, "OVER", true) {
+		return nil
+	}
+	exprStr, alias, hasAlias := sqlutil.SplitProjectionAlias(trimmed)
+	if !hasAlias {
+		exprStr = trimmed
+		alias = ""
+	}
+	p := proc.NewParser(proc.NewLexer(exprStr))
+	expr := p.ParseExpr()
+	if expr == nil || len(p.Errors()) > 0 {
+		return nil
+	}
+	return ExtractWindowDefsFromExpr(expr, alias)
+}
+
+// ParseWindowDef extracts a WindowDef strictly from a standalone window projection item
+// such as "ROW_NUMBER() OVER (...) AS rn" or "LAG(val) OVER (ORDER BY id)".
+// Compound expressions (e.g. "val - LAG(val) OVER (ORDER BY id) AS diff") return (nil, false)
+// so callers treat them as general projections evaluated over WindowIterator outputs.
+func ParseWindowDef(item string) (*WindowDef, bool) {
+	trimmed := strings.TrimSpace(item)
+	if trimmed == "" || !sqlutil.ContainsKeyword(trimmed, "OVER", true) {
+		return nil, false
+	}
+	exprStr, alias, hasAlias := sqlutil.SplitProjectionAlias(trimmed)
+	if !hasAlias {
+		exprStr = trimmed
+		alias = ""
+	}
+	p := proc.NewParser(proc.NewLexer(exprStr))
+	expr := p.ParseExpr()
+	if expr == nil || len(p.Errors()) > 0 {
+		return nil, false
+	}
+	return windowDefFromASTNode(expr, alias)
 }
 
 func parseWindowFrame(frameStr string) *WindowFrame {

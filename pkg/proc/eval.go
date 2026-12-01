@@ -1851,6 +1851,7 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 		return nil, err
 	}
 	isAggFn := IsAggregateFunctionName(uName)
+	isWindowFn := fn != nil && fn.HasOver
 	if row != nil {
 		var argStrs []string
 		for _, a := range args {
@@ -1863,7 +1864,7 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 		if fn != nil && fn.Distinct {
 			candidates = append(candidates, fmt.Sprintf("%s(DISTINCT %s)", uName, rawArgs))
 		}
-		if fn != nil && fn.HasOver {
+		if isWindowFn {
 			candidates = append(candidates,
 				fn.String(),
 				fmt.Sprintf("%s(%s) OVER (%s)", uName, rawArgs, fn.OverClause),
@@ -1875,11 +1876,11 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 			fmt.Sprintf("%s(ALL %s)", uName, rawArgs),
 		)
 		for _, cand := range candidates {
-			if v, ok := row[cand]; ok && (v != nil || isAggFn) {
+			if v, ok := row[cand]; ok && (v != nil || isAggFn || isWindowFn) {
 				return v, nil
 			}
 			for k, v := range row {
-				if strings.EqualFold(k, cand) && (v != nil || isAggFn) {
+				if strings.EqualFold(k, cand) && (v != nil || isAggFn || isWindowFn) {
 					return v, nil
 				}
 			}

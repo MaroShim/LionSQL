@@ -535,6 +535,7 @@ func (w *WindowIterator) computeWindowFunction(winDef planner.WindowDef, indices
 		if len(winDef.Args) > 0 {
 			targetCol = winDef.Args[0]
 		}
+		targetExpr := parseWindowExpr(targetCol)
 		if len(winDef.Args) > 1 {
 			if n, err := strconv.Atoi(winDef.Args[1]); err == nil {
 				offset = n
@@ -545,7 +546,7 @@ func (w *WindowIterator) computeWindowFunction(winDef planner.WindowDef, indices
 			if defVal != nil && len(indices) > 0 {
 				var sample any
 				for _, idx := range indices {
-					if v := w.rows[idx].Get(targetCol); v != nil {
+					if v := getValFromRow(w.rows[idx], targetCol, targetExpr); v != nil {
 						sample = v
 						break
 					}
@@ -558,7 +559,7 @@ func (w *WindowIterator) computeWindowFunction(winDef planner.WindowDef, indices
 			targetI := i + offset
 			if targetI >= 0 && targetI < len(indices) {
 				targetRowIdx := indices[targetI]
-				winValues[rowIdx] = w.rows[targetRowIdx].Get(targetCol)
+				winValues[rowIdx] = getValFromRow(w.rows[targetRowIdx], targetCol, targetExpr)
 			} else {
 				winValues[rowIdx] = defVal
 			}
@@ -571,6 +572,7 @@ func (w *WindowIterator) computeWindowFunction(winDef planner.WindowDef, indices
 		if len(winDef.Args) > 0 {
 			targetCol = winDef.Args[0]
 		}
+		targetExpr := parseWindowExpr(targetCol)
 		if len(winDef.Args) > 1 {
 			if n, err := strconv.Atoi(winDef.Args[1]); err == nil {
 				offset = n
@@ -581,7 +583,7 @@ func (w *WindowIterator) computeWindowFunction(winDef planner.WindowDef, indices
 			if defVal != nil && len(indices) > 0 {
 				var sample any
 				for _, idx := range indices {
-					if v := w.rows[idx].Get(targetCol); v != nil {
+					if v := getValFromRow(w.rows[idx], targetCol, targetExpr); v != nil {
 						sample = v
 						break
 					}
@@ -594,7 +596,7 @@ func (w *WindowIterator) computeWindowFunction(winDef planner.WindowDef, indices
 			targetI := i - offset
 			if targetI >= 0 && targetI < len(indices) {
 				targetRowIdx := indices[targetI]
-				winValues[rowIdx] = w.rows[targetRowIdx].Get(targetCol)
+				winValues[rowIdx] = getValFromRow(w.rows[targetRowIdx], targetCol, targetExpr)
 			} else {
 				winValues[rowIdx] = defVal
 			}

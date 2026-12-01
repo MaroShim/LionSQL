@@ -45,6 +45,28 @@ func (p *ProjectionIterator) SetSessionVars(vars map[string]any) {
 }
 
 // isWildcard reports whether a projection item is an unqualified or table-qualified wildcard (* or alias.*).
+func baseSchemaForWildcard(it Iterator) []string {
+	for cur := it; cur != nil; {
+		switch node := cur.(type) {
+		case *WindowIterator:
+			if node.child != nil {
+				cur = node.child
+				continue
+			}
+			return node.Schema()
+		case *SortIterator:
+			if node.child != nil {
+				cur = node.child
+				continue
+			}
+			return node.Schema()
+		default:
+			return cur.Schema()
+		}
+	}
+	return nil
+}
+
 func isWildcard(item string) bool {
 	item = strings.TrimSpace(item)
 	return item == "*" || strings.HasSuffix(item, ".*")
@@ -108,10 +130,7 @@ func NewProjectionIterator(child Iterator, projections []string) *ProjectionIter
 			}
 			if prefix == "" || prefix == "*" {
 				if child != nil {
-					colsToExpand := child.Schema()
-					if wIter, isWin := child.(*WindowIterator); isWin && wIter.child != nil {
-						colsToExpand = wIter.child.Schema()
-					}
+					colsToExpand := baseSchemaForWildcard(child)
 					for i, col := range colsToExpand {
 						if storage.IsSyntheticPKName(col) {
 							continue
