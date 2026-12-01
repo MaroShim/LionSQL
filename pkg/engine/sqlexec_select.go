@@ -2420,6 +2420,9 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 			if strings.EqualFold(tvfName, "generate_series") {
 				return s.execGenerateSeries(argsRaw, qInfo, start, cs)
 			}
+			if isScalarFromFunction(tvfName) {
+				return s.execScalarFunctionFrom(tvfName, argsRaw, qInfo, start, cs)
+			}
 			fnMeta, err := s.catalog.GetFunction(tvfName)
 			if err == nil && fnMeta != nil && fnMeta.IsTableValued {
 				var argVals []string
@@ -2442,6 +2445,9 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		// Intercept Virtual System Catalog Views (sys.* and information_schema.*)
 		if s.isVirtualCatalogTable(tableName) {
 			return s.execVirtualCatalogSelect(tableName, strings.Join(qInfo.Projections, ", "), qInfo.WhereClause, qInfo.OrderByClause, int(qInfo.LimitCount), start, cs)
+		}
+		if isScalarFromFunction(tableName) {
+			return s.execScalarFunctionFrom(tableName, "", qInfo, start, cs)
 		}
 
 		// RBAC Permission Check for primary table and joined relations
@@ -3418,6 +3424,128 @@ func (s *Coordinator) execGenerateSeries(argsRaw string, qInfo *planner.QueryInf
 		}
 
 		curr += stepVal
+	}
+
+	return &QueryResult{
+		Success:      true,
+		Command:      "SELECT",
+		Columns:      columns,
+		Rows:         rows,
+		Values:       values,
+		RowsAffected: int64(len(rows)),
+		DurationUS:   time.Since(start).Microseconds(),
+	}, nil
+}
+
+func isScalarFromFunction(name string) bool {
+	clean := strings.TrimPrefix(strings.ToLower(proc.CleanSchemaPrefix(name)), "pg_catalog.")
+	switch clean {
+	case "current_schema", "current_schemas", "current_database", "to_regclass":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Coordinator) execScalarFunctionFrom(fnName, argsRaw string, qInfo *planner.QueryInfo, start time.Time, cs *ClientSession) (*QueryResult, error) {
+	cleanFn := strings.TrimPrefix(strings.ToLower(proc.CleanSchemaPrefix(fnName)), "pg_catalog.")
+	exprCall := fmt.Sprintf("%s(%s)", cleanFn, argsRaw)
+	val, defCol := s.evalScalarExprCore(exprCall, cs)
+	if errVal, isErr := val.(error); isErr {
+		return nil, errVal
+	}
+	if defCol == "" || defCol == "?column?" {
+		defCol = cleanFn
+	}
+
+	alias := defCol
+	if qInfo != nil && qInfo.TableAlias != "" {
+		alias = qInfo.TableAlias
+	}
+
+	rowMap := map[string]any{
+		defCol: val,
+	}
+	if alias != "" {
+		rowMap[alias] = val
+		rowMap[alias+"."+defCol] = val
+	}
+	if cs != nil {
+		cs.Mu.Lock()
+		for k, v := range cs.Vars {
+			rowMap[k] = v
+		}
+		cs.Mu.Unlock()
+	}
+
+	// Optional WHERE filtering
+	if qInfo != nil && strings.TrimSpace(qInfo.WhereClause) != "" {
+		wp := proc.NewParser(proc.NewLexer(qInfo.WhereClause))
+		if wAst := wp.ParseExpr(); wAst != nil && len(wp.Errors()) == 0 {
+			wRes, err := proc.EvalBoolExprWithErr(wAst, rowMap, nil)
+			if err != nil {
+				return nil, err
+			}
+			if !wRes {
+				return &QueryResult{
+					Success:      true,
+					Command:      "SELECT",
+					Columns:      []string{defCol},
+					Rows:         []map[string]any{},
+					Values:       [][]any{},
+					RowsAffected: 0,
+					DurationUS:   time.Since(start).Microseconds(),
+				}, nil
+			}
+		}
+	}
+
+	isWildcard := qInfo == nil || len(qInfo.Projections) == 0 || (len(qInfo.Projections) == 1 && (qInfo.Projections[0] == "*" || qInfo.Projections[0] == ""))
+	var columns []string
+	var rows []map[string]any
+	var values [][]any
+
+	if isWildcard {
+		columns = []string{defCol}
+		rows = []map[string]any{{defCol: val}}
+		values = [][]any{{val}}
+	} else {
+		outRow := make(map[string]any, len(qInfo.Projections))
+		outVals := make([]any, len(qInfo.Projections))
+		for cIdx, proj := range qInfo.Projections {
+			colName := proj
+			exprStr := proj
+			if beforeAs, asPart, ok := sqlutil.SplitAsAlias(proj); ok {
+				exprStr = strings.TrimSpace(beforeAs)
+				colName = cleanIdentifier(asPart)
+			} else if eqIdx := strings.Index(proj, "="); eqIdx != -1 {
+				colName = cleanIdentifier(proj[:eqIdx])
+				exprStr = strings.TrimSpace(proj[eqIdx+1:])
+			} else if dotIdx := strings.LastIndex(proj, "."); dotIdx != -1 {
+				colName = cleanIdentifier(proj[dotIdx+1:])
+			} else {
+				colName = cleanIdentifier(proj)
+			}
+			columns = append(columns, colName)
+
+			if strings.EqualFold(strings.TrimSpace(exprStr), defCol) || strings.EqualFold(strings.TrimSpace(exprStr), alias) || strings.EqualFold(strings.TrimSpace(exprStr), alias+"."+defCol) {
+				outRow[colName] = val
+				outVals[cIdx] = val
+				continue
+			}
+
+			ep := proc.NewParser(proc.NewLexer(exprStr))
+			if eAst := ep.ParseExpr(); eAst != nil && len(ep.Errors()) == 0 {
+				res, _ := proc.EvalRowExpr(eAst, rowMap, nil)
+				outRow[colName] = res
+				outVals[cIdx] = res
+			} else {
+				outRow[colName] = val
+				outVals[cIdx] = val
+			}
+		}
+		rows = []map[string]any{outRow}
+		values = [][]any{outVals}
 	}
 
 	return &QueryResult{

@@ -66,6 +66,8 @@ func ExprHasSubquery(expr Expr) bool {
 		return ExprHasSubquery(e.Expr)
 	case *IsNullExpr:
 		return ExprHasSubquery(e.Expr)
+	case *IsDistinctExpr:
+		return ExprHasSubquery(e.Left) || ExprHasSubquery(e.Right)
 	default:
 		return false
 	}
@@ -648,6 +650,33 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 			return !isNull, nil
 		}
 		return isNull, nil
+
+	case *IsDistinctExpr:
+		lVal, err := EvalRowExpr(e.Left, row, execSubquery)
+		if err != nil {
+			return nil, err
+		}
+		rVal, err := EvalRowExpr(e.Right, row, execSubquery)
+		if err != nil {
+			return nil, err
+		}
+		lNull, rNull := isNullVal(lVal), isNullVal(rVal)
+		var eq bool
+		if lNull && rNull {
+			eq = true
+		} else if lNull || rNull {
+			eq = false
+		} else {
+			eqRes, eqErr := evalRowBinaryOpWithCollation(TokenEq, lVal, rVal, "", false, false)
+			if eqErr != nil {
+				return nil, eqErr
+			}
+			eq = isTruthyValue(eqRes)
+		}
+		if e.Not {
+			return eq, nil
+		}
+		return !eq, nil
 
 	case *CaseExpr:
 		var resultVal any

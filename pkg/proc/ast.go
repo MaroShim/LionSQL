@@ -54,6 +54,7 @@ type (
 	LikeExpr                 = ast.LikeExpr
 	CollateExpr              = ast.CollateExpr
 	IsNullExpr               = ast.IsNullExpr
+	IsDistinctExpr           = ast.IsDistinctExpr
 	ScalarSubqueryExpr       = ast.ScalarSubqueryExpr
 	QuantifiedComparisonExpr = ast.QuantifiedComparisonExpr
 	UpdateWhereStmt          = ast.UpdateWhereStmt

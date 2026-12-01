@@ -91,6 +91,11 @@ func WalkAST(expr proc.Expr, fn func(node proc.Expr) error) error {
 		return WalkAST(e.Expr, fn)
 	case *proc.IsNullExpr:
 		return WalkAST(e.Expr, fn)
+	case *proc.IsDistinctExpr:
+		if err := WalkAST(e.Left, fn); err != nil {
+			return err
+		}
+		return WalkAST(e.Right, fn)
 	case *proc.CaseExpr:
 		if err := WalkAST(e.Operand, fn); err != nil {
 			return err
@@ -479,7 +484,7 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 		} else if stmt.From.Name != "" {
 			sch := findSchemaFromMap(schemas, stmt.From.Name)
 			if sch == nil {
-				if stmt.From.IsTVF || strings.HasPrefix(strings.ToLower(stmt.From.Name), "sys.") || strings.HasPrefix(strings.ToLower(stmt.From.Name), "open") {
+				if stmt.From.IsTVF || isScalarFromBuiltin(stmt.From.Name) || strings.HasPrefix(strings.ToLower(stmt.From.Name), "sys.") || strings.HasPrefix(strings.ToLower(stmt.From.Name), "open") {
 					if err := scope.RegisterWithOpen(stmt.From.Name, stmt.From.Alias, nil, true); err != nil {
 						return nil, err
 					}
@@ -502,7 +507,7 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 			} else if j.Table.Name != "" {
 				sch := findSchemaFromMap(schemas, j.Table.Name)
 				if sch == nil {
-					if j.Table.IsTVF || strings.HasPrefix(strings.ToLower(j.Table.Name), "sys.") || strings.HasPrefix(strings.ToLower(j.Table.Name), "open") {
+					if j.Table.IsTVF || isScalarFromBuiltin(j.Table.Name) || strings.HasPrefix(strings.ToLower(j.Table.Name), "sys.") || strings.HasPrefix(strings.ToLower(j.Table.Name), "open") {
 						if err := scope.RegisterWithOpen(j.Table.Name, j.Table.Alias, nil, true); err != nil {
 							return nil, err
 						}
@@ -2119,6 +2124,11 @@ func validateProjectionUnderHaving(expr proc.Expr, inAggregate bool, inWindow bo
 		return validateProjectionUnderHaving(e.Expr, inAggregate, inWindow, projections, scope)
 	case *proc.IsNullExpr:
 		return validateProjectionUnderHaving(e.Expr, inAggregate, inWindow, projections, scope)
+	case *proc.IsDistinctExpr:
+		if err := validateProjectionUnderHaving(e.Left, inAggregate, inWindow, projections, scope); err != nil {
+			return err
+		}
+		return validateProjectionUnderHaving(e.Right, inAggregate, inWindow, projections, scope)
 	case *proc.CaseExpr:
 		if err := validateProjectionUnderHaving(e.Operand, inAggregate, inWindow, projections, scope); err != nil {
 			return err
@@ -2418,6 +2428,11 @@ func validateProjectionUnderGroupBy(expr proc.Expr, groupByExprs []proc.Expr, in
 		return validateProjectionUnderGroupBy(e.Expr, groupByExprs, inAggregate, inWindow, projections, scope)
 	case *proc.IsNullExpr:
 		return validateProjectionUnderGroupBy(e.Expr, groupByExprs, inAggregate, inWindow, projections, scope)
+	case *proc.IsDistinctExpr:
+		if err := validateProjectionUnderGroupBy(e.Left, groupByExprs, inAggregate, inWindow, projections, scope); err != nil {
+			return err
+		}
+		return validateProjectionUnderGroupBy(e.Right, groupByExprs, inAggregate, inWindow, projections, scope)
 	case *proc.CaseExpr:
 		if err := validateProjectionUnderGroupBy(e.Operand, groupByExprs, inAggregate, inWindow, projections, scope); err != nil {
 			return err
@@ -2949,4 +2964,14 @@ func validateDMLScopeExpr(expr proc.Expr, schema *storage.TableSchema, schemas m
 		}
 		return nil
 	})
+}
+
+func isScalarFromBuiltin(name string) bool {
+	clean := strings.TrimPrefix(strings.ToLower(proc.CleanSchemaPrefix(name)), "pg_catalog.")
+	switch clean {
+	case "current_schema", "current_schemas", "current_database", "to_regclass":
+		return true
+	default:
+		return false
+	}
 }

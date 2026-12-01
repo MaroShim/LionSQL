@@ -119,6 +119,17 @@ func FoldConstants(expr Expr) Expr {
 		}
 		return e
 
+	case *IsDistinctExpr:
+		e.Left = FoldConstants(e.Left)
+		e.Right = FoldConstants(e.Right)
+		if isConstantExpr(e.Left) && isConstantExpr(e.Right) {
+			val, err := EvalRowExpr(e, nil, nil)
+			if err == nil {
+				return anyToLiteralExpr(val)
+			}
+		}
+		return e
+
 	case *BetweenExpr:
 		e.Expr = FoldConstants(e.Expr)
 		e.Low = FoldConstants(e.Low)
@@ -202,6 +213,8 @@ func isConstantExpr(expr Expr) bool {
 		return true
 	case *IsNullExpr:
 		return isConstantExpr(e.Expr)
+	case *IsDistinctExpr:
+		return isConstantExpr(e.Left) && isConstantExpr(e.Right)
 	case *BetweenExpr:
 		return isConstantExpr(e.Expr) && isConstantExpr(e.Low) && isConstantExpr(e.High)
 	case *InExpr:

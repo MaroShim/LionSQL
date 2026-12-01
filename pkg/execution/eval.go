@@ -514,6 +514,35 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		}
 		return e.Not, true
 
+	case *proc.IsDistinctExpr:
+		left, okL := EvalTupleExprWithContext(t, e.Left, execSubquery, sessionVars)
+		if errL, isErr := left.(error); isErr {
+			return errL, true
+		}
+		if !okL {
+			return nil, false
+		}
+		right, okR := EvalTupleExprWithContext(t, e.Right, execSubquery, sessionVars)
+		if errR, isErr := right.(error); isErr {
+			return errR, true
+		}
+		if !okR {
+			return nil, false
+		}
+		lNull, rNull := isNullVal(left), isNullVal(right)
+		var eq bool
+		if lNull && rNull {
+			eq = true
+		} else if lNull || rNull {
+			eq = false
+		} else {
+			eq = CompareValuesCS(left, right, false) == 0
+		}
+		if e.Not {
+			return eq, true
+		}
+		return !eq, true
+
 	case *proc.CastExpr:
 		val, ok := EvalTupleExprWithContext(t, e.Expr, execSubquery, sessionVars)
 		if err, isErr := val.(error); isErr {

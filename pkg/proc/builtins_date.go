@@ -59,10 +59,14 @@ func normalizeDatePart(dp string) string {
 		return "weekday"
 	case "dow":
 		return "dow"
+	case "isodow":
+		return "isodow"
 	case "dayofyear", "dy", "y":
 		return "dayofyear"
 	case "week", "wk", "ww":
 		return "week"
+	case "isoyear":
+		return "isoyear"
 	case "hour", "hh":
 		return "hour"
 	case "minute", "mi", "n":
@@ -125,6 +129,15 @@ func evalDatePart(part string, t time.Time) storage.Value {
 		return storage.IntValue(int64(t.Weekday()) + 1)
 	case "dow":
 		return storage.IntValue(int64(t.Weekday()))
+	case "isodow":
+		wd := int64(t.Weekday())
+		if wd == 0 {
+			wd = 7
+		}
+		return storage.IntValue(wd)
+	case "isoyear":
+		iy, _ := t.ISOWeek()
+		return storage.IntValue(int64(iy))
 	case "dayofyear":
 		return storage.IntValue(int64(t.YearDay()))
 	case "week":
@@ -138,6 +151,10 @@ func evalDatePart(part string, t time.Time) storage.Value {
 		return storage.IntValue(int64(t.Second()))
 	case "millisecond":
 		return storage.IntValue(int64(t.Nanosecond() / 1e6))
+	case "microsecond":
+		return storage.IntValue(int64(t.Nanosecond() / 1e3))
+	case "nanosecond":
+		return storage.IntValue(int64(t.Nanosecond()))
 	case "tzoffset":
 		_, offsetSec := t.Zone()
 		return storage.IntValue(int64(offsetSec / 60))
@@ -606,7 +623,7 @@ func isValidFractionForPrecision(frac int64, prec int) bool {
 func isValidDatePartUnit(part string, allowEpoch bool) bool {
 	switch part {
 	case "year", "quarter", "month", "day", "weekday", "dayofyear", "week",
-		"hour", "minute", "second", "millisecond", "microsecond", "nanosecond", "tzoffset", "dow":
+		"hour", "minute", "second", "millisecond", "microsecond", "nanosecond", "tzoffset", "dow", "isodow", "isoyear":
 		return true
 	case "epoch":
 		return allowEpoch

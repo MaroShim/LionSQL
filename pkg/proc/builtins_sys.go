@@ -188,7 +188,7 @@ func isSysBuiltin(name string) bool {
 		"ERROR_NUMBER", "ERROR_MESSAGE", "ERROR_LINE", "ERROR_SEVERITY", "ERROR_STATE", "ERROR_PROCEDURE", "@@ERROR",
 		"XACT_STATE", "CONTEXT_INFO",
 		"OBJECT_ID", "OBJECT_NAME", "COL_LENGTH", "COL_NAME", "SCHEMA_NAME", "SCHEMA_ID", "DB_NAME", "DB_ID", "APP_NAME", "IDENT_CURRENT", "IDENT_SEED", "IDENT_INCR",
-		"DATABASEPROPERTYEX", "OBJECTPROPERTY", "COLUMNPROPERTY", "INDEXPROPERTY", "OBJECT_SCHEMA_NAME", "TYPE_ID", "TYPE_NAME",
+		"DATABASEPROPERTYEX", "OBJECTPROPERTY", "COLUMNPROPERTY", "INDEXPROPERTY", "OBJECT_SCHEMA_NAME", "TYPE_ID", "TYPE_NAME", "PG_TYPEOF",
 		"HOST_NAME", "HOST_ID", "CURRENT_USER", "USER_NAME", "SUSER_NAME", "SUSER_SNAME", "USER_ID", "SUSER_ID",
 		"ORIGINAL_LOGIN", "SYSTEM_USER", "FILEPROPERTY", "FILEGROUPPROPERTY", "FULLTEXTSERVICEPROPERTY",
 		"CURRENT_SCHEMA", "CURRENT_SCHEMAS", "CURRENT_DATABASE", "CURRENT_SETTING", "SET_CONFIG",
@@ -645,6 +645,12 @@ func evalSysBuiltin(upper string, args []storage.Value) storage.Value {
 	case "CURRENT_SCHEMA":
 		return storage.StringValue("public")
 
+	case "PG_TYPEOF":
+		if len(args) == 0 {
+			return storage.StringValue("unknown")
+		}
+		return storage.StringValue(pgTypeOfValue(args[0]))
+
 	case "CURRENT_SCHEMAS":
 		return storage.StringValue("{public}")
 
@@ -1031,5 +1037,45 @@ func evalSysBuiltin(upper string, args []storage.Value) storage.Value {
 
 	default:
 		return storage.NullValue(storage.TypeUnknown)
+	}
+}
+
+func pgTypeOfValue(v storage.Value) string {
+	switch v.Type {
+	case storage.TypeUnknown:
+		return "unknown"
+	case storage.TypeInt:
+		switch v.Precision {
+		case 2:
+			return "smallint"
+		case 8:
+			return "bigint"
+		default:
+			return "integer"
+		}
+	case storage.TypeFloat:
+		return "double precision"
+	case storage.TypeReal:
+		return "real"
+	case storage.TypeDecimal:
+		return "numeric"
+	case storage.TypeBool:
+		return "boolean"
+	case storage.TypeVarChar:
+		return "text"
+	case storage.TypeDate:
+		return "date"
+	case storage.TypeTime:
+		return "time without time zone"
+	case storage.TypeDateTime:
+		return "timestamp without time zone"
+	case storage.TypeUUID:
+		return "uuid"
+	case storage.TypeJSON:
+		return "jsonb"
+	case storage.TypeBinary:
+		return "bytea"
+	default:
+		return "unknown"
 	}
 }

@@ -1658,6 +1658,23 @@ func (c *Compiler) compileExpr(expr Expr) (int32, error) {
 		}
 		return valReg, nil
 
+	case *IsDistinctExpr:
+		leftReg, err := c.compileExpr(e.Left)
+		if err != nil {
+			return 0, err
+		}
+		rightReg, err := c.compileExpr(e.Right)
+		if err != nil {
+			return 0, err
+		}
+		r := c.allocReg()
+		if e.Not {
+			c.emit(OpIsNotDistinct, r, leftReg, rightReg, nil)
+		} else {
+			c.emit(OpIsDistinct, r, leftReg, rightReg, nil)
+		}
+		return r, nil
+
 	case *CaseExpr:
 		if err := validateCaseBranchResultTypes(e, nil, nil, nil); err != nil {
 			return 0, err

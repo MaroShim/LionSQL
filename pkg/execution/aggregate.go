@@ -380,6 +380,9 @@ func (a *AggregateIterator) parseFields() {
 			}
 		case *proc.IsNullExpr:
 			extractAggFromAST(e.Expr)
+		case *proc.IsDistinctExpr:
+			extractAggFromAST(e.Left)
+			extractAggFromAST(e.Right)
 		case *proc.LikeExpr:
 			extractAggFromAST(e.Expr)
 			extractAggFromAST(e.Pattern)
@@ -2755,6 +2758,12 @@ func validateHavingClause(expr proc.Expr, groupKeys []string, fields []aggField,
 
 		case *proc.IsNullExpr:
 			return check(node.Expr, inAgg)
+
+		case *proc.IsDistinctExpr:
+			if err := check(node.Left, inAgg); err != nil {
+				return err
+			}
+			return check(node.Right, inAgg)
 
 		case *proc.LikeExpr:
 			if err := check(node.Expr, inAgg); err != nil {

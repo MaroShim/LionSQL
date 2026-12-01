@@ -64,6 +64,8 @@ const (
 	OpIn
 	OpIsNull
 	OpIsNotNull
+	OpIsDistinct
+	OpIsNotDistinct
 
 	// Bitwise Operations
 	OpBitAnd
@@ -263,6 +265,10 @@ func (op OpCode) String() string {
 		return "IS_NULL"
 	case OpIsNotNull:
 		return "IS_NOT_NULL"
+	case OpIsDistinct:
+		return "IS_DISTINCT"
+	case OpIsNotDistinct:
+		return "IS_NOT_DISTINCT"
 	case OpAddInt:
 		return "ADD_INT"
 	case OpSubInt:

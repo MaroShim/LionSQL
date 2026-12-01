@@ -799,6 +799,28 @@ func (e *IsNullExpr) String() string {
 	return fmt.Sprintf("%s IS NULL", exprStr)
 }
 
+// IsDistinctExpr represents Left IS [NOT] DISTINCT FROM Right
+type IsDistinctExpr struct {
+	Left  Expr
+	Right Expr
+	Not   bool
+}
+
+func (e *IsDistinctExpr) exprNode() {}
+func (e *IsDistinctExpr) String() string {
+	lStr, rStr := "", ""
+	if e.Left != nil {
+		lStr = e.Left.String()
+	}
+	if e.Right != nil {
+		rStr = e.Right.String()
+	}
+	if e.Not {
+		return fmt.Sprintf("%s IS NOT DISTINCT FROM %s", lStr, rStr)
+	}
+	return fmt.Sprintf("%s IS DISTINCT FROM %s", lStr, rStr)
+}
+
 // ScalarSubqueryExpr represents (SELECT col FROM table WHERE cond)
 type ScalarSubqueryExpr struct {
 	Column string

@@ -1032,6 +1032,30 @@ vmLoop:
 	case proc.OpIsNotNull:
 		f.regs[inst.A] = storage.BoolValue(!f.regs[inst.B].IsNull)
 
+	case proc.OpIsDistinct:
+		vb, vc := f.regs[inst.B], f.regs[inst.C]
+		var eq bool
+		if vb.IsNull && vc.IsNull {
+			eq = true
+		} else if vb.IsNull || vc.IsNull {
+			eq = false
+		} else {
+			eq = storageEq(vb, vc)
+		}
+		f.regs[inst.A] = storage.BoolValue(!eq)
+
+	case proc.OpIsNotDistinct:
+		vb, vc := f.regs[inst.B], f.regs[inst.C]
+		var eq bool
+		if vb.IsNull && vc.IsNull {
+			eq = true
+		} else if vb.IsNull || vc.IsNull {
+			eq = false
+		} else {
+			eq = storageEq(vb, vc)
+		}
+		f.regs[inst.A] = storage.BoolValue(eq)
+
 	case proc.OpCast:
 		srcVal := f.regs[inst.B]
 		castData, ok := f.aux(&inst).(*proc.CastData)

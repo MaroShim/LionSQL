@@ -233,6 +233,19 @@ func (p *Parser) parseExpression(precedence int) Expr {
 				isNot = true
 				p.nextToken() // eat NOT
 			}
+			if p.curTokenIs(TokenDistinct) {
+				p.nextToken() // eat DISTINCT
+				if !p.curTokenIs(TokenFrom) {
+					return nil
+				}
+				p.nextToken() // eat FROM
+				rightExp := p.parseExpression(precEquals)
+				if rightExp == nil {
+					return nil
+				}
+				leftExp = &IsDistinctExpr{Left: leftExp, Right: rightExp, Not: isNot}
+				break
+			}
 			if !p.curTokenIs(TokenNull) {
 				return nil
 			}
@@ -438,7 +451,7 @@ func (p *Parser) parsePrefix() Expr {
 		}
 		p.nextToken()
 		return &ColumnRefExpr{Name: "*"}
-	case TokenCount, TokenSum, TokenAvg, TokenMin, TokenMax, TokenLeft, TokenRight, TokenTime:
+	case TokenCount, TokenSum, TokenAvg, TokenMin, TokenMax, TokenLeft, TokenRight:
 		funcName := p.curToken.Literal
 		p.nextToken()
 		if p.curTokenIs(TokenLParen) {
@@ -480,17 +493,59 @@ func (p *Parser) parsePrefix() Expr {
 			}
 		}
 		return &VariableExpr{Name: varName}
+	case TokenTime:
+		if p.peekTokenIs(TokenString) || p.peekTokenIs(TokenWith) || (p.peekTokenIs(TokenIdent) && strings.EqualFold(p.peekToken.Literal, "WITHOUT")) {
+			dt, prec, scale, isFixed := p.parseTypeSpec()
+			if p.curTokenIs(TokenString) {
+				strVal := p.curToken.Literal
+				p.nextToken()
+				return &CastExpr{
+					Expr:       &LiteralExpr{Val: storage.StringValue(strVal)},
+					TargetType: dt,
+					Precision:  prec,
+					Scale:      scale,
+					IsFixed:    isFixed,
+				}
+			}
+			p.addError(fmt.Sprintf("expected string literal after TIME type specification at line %d:%d", p.curToken.Line, p.curToken.Col))
+			return nil
+		}
+		ident := p.curToken.Literal
+		p.nextToken()
+		if p.curTokenIs(TokenLParen) {
+			return p.parseFunctionCall(ident)
+		}
+		return &ColumnRefExpr{Name: ident}
 	case TokenIdent:
 		ident := p.curToken.Literal
 		if isReservedClauseKeyword(p.curToken.Type) || strings.EqualFold(ident, "XOR") {
 			p.addError(fmt.Sprintf("syntax error: unexpected keyword %q in expression", ident))
 			return nil
 		}
+		upperIdent := strings.ToUpper(ident)
+		if isTypedLiteralType(upperIdent) && (p.peekTokenIs(TokenString) ||
+			(upperIdent == "TIMESTAMP" && (p.peekTokenIs(TokenWith) || (p.peekTokenIs(TokenIdent) && strings.EqualFold(p.peekToken.Literal, "WITHOUT")))) ||
+			(upperIdent == "DOUBLE" && p.peekTokenIs(TokenIdent) && strings.EqualFold(p.peekToken.Literal, "PRECISION")) ||
+			((upperIdent == "CHARACTER" || upperIdent == "CHAR") && p.peekTokenIs(TokenIdent) && strings.EqualFold(p.peekToken.Literal, "VARYING"))) {
+			dt, prec, scale, isFixed := p.parseTypeSpec()
+			if p.curTokenIs(TokenString) {
+				strVal := p.curToken.Literal
+				p.nextToken()
+				return &CastExpr{
+					Expr:       &LiteralExpr{Val: storage.StringValue(strVal)},
+					TargetType: dt,
+					Precision:  prec,
+					Scale:      scale,
+					IsFixed:    isFixed,
+				}
+			}
+			p.addError(fmt.Sprintf("expected string literal after %s type specification at line %d:%d", upperIdent, p.curToken.Line, p.curToken.Col))
+			return nil
+		}
 		p.nextToken()
 		if p.curTokenIs(TokenLParen) {
 			return p.parseFunctionCall(ident)
 		}
-		upperIdent := strings.ToUpper(ident)
 		if upperIdent == "CURRENT_TIMESTAMP" || upperIdent == "CURRENT_DATE" || upperIdent == "CURRENT_TIME" || upperIdent == "GETDATE" {
 			return &FunctionCallExpr{Name: upperIdent}
 		}
@@ -651,6 +706,19 @@ func (p *Parser) parsePrefix() Expr {
 	}
 }
 
+func isTypedLiteralType(upper string) bool {
+	switch upper {
+	case "DATE", "TIME", "TIMETZ", "TIMESTAMP", "TIMESTAMPTZ", "DATETIME", "DATETIME2", "SMALLDATETIME", "DATETIMEOFFSET", "INTERVAL",
+		"INT", "INTEGER", "BIGINT", "SMALLINT", "TINYINT", "INT2", "INT4", "INT8",
+		"NUMERIC", "DECIMAL", "MONEY", "SMALLMONEY", "FLOAT", "FLOAT4", "FLOAT8", "REAL", "DOUBLE",
+		"BOOL", "BOOLEAN", "BIT", "CHAR", "CHARACTER", "VARCHAR", "NCHAR", "NVARCHAR", "TEXT", "BPCHAR",
+		"UUID", "UNIQUEIDENTIFIER", "GUID", "JSON", "JSONB", "BYTEA", "BINARY", "VARBINARY":
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *Parser) curTokenCanBeType() bool {
 	return p.curTokenIs(TokenIdent) || p.curTokenIs(TokenTime) || p.curTokenIs(TokenRow)
 }
@@ -714,7 +782,7 @@ func (p *Parser) parseTypeSpec() (storage.DataType, int, int, bool) {
 	// Optional PostgreSQL [WITH | WITHOUT] TIME ZONE suffix
 	if p.curTokenIs(TokenWith) || (p.curTokenIs(TokenIdent) && (strings.EqualFold(p.curToken.Literal, "WITH") || strings.EqualFold(p.curToken.Literal, "WITHOUT"))) {
 		p.nextToken()
-		if p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "TIME") {
+		if p.curTokenIs(TokenTime) || (p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "TIME")) {
 			p.nextToken()
 		}
 		if p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "ZONE") {
