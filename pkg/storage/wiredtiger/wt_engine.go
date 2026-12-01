@@ -378,6 +378,7 @@ type Engine struct {
 	conn            *C.WT_CONNECTION
 	homeDir         string
 	tables          map[string]*storage.TableSchema
+	tablesSnap      atomic.Pointer[[]*storage.TableSchema]
 	schemaEpoch     atomic.Uint64
 	tempEng     *memengine.Engine
 	nextLSN     atomic.Int64
@@ -872,6 +873,7 @@ func (e *Engine) loadCatalog() error {
 		e.tables[t.Name] = t
 	}
 	e.schemaEpoch.Store(1)
+	e.refreshTablesSnapLocked()
 
 	if hasTemp || needSave {
 		if err := e.saveCatalog(); err != nil {
@@ -1104,6 +1106,7 @@ func (e *Engine) CreateTable(schema *storage.TableSchema) error {
 	}
 	e.tables[schema.Name] = schema
 	e.schemaEpoch.Add(1)
+	e.refreshTablesSnapLocked()
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
@@ -1210,6 +1213,7 @@ func (e *Engine) DropTable(tableName string) error {
 	sqlutil.MapDeleteFold(e.tables, targetName)
 	sqlutil.MapDeleteFold(e.rowCounts, targetName)
 	e.schemaEpoch.Add(1)
+	e.refreshTablesSnapLocked()
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
@@ -1629,6 +1633,7 @@ func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
 	tbl.Columns = append(tbl.Columns, *col)
 	tbl.Generation++
 	e.schemaEpoch.Add(1)
+	e.refreshTablesSnapLocked()
 
 	if err := e.saveCatalog(); err != nil {
 		return err
@@ -1721,6 +1726,7 @@ func (e *Engine) RenameTable(oldName, newName string) error {
 	tbl.Generation++
 	e.schemaEpoch.Add(1)
 	e.tables[targetNew] = tbl
+	e.refreshTablesSnapLocked()
 
 	cnt := e.getRowCountAtomicLocked(targetOld)
 	sqlutil.MapDeleteFold(e.rowCounts, targetOld)
@@ -1743,6 +1749,7 @@ func (e *Engine) RenameTable(oldName, newName string) error {
 		delete(e.tables, targetNew)
 		tbl.Name = targetOld
 		e.tables[targetOld] = tbl
+		e.refreshTablesSnapLocked()
 		return err
 	}
 
@@ -1832,6 +1839,7 @@ func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.Table
 	trialSchema.Generation++
 	*t = trialSchema
 	e.schemaEpoch.Add(1)
+	e.refreshTablesSnapLocked()
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
@@ -1958,6 +1966,20 @@ func (e *Engine) GetTable(tableName string) (*storage.TableSchema, error) {
 	}
 	cp := t.Clone()
 	return &cp, nil
+}
+
+// refreshTablesSnapLocked rebuilds the immutable CoW table schema snapshot for lock-free
+// ReadOnly BeginTx initialization. Must be called with e.mu held (or during Open).
+func (e *Engine) refreshTablesSnapLocked() {
+	snap := make([]*storage.TableSchema, 0, len(e.tables))
+	for _, t := range e.tables {
+		cp := t.Clone()
+		snap = append(snap, &cp)
+	}
+	sort.Slice(snap, func(i, j int) bool {
+		return snap[i].Name < snap[j].Name
+	})
+	e.tablesSnap.Store(&snap)
 }
 
 func (e *Engine) ListTables() ([]*storage.TableSchema, error) {
@@ -2439,6 +2461,7 @@ func (e *Engine) CreateIndex(index *storage.IndexSchema) error {
 	t.Indexes = append(t.Indexes, *index)
 	t.Generation++
 	e.schemaEpoch.Add(1)
+	e.refreshTablesSnapLocked()
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
@@ -2484,6 +2507,7 @@ func (e *Engine) DropIndex(tableName, indexName string) error {
 	t.Indexes = append(t.Indexes[:idxPos], t.Indexes[idxPos+1:]...)
 	t.Generation++
 	e.schemaEpoch.Add(1)
+	e.refreshTablesSnapLocked()
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
@@ -2847,8 +2871,10 @@ func (s *WTSession) BeginTx(opts storage.TxOptions) (storage.Transaction, error)
 	}
 
 	var snapTables []*storage.TableSchema
-	if opts.ReadOnly {
-		snapTables, _ = s.engine.ListTables()
+	if opts.ReadOnly && s.engine != nil {
+		if p := s.engine.tablesSnap.Load(); p != nil {
+			snapTables = *p
+		}
 	}
 
 	var txID uint64
@@ -3141,10 +3167,26 @@ func (tx *WTTx) getTableLocked(tableName string) (*storage.TableSchema, error) {
 // ListTables returns the list of table schemas visible to this transaction snapshot ([RULE:BoundedLookup]).
 func (tx *WTTx) ListTables() ([]*storage.TableSchema, error) {
 	tx.mu.Lock()
-	defer tx.mu.Unlock()
-	if tx.snapTables != nil {
-		res := make([]*storage.TableSchema, len(tx.snapTables))
-		copy(res, tx.snapTables)
+	snap := tx.snapTables
+	tx.mu.Unlock()
+	if snap != nil {
+		res := make([]*storage.TableSchema, 0, len(snap))
+		for _, t := range snap {
+			cp := t.Clone()
+			res = append(res, &cp)
+		}
+		if tx.sess != nil && tx.sess.engine != nil && tx.sess.engine.tempEng != nil {
+			tempTables, err := tx.sess.engine.tempEng.ListTables()
+			if err != nil {
+				return nil, err
+			}
+			if len(tempTables) > 0 {
+				res = append(res, tempTables...)
+				sort.Slice(res, func(i, j int) bool {
+					return res[i].Name < res[j].Name
+				})
+			}
+		}
 		return res, nil
 	}
 	return tx.sess.engine.ListTables()

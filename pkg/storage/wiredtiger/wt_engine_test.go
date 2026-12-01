@@ -2040,6 +2040,110 @@ func TestWT_ExplicitSnapshotIsolation_PreventsLostUpdate(t *testing.T) {
 	}
 }
 
+// TestWT_BeginTx_ReadOnly_SnapshotIsolation_AcrossDDL verifies that ReadOnly BeginTx
+// captures an immutable CoW catalog snapshot via tablesSnap without blocking or cloning,
+// and remains isolated from concurrent CreateTable / DropTable operations.
+func TestWT_BeginTx_ReadOnly_SnapshotIsolation_AcrossDDL(t *testing.T) {
+	eng := New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer eng.Close()
+
+	for _, name := range []string{"t1", "t2", "t3"} {
+		if err := eng.CreateTable(&storage.TableSchema{
+			Name: name,
+			Columns: []storage.Column{
+				{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			},
+		}); err != nil {
+			t.Fatalf("CreateTable %s failed: %v", name, err)
+		}
+	}
+
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession failed: %v", err)
+	}
+	defer sess.Close()
+
+	readTx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatalf("BeginTx(ReadOnly) failed: %v", err)
+	}
+	defer readTx.Rollback()
+
+	// Concurrent DDL after readTx began
+	if err := eng.CreateTable(&storage.TableSchema{
+		Name: "t4",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+		},
+	}); err != nil {
+		t.Fatalf("CreateTable t4 failed: %v", err)
+	}
+	if err := eng.DropTable("t1"); err != nil {
+		t.Fatalf("DropTable t1 failed: %v", err)
+	}
+
+	snapList, err := readTx.ListTables()
+	if err != nil {
+		t.Fatalf("readTx.ListTables failed: %v", err)
+	}
+	if len(snapList) != 3 || snapList[0].Name != "t1" || snapList[1].Name != "t2" || snapList[2].Name != "t3" {
+		t.Fatalf("expected snapshot [t1 t2 t3], got %+v", snapList)
+	}
+
+	liveList, err := eng.ListTables()
+	if err != nil {
+		t.Fatalf("eng.ListTables failed: %v", err)
+	}
+	if len(liveList) != 3 || liveList[0].Name != "t2" || liveList[1].Name != "t3" || liveList[2].Name != "t4" {
+		t.Fatalf("expected live [t2 t3 t4], got %+v", liveList)
+	}
+}
+
+// TestWT_BeginTx_ReadOnly_ConstantAllocBudget verifies PERF-WT-BEGINTX-SNAPTABLES-1:
+// ReadOnly BeginTx must not call ListTables() or clone TableSchemas regardless of table count.
+func TestWT_BeginTx_ReadOnly_ConstantAllocBudget(t *testing.T) {
+	eng := New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer eng.Close()
+
+	for i := 0; i < 30; i++ {
+		if err := eng.CreateTable(&storage.TableSchema{
+			Name: fmt.Sprintf("snap_tbl_%02d", i),
+			Columns: []storage.Column{
+				{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+				{Name: "val", Type: storage.TypeVarChar},
+			},
+		}); err != nil {
+			t.Fatalf("CreateTable %d failed: %v", i, err)
+		}
+	}
+
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession failed: %v", err)
+	}
+	defer sess.Close()
+
+	allocs := testing.AllocsPerRun(50, func() {
+		tx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+		if err != nil {
+			t.Fatalf("BeginTx failed: %v", err)
+		}
+		_ = tx.Rollback()
+	})
+
+	// Previously 30+ TableSchema.Clone() allocations (>60 allocs); now O(1) (~1 alloc for WTTx).
+	if allocs > 3 {
+		t.Fatalf("ReadOnly BeginTx+Rollback allocated %.1f objects across 30 tables (expected <= 3, O(1))", allocs)
+	}
+}
+
 
 
 
