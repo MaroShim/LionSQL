@@ -150,7 +150,7 @@ flowchart TD
 #### [Step 3] 16-버킷 Simplified Spill Hash Join (`EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1`, 중 ★★☆)
 - **위상**: **Post-1.0 안전망 후보 (OOM 크래시 방어벽으로 재지정)**
 - **재지정 사유 (`[RULE:BoundedBuffers]`, `[RULE:CleanTeardown]`)**: 당초 순수 OLAP 가속 목적으로는 과잉 엔지니어링으로 보아 기각되었으나, 실무 운영 중 초대형 조인 쿼리 발생 시 **전체 DB 프로세스가 OOM으로 비정상 종료(`kill -9`)되는 치명적 중단을 방어하는 Fail-Safe 안전망**으로서의 가치를 인정하여 Post-1.0 안전 과제로 후보 복원합니다.
-- **추진 이유**: 속도 극대화가 아닌 **프로세스 생존 및 서비스 연속성 보장**. 가용 RAM 초과 시에도 쿼리가 중단되지 않고 디스크 16버킷을 통해 안전하게 끝까지 완수되도록 보장 ([`notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md`](notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md)).
+- **추진 이유**: 속도 극대화가 아닌 **프로세스 생존 및 서비스 연속성 보장**. 가용 RAM 초과 시에도 쿼리가 중단되지 않고 디스크 16버킷을 통해 안전하게 끝까지 완수되도록 보장 ([`notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md`](plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md)).
 - **핵심 원리**:
   - `work_mem`(기본 64MB) 초과 시 양측 테이블의 튜플을 해시 하위 4비트(`0~15`) 기준으로 16개 임시 파일로 분할 스트리밍 (`<datadir>/tmp_spill/`).
   - 버킷 단위로 순차 로드하여 매칭 후 즉시 임시 파일을 원자적으로 제거 (`defer` + `sync.Once`).

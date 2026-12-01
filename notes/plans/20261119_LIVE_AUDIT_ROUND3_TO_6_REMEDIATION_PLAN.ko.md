@@ -3,10 +3,10 @@
 - **작성일자**: 2026-11-19
 - **대상 버전**: LionSQL v0.94.0 / 1.0-GA
 - **원본 감사 보고서**:
-  - [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND3.ko.md`](../reports/20261119_LIVE_AUDIT_REPORT_ROUND3.ko.md) (50건: Critical 11 / High 11 / Medium 24 / Low 4)
-  - [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND4.ko.md`](../reports/20261119_LIVE_AUDIT_REPORT_ROUND4.ko.md) (50건: Critical 15 / High 18 / Medium 16 / Low 1)
-  - [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND5.ko.md`](../reports/20261119_LIVE_AUDIT_REPORT_ROUND5.ko.md) (100건: Critical 16 / High 33 / Medium 42 / Low 9)
-  - [`notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND6.ko.md`](../reports/20261119_LIVE_AUDIT_REPORT_ROUND6.ko.md) (100건: Critical 12 / High 45 / Medium 43 / Low 0)
+  - ``notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND3.ko.md`` (50건: Critical 11 / High 11 / Medium 24 / Low 4)
+  - ``notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND4.ko.md`` (50건: Critical 15 / High 18 / Medium 16 / Low 1)
+  - ``notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND5.ko.md`` (100건: Critical 16 / High 33 / Medium 42 / Low 9)
+  - ``notes/reports/20261119_LIVE_AUDIT_REPORT_ROUND6.ko.md`` (100건: Critical 12 / High 45 / Medium 43 / Low 0)
 - **적용 규칙**: `[RULE:ExplicitError]`, `[RULE:ModularAbstraction]`, `[RULE:PipelineVerification]`, `[RULE:StyleIntegrity]`, `[RULE:ContinuousBacklog]`, `[RULE:PlanPersistence]`
 
 ---

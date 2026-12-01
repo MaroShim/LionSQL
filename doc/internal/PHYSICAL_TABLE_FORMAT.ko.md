@@ -13,10 +13,10 @@
 >   - `notes/ENGINEERING_CONTEXT.ko.md` [불변식 ㉚: 스키마 진화, 단일 V2 바이너리 튜플 코덱 및 Instant Tail DDL 불변식]
 >   - `notes/ENGINEERING_CONTEXT.ko.md` [불변식 ㉜: 보조 인덱스 정렬 보존 바이너리 코덱 및 물리 B-Tree 실체화 불변식]
 > - **참조 소스 코드**:
->   - [`pkg/storage/tuple.go`](../pkg/storage/tuple.go): V2 바이너리 튜플 인코더/디코더
->   - [`pkg/storage/engine.go`](../pkg/storage/engine.go): `TableSchema.IndexURI`, `ParsePKValue`
->   - [`pkg/storage/wiredtiger/wt_engine.go`](../pkg/storage/wiredtiger/wt_engine.go): B-Tree 커서 및 인덱스 동기화
->   - [`pkg/storage/memengine/flat_record.go`](../pkg/storage/memengine/flat_record.go): 인메모리 포인터리스 플랫 레코드
+>   - [`pkg/storage/tuple.go`](../../pkg/storage/tuple.go): V2 바이너리 튜플 인코더/디코더
+>   - [`pkg/storage/engine.go`](../../pkg/storage/engine.go): `TableSchema.IndexURI`, `ParsePKValue`
+>   - [`pkg/storage/wiredtiger/wt_engine.go`](../../pkg/storage/wiredtiger/wt_engine.go): B-Tree 커서 및 인덱스 동기화
+>   - [`pkg/storage/memengine/flat_record.go`](../../pkg/storage/memengine/flat_record.go): 인메모리 포인터리스 플랫 레코드
 
 ---
 

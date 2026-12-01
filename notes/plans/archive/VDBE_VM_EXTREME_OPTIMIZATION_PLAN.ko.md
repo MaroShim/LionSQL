@@ -175,10 +175,10 @@ Gen 3 튜닝 도중 단일 행 극단 경합(100개 워커가 단 1개 행만 �
 
 ## 5. 관련 코드 및 참조 문서 (References)
 
-- **바이트코드 ISA 및 16B 명령어 정의**: [`pkg/proc/bytecode.go`](../../pkg/proc/bytecode.go)
-- **T-SQL 바이트코드 컴파일러 (Fused Jump / Slot 할당)**: [`pkg/proc/compiler.go`](../../pkg/proc/compiler.go)
-- **VDBE VM 프레임 및 슬롯/레지스터 풀**: [`pkg/proc/runtime/vm.go`](../../pkg/proc/runtime/vm.go)
-- **평탄화 단일 디스패치 루프**: [`pkg/proc/runtime/vm_dispatcher.go`](../../pkg/proc/runtime/vm_dispatcher.go)
-- **VDBE 성능 회귀 방지 게이트 테스트**: [`pkg/proc/runtime/perf_regression_gate_test.go`](../../pkg/proc/runtime/perf_regression_gate_test.go)
+- **바이트코드 ISA 및 16B 명령어 정의**: [`pkg/proc/bytecode.go`](../../../pkg/proc/bytecode.go)
+- **T-SQL 바이트코드 컴파일러 (Fused Jump / Slot 할당)**: [`pkg/proc/compiler.go`](../../../pkg/proc/compiler.go)
+- **VDBE VM 프레임 및 슬롯/레지스터 풀**: [`pkg/proc/runtime/vm.go`](../../../pkg/proc/runtime/vm.go)
+- **평탄화 단일 디스패치 루프**: [`pkg/proc/runtime/vm_dispatcher.go`](../../../pkg/proc/runtime/vm_dispatcher.go)
+- **VDBE 성능 회귀 방지 게이트 테스트**: [`pkg/proc/runtime/perf_regression_gate_test.go`](../../../pkg/proc/runtime/perf_regression_gate_test.go)
 - **공식 VDBE 인터널 명세서**: [`doc/internal/VDBE.md`](../../../doc/internal/VDBE.md)
 - **공식 벤치마크 가이드 및 실측 리포트**: [`doc/BENCHMARK.md`](../../../doc/BENCHMARK.md)

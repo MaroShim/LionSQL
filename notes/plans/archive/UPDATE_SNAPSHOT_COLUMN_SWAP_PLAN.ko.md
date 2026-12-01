@@ -65,7 +65,7 @@
 ---
 
 ## 4. 검증 시나리오 및 테스트 스위트
-[`pkg/engine/update_swap_test.go`](pkg/engine/update_swap_test.go):
+[`pkg/engine/update_swap_test.go`](../../../pkg/engine/update_swap_test.go):
 1. **기본 컬럼 스왑**: `UPDATE swap_tbl SET a = b, b = a WHERE id = 1`
 2. **자기 참조 산술 스왑**: `UPDATE swap_tbl SET a = a + b, b = a WHERE id = 1` (a는 30, b는 원본 a인 20)
 3. **OUTPUT 절 연계 스왑**: `UPDATE swap_tbl SET a = b, b = a OUTPUT INSERTED.a, INSERTED.b WHERE id = 2`
