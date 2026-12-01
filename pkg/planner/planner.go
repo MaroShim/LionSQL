@@ -3089,7 +3089,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 	var innerIndex *storage.IndexSchema
 	if rSchema != nil && (rightCol != "" || leftKey != "") && join.Type != "CROSS" {
 		if rightCol != "" {
-			if idx, found := rSchema.FindIndexByColumn(rightCol); found && len(idx.Columns) == 1 {
+			if idx, found := findIndexOrPK(rSchema, rightCol, "="); found && len(idx.Columns) == 1 {
 				innerIndex = idx
 			}
 		}
@@ -3104,7 +3104,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 				if idx := strings.Index(leftCol, "."); idx != -1 {
 					leftCol = leftCol[idx+1:]
 				}
-				if idx, found := rSchema.FindIndexByColumn(leftCol); found && len(idx.Columns) == 1 {
+				if idx, found := findIndexOrPK(rSchema, leftCol, "="); found && len(idx.Columns) == 1 {
 					innerIndex = idx
 					leftKey, rightKey = rightKey, leftKey
 				}

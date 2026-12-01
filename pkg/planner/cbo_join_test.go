@@ -999,4 +999,23 @@ func TestBuildMultiJoinPlan_RightSideIndexSeekPushdown(t *testing.T) {
 	if !strings.Contains(planPKStr, "Index Scan") || !strings.Contains(planPKStr, "__pk__") {
 		t.Fatalf("expected Index Scan using __pk__ on PK-only join input, got:\n%s", planPKStr)
 	}
+
+	// Verify outer=tellers(tid=5) -> inner=branches(b.bid=t.bid) chooses Index Nested Loop on __pk__
+	qNL, err := p.ParseSelect(`SELECT t.tbalance, b.bbalance FROM pgbench_tellers t JOIN pgbench_branches b ON t.bid = b.bid WHERE t.tid = 5`)
+	if err != nil {
+		t.Fatalf("ParseSelect failed: %v", err)
+	}
+	rSchemasNL := map[string]*storage.TableSchema{
+		"pgbench_branches": branchesPKOnly,
+		"b":                branchesPKOnly,
+	}
+	rStatsNL := map[string]*planner.TableStats{
+		"pgbench_branches": {RowCount: 100},
+		"b":                {RowCount: 100},
+	}
+	planNL := p.BuildMultiJoinPlanWithStats(qNL, tellersPKOnly, &planner.TableStats{RowCount: 100}, rSchemasNL, rStatsNL)
+	planNLStr := strings.Join(planner.FormatPlanText(planNL, false), "\n")
+	if !strings.Contains(planNLStr, "Nested Loop") || !strings.Contains(planNLStr, "__pk__") {
+		t.Fatalf("expected Nested Loop with __pk__ on inner PK join, got:\n%s", planNLStr)
+	}
 }

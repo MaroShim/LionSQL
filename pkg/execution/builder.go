@@ -393,7 +393,11 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 		leftKey, rightKey := ParseJoinCond(plan.JoinCond)
 
 		var innerIdx *storage.IndexSchema
-		if innerPlan.IndexName != "" {
+		if innerPlan.IndexName == "__pk__" {
+			if pkCol, pkErr := innerSchema.PrimaryKeyColumn(); pkErr == nil && pkCol != nil && !innerSchema.IsCompositePK() {
+				innerIdx = &storage.IndexSchema{Name: "__pk__", Columns: []string{pkCol.Name}, Unique: true}
+			}
+		} else if innerPlan.IndexName != "" {
 			if idx, _, found := innerSchema.FindIndex(innerPlan.IndexName); found && len(idx.Columns) == 1 {
 				innerIdx = idx
 			}

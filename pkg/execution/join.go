@@ -1350,6 +1350,46 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 			continue
 		}
 		scanStart := time.Now()
+		if n.innerIndex.Name == "__pk__" {
+			row, getErr := n.tx.GetRow(n.innerTable, stVal)
+			if n.innerPlan != nil {
+				n.innerPlan.ActualLoops++
+				n.innerPlan.ActualDurationUS += time.Since(scanStart).Microseconds()
+			}
+			if getErr != nil && !errors.Is(getErr, storage.ErrKeyNotFound) {
+				return Tuple{}, getErr
+			}
+			if getErr == nil {
+				innerTuple := FormatRow(row, n.innerSchema, n.innerAlias, n.innerColIndexMap)
+				if n.filterCond == "" || EvalConditionTuple(innerTuple, n.filterCond) {
+					n.hasMatch = true
+					if n.innerPlan != nil {
+						n.innerPlan.ActualRows++
+					}
+					out := n.currentOuter
+					n.currentOuter = Tuple{}
+					if n.joinType == "SEMI" {
+						return out, nil
+					}
+					if isAntiJoin(n.joinType) {
+						continue
+					}
+					return mergeTuples(out, innerTuple, n.colIndexMap), nil
+				}
+			}
+			if isAntiJoin(n.joinType) && !n.currentOuter.IsNil() {
+				out := n.currentOuter
+				n.currentOuter = Tuple{}
+				return out, nil
+			}
+			if (n.joinType == "LEFT" || strings.HasPrefix(n.joinType, "LEFT")) && !n.currentOuter.IsNil() {
+				out := mergeTuplesWithNulls(n.currentOuter, len(n.innerSchemaColumns()), n.colIndexMap)
+				n.currentOuter = Tuple{}
+				return out, nil
+			}
+			n.currentOuter = Tuple{}
+			continue
+		}
 		cur, err := n.tx.IndexScan(n.innerTable, n.innerIndex.Name, &stVal, &stVal)
 		if err != nil {
 			return Tuple{}, err
