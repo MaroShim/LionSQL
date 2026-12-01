@@ -1937,6 +1937,109 @@ func TestWiredTiger_TailDropColumnAndAddColumn_Reencode(t *testing.T) {
 	}
 }
 
+// TestWT_ExplicitSnapshotIsolation_PreventsLostUpdate verifies that WiredTiger sessions and
+// transactions enforce explicit isolation=snapshot regardless of the linked library's default
+// (e.g. WT 3.2.1 on Ubuntu defaults to read-committed, whereas WT 11.x defaults to snapshot).
+func TestWT_ExplicitSnapshotIsolation_PreventsLostUpdate(t *testing.T) {
+	eng := New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer eng.Close()
+
+	if err := eng.CreateTable(&storage.TableSchema{
+		Name: "acct",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "balance", Type: storage.TypeInt},
+		},
+	}); err != nil {
+		t.Fatalf("CreateTable failed: %v", err)
+	}
+
+	sInit, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession init failed: %v", err)
+	}
+	txInit, err := sInit.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx init failed: %v", err)
+	}
+	if err := txInit.Insert("acct", storage.Record{
+		"id":      storage.IntValue(1),
+		"balance": storage.IntValue(10),
+	}); err != nil {
+		t.Fatalf("Insert failed: %v", err)
+	}
+	if err := txInit.Commit(); err != nil {
+		t.Fatalf("Commit init failed: %v", err)
+	}
+	_ = sInit.Close()
+
+	s1, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession s1 failed: %v", err)
+	}
+	defer s1.Close()
+	s2, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession s2 failed: %v", err)
+	}
+	defer s2.Close()
+
+	// Both T1 and T2 begin before T1 updates & commits, capturing balance=10 in their snapshots.
+	tx1, err := s1.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx tx1 failed: %v", err)
+	}
+	tx2, err := s2.BeginTx(storage.TxOptions{})
+	if err != nil {
+		_ = tx1.Rollback()
+		t.Fatalf("BeginTx tx2 failed: %v", err)
+	}
+
+	r1, err := tx1.Get("acct", storage.IntValue(1))
+	if err != nil || r1["balance"].IVal != 10 {
+		_ = tx1.Rollback()
+		_ = tx2.Rollback()
+		t.Fatalf("tx1.Get failed: rec=%v err=%v", r1, err)
+	}
+	r2, err := tx2.Get("acct", storage.IntValue(1))
+	if err != nil || r2["balance"].IVal != 10 {
+		_ = tx1.Rollback()
+		_ = tx2.Rollback()
+		t.Fatalf("tx2.Get failed: rec=%v err=%v", r2, err)
+	}
+
+	// T1 updates and commits first (releasing its write lock).
+	if err := tx1.Update("acct", storage.IntValue(1), storage.Record{"balance": storage.IntValue(11)}); err != nil {
+		_ = tx1.Rollback()
+		_ = tx2.Rollback()
+		t.Fatalf("tx1.Update failed: %v", err)
+	}
+	if err := tx1.Commit(); err != nil {
+		_ = tx2.Rollback()
+		t.Fatalf("tx1.Commit failed: %v", err)
+	}
+
+	// Under snapshot isolation, T2 updating the same row after T1 committed MUST fail with write conflict
+	// rather than silently overwriting (Lost Update under read-committed).
+	upErr := tx2.Update("acct", storage.IntValue(1), storage.Record{"balance": storage.IntValue(11)})
+	var commitErr error
+	if upErr == nil {
+		commitErr = tx2.Commit()
+	}
+	_ = tx2.Rollback()
+
+	conflictErr := upErr
+	if conflictErr == nil {
+		conflictErr = commitErr
+	}
+	if conflictErr == nil || !storage.IsWriteConflict(conflictErr) {
+		t.Fatalf("expected write conflict (WT_ROLLBACK) under snapshot isolation, got upErr=%v commitErr=%v", upErr, commitErr)
+	}
+}
+
 
 
 

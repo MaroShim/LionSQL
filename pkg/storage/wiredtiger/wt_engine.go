@@ -81,7 +81,7 @@ static int go_wt_close(WT_CONNECTION *conn) {
 }
 
 static int go_wt_open_session(WT_CONNECTION *conn, WT_SESSION **sessionp) {
-    return conn->open_session(conn, NULL, NULL, sessionp);
+    return conn->open_session(conn, NULL, "isolation=snapshot", sessionp);
 }
 
 static int go_wt_session_close(WT_SESSION *session) {
@@ -112,6 +112,9 @@ static int go_wt_session_checkpoint(WT_SESSION *session) {
 }
 
 static int go_wt_session_begin(WT_SESSION *session, const char *config) {
+    if (config == NULL || config[0] == '\0') {
+        config = "isolation=snapshot";
+    }
     return session->begin_transaction(session, config);
 }
 
