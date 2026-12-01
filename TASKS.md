@@ -33,6 +33,7 @@
 | `DONE` | **`ARCH-PARALLEL-SCAN-1`** | `v0.95.0` | Engine | P1 | Intra-Query 멀티코어 병렬 쿼리 실행기 (ParallelSeqScan & Gather Merge) | [`notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `PENDING` | **`ARCH-PLAN-CACHE-PARAMETERIZATION-1`** | `v1.99.0` | Planner | P3 | 정규화된 플랜 캐시 및 파라미터화 (Plan Cache Parameterization & Normalization) | [`notes/plans/SQL_COMPREHENSIVE_INTEGRITY_AND_SEMANTIC_PLAN.ko.md`](notes/plans/SQL_COMPREHENSIVE_INTEGRITY_AND_SEMANTIC_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-PRED`** |  | Ecosystem | P3 | & `ARCH-RULE-SLUG`) |  |  |
+| `PENDING` | **`ARCH-SAME-ROW-LOCK-QUEUE-1`** | `1.0-GA` | Engine | P2 | 1.0 Spec: Fixed-Stripe FIFO Lock Queue exclusively for same-row modifications (Lock-before-BeginTx & deadlock timeout) | [`notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md`](notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md) |  |
 | `COMPLETED` | **`ARCH-SEMANTIC-VALIDATOR-GATEKEEPER-1`** | `v0.95.0` | Architecture | P1 | 단일 시맨틱 검증 게이트웨이(Scope Gatekeeper & DML Contract) 아키텍처 구축 | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
 | `PENDING` | **`ARCH-STANDALONE-OUTBOX-CDC-STREAMING-1`** | `Post-1.0` | ARCHITECTURE | P2 | Decouple Outbox Dispatcher into Standalone Subsystem Worker via CDC Streaming Socket | [`notes/plans/STANDALONE_OUTBOX_WORKER_CDC_STREAMING_PLAN.ko.md`](notes/plans/STANDALONE_OUTBOX_WORKER_CDC_STREAMING_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-TOAST-OUT-OF-ROW-CHUNKS-1`** | `v0.95.0` | Storage | P2 | TOAST (Out-of-Row LOB) 청크 아키텍처 기반 설계 및 8,060B 분리 | [`notes/plans/v0.95.0_PLAN.ko.md`](notes/plans/v0.95.0_PLAN.ko.md) |  |
@@ -931,6 +932,13 @@
 - [x] **`REV-WIRE-010`**: PGWire `handleParse` / `handleBind` 비정상/음수/과대 슬라이스 할당 가드 적용 ([`RULE:DefensiveIndexing`], [`RULE:BoundedBuffers`])
 - [x] **`REV-CAT-003`**: 가상 카탈로그 행 필터링 잔여 정규식 제거 및 `sqlutil.ParseBinaryComparison` 일원화 (`Invariant 7`, [`RULE:ModularAbstraction`])
 - [x] **감사 대시보드 동기화**: `notes/archive/CODE_REVIEW.ko.md`, `notes/archive/CODE_REVIEW.md`, `notes/archive/REFACTORING.ko.md` 최신화 완료 (누적 결함 36건 100% 조치 완료)
+
+---
+
+### [PENDING] 1.0 Spec: Fixed-Stripe FIFO Lock Queue exclusively for same-row modifications (Lock-before-BeginTx & deadlock timeout) `ARCH-SAME-ROW-LOCK-QUEUE-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-01 09:36:15
+- **Milestone**: `1.0-GA`
+- **Plan Doc**: [`notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md`](notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md)
 
 ---
 
