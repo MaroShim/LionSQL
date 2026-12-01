@@ -70,7 +70,11 @@ func (a *wtFkAdapter) SeekUniqueIndex(tableName string, cols []string, vals []st
 		return false, err
 	}
 	defer cur.Close()
-	return cur.Next(), nil
+	found := cur.Next()
+	if err := cur.Err(); err != nil {
+		return false, err
+	}
+	return found, nil
 }
 
 func (a *wtFkAdapter) ScanRowsForFK(tableName string, matchFunc func(row storage.Row) bool, lockParent bool) (bool, error) {
@@ -82,9 +86,15 @@ func (a *wtFkAdapter) ScanRowsForFK(tableName string, matchFunc func(row storage
 
 	for cur.Next() {
 		row, rErr := cur.Row()
-		if rErr == nil && matchFunc(row) {
+		if rErr != nil {
+			return false, rErr
+		}
+		if matchFunc(row) {
 			return true, nil
 		}
+	}
+	if err := cur.Err(); err != nil {
+		return false, err
 	}
 	return false, nil
 }
@@ -107,11 +117,17 @@ func (a *wtFkAdapter) FindChildPKs(childTable string, fk storage.ForeignKeySchem
 	var matchingPKs []storage.Value
 	for cur.Next() {
 		row, rErr := cur.Row()
-		if rErr == nil && fkengine.RowMatchesFK(cTbl, row, fk.ChildColumns, parentValues) {
+		if rErr != nil {
+			return nil, rErr
+		}
+		if fkengine.RowMatchesFK(cTbl, row, fk.ChildColumns, parentValues) {
 			if childPK, ok := cTbl.ResolveRowPK(row); ok && !childPK.IsNull {
 				matchingPKs = append(matchingPKs, childPK)
 			}
 		}
+	}
+	if err := cur.Err(); err != nil {
+		return nil, err
 	}
 	return matchingPKs, nil
 }

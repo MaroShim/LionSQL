@@ -493,6 +493,7 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 										}
 									}
 								}
+								_ = cur.Err()
 								cur.Close()
 							}
 							return scanMax
@@ -810,6 +811,11 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 			_ = WriteCopyData(conn, chunkBuf.Bytes())
 			chunkBuf.Reset()
 		}
+	}
+	if err := cur.Err(); err != nil {
+		_ = WriteError(conn, fmt.Sprintf("COPY TO scan error: %v", err))
+		_ = s.writeReady(conn, sessID)
+		return
 	}
 
 	if chunkBuf.Len() > 0 {

@@ -1463,6 +1463,9 @@ func (s *Coordinator) execIndexSelect(qInfo *planner.QueryInfo, tableName string
 		}
 		rows = append(rows, row)
 	}
+	if err := cursor.Err(); err != nil {
+		return nil, false
+	}
 
 	// If ORDER BY is present and not satisfied by index scan, fall back to general execution.
 	if qInfo.OrderByClause != "" && !descScan && !ascScan {

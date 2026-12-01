@@ -224,6 +224,10 @@ func (s *Server) handleGetRecords(w http.ResponseWriter, r *http.Request) {
 			}
 			totalItems++
 		}
+		if err := cursor.Err(); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
 	} else {
 		// Slow-Path (In-Memory Sort): Collect up to maxRecordsScanLimit to prevent OOM DoS.
 		records := make([]map[string]any, 0)
@@ -250,6 +254,10 @@ func (s *Server) handleGetRecords(w http.ResponseWriter, r *http.Request) {
 			if len(records) < maxRecordsScanLimit {
 				records = append(records, row)
 			}
+		}
+		if err := cursor.Err(); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
 		}
 
 		// Sort if sort parameter is provided (supports multi-column sort like sort=-id,name or sort=-balance)

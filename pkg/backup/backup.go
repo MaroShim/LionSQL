@@ -131,7 +131,12 @@ func CreateBackup(w io.Writer, eng storage.Engine, cat *catalog.Catalog) (*Manif
 			}
 			recCount++
 		}
+		curErr := cur.Err()
 		_ = cur.Close()
+		if curErr != nil {
+			_ = f.Close()
+			return nil, fmt.Errorf("failed to scan table %s: %w", tbl.Name, curErr)
+		}
 
 		if err := writer.Flush(); err != nil {
 			_ = f.Close()

@@ -309,6 +309,7 @@ func (s *Coordinator) routeOutputRowDirect(tx storage.Transaction, outInfo outpu
 					nextID := s.AllocTableIdentityWithStep(targetTable, 1, seed, step, func() (int64, bool) {
 						var maxID int64 = 0
 						hasRows := false
+						var identScanErr error
 						if cur, err := tx.Scan(targetTable); err == nil {
 							for cur.Next() {
 								if r, err := cur.Record(); err == nil {
@@ -320,8 +321,10 @@ func (s *Coordinator) routeOutputRowDirect(tx storage.Transaction, outInfo outpu
 									}
 								}
 							}
+							identScanErr = cur.Err()
 							cur.Close()
 						}
+						_ = identScanErr
 						return maxID, hasRows
 					})
 					targetRec[col.Name] = storage.IntValue(nextID)
@@ -586,6 +589,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 		nextAllocID = s.AllocTableIdentityWithStep(schema.Name, count, seed, step, func() (int64, bool) {
 			var scanMax int64 = 0
 			hasRows := false
+			var identScanErr error
 			if cur, err := tx.Scan(tableName); err == nil {
 				for cur.Next() {
 					if r, err := cur.Record(); err == nil {
@@ -597,8 +601,10 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 						}
 					}
 				}
+				identScanErr = cur.Err()
 				cur.Close()
 			}
+			_ = identScanErr
 			return scanMax, hasRows
 		})
 	}
@@ -828,7 +834,14 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 									break
 								}
 							}
+							curErr := cur.Err()
 							cur.Close()
+							if curErr != nil {
+								if isEphemeral {
+									_ = tx.Rollback()
+								}
+								return nil, curErr
+							}
 						}
 					}
 				}
@@ -859,7 +872,14 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 								break
 							}
 						}
+						curErr := cur.Err()
 						cur.Close()
+						if curErr != nil {
+							if isEphemeral {
+								_ = tx.Rollback()
+							}
+							return nil, curErr
+						}
 					}
 				}
 			}
@@ -1170,6 +1190,7 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 		nextAllocID = s.AllocTableIdentityWithStep(schema.Name, count, seed, step, func() (int64, bool) {
 			var scanMax int64 = 0
 			hasRows := false
+			var identScanErr error
 			if cur, err := tx.Scan(tableName); err == nil {
 				for cur.Next() {
 					if r, err := cur.Record(); err == nil {
@@ -1181,8 +1202,10 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 						}
 					}
 				}
+				identScanErr = cur.Err()
 				cur.Close()
 			}
+			_ = identScanErr
 			return scanMax, hasRows
 		})
 	}
@@ -1372,7 +1395,14 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 									break
 								}
 							}
+							curErr := cur.Err()
 							cur.Close()
+							if curErr != nil {
+								if isEphemeral {
+									_ = tx.Rollback()
+								}
+								return nil, curErr
+							}
 						}
 					}
 				}
@@ -1403,7 +1433,14 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 								break
 							}
 						}
+						curErr := cur.Err()
 						cur.Close()
+						if curErr != nil {
+							if isEphemeral {
+								_ = tx.Rollback()
+							}
+							return nil, curErr
+						}
 					}
 				}
 			}
@@ -1839,6 +1876,9 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 			toUpdate = append(toUpdate, updateEntry{pk: pkVal, rec: recUpdates, orig: origSnapshot})
 		}
 	}
+	if scanErr == nil {
+		scanErr = cursor.Err()
+	}
 	cursor.Close()
 
 	if scanErr != nil {
@@ -2168,6 +2208,12 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 		if hasPK {
 			toDelete = append(toDelete, deleteEntry{pk: pkVal, orig: rec.Clone()})
 		}
+	}
+	if err := cursor.Err(); err != nil {
+		if isEphemeral && tx != nil {
+			_ = tx.Rollback()
+		}
+		return nil, err
 	}
 
 	var outInfo outputClauseInfo

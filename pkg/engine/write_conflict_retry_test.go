@@ -224,6 +224,11 @@ func runContentionWorkload(t *testing.T, spinRetries int, numWorkers int, itersP
 	t.Helper()
 	eng := memengine.New()
 	defer eng.Close()
+	return runContentionWorkloadWithEngine(t, eng, spinRetries, numWorkers, itersPerWorker, numRows, useSP)
+}
+
+func runContentionWorkloadWithEngine(t *testing.T, eng storage.Engine, spinRetries int, numWorkers int, itersPerWorker int, numRows int, useSP bool) (successes int64, conflicts int64, retries int64, recovered int64, exhausted int64, elapsed time.Duration) {
+	t.Helper()
 	cat := catalog.New(eng)
 	cfg := DefaultConfig()
 	cfg.MaxConflictSpinRetries = spinRetries

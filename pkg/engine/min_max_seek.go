@@ -115,9 +115,11 @@ func (s *Coordinator) tryMinMaxIndexSeek(qInfo *planner.QueryInfo, tblSch *stora
 		}
 
 		var val any = nil
+		var scanErr error
 		for cur.Next() {
 			row, err := cur.Row()
 			if err != nil {
+				scanErr = err
 				break
 			}
 			if colIdx < len(row.Values) {
@@ -128,7 +130,13 @@ func (s *Coordinator) tryMinMaxIndexSeek(qInfo *planner.QueryInfo, tblSch *stora
 				}
 			}
 		}
+		if scanErr == nil {
+			scanErr = cur.Err()
+		}
 		_ = cur.Close()
+		if scanErr != nil {
+			return nil, scanErr, true
+		}
 
 		outRow[header] = val
 		if item.RawStr != header {

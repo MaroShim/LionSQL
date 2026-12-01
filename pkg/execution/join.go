@@ -1262,9 +1262,11 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 		}
 
 		if n.innerCursor != nil {
+			var innerRecErr error
 			for n.innerCursor.Next() {
 				rec, err := n.innerCursor.Record()
 				if err != nil {
+					innerRecErr = err
 					break
 				}
 				innerTuple := FormatRecord(rec, n.innerSchema, n.innerAlias, n.innerColIndexMap)
@@ -1293,8 +1295,17 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 			}
 
 			if n.innerCursor != nil {
+				curErr := n.innerCursor.Err()
 				_ = n.innerCursor.Close()
 				n.innerCursor = nil
+				if innerRecErr != nil {
+					return Tuple{}, innerRecErr
+				}
+				if curErr != nil {
+					return Tuple{}, curErr
+				}
+			} else if innerRecErr != nil {
+				return Tuple{}, innerRecErr
 			}
 
 			if isAntiJoin(n.joinType) {

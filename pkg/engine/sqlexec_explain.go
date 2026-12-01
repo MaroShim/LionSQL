@@ -180,6 +180,7 @@ func (s *Coordinator) execExplain(query string, start time.Time) (*QueryResult, 
 					for cur.Next() {
 						totalRows++
 					}
+					_ = cur.Err()
 				}
 			}
 		}
@@ -224,6 +225,7 @@ func (s *Coordinator) execExplain(query string, start time.Time) (*QueryResult, 
 								for rCur.Next() {
 									rRows++
 								}
+								_ = rCur.Err()
 							}
 						}
 					}()
@@ -911,6 +913,9 @@ func (s *Coordinator) AnalyzeTable(tbl string) (*planner.TableStats, error) {
 				multiSets[i][key.String()] = struct{}{}
 			}
 		}
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, fmt.Errorf("ANALYZE scan failed on %q: %w", tbl, err)
 	}
 
 	ts := planner.BuildTableStatsParallel(tbl, schema, colVals, nullCounts, rowCount)

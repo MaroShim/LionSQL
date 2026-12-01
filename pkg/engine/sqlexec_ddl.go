@@ -690,7 +690,11 @@ func (s *Coordinator) execTruncateTable(query string, start time.Time, cs *Clien
 					}
 				}
 			}
+			curErr := cur.Err()
 			cur.Close()
+			if curErr != nil {
+				return nil, curErr
+			}
 
 			for _, pk := range pks {
 				if err := cs.Tx().Delete(tableName, pk); err != nil {
@@ -2220,6 +2224,9 @@ func (s *Coordinator) validateColumnLengthUnderLimit(tableName string, colIdx in
 				return fmt.Errorf("Msg 8152, Level 16, State 14: String or binary data would be truncated (value length %d exceeds new column limit %d)", strLen, maxLen)
 			}
 		}
+	}
+	if err := cur.Err(); err != nil {
+		return err
 	}
 	return nil
 }

@@ -2011,6 +2011,7 @@ func (f *VMFrame) execInsertSelect(data *proc.DMLData) (int64, error) {
 							}
 						}
 					}
+					_ = cur.Err()
 					cur.Close()
 				}
 				return maxID, hasRows
@@ -2338,6 +2339,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 							}
 						}
 					}
+					_ = cur.Err()
 					cur.Close()
 				}
 				return maxID, hasRows
@@ -2741,6 +2743,9 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 			toUpdate = append(toUpdate, item)
 		}
 	}
+	if err := cursor.Err(); err != nil {
+		return 0, fmt.Errorf("failed during UPDATE scan on %s: %w", targetTable, err)
+	}
 
 	updatedCount := int64(0)
 	var oldRows []map[string]any
@@ -2898,6 +2903,9 @@ func (f *VMFrame) execDeleteWhere(data *proc.DMLData) (int64, error) {
 
 	deletedCount := int64(0)
 	var deletedRows []map[string]any
+	if err := cursor.Err(); err != nil {
+		return 0, fmt.Errorf("failed during DELETE scan on %s: %w", targetTable, err)
+	}
 	if hasTriggers {
 		deletedRows = make([]map[string]any, 0, len(toDelete))
 	}
@@ -2980,6 +2988,9 @@ func (f *VMFrame) execTruncate(tableName string) error {
 			pks = append(pks, v)
 			continue
 		}
+	}
+	if err := cursor.Err(); err != nil {
+		return fmt.Errorf("failed during TRUNCATE scan on %s: %w", tblName, err)
 	}
 
 	for _, pk := range pks {
@@ -3089,6 +3100,9 @@ func (f *VMFrame) execSelectInto(data *proc.SelectIntoData) (storage.Value, erro
 				return v, nil
 			}
 		}
+	}
+	if err := cursor.Err(); err != nil {
+		return storage.NullValue(storage.TypeUnknown), fmt.Errorf("failed during scan: %w", err)
 	}
 	return storage.NullValue(storage.TypeUnknown), nil
 }
@@ -3382,6 +3396,9 @@ func (f *VMFrame) scanCursorRows(tableName string, whereExpr proc.Expr, userCols
 			cp[k] = v
 		}
 		result = append(result, cp)
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, nil, fmt.Errorf("failed during cursor scan: %w", err)
 	}
 
 	cols := userCols

@@ -496,6 +496,7 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 											}
 										}
 									}
+									_ = cur.Err()
 									cur.Close()
 								}
 								return scanMax
@@ -585,6 +586,9 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 			return nil, err
 		}
 		targetRows = append(targetRows, cloneRecord(rec))
+	}
+	if err := targetCursor.Err(); err != nil {
+		return nil, err
 	}
 	initialTargetCount := len(targetRows)
 
@@ -723,6 +727,7 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 										}
 									}
 								}
+								_ = cur.Err()
 								cur.Close()
 							}
 							return scanMax
@@ -894,6 +899,9 @@ func (s *Coordinator) loadMergeSourceRows(parsed *parsedMerge, tx storage.Transa
 			r[k] = formatStorageValue(v)
 		}
 		rows = append(rows, r)
+	}
+	if err := cur.Err(); err != nil {
+		return nil, err
 	}
 	return rows, nil
 }

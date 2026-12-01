@@ -160,12 +160,18 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 					}
 				}
 			}
+			if cur.Err() != nil {
+				consistErrors++
+			}
 			cur.Close()
 		}
 
 		for _, idx := range schema.Indexes {
 			if cur, err := tx.IndexScan(targetTable, idx.Name, nil, nil); err == nil {
 				for cur.Next() {
+				}
+				if cur.Err() != nil {
+					consistErrors++
 				}
 				cur.Close()
 			}
@@ -242,6 +248,9 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 							}
 						}
 					}
+				}
+				if cur.Err() != nil {
+					totalConsistErrors++
 				}
 				cur.Close()
 			}

@@ -4573,7 +4573,11 @@ func (tx *WTTx) parentRecordExistsUnderLock(pTbl *storage.TableSchema, pCols []s
 			}
 			if err == nil {
 				matched := cur.Next()
+				curErr := cur.Err()
 				_ = cur.Close()
+				if curErr != nil {
+					return false, curErr
+				}
 				return matched, nil
 			}
 		}
@@ -4587,9 +4591,15 @@ func (tx *WTTx) parentRecordExistsUnderLock(pTbl *storage.TableSchema, pCols []s
 	defer cur.Close()
 	for cur.Next() {
 		r, rErr := cur.Row()
-		if rErr == nil && pTbl.RowMatchesFK(r, pCols, childVals) {
+		if rErr != nil {
+			return false, rErr
+		}
+		if pTbl.RowMatchesFK(r, pCols, childVals) {
 			return true, nil
 		}
+	}
+	if err := cur.Err(); err != nil {
+		return false, err
 	}
 	return false, nil
 }

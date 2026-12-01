@@ -175,6 +175,7 @@ func (f *VMFrame) routeOutputRow(data *proc.DMLData, oldRec, newRec storage.Reco
 											}
 										}
 									}
+									_ = cur.Err()
 									cur.Close()
 								}
 								return maxID, hasRows
@@ -1681,6 +1682,7 @@ vmLoop:
 									}
 								}
 							}
+							_ = cur.Err()
 							cur.Close()
 						}
 						return maxID, hasRows
@@ -2817,6 +2819,9 @@ vmLoop:
 				}
 			}
 			rows = append(rows, outRow)
+		}
+		if scanRecErr == nil {
+			scanRecErr = cursor.Err()
 		}
 		_ = cursor.Close()
 		if scanRecErr != nil {

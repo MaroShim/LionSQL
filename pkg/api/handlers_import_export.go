@@ -76,6 +76,10 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 			}
 			rows = append(rows, row)
 		}
+		if err := cursor.Err(); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
 		if rows == nil {
 			rows = []map[string]any{}
 		}
@@ -112,6 +116,11 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_ = csvWriter.Write(row)
+	}
+	if err := cursor.Err(); err != nil {
+		csvWriter.Flush()
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 }
 
@@ -198,6 +207,7 @@ func (s *Server) handleImportTable(w http.ResponseWriter, r *http.Request) {
 												}
 											}
 										}
+										_ = cur.Err()
 										cur.Close()
 									}
 									return scanMax
@@ -335,6 +345,7 @@ func (s *Server) handleImportTable(w http.ResponseWriter, r *http.Request) {
 										}
 									}
 								}
+								_ = cur.Err()
 								cur.Close()
 							}
 							return scanMax

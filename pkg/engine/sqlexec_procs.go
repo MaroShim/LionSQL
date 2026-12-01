@@ -401,6 +401,9 @@ func (s *Coordinator) execBuiltinSystemProc(procLower string, rawArgs []string, 
 			for cur.Next() {
 				rowCount++
 			}
+			if err := cur.Err(); err != nil {
+				return nil, fmt.Errorf("sp_spaceused scan error on %q: %w", tbl.Name, err)
+			}
 
 			cols := []string{"name", "rows", "reserved", "data", "index_size", "unused"}
 			rows := []map[string]any{{
