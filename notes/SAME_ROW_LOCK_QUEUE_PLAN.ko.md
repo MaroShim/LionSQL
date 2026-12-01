@@ -1,4 +1,4 @@
-# 동일 행 수정 전용 Striped FIFO Lock Queue 아키텍처 명세 및 계획서 (`SAME_ROW_LOCK_QUEUE_PLAN.ko.md`)
+# 동일 행 충돌 시 Passive FIFO Lock Queue 아키텍처 명세 및 계획서 (`SAME_ROW_LOCK_QUEUE_PLAN.ko.md`)
 
 > **작성 일자**: 2026-12-01  
 > **상태**: 1.0 스펙 확정 및 계획 등록 (`1.0-GA`)  
@@ -8,51 +8,53 @@
 
 ---
 
-## 1. 목적 및 아키텍처 경계
+## 1. 목적 및 아키텍처 경계 (MVCC/OCC-First + Passive Fallback)
 
-LionSQL의 비차단 Snapshot Isolation(WiredTiger MVCC / In-Memory OCC) 환경에서:
-- **읽기(`SELECT`, `ExecutePointLookup`)는 100% Lock-Free**를 유지하고,
-- **서로 다른 행의 쓰기는 100% 병렬**로 실행하면서,
-- **오직 동일 테이블·동일 Primary Key(`(tableName, canonicalPK)`)를 동시에 수정하는 핫스팟 쓰기만** 명확히 FIFO Lock Queue로 직렬화하여 불필요한 충돌 롤백 폭풍(`WT_ROLLBACK` / `ErrWriteConflict`)을 제거합니다.
+LionSQL의 기본 동시성 제어는 **항상 비차단 MVCC / OCC가 최우선(First-Class)**입니다:
+- **1차 실행 (Normal Path — 100% Lock-Free)**:
+  - 읽기(`SELECT`, Point Lookup)는 물론, **모든 일반 쓰기(`UPDATE`, `DELETE`, `INSERT`)의 첫 시도 역시 락 큐를 잡지 않고 순수 MVCC / OCC로 즉시 실행**합니다. (비충돌 경로 오버헤드 0)
+- **2차 방어 (Passive Mode — 실제 동일 행 충돌 시에만 발동)**:
+  - 오직 **동일 테이블·동일 Primary Key(`(tableName, canonicalPK)`)에서 실제로 `WT_ROLLBACK` / `ErrWriteConflict` 충돌이 발생했을 때만** Passive하게 해당 `(table, pk)`의 **Fixed-Stripe FIFO Lock Queue**로 진입해 순서를 대기한 뒤 새 스냅샷으로 재실행합니다.
+  - 이를 통해 평상시 낙관적 병렬성은 100% 보존하면서, 극한 핫스팟 충돌 폭풍(Retry Storm)과 Tail Latency 급증만 정밀하게 억제합니다.
 
-*(기존의 무거운 전역 2PL 테이블 락이나 행별 동적 힙 맵 할당 방식은 `[RULE:BoundedBuffers]` 및 `[Invariant 3]`에 따라 영구 배제합니다.)*
+*(무거운 사전 2PL 잠금, 전역 테이블 락, 동적 행별 힙 맵 할당은 `[RULE:BoundedBuffers]` 및 `[Invariant 3]`에 따라 영구 배제합니다.)*
 
 ---
 
 ## 2. 핵심 설계 (3대 불변식)
 
-### 2.1. `(tableName, canonicalPK)` Fixed-Stripe FIFO Lock Queue (0-Alloc)
+### 2.1. `(tableName, canonicalPK)` Fixed-Stripe Passive FIFO Lock Queue (0-Alloc)
 - **고정 크기 스트라이프 테이블**: 예) `16,384` 또는 `65,536` 슬롯의 고정 배열(`type rowLockStripe struct { ... }`) 사용.
   - 동적 `sync.Map` 행별 객체 생성 제거 ➔ **힙 할당 0, GC 부담 0, 메모리 누수 0 (`[RULE:BoundedBuffers]`)**.
 - **해시 키**: `FNV-1a(lower(tableName), 0x00, canonicalPKBytes)`로 스트라이프 인덱스 결정.
-- **적용 대상**:
-  - `UPDATE`, `DELETE`, `INSERT ... ON CONFLICT`에서 단일 PK 키가 확정되는 쓰기 경로만 락 큐 진입.
-  - `SELECT` 및 비충돌 다른 행 쓰기는 락 큐를 전혀 거치지 않음.
+- **발동 조건 (Passive Only)**:
+  - 1차 시도에서는 락 큐를 거치지 않음.
+  - 1차 시도에서 `storage.IsWriteConflict(err)`가 반환되고, 대상 행의 `(tableName, pkBytes)`가 확정된 경우에만 해당 스트라이프 락 큐를 획득하여 재시도함.
 
-### 2.2. Snapshot Isolation 정합성 규율 (`Lock-before-BeginTx`)
-WiredTiger MVCC / OCC에서 **`BeginTx()`로 스냅샷을 먼저 뜬 뒤 락 큐에서 대기하면**, 앞 트랜잭션이 커밋해도 내 스냅샷이 과거에 머물러 결국 `WT_ROLLBACK`이 발생합니다. 이를 원천 차단하기 위해 실행 모드별 순서를 엄격히 구분합니다:
+### 2.2. Snapshot Isolation 정합성 규율 (Conflict ➔ Passive Lock ➔ Fresh `BeginTx`)
+WiredTiger MVCC / OCC에서 **과거 스냅샷을 쥔 채 락 큐를 기다리면 앞 트랜잭션 커밋 후에도 `WT_ROLLBACK`이 재발**합니다. Passive Mode에서는 충돌 시 이미 이전 트랜잭션이 롤백되었으므로 다음 순서가 명확합니다:
 
-1. **Autocommit 단일 행 DML (`UPDATE ... WHERE pk = ...`, `DELETE ... WHERE pk = ...`)**:
-   - **필수 순서**: `AcquireRowLock(table, pk)` ➔ `BeginTx()` ➔ `GetRow` + `Update/Delete` ➔ `Commit()` ➔ `ReleaseRowLock()`.
-   - 앞선 트랜잭션이 커밋을 완료하고 락을 해제한 뒤에 다음 트랜잭션이 `BeginTx()`를 시작하므로 **스냅샷 역전 및 `WT_ROLLBACK` 0건**을 보장함.
-2. **명시적 트랜잭션 (`BEGIN ... COMMIT`, `SELECT ... FOR UPDATE`)**:
-   - `BeginTx()` 이후 도중 잡는 행 락은 과거 스냅샷 한계가 존재하므로, (a) 트랜잭션 첫 쓰기/잠금 시점까지 물리 `BeginTx()`를 지연(Lazy Snapshot)하거나, (b) 이미 다른 테이블을 수정해 스냅샷이 고정된 경우에는 `AcquireRowLock` + 스냅샷 충돌 시 `40001` 반환 후 애플리케이션/세션 재시도로 일관성을 보장함.
-   - 트랜잭션 내에서 획득한 모든 행 락은 문장 종료 시점이 아니라 **`Commit()` / `Rollback()` 시점에 일괄 해제**함 (`[RULE:CleanTeardown]`).
+1. **1차 시도 (Optimistic, Lock-Free)**:
+   - `BeginTx()` ➔ `Update/Delete` ➔ `Commit()`.
+   - 성공 시 락 큐 접근 0회로 즉시 종료.
+2. **충돌 발생 시 Passive 재시도 (Autocommit 단일 DML)**:
+   - `ErrWriteConflict` 감지 ➔ 기존 TX 롤백 완료 ➔ **`AcquireRowLock(ctx, table, pk)`** ➔ **새 `BeginTx()`(최신 스냅샷 획득)** ➔ `GetRow` + `Update/Delete` ➔ `Commit()` ➔ `ReleaseRowLock()`.
+   - 앞선 충돌 승자가 커밋을 끝낸 뒤 락을 획득하고 새 `BeginTx()`를 열므로 **스냅샷 역전 없이 단 1회 재시도로 확정 커밋**됨.
+3. **명시적 트랜잭션 (`BEGIN ... COMMIT`)**:
+   - 명시적 트랜잭션 블록에서는 `40001`(`ErrSerializationFailure`) 규약에 따라 트랜잭션 전체를 롤백하며, 클라이언트가 동일 핫스팟 트랜잭션을 재시도할 때 세션/코디네이터 레벨 Passive 힌트(최근 충돌 키에 한해 다음 `BEGIN` 첫 쓰기 전 짧은 큐잉) 적용 여부를 선택적으로 지원함.
 
 ### 2.3. 데드락 및 무한 대기 방지 (`[RULE:CooperativeAbort]`)
-- **Timeout & Context 취소**: 다중 행 수정 순서 역전(`A->B` vs `B->A`)으로 인한 교착 상태를 방지하기 위해, `AcquireRowLock(ctx, ...)`는 `ctx.Done()` 및 `lock_timeout`(기본 예: `100ms`)을 초과하면 즉시 대기를 중단하고 `ErrLockTimeout` / `ErrWriteConflict`를 반환한 뒤 기존 보유 락을 롤백·해제함.
-- **재진입 안전성**: 동일 트랜잭션이 이미 보유한 스트라이프 슬롯을 다시 요청하는 경우(`ownerTxID == currentTxID`) 카운트만 증가시키고 데드락 없이 즉시 통과.
+- **Timeout & Context 취소**: `AcquireRowLock(ctx, ...)`는 `ctx.Done()` 및 `lock_timeout`(기본 예: `100ms`)을 초과하면 즉시 대기를 중단하고 `ErrWriteConflict` / `ErrLockTimeout`을 반환함.
+- **확정 해제**: 락 큐를 잡은 재시도 블록은 `defer ReleaseRowLock()`으로 커밋/롤백/패닉 무관하게 반드시 해제함 (`[RULE:CleanTeardown]`).
 
 ---
 
 ## 3. 단계별 구현 계획 (`1.0-GA` 마일스톤)
 
-1. **Phase 1: `pkg/storage` 공통 `RowLockQueue` 모듈 구현**
-   - 고정 스트라이프 기반 FIFO 대기 큐 (`Acquire(ctx, txID, table, pk)`, `ReleaseAll(txID)`).
+1. **Phase 1: `pkg/storage` 공통 Passive `RowLockQueue` 모듈 구현**
+   - 고정 스트라이프 기반 FIFO 대기 큐 (`Acquire(ctx, table, pk)`, `Release(token)`).
    - `AllocsPerRun == 0` 및 동시성 `-race` 단위 테스트.
-2. **Phase 2: Autocommit `UPDATE`/`DELETE` Lock-before-BeginTx 연동**
-   - `pkg/engine/sqlexec_dml.go` 및 VDBE 핫스팟 `UPDATE` 경로에서 단일 PK 확정 시 `AcquireRowLock` 후 `BeginTx` 진입.
-3. **Phase 3: 명시적 TX / `Commit`·`Rollback` 일괄 해제 및 `lock_timeout` 연동**
-   - `tx.Manager` 및 `WTTx` / `MemTx` 커밋·롤백 생명주기와 연동.
-4. **Phase 4: 고경합 벤치마크 및 Elle/Chaos 검증**
-   - 단일 행 핫스팟(64~100 워커)에서 충돌률, TPS, P99 지연시간 및 ACID 보존성(`sum == const`) 실측.
+2. **Phase 2: Autocommit `UPDATE`/`DELETE` 충돌 시 Passive Lock-Queue 재시도 연동**
+   - `pkg/engine/sqlexec.go` / `sqlexec_dml.go`의 `TX-SPIN-YIELD-RETRY-1` 경로에서 1차 충돌 발생 시에만 Passive `AcquireRowLock` 후 새 스냅샷으로 재시도 (비충돌 시 오버헤드 0).
+3. **Phase 3: `lock_timeout` / 메트릭 연동 및 회귀·카오스 검증**
+   - 충돌 재시도 성공률, 대기 횟수 메트릭 노출 및 단일 행 핫스팟(64~100 워커) ACID 보존성(`sum == const`)·Tail Latency 실측.
