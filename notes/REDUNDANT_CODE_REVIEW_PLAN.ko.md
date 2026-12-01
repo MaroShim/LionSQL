@@ -43,15 +43,18 @@
 ---
 
 ### Case 3. 표현식 평가기(Evaluator) 3중화
-- **관련 파일**:
-  - `pkg/proc/eval.go` (`EvalRowExpr`)
-  - `pkg/proc/runtime/vm_dispatcher.go` (VDBE 바이트코드 VM)
-  - `pkg/execution/eval.go` (`EvalTupleExprWithContext`)
-- **현황**:
-  - AST 표현식 평가 로직이 스칼라/행 평가기, VDBE VM, Volcano 실행기 세 곳에 각각 구현되어 있음.
-  - 새 연산자나 SQL 함수를 추가할 때마다 3곳을 동시에 수정해야 하며, 경로 간 미세한 동작 불일치가 발생할 위험이 큼.
-- **리뷰 포인트**:
-  - `EvalRowExpr`과 `EvalTupleExprWithContext` 간의 공통 연산/함수 디스패치 통합 가능 여부 점검 (VDBE VM은 바이트코드 명령어 구조상 별도 유지하되 스칼라 내장 함수/형변환 헬퍼 공유 검토).
+- **관련 파일 (합계 7,214줄)**:
+  - `pkg/proc/eval.go` (2,865줄: `EvalRowExpr`, `evalRowBinaryOpWithContext`, `evalRowFunction`, `EvalCast`)
+  - `pkg/proc/runtime/vm_dispatcher.go` (3,030줄: VDBE 레지스터 바이트코드 VM 디스패처)
+  - `pkg/execution/eval.go` (1,319줄: `EvalTupleExprWithContext`, `evalTupleBinaryExprWithContext`)
+- **코드 분석**:
+  - `pkg/execution/eval.go`는 이미 일부 분기(`CastExpr` → `proc.EvalCast`, 일부 폴백 → `proc.EvalRowExpr`)를 `pkg/proc`에 위임하고 있음.
+  - 그럼에도 `isNullVal`, `isTruthyVal`, `eval3VLAnd`, `isPostgresCompat`, `isArithAbortOff`, `isInt32Val` 같은 기본 헬퍼와 함께, 약 440줄 규모의 `evalTupleBinaryExprWithContext`(L832~1275) 및 `EvalTupleExprWithContext` AST 순회 로직이 `pkg/proc/eval.go`와 중복 구현되어 있음 (실질 차이는 컬럼 조회 대상이 `map[string]any`인지 `Tuple`인지뿐).
+  - `vm_dispatcher.go`는 레지스터 기반 바이트코드 실행기이므로 성능상 별도 루프를 유지하되, 내장 함수/형변환/연산자 의미론(3VL, 오버플로우, PG/MSSQL 호환 모드)이 `pkg/proc/eval.go`와 어긋나지 않도록 동기화가 필요한 구조임.
+- **통합 방안 (Post-1.0)**:
+  - **1단계 (헬퍼·이항 연산자 통합)**: `pkg/proc/eval.go`의 `evalRowBinaryOpWithContext` 및 3VL/NULL/타입 판별 헬퍼를 공개해 `pkg/execution/eval.go`의 중복 이항 연산자/헬퍼(~500줄) 제거.
+  - **2단계 (컬럼 리졸버 추상화)**: `EvalRowExpr`가 `map[string]any` 대신 경량 컬럼 조회 콜백(또는 `Tuple`/슬롯 어댑터)을 받을 수 있게 일반화해 `pkg/execution/eval.go`(1,319줄)를 얇은 `Tuple` 어댑터로 축소.
+  - **3단계 (VDBE 의미론 공유)**: `vm_dispatcher.go`의 바이트코드 핫패스는 유지하되, 스칼라 내장 함수와 `EvalCast` 등 공통 규칙을 `pkg/proc`와 단일 테이블/헬퍼로 공유.
 
 ---
 
