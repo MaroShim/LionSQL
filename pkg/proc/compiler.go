@@ -131,13 +131,28 @@ func Compile(sql string) (*Program, error) {
 	}
 
 	// Fallback to procedure parser
-	lexer := NewLexer(sql)
-	parser := NewParser(lexer)
-	stmt, err := parser.ParseProcedure()
+	l := AcquireLexer(sql)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
+	stmt, err := p.ParseProcedure()
 	if err != nil {
 		return nil, DiagnoseParseFailure(sql, err)
 	}
 	return CompileProcedure(stmt)
+}
+
+// CompileFromTokens compiles a pre-tokenized interactive SQL query or DML statement
+// without re-lexing, falling back to Compile for DDL/procedural scripts.
+func CompileFromTokens(sql string, tokens []Token) (*Program, error) {
+	trimmed := strings.TrimSpace(sql)
+	if sqlutil.HasAnyPrefixKeyword(trimmed, "SELECT", "WITH") {
+		return CompileQueryFromTokens(sql, tokens)
+	}
+	if sqlutil.HasAnyPrefixKeyword(trimmed, "INSERT", "UPDATE", "DELETE") {
+		return CompileStatementFromTokens(sql, tokens)
+	}
+	return Compile(sql)
 }
 
 // CompileAnonymousBlock compiles an ad-hoc control-flow or block statement (IF, WHILE, BEGIN...END) into a VDBE Program.
@@ -168,15 +183,27 @@ func CompileAnonymousBlock(sql string) (*Program, error) {
 // CompileStatement compiles an interactive / standalone DML or SQL statement into a VDBE Program.
 func CompileStatement(sql string) (*Program, error) {
 	trimmed := strings.TrimSpace(sql)
+	l := AcquireLexer(trimmed)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
+	return compileStatementWithParser(sql, trimmed, p)
+}
+
+// CompileStatementFromTokens compiles a pre-tokenized DML or SQL statement without re-lexing.
+func CompileStatementFromTokens(sql string, tokens []Token) (*Program, error) {
+	trimmed := strings.TrimSpace(sql)
+	p := AcquireParserFromTokens(sql, tokens)
+	defer ReleaseParser(p)
+	return compileStatementWithParser(sql, trimmed, p)
+}
+
+func compileStatementWithParser(sql, trimmed string, p *Parser) (*Program, error) {
 	c := NewCompiler()
 	c.prog.Name = "INTERACTIVE_DML"
 	c.prog.Type = "DML"
 	c.prog.QuerySQL = trimmed
 
-	l := AcquireLexer(trimmed)
-	defer ReleaseLexer(l)
-	p := AcquireParser(l)
-	defer ReleaseParser(p)
 	stmt, err := p.ParseSQLStatement()
 	if err != nil {
 		return nil, DiagnoseParseFailure(sql, err)
@@ -218,16 +245,27 @@ func CompileStatements(name string, stmts []Statement) (*Program, error) {
 // CompileQuery compiles an interactive / standalone SELECT or relational query into a VDBE Program containing OpRelQuery.
 func CompileQuery(sql string) (*Program, error) {
 	trimmed := strings.TrimSpace(sql)
+	l := AcquireLexer(trimmed)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
+	return compileQueryWithParser(trimmed, p)
+}
+
+// CompileQueryFromTokens compiles a pre-tokenized SQL query into a VDBE Program without re-lexing.
+func CompileQueryFromTokens(sql string, tokens []Token) (*Program, error) {
+	trimmed := strings.TrimSpace(sql)
+	p := AcquireParserFromTokens(sql, tokens)
+	defer ReleaseParser(p)
+	return compileQueryWithParser(trimmed, p)
+}
+
+func compileQueryWithParser(trimmed string, p *Parser) (*Program, error) {
 	c := NewCompiler()
 	c.prog.Name = "INTERACTIVE_QUERY"
 	c.prog.Type = "QUERY"
 	c.prog.QuerySQL = trimmed
 
-	// Attempt to parse via native parser if possible
-	l := AcquireLexer(trimmed)
-	defer ReleaseLexer(l)
-	p := AcquireParser(l)
-	defer ReleaseParser(p)
 	var stmt *GeneralSelectStmt
 	var err error
 	if p.curTokenIs(TokenSelect) {

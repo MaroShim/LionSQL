@@ -99,6 +99,12 @@ func NewPlanCacheWithCapacity(capacity int) *PlanCache {
 
 // GetOrCompile retrieves a cached bytecode program or compiles and caches the T-SQL script with LRU promotion.
 func (c *PlanCache) GetOrCompile(script string) (*proc.Program, error) {
+	return c.GetOrCompileWithTokens(script, nil)
+}
+
+// GetOrCompileWithTokens retrieves a cached bytecode program or compiles it using
+// pre-tokenized tokens when available to avoid re-lexing on cache miss.
+func (c *PlanCache) GetOrCompileWithTokens(script string, tokens []proc.Token) (*proc.Program, error) {
 	key := script
 
 	c.mu.RLock()
@@ -109,7 +115,13 @@ func (c *PlanCache) GetOrCompile(script string) (*proc.Program, error) {
 	}
 	c.mu.RUnlock()
 
-	prog, err := proc.Compile(script)
+	var prog *proc.Program
+	var err error
+	if len(tokens) > 0 {
+		prog, err = proc.CompileFromTokens(script, tokens)
+	} else {
+		prog, err = proc.Compile(script)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("bytecode compilation error: %w", err)
 	}

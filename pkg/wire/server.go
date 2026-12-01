@@ -1051,6 +1051,20 @@ func (s *Server) compileQueryToProgram(query string) (*proc.Program, error) {
 	return proc.Compile(translated)
 }
 
+func (s *Server) compileQueryToProgramFromTokens(query string, tokens []proc.Token) (*proc.Program, error) {
+	translated := sqlutil.TranslatePgParamsToAtParams(query)
+	if cache := s.BytecodePlanCache(); cache != nil {
+		if translated == query {
+			return cache.GetOrCompileWithTokens(translated, tokens)
+		}
+		return cache.GetOrCompile(translated)
+	}
+	if translated == query {
+		return proc.CompileFromTokens(translated, tokens)
+	}
+	return proc.Compile(translated)
+}
+
 func (s *Server) handleParse(conn net.Conn, payload []byte, statements *PreparedStatementCache) {
 	r := bytes.NewReader(payload)
 	stmtName, _ := readCString(r)
@@ -1122,9 +1136,10 @@ func (s *Server) handleParse(conn net.Conn, payload []byte, statements *Prepared
 		}
 	}
 
-	qc := proc.ExtractQueryCharacteristics(queryStr)
+	qc, tokens := proc.TokenizeWithCharacteristics(queryStr)
+	defer proc.PutTokenBuffer(tokens)
 	if canCompileToVDBE(queryStr, qc) && !s.referencesCatalogView(qc) {
-		if prog, err := s.compileQueryToProgram(queryStr); err == nil && prog != nil {
+		if prog, err := s.compileQueryToProgramFromTokens(queryStr, tokens); err == nil && prog != nil {
 			prep.Program = prog
 		}
 	}

@@ -192,3 +192,36 @@ func TestLexerAndParserPoolResetIsolation(t *testing.T) {
 	proc.ReleaseParser(p2)
 	proc.ReleaseLexer(l2)
 }
+
+func TestTokenizeWithCharacteristics_SinglePassCompileParity(t *testing.T) {
+	queries := []string{
+		"SELECT id, name FROM users WHERE id = 42",
+		"SELECT u.id, o.total FROM users u JOIN orders o ON u.id = o.user_id GROUP BY u.id",
+		"SELECT a FROM t1 UNION ALL SELECT b FROM t2",
+	}
+	for _, q := range queries {
+		qc, tokens := proc.TokenizeWithCharacteristics(q)
+		qcDirect := proc.ExtractQueryCharacteristics(q)
+		if qc.StatementType != qcDirect.StatementType || qc.HasJoin != qcDirect.HasJoin || qc.HasSetOp != qcDirect.HasSetOp {
+			proc.PutTokenBuffer(tokens)
+			t.Fatalf("trait mismatch for %q: got %+v, want %+v", q, qc, qcDirect)
+		}
+		prog, err := proc.CompileFromTokens(q, tokens)
+		proc.PutTokenBuffer(tokens)
+		if err != nil {
+			t.Fatalf("CompileFromTokens(%q) failed: %v", q, err)
+		}
+		if prog == nil {
+			t.Fatalf("CompileFromTokens(%q) returned nil program", q)
+		}
+	}
+}
+
+func BenchmarkTokenizeWithCharacteristics_SimpleSelect(b *testing.B) {
+	sql := "SELECT id, name, balance FROM users WHERE id = 42"
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, tokens := proc.TokenizeWithCharacteristics(sql)
+		proc.PutTokenBuffer(tokens)
+	}
+}

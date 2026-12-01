@@ -162,8 +162,12 @@ func (p *Parser) parseMerge() (Statement, error) {
 		p.nextToken() // eat ';'
 	}
 	var rawSQL string
-	if p.l != nil && startPos >= 0 && endPos <= len(p.l.input) && startPos <= endPos {
-		rawSQL = strings.TrimSpace(p.l.input[startPos:endPos])
+	src := p.rawInput
+	if src == "" && p.l != nil {
+		src = p.l.input
+	}
+	if src != "" && startPos >= 0 && endPos <= len(src) && startPos <= endPos {
+		rawSQL = strings.TrimSpace(src[startPos:endPos])
 	}
 	return &MergeStmt{SQL: rawSQL}, nil
 }

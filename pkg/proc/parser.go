@@ -73,6 +73,9 @@ var precedences = map[TokenType]int{
 // Parser parses T-SQL tokens into an AST.
 type Parser struct {
 	l         *Lexer
+	tokens    []Token
+	tokIdx    int
+	rawInput  string
 	curToken  Token
 	peekToken Token
 	errors    []string
@@ -99,11 +102,29 @@ func ReleaseParser(p *Parser) {
 		return
 	}
 	p.l = nil
+	p.tokens = nil
+	p.tokIdx = 0
+	p.rawInput = ""
 	p.curToken = Token{}
 	p.peekToken = Token{}
 	p.errors = p.errors[:0]
 	p.allowStar = false
 	parserPool.Put(p)
+}
+
+// AcquireParserFromTokens returns a pooled Parser bound to a pre-tokenized slice.
+// Callers should return it with ReleaseParser when done.
+func AcquireParserFromTokens(rawInput string, tokens []Token) *Parser {
+	p := parserPool.Get().(*Parser)
+	p.ResetFromTokens(rawInput, tokens)
+	return p
+}
+
+// NewParserFromTokens creates a Parser that consumes a pre-tokenized slice without re-lexing.
+func NewParserFromTokens(rawInput string, tokens []Token) *Parser {
+	p := &Parser{}
+	p.ResetFromTokens(rawInput, tokens)
+	return p
 }
 
 // NewParser creates a new Parser.
@@ -116,6 +137,23 @@ func NewParser(l *Lexer) *Parser {
 // Reset reinitializes the Parser for a new Lexer without reallocating the struct or errors slice.
 func (p *Parser) Reset(l *Lexer) {
 	p.l = l
+	p.tokens = nil
+	p.tokIdx = 0
+	p.rawInput = ""
+	p.curToken = Token{}
+	p.peekToken = Token{}
+	p.errors = p.errors[:0]
+	p.allowStar = false
+	p.nextToken()
+	p.nextToken()
+}
+
+// ResetFromTokens reinitializes the Parser to consume pre-scanned tokens without a Lexer.
+func (p *Parser) ResetFromTokens(rawInput string, tokens []Token) {
+	p.l = nil
+	p.tokens = tokens
+	p.tokIdx = 0
+	p.rawInput = rawInput
 	p.curToken = Token{}
 	p.peekToken = Token{}
 	p.errors = p.errors[:0]
@@ -126,7 +164,18 @@ func (p *Parser) Reset(l *Lexer) {
 
 func (p *Parser) nextToken() {
 	p.curToken = p.peekToken
-	p.peekToken = p.l.NextToken()
+	if p.tokens != nil {
+		if p.tokIdx < len(p.tokens) {
+			p.peekToken = p.tokens[p.tokIdx]
+			p.tokIdx++
+		} else {
+			p.peekToken = Token{Type: TokenEOF}
+		}
+	} else if p.l != nil {
+		p.peekToken = p.l.NextToken()
+	} else {
+		p.peekToken = Token{Type: TokenEOF}
+	}
 	if p.curToken.Type == TokenIllegal {
 		p.addError(fmt.Sprintf("lexical error: illegal character or unclosed token %q at line %d:%d", p.curToken.Literal, p.curToken.Line, p.curToken.Col))
 	}

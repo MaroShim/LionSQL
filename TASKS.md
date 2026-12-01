@@ -5922,7 +5922,7 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ---
 
 ### [DONE] Single-pass NewLexer + pooled token buffer & QueryCharacteristics on PointLookup miss `PERF-SINGLE-PASS-LEXER-POOL-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-01 23:07:21
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-01 23:23:25
 - **Milestone**: `v0.96.0`
 - **Plan Doc**: [`notes/SINGLE_PASS_LEXER_TOKEN_POOL_PLAN.ko.md`](notes/SINGLE_PASS_LEXER_TOKEN_POOL_PLAN.ko.md)
 

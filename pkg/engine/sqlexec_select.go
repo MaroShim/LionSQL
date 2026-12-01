@@ -2284,18 +2284,24 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 	cleaned = desugarBareTableIn(cleaned)
 	cleaned = sqlutil.NormalizePgCurrentSchemas(cleaned)
 
+	// Single-pass lexical trait extraction to skip irrelevant sqlutil scans below.
+	qc := proc.ExtractQueryCharacteristics(cleaned)
+
 	// -1. T-SQL FOR JSON clause: SELECT ... FOR JSON PATH / AUTO [,...]
-	if hasForJSON(cleaned) {
+	if qc.HasForClause && hasForJSON(cleaned) {
 		return s.execForJSONSelect(cleaned, start, cs)
 	}
 
 	// -1. T-SQL FOR XML clause (Legacy XML is Spec-Out)
-	if hasForXML(cleaned) {
+	if qc.HasForClause && hasForXML(cleaned) {
 		return nil, proc.DiagnoseParseFailure(cleaned, fmt.Errorf("FOR XML clause is not supported"))
 	}
 
 	// -1. CTE execution: if query begins with WITH, execute via CTE engine.
-	unwrapped := sqlutil.UnwrapOuterParens(cleaned)
+	unwrapped := cleaned
+	if qc.HasParens {
+		unwrapped = sqlutil.UnwrapOuterParens(cleaned)
+	}
 	if sqlutil.HasPrefixKeyword(unwrapped, "WITH") {
 		return s.execCTE(unwrapped, start, cs)
 	}
@@ -2319,8 +2325,10 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 	}
 
 	// 0. Set Operations: UNION [ALL], INTERSECT, EXCEPT / MINUS
-	if setQuery, ok := planner.FindTopLevelSetOps(cleaned); ok && setQuery != nil && len(setQuery.Segments) >= 2 {
-		return s.execSetOpSelect(setQuery, start, cs)
+	if qc.HasSetOp {
+		if setQuery, ok := planner.FindTopLevelSetOps(cleaned); ok && setQuery != nil && len(setQuery.Segments) >= 2 {
+			return s.execSetOpSelect(setQuery, start, cs)
+		}
 	}
 
 	// 0. Virtual catalog multi-table JOIN intercept (e.g. pg_class JOIN pg_namespace, sys.columns JOIN sys.types)
@@ -2329,17 +2337,17 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 	}
 
 	// 0. PIVOT: SELECT ... FROM ... PIVOT (...) ...
-	if hasPivot(cleaned) {
+	if qc.HasPivot && hasPivot(cleaned) {
 		return s.execPivotSelect(cleaned, start, cs)
 	}
 
 	// 0. UNPIVOT: SELECT ... FROM ... UNPIVOT (...) ...
-	if hasUnpivot(cleaned) {
+	if qc.HasUnpivot && hasUnpivot(cleaned) {
 		return s.execUnpivotSelect(cleaned, start, cs)
 	}
 
 	// 0. SELECT ... INTO <target_table> FROM ...
-	if sqlutil.HasPrefixKeyword(cleaned, "SELECT") {
+	if qc.HasInto && sqlutil.HasPrefixKeyword(cleaned, "SELECT") {
 		intoIdx := sqlutil.FindTopLevelKeyword(cleaned, "INTO")
 		fromIdx := sqlutil.FindTopLevelKeyword(cleaned, "FROM")
 		if intoIdx != -1 && fromIdx != -1 && intoIdx < fromIdx {
@@ -2364,12 +2372,12 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 	}
 
 	// 0.4. CROSS APPLY and OUTER APPLY joins
-	if hasApply(cleaned) {
+	if qc.HasApply && hasApply(cleaned) {
 		return s.execApplySelect(cleaned, start, cs)
 	}
 
 	// 0.5. Derived Tables in FROM / JOIN: e.g. FROM (SELECT ...) AS t
-	if hasDerivedTables(cleaned) {
+	if qc.HasParens && hasDerivedTables(cleaned) {
 		rewritten, tempTables, err := s.resolveDerivedTables(cleaned, start, cs)
 		if err != nil {
 			// Scope-047: roll back any derived temp tables materialized before the failure.
@@ -2387,17 +2395,17 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 	}
 
 	// 0.6. T-SQL STRING_SPLIT table-valued function: SELECT ... FROM STRING_SPLIT(...)
-	if isStringSplitSelect(cleaned) {
+	if qc.HasParens && isStringSplitSelect(cleaned) {
 		return s.execStringSplitSelect(cleaned, start, cs)
 	}
 
 	// 0.65. T-SQL OPENJSON table-valued function: SELECT ... FROM OPENJSON(...)
-	if isOpenJsonSelect(cleaned) {
+	if qc.HasParens && isOpenJsonSelect(cleaned) {
 		return s.execOpenJsonSelect(cleaned, start, cs)
 	}
 
 	// 0.66. PostgreSQL jsonb_array_elements table-valued function
-	if isJsonbArrayElementsSelect(cleaned) {
+	if qc.HasParens && isJsonbArrayElementsSelect(cleaned) {
 		return s.execJsonbArrayElementsSelect(cleaned, start, cs)
 	}
 
