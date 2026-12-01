@@ -562,6 +562,7 @@
 | `PENDING` | **`P2-BACKLOG`** | `v1.99.0` | Engine | P3 | Post-1.0 P2 Deferred Audit Items (92 Cases) | [`notes/POST_1.0_CANDIDATES.ko.md`](notes/POST_1.0_CANDIDATES.ko.md) |  |
 | `DONE` | **`P2-STABILIZE-AB-1`** |  | engine | P2 | P2 그룹 A/B 경계값 클램핑 및 내장함수 정합성 가드 10건 보강 | [`notes/plans/P2_GROUP_A_B_STABILIZATION_PLAN.ko.md`](notes/plans/P2_GROUP_A_B_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`P3-INVARIANTS`** |  | Architecture | P3 | By-Design & Spec-Out Architecture Invariants (25 Cases) | [`notes/POST_1.0_CANDIDATES.ko.md`](notes/POST_1.0_CANDIDATES.ko.md) |  |
+| `DONE` | **`PERF-40K-TPS-4-TARGETS-1`** | `v0.96.0` | Engine | P2 | Eliminate top 4 perf bottlenecks: resolveColumnOIDs ListTables, scanKeyword allocs, Join PK/Index seek, per-row scan maps | [`notes/PERF_40K_TPS_4_TARGETS_PLAN.ko.md`](notes/PERF_40K_TPS_4_TARGETS_PLAN.ko.md) |  |
 | `DONE` | **`PERF-AGG-SCALAR-ACCUMULATOR-1`** | `v0.95.0` | Execution | P2 | Zero-Allocation Scalar Accumulator for High-Frequency Group By Aggregations | [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md) |  |
 | `DONE` | **`PERF-BENCH-WT-RESTORE-1`** |  | Performance | P1 | WiredTiger Banking SP cmd/bench 5k->120k TPS 회귀 원인 분석 및 성능 복원 |  |  |
 | `DONE` | **`PERF-BULK-INSERT-PIPELINE-1`** | `v0.95.0` | Storage | P1 | Bulk Insert 멀티로우 일괄 배치 인덱싱 최적화 | [`--priority`](--priority) |  |
@@ -5458,6 +5459,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ### [DONE] By-Design & Spec-Out Architecture Invariants (25 Cases) `P3-INVARIANTS`
 - **Domain**: Architecture | **Priority**: P3 | **Updated**: 2026-11-16 14:21:04
 - **Plan Doc**: [`notes/POST_1.0_CANDIDATES.ko.md`](notes/POST_1.0_CANDIDATES.ko.md)
+
+---
+
+### [DONE] Eliminate top 4 perf bottlenecks: resolveColumnOIDs ListTables, scanKeyword allocs, Join PK/Index seek, per-row scan maps `PERF-40K-TPS-4-TARGETS-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-01 09:14:10
+- **Milestone**: `v0.96.0`
+- **Plan Doc**: [`notes/PERF_40K_TPS_4_TARGETS_PLAN.ko.md`](notes/PERF_40K_TPS_4_TARGETS_PLAN.ko.md)
 
 ---
 

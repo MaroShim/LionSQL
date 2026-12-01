@@ -973,6 +973,20 @@ func TestNormalizeRelationName(t *testing.T) {
 	}
 }
 
+func TestScanKeyword_ZeroAlloc(t *testing.T) {
+	q := "SELECT u.id, u.name FROM users u WHERE u.active = 1 GROUP BY u.id"
+
+	if allocs := testing.AllocsPerRun(100, func() {
+		_ = ContainsKeyword(q, "FROM", false)
+		_ = ContainsKeyword(q, "GROUP BY", false)
+		_ = FindTopLevelKeyword(q, "WHERE")
+		_ = HasPrefixKeyword(q, "SELECT")
+		_ = HasAnyPrefixKeyword(q, "INSERT", "UPDATE", "SELECT")
+	}); allocs > 0 {
+		t.Fatalf("expected 0 allocs across keyword scan helpers, got %.1f", allocs)
+	}
+}
+
 
 
 

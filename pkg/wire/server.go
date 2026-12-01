@@ -2681,20 +2681,6 @@ func (s *Server) resolveColumnOIDs(query string, colNames []string, sampleRow ma
 			}
 		}
 		if oid == 0 {
-			allTables, _ := s.engine.ListTables()
-			for _, t := range allTables {
-				for _, c := range t.Columns {
-					if strings.EqualFold(c.Name, cleanCol) || strings.EqualFold(c.Name, bareCol) || strings.EqualFold(c.Name, colName) {
-						oid = typeToPgOID(c.Type)
-						break
-					}
-				}
-				if oid != 0 {
-					break
-				}
-			}
-		}
-		if oid == 0 {
 			switch strings.ToLower(cleanCol) {
 			case "oid", "typelem", "typbasetype", "typrelid", "relnamespace", "attrelid", "conrelid":
 				oid = 26

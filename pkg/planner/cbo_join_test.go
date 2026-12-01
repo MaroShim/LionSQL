@@ -925,3 +925,52 @@ func TestCBOJoinOrderOptimization_GreedyTenTables_SmallTableFirst(t *testing.T) 
 
 	t.Logf("10-Table Plan successfully verified (small_dim innermost, big_fact outermost) in %v", dur)
 }
+
+func TestBuildMultiJoinPlan_RightSideIndexSeekPushdown(t *testing.T) {
+	p := planner.NewPlanner()
+	branchesSchema := &storage.TableSchema{
+		Name: "pgbench_branches",
+		Columns: []storage.Column{
+			{Name: "bid", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "bbalance", Type: storage.TypeInt},
+		},
+		Indexes: []storage.IndexSchema{
+			{Name: "pk_branches", Columns: []string{"bid"}, Unique: true},
+		},
+	}
+	tellersSchema := &storage.TableSchema{
+		Name: "pgbench_tellers",
+		Columns: []storage.Column{
+			{Name: "tid", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "bid", Type: storage.TypeInt},
+			{Name: "tbalance", Type: storage.TypeInt},
+		},
+		Indexes: []storage.IndexSchema{
+			{Name: "pk_tellers", Columns: []string{"tid"}, Unique: true},
+		},
+	}
+
+	q, err := p.ParseSelect(`SELECT b.bid, t.tid FROM pgbench_branches b JOIN pgbench_tellers t ON b.bid = t.bid WHERE t.tid = 5`)
+	if err != nil {
+		t.Fatalf("ParseSelect failed: %v", err)
+	}
+
+	rSchemas := map[string]*storage.TableSchema{
+		"pgbench_tellers": tellersSchema,
+		"t":               tellersSchema,
+	}
+	rStats := map[string]*planner.TableStats{
+		"pgbench_tellers": {RowCount: 100},
+		"t":               {RowCount: 100},
+	}
+
+	plan := p.BuildMultiJoinPlanWithStats(q, branchesSchema, &planner.TableStats{RowCount: 10}, rSchemas, rStats)
+	if plan == nil {
+		t.Fatal("expected non-nil plan")
+	}
+
+	planStr := strings.Join(planner.FormatPlanText(plan, false), "\n")
+	if !strings.Contains(planStr, "Index Scan") || !strings.Contains(planStr, "pk_tellers") {
+		t.Fatalf("expected Index Scan using pk_tellers on right join input, got:\n%s", planStr)
+	}
+}

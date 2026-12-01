@@ -100,13 +100,49 @@ func (m *ColumnIndexMap) IsColumnCoveredByPK(colName string, groupKeySet map[str
 	return false
 }
 
-// NewColumnIndexMap builds a ColumnIndexMap from a TableSchema and optional alias.
+type colIndexCacheKey struct {
+	name    string
+	gen     uint64
+	numCols int
+	alias   string
+}
+
+var colIndexMapCache sync.Map // colIndexCacheKey -> *ColumnIndexMap
+
+// NewColumnIndexMap builds (or returns a cached immutable) ColumnIndexMap from a TableSchema and optional alias.
 func NewColumnIndexMap(schema *storage.TableSchema, alias string) *ColumnIndexMap {
+	if schema != nil {
+		key := colIndexCacheKey{
+			name:    schema.Name,
+			gen:     schema.Generation,
+			numCols: len(schema.Columns),
+			alias:   alias,
+		}
+		if cached, ok := colIndexMapCache.Load(key); ok {
+			cm := cached.(*ColumnIndexMap)
+			if len(cm.cols) == len(schema.Columns) {
+				match := true
+				for i := range schema.Columns {
+					if cm.cols[i] != schema.Columns[i].Name {
+						match = false
+						break
+					}
+				}
+				if match {
+					return cm
+				}
+			}
+		}
+	}
+	colCount := 0
+	if schema != nil {
+		colCount = len(schema.Columns)
+	}
 	m := &ColumnIndexMap{
-		indices:   make(map[string]int),
-		types:     make(map[string]storage.DataType),
-		tableCols: make(map[string][]string),
-		pkCols:    make(map[string][]string),
+		indices:   make(map[string]int, colCount*4),
+		types:     make(map[string]storage.DataType, colCount*4),
+		tableCols: make(map[string][]string, 4),
+		pkCols:    make(map[string][]string, 4),
 	}
 	if schema != nil {
 		m.cols = make([]string, len(schema.Columns))
@@ -172,6 +208,13 @@ func NewColumnIndexMap(schema *storage.TableSchema, alias string) *ColumnIndexMa
 		if cleanSchema != "" {
 			registerTable(cleanSchema)
 		}
+		key := colIndexCacheKey{
+			name:    schema.Name,
+			gen:     schema.Generation,
+			numCols: len(schema.Columns),
+			alias:   alias,
+		}
+		colIndexMapCache.Store(key, m)
 	}
 	return m
 }

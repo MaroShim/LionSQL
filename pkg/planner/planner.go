@@ -3299,28 +3299,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 			Children:      []*PlanNode{currentNode, innerScanNode},
 		}
 	} else if joinStrategy == "MERGE" {
-		var rScanNode *PlanNode
-		baseScan := &PlanNode{
-			Type:          NodeTableScan,
-			Relation:      join.Table,
-			Alias:         rAlias,
-			StartupCost:   0.0,
-			TotalCost:     rScanCost,
-			EstimatedRows: rRows,
-			RequiredCols:  rReqCols,
-		}
-		if rightFilter != "" {
-			rScanNode = &PlanNode{
-				Type:          NodeFilter,
-				FilterCond:    rightFilter,
-				StartupCost:   0.0,
-				TotalCost:     rScanCost + float64(rRows)*CPUTupleCost,
-				EstimatedRows: int64(math.Max(1, float64(rRows)*0.5)),
-				Children:      []*PlanNode{baseScan},
-			}
-		} else {
-			rScanNode = baseScan
-		}
+		rScanNode := buildRightJoinScanNode(join, rAlias, rSchema, rightFilters, rScanCost, rRows, rReqCols)
 
 		nextNode = &PlanNode{
 			Type:          NodeMergeJoin,
@@ -3334,34 +3313,17 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 		}
 	} else {
 		// Hash Join Strategy
-		var rScanNode *PlanNode
-		baseScan := &PlanNode{
-			Type:          NodeTableScan,
-			Relation:      join.Table,
-			Alias:         rAlias,
-			StartupCost:   0.0,
-			TotalCost:     rScanCost,
-			EstimatedRows: rRows,
-			RequiredCols:  rReqCols,
-		}
-		if rightFilter != "" {
-			rScanNode = &PlanNode{
-				Type:          NodeFilter,
-				FilterCond:    rightFilter,
-				StartupCost:   0.0,
-				TotalCost:     rScanCost + float64(rRows)*CPUTupleCost,
-				EstimatedRows: int64(math.Max(1, float64(rRows)*0.5)),
-				Children:      []*PlanNode{baseScan},
-			}
-		} else {
-			rScanNode = baseScan
+		rScanNode := buildRightJoinScanNode(join, rAlias, rSchema, rightFilters, rScanCost, rRows, rReqCols)
+		rBuildRows := rScanNode.EstimatedRows
+		if rBuildRows < 1 {
+			rBuildRows = 1
 		}
 
 		hashNode := &PlanNode{
 			Type:          NodeHash,
-			StartupCost:   rScanCost,
-			TotalCost:     hashBuildCost,
-			EstimatedRows: rRows,
+			StartupCost:   rScanNode.TotalCost,
+			TotalCost:     rScanNode.TotalCost + float64(rBuildRows)*CPUTupleCost,
+			EstimatedRows: rBuildRows,
 			Children:      []*PlanNode{rScanNode},
 		}
 
@@ -3486,4 +3448,91 @@ func maskSubqueries(s string) string {
 		}
 	}
 	return buf.String()
+}
+
+// buildRightJoinScanNode constructs an IndexScan node when rightFilters contains a single-table
+// equality predicate on an indexed/PK column of rSchema, avoiding SeqScan + Filter on join inputs.
+func buildRightJoinScanNode(join *JoinInfo, rAlias string, rSchema *storage.TableSchema, rightFilters []string, rScanCost float64, rRows int64, rReqCols []int) *PlanNode {
+	if rSchema != nil && len(rightFilters) > 0 {
+		for idxPos, cond := range rightFilters {
+			if HasDisjunction(cond) {
+				continue
+			}
+			rawCol, op, valStr, ok := parseASTComparison(cond)
+			if !ok || (op != "=" && op != "==") || valStr == "" {
+				continue
+			}
+			if dotIdx := strings.Index(rawCol, "."); dotIdx != -1 {
+				rawCol = rawCol[dotIdx+1:]
+			}
+			colName := cleanIdent(rawCol)
+			idx, found := rSchema.FindIndexByColumn(colName)
+			if !found || (len(idx.Columns) > 1 && op != "=" && op != "==") {
+				continue
+			}
+			// Do not treat column-to-column self-comparisons (e.g. t.a = t.b) as index seek constants
+			valCol := cleanIdent(valStr)
+			if dotIdx := strings.Index(valCol, "."); dotIdx != -1 {
+				valCol = valCol[dotIdx+1:]
+			}
+			if _, _, isCol := rSchema.FindColumn(valCol); isCol && !strings.HasPrefix(valStr, "'") && !strings.HasPrefix(valStr, "$") && !strings.HasPrefix(valStr, "@") && valStr != "?" {
+				continue
+			}
+
+			estRows := int64(1)
+			if !idx.Unique && rRows > 10 {
+				estRows = rRows / 10
+			}
+			idxNode := &PlanNode{
+				Type:          NodeIndexScan,
+				Relation:      join.Table,
+				Alias:         rAlias,
+				IndexName:     idx.Name,
+				IndexCond:     fmt.Sprintf("(%s = %s)", colName, valStr),
+				StartupCost:   0.25,
+				TotalCost:     0.25 + float64(estRows)*(CPUIndexTupleCost+CPUTupleCost),
+				EstimatedRows: estRows,
+				RequiredCols:  rReqCols,
+			}
+
+			var rem []string
+			for j, c := range rightFilters {
+				if j != idxPos {
+					rem = append(rem, c)
+				}
+			}
+			if len(rem) > 0 {
+				return &PlanNode{
+					Type:          NodeFilter,
+					FilterCond:    strings.Join(rem, " AND "),
+					StartupCost:   idxNode.StartupCost,
+					TotalCost:     idxNode.TotalCost + float64(estRows)*CPUTupleCost,
+					EstimatedRows: estRows,
+					Children:      []*PlanNode{idxNode},
+				}
+			}
+			return idxNode
+		}
+	}
+
+	baseScan := &PlanNode{
+		Type:          NodeTableScan,
+		Relation:      join.Table,
+		Alias:         rAlias,
+		StartupCost:   0.0,
+		TotalCost:     rScanCost,
+		EstimatedRows: rRows,
+		RequiredCols:  rReqCols,
+	}
+	if len(rightFilters) > 0 {
+		return &PlanNode{
+			Type:          NodeFilter,
+			FilterCond:    strings.Join(rightFilters, " AND "),
+			StartupCost:   0.0,
+			TotalCost:     rScanCost + float64(rRows)*CPUTupleCost,
+			EstimatedRows: int64(math.Max(1, float64(rRows)*0.5)),
+			Children:      []*PlanNode{baseScan},
+		}
+	}
+	return baseScan
 }

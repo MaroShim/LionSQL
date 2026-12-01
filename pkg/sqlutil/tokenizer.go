@@ -946,7 +946,8 @@ func matchWordsAt(s string, start int, words []string) (int, bool) {
 // ignoring leading whitespace and SQL comments (-- ... and /* ... */).
 // Multi-word keywords (e.g. "CREATE TABLE") accept arbitrary whitespace and comments between words.
 func HasPrefixKeyword(s string, keyword string) bool {
-	words := strings.Fields(keyword)
+	var wordBuf [8]string
+	words := splitKeywordWords(keyword, &wordBuf)
 	if len(words) == 0 {
 		return false
 	}
@@ -969,8 +970,9 @@ func HasAnyPrefixKeyword(s string, keywords ...string) bool {
 		return false
 	}
 
+	var wordBuf [8]string
 	for _, kw := range keywords {
-		words := strings.Fields(kw)
+		words := splitKeywordWords(kw, &wordBuf)
 		if len(words) == 0 {
 			continue
 		}
@@ -985,7 +987,8 @@ func HasAnyPrefixKeyword(s string, keywords ...string) bool {
 // If it matches, it returns the remainder of the string after the keyword (with leading/trailing whitespace trimmed) and true.
 // Otherwise it returns original s and false.
 func TrimPrefixKeyword(s string, keyword string) (string, bool) {
-	words := strings.Fields(keyword)
+	var wordBuf [8]string
+	words := splitKeywordWords(keyword, &wordBuf)
 	if len(words) == 0 {
 		return s, false
 	}
@@ -1010,6 +1013,48 @@ func TrimAnyPrefixKeyword(s string, keywords ...string) (string, bool) {
 	return s, false
 }
 
+// splitKeywordWords splits keyword on ASCII whitespace into buf without heap allocation for <= 8 words.
+func splitKeywordWords(keyword string, buf *[8]string) []string {
+	// Fast-path for common single-word keywords without spaces/tabs/newlines
+	hasSpace := false
+	for i := 0; i < len(keyword); i++ {
+		b := keyword[i]
+		if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+			hasSpace = true
+			break
+		}
+	}
+	if !hasSpace {
+		if len(keyword) == 0 {
+			return nil
+		}
+		buf[0] = keyword
+		return buf[:1]
+	}
+
+	count := 0
+	i := 0
+	n := len(keyword)
+	for i < n {
+		for i < n && (keyword[i] == ' ' || keyword[i] == '\t' || keyword[i] == '\n' || keyword[i] == '\r') {
+			i++
+		}
+		if i >= n {
+			break
+		}
+		start := i
+		for i < n && keyword[i] != ' ' && keyword[i] != '\t' && keyword[i] != '\n' && keyword[i] != '\r' {
+			i++
+		}
+		if count >= len(buf) {
+			return strings.Fields(keyword)
+		}
+		buf[count] = keyword[start:i]
+		count++
+	}
+	return buf[:count]
+}
+
 // scanKeyword scans s for standalone occurrences of keyword outside single quotes,
 // double quotes, brackets, and comments.
 // If keyword consists of multiple words (e.g. "IF EXISTS", "WITHIN GROUP"), arbitrary
@@ -1017,14 +1062,20 @@ func TrimAnyPrefixKeyword(s string, keywords ...string) (string, bool) {
 // If allowInsideParens is true, matches inside nested parentheses are accepted.
 // If firstOnly is true, scanning stops immediately upon the first match.
 func scanKeyword(s string, keyword string, allowInsideParens bool, firstOnly bool) []int {
-	words := strings.Fields(keyword)
+	_, indices := scanKeywordCore(s, keyword, allowInsideParens, firstOnly)
+	return indices
+}
+
+func scanKeywordCore(s string, keyword string, allowInsideParens bool, firstOnly bool) (int, []int) {
+	var wordBuf [8]string
+	words := splitKeywordWords(keyword, &wordBuf)
 	if len(words) == 0 {
-		return nil
+		return -1, nil
 	}
 	n := len(s)
 	firstWordLen := len(words[0])
 	if n < firstWordLen {
-		return nil
+		return -1, nil
 	}
 
 	var indices []int
@@ -1121,16 +1172,16 @@ func scanKeyword(s string, keyword string, allowInsideParens bool, firstOnly boo
 
 		if depth == 0 || allowInsideParens {
 			if end, ok := matchWordsAt(s, i, words); ok {
-				indices = append(indices, i)
 				if firstOnly {
-					return indices
+					return i, nil
 				}
+				indices = append(indices, i)
 				i = end - 1
 			}
 		}
 	}
 
-	return indices
+	return -1, indices
 }
 
 // FindAllTopLevelKeyword returns all starting byte indices of standalone keyword in s
@@ -1144,7 +1195,8 @@ func FindAllTopLevelKeyword(s string, keyword string) []int {
 // If allowInsideParens is true, occurrences inside nested parentheses (e.g. "(a = 1 OR b = 2)")
 // are matched; otherwise only depth-0 occurrences are matched.
 func ContainsKeyword(s string, keyword string, allowInsideParens bool) bool {
-	return len(scanKeyword(s, keyword, allowInsideParens, true)) > 0
+	idx, _ := scanKeywordCore(s, keyword, allowInsideParens, true)
+	return idx != -1
 }
 
 // FindTopLevelKeyword finds the byte index of a keyword (e.g. "FROM") in s where:
@@ -1159,11 +1211,8 @@ func FindTopLevelKeyword(s string, keyword string) int {
 // If allowInsideParens is true, occurrences inside nested parentheses are matched.
 // Returns -1 if not found.
 func FindKeyword(s string, keyword string, allowInsideParens bool) int {
-	indices := scanKeyword(s, keyword, allowInsideParens, true)
-	if len(indices) == 0 {
-		return -1
-	}
-	return indices[0]
+	idx, _ := scanKeywordCore(s, keyword, allowInsideParens, true)
+	return idx
 }
 
 // KeywordMatch represents a matched keyword token at depth 0.
@@ -1354,7 +1403,8 @@ func HasAnySuffixKeyword(s string, keywords ...string) bool {
 // Crucially, grouping parentheses like "(a = 1 AND EXISTS (...))" are traversed because
 // they do not introduce a separate query level.
 func FindAllQueryLevelKeywords(s string, keyword string) []int {
-	words := strings.Fields(keyword)
+	var wordBuf [8]string
+	words := splitKeywordWords(keyword, &wordBuf)
 	if len(words) == 0 {
 		return nil
 	}
