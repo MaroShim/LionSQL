@@ -370,7 +370,13 @@ func parseUpdateBody(st *DMLStatement, sc *dmlScanner) error {
 func parseDeleteBody(st *DMLStatement, sc *dmlScanner) error {
 	head, out, from, where := splitOutputWhere(sc.s[sc.pos:])
 	if head != "" {
-		return fmt.Errorf("invalid DELETE syntax")
+		// Allow T-SQL table hints on DELETE target: e.g. DELETE FROM dbo.t (ROWLOCK) or WITH (ROWLOCK)
+		upperHead := strings.ToUpper(strings.TrimSpace(head))
+		isHint := (strings.HasPrefix(upperHead, "(") && strings.HasSuffix(upperHead, ")")) ||
+			(strings.HasPrefix(upperHead, "WITH") && strings.HasSuffix(upperHead, ")"))
+		if !isHint {
+			return fmt.Errorf("invalid DELETE syntax")
+		}
 	}
 	st.Output, st.From, st.Where = out, from, where
 	if whereIdx := sqlutil.FindTopLevelKeyword(sc.s[sc.pos:], "WHERE"); whereIdx != -1 {

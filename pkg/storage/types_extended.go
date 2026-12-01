@@ -106,6 +106,8 @@ func ParseDate(s string) (time.Time, error) {
 		"20060102",
 		time.RFC3339,
 		"2006-01-02 15:04:05",
+		"2006-01-02 15:04:05 -0700 MST",
+		"2006-01-02 15:04:05.999999999 -0700 MST",
 	}
 	var lastErr error
 	for _, l := range layouts {
@@ -188,6 +190,8 @@ func ParseTime(s string) (time.Time, int64, error) {
 		"15:04",
 		time.RFC3339,
 		"2006-01-02 15:04:05",
+		"2006-01-02 15:04:05 -0700 MST",
+		"2006-01-02 15:04:05.999999999 -0700 MST",
 	}
 	for _, l := range layouts {
 		if t, err := time.Parse(l, s); err == nil {

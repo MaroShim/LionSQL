@@ -19,11 +19,12 @@ var (
 type Privilege string
 
 const (
-	PrivSelect Privilege = "SELECT"
-	PrivInsert Privilege = "INSERT"
-	PrivUpdate Privilege = "UPDATE"
-	PrivDelete Privilege = "DELETE"
-	PrivAll    Privilege = "ALL"
+	PrivSelect  Privilege = "SELECT"
+	PrivInsert  Privilege = "INSERT"
+	PrivUpdate  Privilege = "UPDATE"
+	PrivDelete  Privilege = "DELETE"
+	PrivExecute Privilege = "EXECUTE"
+	PrivAll     Privilege = "ALL"
 )
 
 // ParsePrivilege parses a privilege string case-insensitively.
@@ -38,6 +39,8 @@ func ParsePrivilege(s string) (Privilege, error) {
 		return PrivUpdate, nil
 	case "DELETE":
 		return PrivDelete, nil
+	case "EXECUTE", "EXEC":
+		return PrivExecute, nil
 	case "ALL", "ALL PRIVILEGES":
 		return PrivAll, nil
 	default:

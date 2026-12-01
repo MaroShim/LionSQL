@@ -1202,7 +1202,6 @@ func (p *Parser) parseComputedColumn(colName, tableName string) (ColumnDef, erro
 		Type:         storage.TypeVarChar,
 		Nullable:     !isNotNull,
 		Unique:       isUnique,
-		CheckExpr:    computedExpr,
 		ComputedExpr: computedExpr,
 		IsComputed:   true,
 	}, nil

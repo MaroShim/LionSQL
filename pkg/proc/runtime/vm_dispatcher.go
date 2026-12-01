@@ -1474,7 +1474,7 @@ vmLoop:
 
 				if len(cols) == 0 {
 					for _, c := range schema.Columns {
-						if c.Hidden {
+						if c.Hidden || c.HasComputedExpr() || c.IsRowVersion {
 							continue
 						}
 						if c.Identity && !identityInsertAllowed {

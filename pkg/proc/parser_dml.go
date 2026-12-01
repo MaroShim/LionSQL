@@ -1443,7 +1443,10 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 		}
 	}
 
-	if isReservedClauseKeyword(p.curToken.Type) {
+	switch p.curToken.Type {
+	case TokenFrom, TokenWhere, TokenGroup, TokenHaving, TokenOrder, TokenLimit,
+		TokenJoin, TokenInner, TokenLeft, TokenRight, TokenFull, TokenCross, TokenOuter, TokenApply,
+		TokenOn, TokenWith, TokenFor, TokenOffset, TokenFetch, TokenOption:
 		return nil, fmt.Errorf("syntax error: unexpected clause %q at end of statement", p.curToken.Literal)
 	}
 

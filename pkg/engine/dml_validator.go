@@ -282,13 +282,13 @@ func ValidateInsertArity(schema *storage.TableSchema, rawCols string, rawValues 
 	} else {
 		if identityCol != nil && !identityInsertAllowed {
 			for _, c := range schema.Columns {
-				if !c.Identity && !c.Hidden {
+				if !c.Identity && !c.Hidden && !c.HasComputedExpr() && !c.IsRowVersion {
 					targetCols = append(targetCols, c.Name)
 				}
 			}
 		} else {
 			for _, c := range schema.Columns {
-				if !c.Hidden {
+				if !c.Hidden && !c.HasComputedExpr() && !c.IsRowVersion {
 					targetCols = append(targetCols, c.Name)
 				}
 			}

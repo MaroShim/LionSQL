@@ -433,6 +433,13 @@ func (l *Lexer) readDollarToken(tokLine, tokCol int) Token {
 		for isDigit(l.ch) {
 			l.readChar()
 		}
+		if l.ch == '.' && isDigit(l.peekChar()) {
+			l.readChar() // eat '.'
+			for isDigit(l.ch) {
+				l.readChar()
+			}
+			return Token{Type: TokenFloat, Literal: l.input[startPos+1 : l.pos], Line: tokLine, Col: tokCol}
+		}
 		return Token{Type: TokenVariable, Literal: l.input[startPos:l.pos], Line: tokLine, Col: tokCol}
 	}
 	if isLetter(l.peekChar()) {

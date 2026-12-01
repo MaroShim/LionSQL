@@ -1886,6 +1886,9 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 
 	// 0.075 Server-Side SQL Cursors: DECLARE <name> CURSOR FOR <query>
 	if isDeclareCursorQuery(trimmed) {
+		if sqlutil.ContainsKeyword(trimmed, "OPEN", true) || sqlutil.ContainsKeyword(trimmed, "FETCH", true) || sqlutil.ContainsKeyword(trimmed, "CLOSE", true) {
+			return s.execAnonymousBlock(trimmed, start, cs)
+		}
 		return s.execDeclareCursor(trimmed, start, cs)
 	}
 

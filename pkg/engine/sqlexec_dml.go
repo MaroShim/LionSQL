@@ -511,13 +511,13 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 	} else {
 		if identityCol != nil && !identityInsertAllowed {
 			for _, c := range schema.Columns {
-				if !c.Identity && !c.Hidden {
+				if !c.Identity && !c.Hidden && !c.HasComputedExpr() && !c.IsRowVersion {
 					targetCols = append(targetCols, c.Name)
 				}
 			}
 		} else {
 			for _, c := range schema.Columns {
-				if !c.Hidden {
+				if !c.Hidden && !c.HasComputedExpr() && !c.IsRowVersion {
 					targetCols = append(targetCols, c.Name)
 				}
 			}
@@ -1105,13 +1105,13 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 	} else {
 		if identityCol != nil && !identityInsertAllowed {
 			for _, c := range schema.Columns {
-				if !c.Identity && !c.Hidden {
+				if !c.Identity && !c.Hidden && !c.HasComputedExpr() && !c.IsRowVersion {
 					targetCols = append(targetCols, c.Name)
 				}
 			}
 		} else {
 			for _, c := range schema.Columns {
-				if !c.Hidden {
+				if !c.Hidden && !c.HasComputedExpr() && !c.IsRowVersion {
 					targetCols = append(targetCols, c.Name)
 				}
 			}

@@ -2608,7 +2608,7 @@ func validateGeneralInsertStmt(s *proc.GeneralInsertStmt, schemas map[string]*st
 	if len(targetCols) == 0 && schema != nil {
 		targetCols = make([]string, 0, len(schema.Columns))
 		for _, col := range schema.Columns {
-			if col.Hidden {
+			if col.Hidden || col.HasComputedExpr() || col.IsRowVersion || col.Identity {
 				continue
 			}
 			targetCols = append(targetCols, col.Name)
@@ -2700,7 +2700,7 @@ func validateLegacyInsertStmt(s *proc.InsertStmt, schemas map[string]*storage.Ta
 	if len(targetCols) == 0 && schema != nil {
 		targetCols = make([]string, 0, len(schema.Columns))
 		for _, col := range schema.Columns {
-			if col.Hidden {
+			if col.Hidden || col.HasComputedExpr() || col.IsRowVersion || col.Identity {
 				continue
 			}
 			targetCols = append(targetCols, col.Name)
@@ -2934,7 +2934,7 @@ func validateDMLValueExpr(expr proc.Expr) error {
 			return nil
 		}
 		name := col.Name
-		if strings.HasPrefix(name, "@") || proc.IsBuiltinFunction(name) ||
+		if strings.HasPrefix(name, "@") || proc.IsBuiltinFunction(name) || proc.IsDatePart(name) ||
 			strings.EqualFold(name, "NULL") || strings.EqualFold(name, "DEFAULT") ||
 			strings.EqualFold(name, "TRUE") || strings.EqualFold(name, "FALSE") {
 			return nil
