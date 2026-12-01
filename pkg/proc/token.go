@@ -1,6 +1,10 @@
 package proc
 
-import "lionsql/pkg/ast"
+import (
+	"strings"
+
+	"lionsql/pkg/ast"
+)
 
 // TokenType aliases ast.TokenType for full backwards compatibility ([REFAC-CODEBASE-MODULAR-ARCHITECTURE-1]).
 type TokenType = ast.TokenType
@@ -192,6 +196,57 @@ const (
 )
 
 var keywords = ast.Keywords
+
+type keywordEntry struct {
+	typ   TokenType
+	upper string
+}
+
+var (
+	keywordEntries map[string]keywordEntry
+	maxKeywordLen  int
+)
+
+func init() {
+	keywordEntries = make(map[string]keywordEntry, len(keywords))
+	for k, v := range keywords {
+		keywordEntries[k] = keywordEntry{typ: v, upper: k}
+		if len(k) > maxKeywordLen {
+			maxKeywordLen = len(k)
+		}
+	}
+}
+
+// lookupKeyword resolves SQL keywords case-insensitively without heap allocation
+// for ASCII identifiers up to maxKeywordLen bytes.
+func lookupKeyword(ident string) (TokenType, string, bool) {
+	n := len(ident)
+	if n == 0 || n > maxKeywordLen {
+		return 0, "", false
+	}
+	if n <= 64 {
+		var buf [64]byte
+		for i := 0; i < n; i++ {
+			c := ident[i]
+			if c >= 'a' && c <= 'z' {
+				buf[i] = c - ('a' - 'A')
+			} else if c < 0x80 {
+				buf[i] = c
+			} else {
+				return 0, "", false
+			}
+		}
+		if entry, ok := keywordEntries[string(buf[:n])]; ok {
+			return entry.typ, entry.upper, true
+		}
+		return 0, "", false
+	}
+	upper := strings.ToUpper(ident)
+	if entry, ok := keywordEntries[upper]; ok {
+		return entry.typ, entry.upper, true
+	}
+	return 0, "", false
+}
 
 // IsCompoundAssign delegates to ast.IsCompoundAssign.
 func IsCompoundAssign(tok TokenType) (TokenType, bool) {

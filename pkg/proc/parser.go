@@ -3,6 +3,7 @@ package proc
 import (
 	"fmt"
 	"strings"
+	"sync"
 
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
@@ -78,12 +79,49 @@ type Parser struct {
 	allowStar bool // true when * is permitted as a primary operand (e.g. SELECT projections or COUNT(*))
 }
 
+var parserPool = sync.Pool{
+	New: func() any {
+		return &Parser{}
+	},
+}
+
+// AcquireParser returns a pooled Parser bound to l. Callers should return it
+// with ReleaseParser when done.
+func AcquireParser(l *Lexer) *Parser {
+	p := parserPool.Get().(*Parser)
+	p.Reset(l)
+	return p
+}
+
+// ReleaseParser resets and returns a Parser to the internal sync.Pool.
+func ReleaseParser(p *Parser) {
+	if p == nil {
+		return
+	}
+	p.l = nil
+	p.curToken = Token{}
+	p.peekToken = Token{}
+	p.errors = p.errors[:0]
+	p.allowStar = false
+	parserPool.Put(p)
+}
+
 // NewParser creates a new Parser.
 func NewParser(l *Lexer) *Parser {
-	p := &Parser{l: l}
-	p.nextToken()
-	p.nextToken()
+	p := &Parser{}
+	p.Reset(l)
 	return p
+}
+
+// Reset reinitializes the Parser for a new Lexer without reallocating the struct or errors slice.
+func (p *Parser) Reset(l *Lexer) {
+	p.l = l
+	p.curToken = Token{}
+	p.peekToken = Token{}
+	p.errors = p.errors[:0]
+	p.allowStar = false
+	p.nextToken()
+	p.nextToken()
 }
 
 func (p *Parser) nextToken() {
@@ -144,7 +182,10 @@ func (p *Parser) Errors() []string {
 
 // Parse parses a CREATE PROCEDURE or ALTER PROCEDURE script.
 func Parse(sql string) (*CreateProcStmt, error) {
-	p := NewParser(NewLexer(sql))
+	l := AcquireLexer(sql)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
 	stmt, err := p.ParseProcedure()
 	if err != nil {
 		if fb := GetProcedureFallback(); fb != nil {

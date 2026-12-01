@@ -164,3 +164,31 @@ func BenchmarkExtractQueryCharacteristics_ComplexJoin(b *testing.B) {
 		_ = proc.ExtractQueryCharacteristics(sql)
 	}
 }
+
+func TestLexerAndParserPoolResetIsolation(t *testing.T) {
+	// 1. Lexer & Parser with syntax errors should not leak state into next acquired instance.
+	l1 := proc.AcquireLexer("SELECT * FROM /* unclosed")
+	p1 := proc.AcquireParser(l1)
+	_, _ = p1.ParseSQLStatement()
+	if len(p1.Errors()) == 0 {
+		t.Fatalf("expected lexical/syntax error on malformed SQL")
+	}
+	proc.ReleaseParser(p1)
+	proc.ReleaseLexer(l1)
+
+	// 2. Reuse pooled instances for a clean query.
+	l2 := proc.AcquireLexer("select id, name from users where id = 1")
+	p2 := proc.AcquireParser(l2)
+	stmt, err := p2.ParseSQLStatement()
+	if err != nil {
+		t.Fatalf("unexpected error after pool reset: %v", err)
+	}
+	if stmt == nil {
+		t.Fatalf("expected non-nil AST statement")
+	}
+	if len(p2.Errors()) != 0 {
+		t.Fatalf("expected zero errors after pool reset, got %v", p2.Errors())
+	}
+	proc.ReleaseParser(p2)
+	proc.ReleaseLexer(l2)
+}

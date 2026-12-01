@@ -148,7 +148,10 @@ func CompileAnonymousBlock(sql string) (*Program, error) {
 	c.prog.Type = "BLOCK"
 	c.prog.QuerySQL = trimmed
 
-	p := NewParser(NewLexer(trimmed))
+	l := AcquireLexer(trimmed)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
 	stmt, err := p.ParseStatement()
 	if err != nil {
 		return nil, DiagnoseParseFailure(sql, err)
@@ -170,7 +173,10 @@ func CompileStatement(sql string) (*Program, error) {
 	c.prog.Type = "DML"
 	c.prog.QuerySQL = trimmed
 
-	p := NewParser(NewLexer(trimmed))
+	l := AcquireLexer(trimmed)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
 	stmt, err := p.ParseSQLStatement()
 	if err != nil {
 		return nil, DiagnoseParseFailure(sql, err)
@@ -218,7 +224,10 @@ func CompileQuery(sql string) (*Program, error) {
 	c.prog.QuerySQL = trimmed
 
 	// Attempt to parse via native parser if possible
-	p := NewParser(NewLexer(trimmed))
+	l := AcquireLexer(trimmed)
+	defer ReleaseLexer(l)
+	p := AcquireParser(l)
+	defer ReleaseParser(p)
 	var stmt *GeneralSelectStmt
 	var err error
 	if p.curTokenIs(TokenSelect) {

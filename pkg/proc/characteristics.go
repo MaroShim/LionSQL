@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -20,12 +21,13 @@ type QueryCharacteristics struct {
 // ExtractQueryCharacteristics tokenizes the SQL query and extracts structural traits,
 // ignoring string literals, SQL comments, and column aliases.
 func ExtractQueryCharacteristics(sql string) QueryCharacteristics {
-	l := NewLexer(sql)
+	var l Lexer
+	l.Reset(sql)
 	var qc QueryCharacteristics
-	tableSet := make(map[string]bool)
+	var tableSet map[string]bool
 
 	var prevTok Token
-	var firstSignificant = true
+	firstSignificant := true
 
 	for {
 		tok := l.NextToken()
@@ -36,7 +38,6 @@ func ExtractQueryCharacteristics(sql string) QueryCharacteristics {
 		// 1. First statement keyword determination
 		if firstSignificant && tok.Type != TokenSemicolon {
 			firstSignificant = false
-			upper := strings.ToUpper(tok.Literal)
 			switch tok.Type {
 			case TokenSelect:
 				qc.StatementType = "SELECT"
@@ -51,17 +52,17 @@ func ExtractQueryCharacteristics(sql string) QueryCharacteristics {
 			case TokenBegin, TokenCommit, TokenRollback, TokenSave, TokenSavepoint:
 				qc.StatementType = "TX"
 			default:
-				if upper == "WITH" {
+				if strings.EqualFold(tok.Literal, "WITH") {
 					qc.StatementType = "SELECT"
 					qc.HasSubquery = true
-				} else if upper == "EXEC" || upper == "CALL" {
+				} else if strings.EqualFold(tok.Literal, "EXEC") || strings.EqualFold(tok.Literal, "CALL") {
 					qc.StatementType = "EXEC"
-				} else if upper == "TRUNCATE" {
+				} else if strings.EqualFold(tok.Literal, "TRUNCATE") {
 					qc.StatementType = "DDL"
-				} else if upper == "RELEASE" {
+				} else if strings.EqualFold(tok.Literal, "RELEASE") {
 					qc.StatementType = "TX"
 				} else {
-					qc.StatementType = upper
+					qc.StatementType = strings.ToUpper(tok.Literal)
 				}
 			}
 		} else if !firstSignificant && tok.Type == TokenSelect {
@@ -83,9 +84,9 @@ func ExtractQueryCharacteristics(sql string) QueryCharacteristics {
 		}
 
 		// 3. Table references extraction: FROM, JOIN, INTO, UPDATE
-		isStandaloneUpdate := tok.Type == TokenUpdate && strings.ToUpper(prevTok.Literal) != "DO" && !qc.HasOnConflict
+		isStandaloneUpdate := tok.Type == TokenUpdate && !strings.EqualFold(prevTok.Literal, "DO") && !qc.HasOnConflict
 		if tok.Type == TokenFrom || tok.Type == TokenJoin || tok.Type == TokenInto || isStandaloneUpdate {
-			hasOpenParen, hasSubquery, tbl := readTableIdentifier(l)
+			hasOpenParen, hasSubquery, tbl := readTableIdentifier(&l)
 			if tok.Type == TokenFrom && hasOpenParen {
 				qc.HasDerivedTable = true
 			}
@@ -94,9 +95,21 @@ func ExtractQueryCharacteristics(sql string) QueryCharacteristics {
 			}
 			if tbl != "" {
 				norm := cleanTableRef(tbl)
-				if norm != "" && !tableSet[norm] {
-					tableSet[norm] = true
-					qc.TargetTables = append(qc.TargetTables, norm)
+				if norm != "" {
+					if tableSet != nil {
+						if !tableSet[norm] {
+							tableSet[norm] = true
+							qc.TargetTables = append(qc.TargetTables, norm)
+						}
+					} else if !slices.Contains(qc.TargetTables, norm) {
+						qc.TargetTables = append(qc.TargetTables, norm)
+						if len(qc.TargetTables) > 8 {
+							tableSet = make(map[string]bool, len(qc.TargetTables)*2)
+							for _, existing := range qc.TargetTables {
+								tableSet[existing] = true
+							}
+						}
+					}
 				}
 			}
 		}
@@ -133,19 +146,38 @@ func readTableIdentifier(l *Lexer) (bool, bool, string) {
 		}
 	}
 
-	var parts []string
-	parts = append(parts, tok.Literal)
+	first := tok.Literal
+	if !l.ConsumeDotIfPresent() {
+		return hadParen, false, first
+	}
 
-	for l.ConsumeDotIfPresent() {
-		nextTok := l.NextToken()
-		if nextTok.Type != TokenEOF && (nextTok.Type == TokenIdent || nextTok.Type == TokenString || nextTok.Type < 100) {
-			parts = append(parts, nextTok.Literal)
+	nextTok := l.NextToken()
+	if nextTok.Type == TokenEOF || (nextTok.Type != TokenIdent && nextTok.Type != TokenString && nextTok.Type >= 100) {
+		return hadParen, false, first
+	}
+	second := nextTok.Literal
+	if !l.ConsumeDotIfPresent() {
+		return hadParen, false, first + "." + second
+	}
+
+	var sb strings.Builder
+	sb.WriteString(first)
+	sb.WriteByte('.')
+	sb.WriteString(second)
+	for {
+		t := l.NextToken()
+		if t.Type != TokenEOF && (t.Type == TokenIdent || t.Type == TokenString || t.Type < 100) {
+			sb.WriteByte('.')
+			sb.WriteString(t.Literal)
 		} else {
+			break
+		}
+		if !l.ConsumeDotIfPresent() {
 			break
 		}
 	}
 
-	return hadParen, false, strings.Join(parts, ".")
+	return hadParen, false, sb.String()
 }
 
 func cleanTableRef(raw string) string {

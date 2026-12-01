@@ -2,6 +2,7 @@ package proc
 
 import (
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -19,15 +20,52 @@ type Lexer struct {
 	unclosedComment bool
 }
 
+var lexerPool = sync.Pool{
+	New: func() any {
+		return &Lexer{}
+	},
+}
+
+// AcquireLexer returns a pooled Lexer initialized for input. Callers should return it
+// with ReleaseLexer when done.
+func AcquireLexer(input string) *Lexer {
+	l := lexerPool.Get().(*Lexer)
+	l.Reset(input)
+	return l
+}
+
+// ReleaseLexer resets and returns a Lexer to the internal sync.Pool.
+func ReleaseLexer(l *Lexer) {
+	if l == nil {
+		return
+	}
+	l.input = ""
+	l.pos = 0
+	l.readPos = 0
+	l.ch = 0
+	l.line = 0
+	l.col = 0
+	l.unclosedComment = false
+	lexerPool.Put(l)
+}
+
 // NewLexer creates a new Lexer for the given input.
 func NewLexer(input string) *Lexer {
-	l := &Lexer{
-		input: input,
-		line:  1,
-		col:   0,
-	}
-	l.readChar()
+	l := &Lexer{}
+	l.Reset(input)
 	return l
+}
+
+// Reset reinitializes the Lexer to tokenize a new input string without allocation.
+func (l *Lexer) Reset(input string) {
+	l.input = input
+	l.pos = 0
+	l.readPos = 0
+	l.ch = 0
+	l.line = 1
+	l.col = 0
+	l.unclosedComment = false
+	l.readChar()
 }
 
 func (l *Lexer) readChar() {
@@ -296,8 +334,7 @@ func (l *Lexer) scanToken(tokLine, tokCol int) Token {
 		}
 		if isLetter(l.ch) {
 			ident := l.readIdentifier()
-			upper := strings.ToUpper(ident)
-			if kwType, ok := keywords[upper]; ok {
+			if kwType, upper, ok := lookupKeyword(ident); ok {
 				return Token{Type: kwType, Literal: upper, Raw: ident, Line: tokLine, Col: tokCol}
 			}
 			return Token{Type: TokenIdent, Literal: ident, Raw: ident, Line: tokLine, Col: tokCol}
