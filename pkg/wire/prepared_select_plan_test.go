@@ -7,6 +7,7 @@ import (
 
 	"lionsql/pkg/catalog"
 	"lionsql/pkg/engine"
+	"lionsql/pkg/planner"
 	"lionsql/pkg/storage"
 	"lionsql/pkg/storage/memengine"
 )
@@ -140,5 +141,43 @@ func TestPGWire_PreparedSelectPlan_ConcurrentRace(t *testing.T) {
 	close(errCh)
 	for err := range errCh {
 		t.Fatal(err)
+	}
+}
+
+func planContainsNodeType(node *planner.PlanNode, target planner.NodeType) bool {
+	if node == nil {
+		return false
+	}
+	if node.Type == target {
+		return true
+	}
+	for _, ch := range node.Children {
+		if planContainsNodeType(ch, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestPGWire_PreparedSelectPlan_ParameterizedIndexScan(t *testing.T) {
+	srv, _ := setupPreparedSelectTestServer(t)
+
+	query := "SELECT u.id, u.name, COUNT(*) FROM prep_orders o JOIN prep_users u ON o.user_id = u.id WHERE o.id = $1 GROUP BY u.id, u.name"
+	prep, err := srv.coordinator.PrepareSelectPlan(query)
+	if err != nil || prep == nil || prep.Plan == nil {
+		t.Fatalf("PrepareSelectPlan failed: prep=%v err=%v", prep, err)
+	}
+	if !planContainsNodeType(prep.Plan, planner.NodeIndexScan) && !planContainsNodeType(prep.Plan, planner.NodeIndexOnlyScan) {
+		t.Fatalf("expected Index Scan in prepared plan for WHERE o.id = $1, got root=%s", prep.Plan.Type)
+	}
+
+	_, _, rows1, state1, msg1 := execExtendedQuery(t, srv, "stmt_param_idx_1", query, []string{"10"})
+	if msg1 != "" || len(rows1) != 1 || rows1[0][0] != "1" || rows1[0][1] != "Alice" || rows1[0][2] != "1" {
+		t.Fatalf("execExtendedQuery($1=10) mismatch: state=%s msg=%s rows=%v", state1, msg1, rows1)
+	}
+
+	_, _, rows2, state2, msg2 := execExtendedQuery(t, srv, "stmt_param_idx_2", query, []string{"12"})
+	if msg2 != "" || len(rows2) != 1 || rows2[0][0] != "2" || rows2[0][1] != "Bob" || rows2[0][2] != "1" {
+		t.Fatalf("execExtendedQuery($1=12) mismatch: state=%s msg=%s rows=%v", state2, msg2, rows2)
 	}
 }

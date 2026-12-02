@@ -1483,10 +1483,6 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 					continue
 				}
 				if rawCol, op, val, ok := parseASTComparison(cond); ok && op == "=" {
-					vTrim := strings.TrimSpace(val)
-					if strings.HasPrefix(vTrim, "@") || strings.HasPrefix(vTrim, "$") || vTrim == "?" {
-						continue
-					}
 					if dot := strings.Index(rawCol, "."); dot != -1 {
 						rawCol = rawCol[dot+1:]
 					}
@@ -1533,10 +1529,6 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 					continue
 				}
 				if rawCol, op, valStr, ok := parseASTComparison(cond); ok {
-					vTrim := strings.TrimSpace(valStr)
-					if strings.HasPrefix(vTrim, "@") || strings.HasPrefix(vTrim, "$") || vTrim == "?" {
-						continue
-					}
 					if idxDot := strings.Index(rawCol, "."); idxDot != -1 {
 						rawCol = rawCol[idxDot+1:]
 					}

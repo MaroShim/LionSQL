@@ -647,6 +647,11 @@ func resolveBoundVarValue(valStr string, colType storage.DataType, vars map[stri
 	}
 }
 
+func isParamPlaceholder(s string) bool {
+	t := strings.TrimSpace(s)
+	return strings.HasPrefix(t, "@") || strings.HasPrefix(t, "$") || t == "?"
+}
+
 // ParseIndexCondWithVars parses an index condition into low and high storage.Value bounds,
 // resolving @param placeholders from vars when present.
 func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[string]any, targetIndexName ...string) (*storage.Value, *storage.Value) {
@@ -698,6 +703,9 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 			if v, ok := resolveBoundVarValue(valStr, colType, vars); ok {
 				return &v, &v, true
 			}
+			if isParamPlaceholder(valStr) {
+				return nil, nil, false
+			}
 			if schema != nil {
 				if colMeta, _, found := schema.FindColumn(colName); found && colMeta != nil {
 					parsed := ParseValueToType(valStr, colMeta.Type)
@@ -718,7 +726,7 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 			if r.HasMin {
 				if v, ok := resolveBoundVarValue(r.MinVal, colType, vars); ok {
 					lowVal = &v
-				} else {
+				} else if !isParamPlaceholder(r.MinVal) {
 					v := ParseValueToType(r.MinVal, colType)
 					lowVal = &v
 				}
@@ -726,7 +734,7 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 			if r.HasMax {
 				if v, ok := resolveBoundVarValue(r.MaxVal, colType, vars); ok {
 					highVal = &v
-				} else {
+				} else if !isParamPlaceholder(r.MaxVal) {
 					v := ParseValueToType(r.MaxVal, colType)
 					highVal = &v
 				}

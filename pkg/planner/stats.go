@@ -383,6 +383,12 @@ func (ts *TableStats) EstimateSelectivity(colName string, op string, valStr stri
 	case "IS NOT NULL":
 		return nonNullFraction
 	case "=", "==":
+		if isParamPlaceholder(valStr) {
+			if cs.DistinctCount > 0 {
+				return math.Min(1.0, math.Max(minSel, (1.0/float64(cs.DistinctCount))*nonNullFraction))
+			}
+			return 0.1
+		}
 		target := parseStorageVal(valStr, cs.Type)
 		if mcv, ok := cs.FindMCV(target); ok {
 			return math.Min(1.0, math.Max(minSel, mcv.Frequency*nonNullFraction))
