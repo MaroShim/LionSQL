@@ -404,6 +404,97 @@ func (s *Coordinator) executeNestedSessionSQL(cs *ClientSession, query string) (
 	return s.ExecuteSessionSQLContext(context.WithValue(ctx, reentrantQueryKey{}, true), sessID, query)
 }
 
+// isReadOnlyAutocommitSelect checks if query is a single pure read-only SELECT statement
+// safe to execute without AcquireWorker or TxMgr serialization locks.
+func isReadOnlyAutocommitSelect(query string) (string, bool) {
+	trimmed := strings.TrimRight(strings.TrimSpace(query), ";")
+	if len(trimmed) < 6 || !sqlutil.HasPrefixKeyword(trimmed, "SELECT") {
+		return "", false
+	}
+	if strings.ContainsRune(trimmed, ';') || strings.ContainsRune(trimmed, '@') || strings.ContainsRune(trimmed, '#') {
+		return "", false
+	}
+	upper := strings.ToUpper(trimmed)
+	if strings.Contains(upper[6:], "SELECT") ||
+		strings.Contains(upper, "INTO") ||
+		strings.Contains(upper, "NEXTVAL") ||
+		strings.Contains(upper, "SETVAL") ||
+		strings.Contains(upper, "CURRVAL") ||
+		strings.Contains(upper, "LASTVAL") ||
+		strings.Contains(upper, "SET_CONFIG") ||
+		strings.Contains(upper, "PG_ADVISORY") ||
+		strings.Contains(upper, "FOR UPDATE") ||
+		strings.Contains(upper, "FOR SHARE") ||
+		strings.Contains(upper, "PG_CANCEL_BACKEND") ||
+		strings.Contains(upper, "PG_TERMINATE_BACKEND") {
+		return "", false
+	}
+	return trimmed, true
+}
+
+func (s *Coordinator) execReadOnlySelectFast(trimmed string, cs *ClientSession) (retRes *QueryResult, retErr error) {
+	start := time.Now()
+	defer func() {
+		if r := recover(); r != nil {
+			stack := string(debug.Stack())
+			log.Printf("[PANIC-RECOVERY] session %s recovered from fast-select panic: %v\n%s", cs.ID, r, stack)
+			cs.Mu.Lock()
+			cs.setLastErrorLocked(int64(50000))
+			cs.Mu.Unlock()
+			err := fmt.Errorf("internal engine panic during query execution: %v", r)
+			retErr = err
+			retRes = &QueryResult{Success: false, Error: err.Error()}
+		}
+	}()
+	res, err := s.execSelect(trimmed, start, cs)
+
+	cs.Mu.Lock()
+	if err != nil {
+		errNum := int64(50000)
+		type tdsErrorDescriber interface {
+			TdsErrorInfo() (int32, byte, byte)
+		}
+		if carrier, ok := err.(tdsErrorDescriber); ok {
+			if n, _, _ := carrier.TdsErrorInfo(); n != 0 {
+				errNum = int64(n)
+			}
+		}
+		cs.setLastErrorLocked(errNum)
+	} else {
+		cs.setLastErrorLocked(int64(0))
+	}
+	cs.Mu.Unlock()
+
+	dur := time.Since(start)
+	rowsAffected := int64(0)
+	if res != nil {
+		rowsAffected = res.RowsAffected
+	}
+	isErr := (err != nil) || (res != nil && !res.Success)
+	isSlow := false
+	if sq := s.SlowQueries(); sq != nil {
+		isSlow = sq.Record(cs.ID, trimmed, dur, rowsAffected, err)
+	}
+	if gl := s.GeneralLog(); gl != nil {
+		gl.Record(cs.ID, trimmed, dur, rowsAffected, err)
+	}
+	if m := s.Metrics(); m != nil {
+		m.RecordQuery("SELECT", dur, isErr, isSlow)
+	}
+	if isErr {
+		errStr := ""
+		if err != nil {
+			errStr = err.Error()
+		} else if res != nil {
+			errStr = res.Error
+		}
+		log.Printf("[QUERY-ERROR] session=%s duration=%s err=%s query=%q", cs.ID, dur, errStr, truncateForLog(trimmed, 500))
+	} else if isSlow {
+		log.Printf("[SLOW-QUERY] session=%s duration=%s rows=%d query=%q", cs.ID, dur, rowsAffected, truncateForLog(trimmed, 500))
+	}
+	return res, err
+}
+
 // ExecuteSQL parses and runs one or more SQL statements against the engine and catalog on the default session.
 func (s *Coordinator) ExecuteSQL(query string) (*QueryResult, error) {
 	return s.ExecuteSessionSQL("default", query)
@@ -437,6 +528,23 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 							}
 						}
 					}
+				}
+			}
+		}
+	}
+
+	// [PERF-READONLY-SELECT-BYPASS] Autocommit read-only single SELECT bypasses worker pool,
+	// TxMgr.Lock(), and context.WithCancel overhead (preserving Snapshot Isolation via ephemeral ReadOnly tx).
+	if !isNested && ctx.Done() == nil {
+		if trimmed, ok := isReadOnlyAutocommitSelect(query); ok {
+			if cs, csErr := s.GetOrCreateSession(sessionID); csErr == nil && cs != nil {
+				cs.Mu.Lock()
+				_, hasQT := cs.Vars["query_timeout"]
+				_, hasST := cs.Vars["statement_timeout"]
+				canFast := cs.Tx() == nil && !cs.IsTxFailed() && !hasQT && !hasST && cs.activeQueries == 0 && len(cs.TempTableMap) == 0
+				cs.Mu.Unlock()
+				if canFast {
+					return s.execReadOnlySelectFast(trimmed, cs)
 				}
 			}
 		}

@@ -24,6 +24,7 @@ type ProjectionIterator struct {
 	child            Iterator
 	fields           []projField
 	isSelectAll      bool
+	passthrough      bool
 	schema           []string
 	colIndexMap      *ColumnIndexMap
 	hasSubquery      bool
@@ -210,6 +211,7 @@ func (p *ProjectionIterator) Open(ctx context.Context) error {
 	if p.child == nil {
 		return fmt.Errorf("projection: child iterator is nil")
 	}
+	p.passthrough = false
 	p.inChunk.Reset()
 	p.outChunk.Reset()
 	p.outIdx = 0
@@ -217,6 +219,42 @@ func (p *ProjectionIterator) Open(ctx context.Context) error {
 		return err
 	}
 	p.colIndexMap = NewColumnIndexMapFromCols(p.Schema())
+
+	if !p.isSelectAll && !p.hasSubquery && len(p.fields) > 0 {
+		if inlj, ok := p.child.(*IndexNestedLoopJoinIterator); ok &&
+			inlj.joinType == "INNER" && inlj.innerIndex != nil && inlj.innerIndex.Name == "__pk__" &&
+			inlj.filterCond == "" && inlj.outer != nil {
+			outerMap := inlj.outer.ColIndexMap()
+			innerMap := inlj.innerColIndexMap
+			if outerMap != nil && innerMap != nil {
+				slots := make([]JoinProjSlot, len(p.fields))
+				allSimple := true
+				for i, f := range p.fields {
+					var colName string
+					if colRef, isColRef := f.parsed.(*proc.ColumnRefExpr); isColRef {
+						colName = colRef.Name
+					} else if f.parsed == nil && f.srcIdx >= 0 {
+						colName = f.expr
+					} else {
+						allSimple = false
+						break
+					}
+					if idx, ok := outerMap.Index(colName); ok && idx >= 0 {
+						slots[i] = JoinProjSlot{FromInner: false, Idx: idx}
+					} else if idx, ok := innerMap.Index(colName); ok && idx >= 0 {
+						slots[i] = JoinProjSlot{FromInner: true, Idx: idx}
+					} else {
+						allSimple = false
+						break
+					}
+				}
+				if allSimple && inlj.SetFusedProjection(slots, p.schema) {
+					p.passthrough = true
+					return nil
+				}
+			}
+		}
+	}
 
 	// Pre-resolve source column index for simple column references to enable O(1) direct slot lookup
 	childMap := p.child.ColIndexMap()
@@ -322,6 +360,9 @@ func (p *ProjectionIterator) NextChunk(ctx context.Context, dest *Chunk) error {
 	if p.child == nil {
 		return io.EOF
 	}
+	if p.passthrough {
+		return PullChunk(ctx, p.child, dest, DefaultChunkSize)
+	}
 
 	err := PullChunk(ctx, p.child, &p.inChunk, DefaultChunkSize)
 	if err != nil && err != io.EOF {
@@ -351,6 +392,9 @@ func (p *ProjectionIterator) Next(ctx context.Context) (Tuple, error) {
 		t := p.outChunk.Tuples[p.outIdx]
 		p.outIdx++
 		return t, nil
+	}
+	if p.passthrough && p.child != nil {
+		return p.child.Next(ctx)
 	}
 	p.outChunk.Reset()
 	p.outIdx = 0

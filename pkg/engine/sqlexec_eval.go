@@ -510,7 +510,7 @@ func ValidateSelectScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchem
 	}
 	scope := BuildTableScope(qInfo, schemas)
 
-	for _, proj := range qInfo.Projections {
+	for projIdx, proj := range qInfo.Projections {
 		projTrim := strings.TrimSpace(proj)
 		if projTrim == "*" {
 			continue
@@ -523,12 +523,19 @@ func ValidateSelectScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchem
 			}
 			continue
 		}
-		exprPart := projTrim
-		if asIdx := sqlutil.FindTopLevelKeyword(projTrim, "AS"); asIdx != -1 {
-			exprPart = strings.TrimSpace(projTrim[:asIdx])
+		var expr proc.Expr
+		if qInfo.AST != nil && projIdx < len(qInfo.AST.Projections) && qInfo.AST.Projections[projIdx].Expr != nil {
+			expr = qInfo.AST.Projections[projIdx].Expr
+		} else {
+			exprPart := projTrim
+			if asIdx := sqlutil.FindTopLevelKeyword(projTrim, "AS"); asIdx != -1 {
+				exprPart = strings.TrimSpace(projTrim[:asIdx])
+			}
+			if parsed, ok := proc.ParseExpr(exprPart); ok {
+				expr = parsed
+			}
 		}
-		p := proc.NewParser(proc.NewLexer(exprPart))
-		if expr := p.ParseExpr(); expr != nil {
+		if expr != nil {
 			if err := planner.ValidateConstantDomainBoundsWithArithAbort(expr, qInfo.ArithAbortOff); err != nil {
 				return err
 			}
@@ -626,45 +633,58 @@ func ValidateOrderByClauseWithScope(orderStr string, scope *planner.TableScope) 
 		if item == "" {
 			return fmt.Errorf("syntax error: empty item in ORDER BY clause")
 		}
-		p := proc.NewParser(proc.NewLexer(item))
-		expr := p.ParseExpr()
-		if len(p.Errors()) > 0 {
-			return fmt.Errorf("syntax error in ORDER BY clause: %s", strings.Join(p.Errors(), "; "))
-		}
-		if expr == nil {
-			return fmt.Errorf("syntax error: empty or invalid expression in ORDER BY clause")
-		}
-		if lit, ok := expr.(*proc.LiteralExpr); ok {
-			if lit.Val.IsNull || lit.Val.Type != storage.TypeInt {
-				return fmt.Errorf("syntax error: a constant expression was encountered in the ORDER BY list")
+		if err := func() error {
+			l := proc.AcquireLexer(item)
+			p := proc.AcquireParser(l)
+			defer proc.ReleaseParser(p)
+			defer proc.ReleaseLexer(l)
+
+			expr := p.ParseExpr()
+			var parseErrs []string
+			if len(p.Errors()) > 0 {
+				parseErrs = append(parseErrs, p.Errors()...)
 			}
-			if lit.Val.Type == storage.TypeInt && lit.Val.IVal <= 0 {
-				return fmt.Errorf("syntax error: ORDER BY position number %d is out of range", lit.Val.IVal)
+			if len(parseErrs) > 0 {
+				return fmt.Errorf("syntax error in ORDER BY clause: %s", strings.Join(parseErrs, "; "))
 			}
-		}
-		if err := planner.CheckDisallowedExprs(expr, planner.ScopeOrderBy); err != nil {
-			return err
-		}
-		if scope != nil && scope.HasSchemas() {
-			if err := scope.ValidateOrderByExpr(expr); err != nil {
+			if expr == nil {
+				return fmt.Errorf("syntax error: empty or invalid expression in ORDER BY clause")
+			}
+			if lit, ok := expr.(*proc.LiteralExpr); ok {
+				if lit.Val.IsNull || lit.Val.Type != storage.TypeInt {
+					return fmt.Errorf("syntax error: a constant expression was encountered in the ORDER BY list")
+				}
+				if lit.Val.Type == storage.TypeInt && lit.Val.IVal <= 0 {
+					return fmt.Errorf("syntax error: ORDER BY position number %d is out of range", lit.Val.IVal)
+				}
+			}
+			if err := planner.CheckDisallowedExprs(expr, planner.ScopeOrderBy); err != nil {
 				return err
 			}
-		}
-		if p.CurrentToken().Type == proc.TokenAsc || p.CurrentToken().Type == proc.TokenDesc {
-			p.NextToken()
-		}
-		if p.CurrentToken().Type == proc.TokenIdent && strings.EqualFold(p.CurrentToken().Literal, "NULLS") {
-			p.NextToken()
-			if p.CurrentToken().Type == proc.TokenFirst || (p.CurrentToken().Type == proc.TokenIdent && strings.EqualFold(p.CurrentToken().Literal, "FIRST")) ||
-				(p.CurrentToken().Type == proc.TokenIdent && strings.EqualFold(p.CurrentToken().Literal, "LAST")) {
+			if scope != nil && scope.HasSchemas() {
+				if err := scope.ValidateOrderByExpr(expr); err != nil {
+					return err
+				}
+			}
+			if p.CurrentToken().Type == proc.TokenAsc || p.CurrentToken().Type == proc.TokenDesc {
 				p.NextToken()
 			}
-		}
-		for p.CurrentToken().Type == proc.TokenSemicolon {
-			p.NextToken()
-		}
-		if p.CurrentToken().Type != proc.TokenEOF {
-			return fmt.Errorf("syntax error: unexpected trailing token %q in ORDER BY clause", p.CurrentToken().Literal)
+			if p.CurrentToken().Type == proc.TokenIdent && strings.EqualFold(p.CurrentToken().Literal, "NULLS") {
+				p.NextToken()
+				if p.CurrentToken().Type == proc.TokenFirst || (p.CurrentToken().Type == proc.TokenIdent && strings.EqualFold(p.CurrentToken().Literal, "FIRST")) ||
+					(p.CurrentToken().Type == proc.TokenIdent && strings.EqualFold(p.CurrentToken().Literal, "LAST")) {
+					p.NextToken()
+				}
+			}
+			for p.CurrentToken().Type == proc.TokenSemicolon {
+				p.NextToken()
+			}
+			if p.CurrentToken().Type != proc.TokenEOF {
+				return fmt.Errorf("syntax error: unexpected trailing token %q in ORDER BY clause", p.CurrentToken().Literal)
+			}
+			return nil
+		}(); err != nil {
+			return err
 		}
 	}
 	return nil

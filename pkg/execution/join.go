@@ -1153,6 +1153,12 @@ func (h *HashJoinIterator) ColIndexMap() *ColumnIndexMap {
 }
 
 // IndexNestedLoopJoinIterator executes a nested loop join by using an index on the inner table.
+// JoinProjSlot represents a pre-resolved column source for fused Join+Projection execution.
+type JoinProjSlot struct {
+	FromInner bool
+	Idx       int
+}
+
 type IndexNestedLoopJoinIterator struct {
 	outer            Iterator
 	tx               storage.Transaction
@@ -1161,6 +1167,7 @@ type IndexNestedLoopJoinIterator struct {
 	innerIndex       *storage.IndexSchema
 	innerSchema      *storage.TableSchema
 	leftKey          string
+	leftKeyIdx       int
 	joinType         string
 	filterCond       string
 	currentOuter     Tuple
@@ -1168,6 +1175,9 @@ type IndexNestedLoopJoinIterator struct {
 	hasMatch         bool
 	colIndexMap      *ColumnIndexMap
 	innerColIndexMap *ColumnIndexMap
+	fusedProj        []JoinProjSlot
+	fusedSchema      []string
+	fusedColMap      *ColumnIndexMap
 	inChunk          Chunk
 	inIdx            int
 	outChunk         Chunk
@@ -1206,10 +1216,27 @@ func (n *IndexNestedLoopJoinIterator) SetInnerPlan(plan *planner.PlanNode) {
 	n.innerPlan = plan
 }
 
+// SetFusedProjection configures direct projection inside the join for INNER __pk__ lookups
+// with no filter condition, bypassing intermediate FormatRow and mergeTuples allocations.
+func (n *IndexNestedLoopJoinIterator) SetFusedProjection(slots []JoinProjSlot, outSchema []string) bool {
+	if n.joinType != "INNER" || n.innerIndex == nil || n.innerIndex.Name != "__pk__" || n.filterCond != "" {
+		return false
+	}
+	n.fusedProj = slots
+	n.fusedSchema = outSchema
+	n.fusedColMap = NewColumnIndexMapFromCols(outSchema)
+	n.colIndexMap = n.fusedColMap
+	return true
+}
+
 func (n *IndexNestedLoopJoinIterator) Open(ctx context.Context) error {
 	if n.outer == nil {
 		return fmt.Errorf("index nested loop join: outer iterator is nil")
 	}
+	n.fusedProj = nil
+	n.fusedSchema = nil
+	n.fusedColMap = nil
+	n.leftKeyIdx = -1
 	if err := n.outer.Open(ctx); err != nil {
 		return err
 	}
@@ -1217,6 +1244,11 @@ func (n *IndexNestedLoopJoinIterator) Open(ctx context.Context) error {
 	var outerMap *ColumnIndexMap
 	if n.outer != nil {
 		outerMap = n.outer.ColIndexMap()
+		if outerMap != nil {
+			if idx, ok := outerMap.Index(n.leftKey); ok && idx >= 0 {
+				n.leftKeyIdx = idx
+			}
+		}
 	}
 	if isSemiOrAntiJoin(n.joinType) {
 		n.colIndexMap = outerMap
@@ -1336,7 +1368,18 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 		n.currentOuter = outerTuple
 		n.hasMatch = false
 
-		keyVal, found := lookupVal(outerTuple, n.leftKey)
+		var keyVal any
+		var found bool
+		if n.leftKeyIdx >= 0 {
+			outerTuple.Materialize()
+			if n.leftKeyIdx < len(outerTuple.Values) {
+				keyVal = outerTuple.Values[n.leftKeyIdx]
+				found = true
+			}
+		}
+		if !found {
+			keyVal, found = lookupVal(outerTuple, n.leftKey)
+		}
 		stVal := toStorageValFromAny(keyVal)
 		if !found || keyVal == nil || stVal.IsNull || stVal.IsNullValue() {
 			if n.joinType == "ANTI" {
@@ -1360,6 +1403,31 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 				return Tuple{}, getErr
 			}
 			if getErr == nil {
+				if n.fusedProj != nil {
+					n.hasMatch = true
+					if n.innerPlan != nil {
+						n.innerPlan.ActualRows++
+					}
+					out := n.currentOuter
+					n.currentOuter = Tuple{}
+					out.Materialize()
+					vals := make([]any, len(n.fusedProj))
+					for i, slot := range n.fusedProj {
+						if slot.FromInner {
+							if slot.Idx < len(row.Values) {
+								vals[i] = formatStorageVal(row.Values[slot.Idx])
+							}
+						} else {
+							if slot.Idx < len(out.Values) {
+								vals[i] = out.Values[slot.Idx]
+							}
+						}
+					}
+					return Tuple{
+						Values: vals,
+						Index:  n.fusedColMap,
+					}, nil
+				}
 				innerTuple := FormatRow(row, n.innerSchema, n.innerAlias, n.innerColIndexMap)
 				if n.filterCond == "" || EvalConditionTuple(innerTuple, n.filterCond) {
 					n.hasMatch = true
@@ -1452,6 +1520,9 @@ func (n *IndexNestedLoopJoinIterator) Close() error {
 }
 
 func (n *IndexNestedLoopJoinIterator) Schema() []string {
+	if n.fusedSchema != nil {
+		return n.fusedSchema
+	}
 	if isSemiOrAntiJoin(n.joinType) {
 		if n.outer != nil {
 			return n.outer.Schema()
