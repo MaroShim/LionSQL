@@ -102,4 +102,21 @@ func TestPG_EdgeAndMismatchSuite(t *testing.T) {
 			t.Fatalf("unexpected IS DISTINCT FROM results: %v", res.Rows[0])
 		}
 	})
+
+	t.Run("PostgresCurrentSchema", func(t *testing.T) {
+		res, err := coord.ExecuteSessionSQL("pg-test-schema", "SELECT current_schema() AS cs, current_schemas(true) AS css;")
+		if err != nil {
+			t.Fatalf("PG current_schema() failed: %v", err)
+		}
+		if len(res.Rows) != 1 || res.Rows[0]["cs"] != "public" || res.Rows[0]["css"] != "{public}" {
+			t.Fatalf("expected PG current_schema='public', current_schemas='{public}', got %v", res.Rows)
+		}
+		tdsRes, err := coord.ExecuteSessionSQL("tds-test-schema", "SELECT * FROM current_schema();")
+		if err != nil {
+			t.Fatalf("TDS current_schema() failed: %v", err)
+		}
+		if len(tdsRes.Rows) != 1 || tdsRes.Rows[0]["current_schema"] != "dbo" {
+			t.Fatalf("expected TDS current_schema='dbo', got %v", tdsRes.Rows)
+		}
+	})
 }

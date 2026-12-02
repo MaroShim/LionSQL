@@ -28,11 +28,11 @@ func TestPGCompat5(t *testing.T) {
 	// 1. FROM current_schema / FROM to_regclass
 	t.Run("FROM_current_schema_and_to_regclass", func(t *testing.T) {
 		res, err := coord.ExecuteSessionSQL(sessID, "SELECT * FROM current_schema();")
-		if err != nil || len(res.Rows) != 1 || res.Rows[0]["current_schema"] != "dbo" {
+		if err != nil || len(res.Rows) != 1 || res.Rows[0]["current_schema"] != "public" {
 			t.Fatalf("SELECT * FROM current_schema() failed: err=%v rows=%+v", err, res)
 		}
 		res, err = coord.ExecuteSessionSQL(sessID, "SELECT current_schema AS s FROM current_schema;")
-		if err != nil || len(res.Rows) != 1 || res.Rows[0]["s"] != "dbo" {
+		if err != nil || len(res.Rows) != 1 || res.Rows[0]["s"] != "public" {
 			t.Fatalf("SELECT current_schema AS s FROM current_schema failed: err=%v rows=%+v", err, res)
 		}
 		res, err = coord.ExecuteSessionSQL(sessID, "SELECT * FROM to_regclass('items');")

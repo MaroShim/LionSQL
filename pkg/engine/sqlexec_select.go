@@ -565,8 +565,14 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 	case "CURRENT_DATABASE()", "CURRENT_DATABASE":
 		return currDB, "current_database"
 	case "CURRENT_SCHEMA()", "CURRENT_SCHEMA":
+		if cs != nil && cs.IsPostgres() {
+			return "public", "current_schema"
+		}
 		return "dbo", "current_schema"
 	case "CURRENT_SCHEMAS(TRUE)", "CURRENT_SCHEMAS(FALSE)", "CURRENT_SCHEMAS":
+		if cs != nil && cs.IsPostgres() {
+			return "{public}", "current_schemas"
+		}
 		return "{dbo,public}", "current_schemas"
 	case "CURRENT_USER", "USER", "SESSION_USER":
 		if cs != nil && strings.HasPrefix(cs.ID, "tds-") {
