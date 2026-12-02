@@ -40,10 +40,13 @@ OLTP 포인트 쿼리(1~3번: 49k~61k TPS)는 `0.26~0.32 ms` 수준으로 이미
     2. C 세션/커서 수명 관리 리스크 없이 순수 Go 고루틴, `context.Context`, `go test -race`만으로 동시성 안전성을 검증할 수 있다.
 - **목표**: Feeder 고루틴 1개 의존을 제거하고, 워커 $W$개가 각자 독립 커서로 서로 다른 키 구간을 동시 스캔.
 - **구현 방향**:
-  1. Pure-Go 엔진(`kittyengine`)에 테이블 키 범위 $W$분할 SPI 추가 (B+Tree 상위 노드/리프 경계 기반 `[startKey, endKey)` 구간 산출).
-  2. `GatherIterator`의 각 워커가 동일한 읽기 트랜잭션 스냅샷(`Snapshot Isolation`) 아래 자신의 `[startKey, endKey)` 범위 커서만 열어 `RawTupleBuffer`를 직접 순회.
+  1. Pure-Go 엔진(`kittyengine`)에 테이블 키 범위 $W$분할 SPI 추가 (스냅샷 시점 B+Tree 루트/내부 노드의 구분 키(separator key) $W-1$개 추출 기반 `[startKey, endKey)` 반열린 구간 산출).
+  2. `GatherIterator`의 각 워커가 동일한 부모 읽기 트랜잭션의 단일 스냅샷(`readTS`)을 공유한 상태에서, 자신의 구간에 대해 `Seek(startKey)`로 시작해 `key < endKey` 조건까지만 `RawTupleBuffer`를 직접 순회.
   3. 100만 회 `make([]byte, ...)` 복사 및 `jobCh` 채널 직렬화 제거.
-- **주의 사항**: 트랜잭션 격리 수준(동일 스냅샷 보장) 및 커서 누수 방지(`[RULE:HandleHygiene]`, `[RULE:ZeroOrphan]`).
+- **동시성 및 스냅샷 안전 불변식 (Write Tx 격리)**:
+  1. **단일 부모 스냅샷 고정**: 워커마다 별도 `BeginTx()`를 열지 않고 부모 쿼리의 단일 `readTS` 스냅샷을 공유한다(워커 간 시점 불일치로 인한 집계 오차 방지).
+  2. **논리 키 반열린 구간 `[startKey, endKey)`**: 물리 페이지 번호가 아닌 논리 키 값으로 경계를 고정하므로, 스캔 도중 쓰기 트랜잭션의 페이지 분할(Split)/삽입이 발생해도 행 중복이나 누락이 생기지 않는다.
+  3. **SMO 및 MVCC GC 보호**: CoW 페이지/Epoch 기반 회수(EBR)로 동시 페이지 분할 중 읽기 커서를 보호하고, 모든 워커가 종료될 때까지 부모 `readTS`를 활성 스냅샷에 유지해 MVCC 구버전 조기 회수를 차단한다(`[RULE:HandleHygiene]`, `[RULE:ZeroOrphan]`).
 
 ### Phase 2: `Scan-Aggregate` 제로-할당 융합 적용
 - **목표**: [SCAN_AGGREGATE_FUSION_PLAN.ko.md](SCAN_AGGREGATE_FUSION_PLAN.ko.md)의 `DecodeTupleSelectedInto` + 원시 누산기를 병렬 스캔 워커 내부에 직접 결합.
