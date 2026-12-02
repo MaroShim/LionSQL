@@ -145,16 +145,18 @@ func (m *Manager) SetIsolation(lvl IsolationLevel) {
 // ActiveStorageTx returns the active storage transaction if one exists.
 // Caller must hold Manager.Lock() or invoke within serialized session execution.
 func (m *Manager) ActiveStorageTx() storage.Transaction {
-	if m.current == nil {
+	cur := m.current
+	if cur == nil {
 		return nil
 	}
-	if m.current.StorageTx != nil {
-		if checker, ok := m.current.StorageTx.(interface{ IsClosed() bool }); ok && checker.IsClosed() {
-			m.current.StorageTx = nil
+	stx := cur.StorageTx
+	if stx != nil {
+		if checker, ok := stx.(interface{ IsClosed() bool }); ok && checker.IsClosed() {
+			cur.StorageTx = nil
 			return nil
 		}
 	}
-	return m.current.StorageTx
+	return stx
 }
 
 // SetActiveStorageTx updates the active storage transaction (e.g. after procedure execution or in VM subqueries).

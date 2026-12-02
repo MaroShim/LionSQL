@@ -832,13 +832,17 @@ func (c *Coordinator) ReapIdleClientSessions(idleTTL time.Duration) int {
 	var detached []storage.Session
 	for _, cs := range snapshot {
 		cs.Mu.Lock()
+		if cs.closed || cs.sessInUse || cs.activeQueries > 0 || cs.Session == nil {
+			cs.Mu.Unlock()
+			continue
+		}
 		idleDur := now.Sub(cs.lastUsedAt)
 		hasTx := cs.Tx() != nil
 		threshold := idleTTL
 		if hasTx && cs.idleInTxTimeout > 0 {
 			threshold = cs.idleInTxTimeout
 		}
-		if !cs.closed && !cs.sessInUse && cs.activeQueries == 0 && cs.Session != nil && threshold > 0 && idleDur >= threshold {
+		if threshold > 0 && idleDur >= threshold {
 			if hasTx {
 				if cs.TxMgr != nil {
 					ctx, cancel := context.WithTimeout(context.Background(), SessionRollbackTimeout)
