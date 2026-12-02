@@ -14,7 +14,7 @@
 - **증상**: WiredTiger 단일 행 극한 핫스팟(`UPDATE pgbench_branches SET bbalance = bbalance + 1 WHERE bid = 1;`, `c=10`, `-t 200`) 실행 시:
   - 클라이언트 성공 응답: `1,749건` / 실패: `251건`
   - 실제 DB 반영량: **`+1,747건` (성공 응답을 받은 2건이 조용히 증발 — Silent Lost Update)**
-- **근본 원인 ([`pkg/engine/sqlexec_dml.go:1771`](../pkg/engine/sqlexec_dml.go))**:
+- **근본 원인 ([`pkg/engine/sqlexec_dml.go:1771`](../../pkg/engine/sqlexec_dml.go))**:
   - WiredTiger 스캔 도중 `WT_ROLLBACK`(-31800) 충돌 또는 I/O 오류가 발생하면 `cursor.Next()`는 `false`를 반환하고 실제 원인을 `cursor.Err()`에 저장.
   - `execUpdate`가 `for cursor.Next()` 루프 종료 직후 **`cursor.Err()`를 확인하지 않고 `cursor.Close()`를 호출**함에 따라 `scanErr == nil`로 통과 ➔ **`UPDATE 0`(성공)**으로 클라이언트에 오응답하고, 상위 `TX-SPIN-YIELD-RETRY-1` 재시도 루프조차 타지 못함.
 

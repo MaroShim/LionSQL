@@ -16,10 +16,10 @@
 
 ### 1.2 Rev 2.0 코드베이스 감사에서 발견된 숨은 결함 (필수 선행 정리 대상)
 초안 리뷰 과정에서 실제 엔진 소스코드를 전수 감사한 결과, **과거에 제거되지 않고 잔존한 `time.Sleep` 재시도 루프 2곳**이 확인됨:
-1. [`pkg/engine/sqlexec_select.go:1875-1885`](../pkg/engine/sqlexec_select.go) (`execVBDEDML`):
+1. [`pkg/engine/sqlexec_select.go:1875-1885`](../../pkg/engine/sqlexec_select.go) (`execVBDEDML`):
    - `maxAttempts = 32` + `time.Sleep(time.Duration(attempt*500+storage.FastRandN(1500)) * time.Microsecond)`
    - 컨텍스트 취소(`ctx.Done()`) 검사조차 없이 최악의 경우 수백 ms 이상 블로킹.
-2. [`pkg/engine/sqlexec_dml.go:1703-1713`](../pkg/engine/sqlexec_dml.go) (`execUpdate`):
+2. [`pkg/engine/sqlexec_dml.go:1703-1713`](../../pkg/engine/sqlexec_dml.go) (`execUpdate`):
    - `maxAttempts = 5` + `time.Sleep(time.Duration(attempt*5) * time.Millisecond)` (5ms ➔ 10ms ➔ 15ms ➔ 20ms 누적 슬립).
 
 **핵심 결론**: 이 레거시 루프들을 그대로 둔 채 상위 계층(`sqlexec.go`, `vm.go`)에 재시도를 추가하면 `3 × 32 = 96회` 또는 `3 × 5 = 15회`의 **중첩 재시도 곱연산(Nested Retry Multiplication)**과 대규모 슬립 정체가 발생함. 따라서 **레거시 `time.Sleep` 루프 완전 제거 및 단일 계층(Single-Layer) 일원화**가 최우선 선행 과제임.
@@ -81,9 +81,9 @@
 ## 3. 세부 구현 설계
 
 ### 3.1 레거시 `time.Sleep` 루프 제거 (Deletion-First, `[RULE:RadicalKISS]`)
-- [`pkg/engine/sqlexec_select.go`](../pkg/engine/sqlexec_select.go) `execVBDEDML`:
+- [`pkg/engine/sqlexec_select.go`](../../pkg/engine/sqlexec_select.go) `execVBDEDML`:
   - `maxAttempts = 32` 및 `time.Sleep(...)` 반복문 완전 삭제 ➔ 단일 트랜잭션 생성/실행/커밋(실패 시 즉시 롤백 및 에러 반환) 구조로 단순화.
-- [`pkg/engine/sqlexec_dml.go`](../pkg/engine/sqlexec_dml.go) `execUpdate`:
+- [`pkg/engine/sqlexec_dml.go`](../../pkg/engine/sqlexec_dml.go) `execUpdate`:
   - `maxAttempts = 5` 및 `time.Sleep(attempt*5 ms)` 반복문 완전 삭제 ➔ 단일 실행 구조로 단순화.
 
 ### 3.2 `Program` 컴파일 타임 순수성 플래그 (`pkg/proc/bytecode.go`, `pkg/proc/compiler.go`)

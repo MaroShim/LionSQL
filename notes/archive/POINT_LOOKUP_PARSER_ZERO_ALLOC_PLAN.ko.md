@@ -40,7 +40,7 @@
 ## 2. 최적화 설계 및 구현 단계
 
 ### Phase 1: `ParsePointLookupCandidate` 단일 패스(Single-Pass) 0-Alloc 스캐너 재작성
-- **대상 파일**: [`pkg/engine/sqlexec_pointlookup.go`](../pkg/engine/sqlexec_pointlookup.go)
+- **대상 파일**: [`pkg/engine/sqlexec_pointlookup.go`](../../pkg/engine/sqlexec_pointlookup.go)
 - **핵심 설계**:
   1. **Zero `strings.ToUpper` & Zero `strings.Fields`**:
      - ASCII 비트 연산(`c | 0x20`) 기반 대소문자 무시 키워드 매칭 헬퍼(`matchASCIIKeywordFold`)로 복사본 할당 완전 제거.
@@ -60,7 +60,7 @@
      - 정규표현식 미사용 (`[Invariant 7: Zero-Regex]`), 컨텍스트(문자열/주석/괄호) 인식 스캔 유지 (`[Invariant 12]`).
 
 ### Phase 2: `ExecutePointLookup` 결과 할당 경량화 (벤치마크 연계)
-- **대상 파일**: [`pkg/engine/sqlexec_pointlookup.go`](../pkg/engine/sqlexec_pointlookup.go) (`ExecutePointLookup`)
+- **대상 파일**: [`pkg/engine/sqlexec_pointlookup.go`](../../pkg/engine/sqlexec_pointlookup.go) (`ExecutePointLookup`)
 - 프로젝션 컬럼 수에 맞춘 `rowMap := make(map[string]any, len(outCols))` 정확한 초기 용량 지정(rehash 방지) 및 불필요한 중간 슬라이스 할당 점검.
 - Phase 1 완료 후 `BenchmarkPKLookupBypass` 재측정 결과를 바탕으로 추가 할당 병목이 남을 경우 정밀 튜닝.
 

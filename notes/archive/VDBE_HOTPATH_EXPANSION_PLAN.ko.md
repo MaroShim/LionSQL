@@ -3,7 +3,7 @@
 > **문서 식별자**: `notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md`  
 > **타겟 마일스톤**: `v1.99.0` (`v1.1.0`에서 장기 후보군으로 연기, 2026-12-02 재평가)  
 > **우선순위**: P1 | **도메인**: Execution / VM  
-> **관련 문서**: [`doc/internal/BOUND_AST_AND_DEDICATED_BINDER_SPEC.ko.md`](../doc/internal/BOUND_AST_AND_DEDICATED_BINDER_SPEC.ko.md), [`doc/internal/PHYSICAL_TABLE_FORMAT.ko.md`](../doc/internal/PHYSICAL_TABLE_FORMAT.ko.md)  
+> **관련 문서**: [`doc/internal/BOUND_AST_AND_DEDICATED_BINDER_SPEC.ko.md`](../../doc/internal/BOUND_AST_AND_DEDICATED_BINDER_SPEC.ko.md), [`doc/internal/PHYSICAL_TABLE_FORMAT.ko.md`](../../doc/internal/PHYSICAL_TABLE_FORMAT.ko.md)  
 > **작성일**: 2026-11-25 | **갱신일**: 2026-12-02 | **상태**: Deferred (`v1.99.0`)
 
 ---

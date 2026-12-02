@@ -11,7 +11,7 @@
 
 ### 1.1 `pgbench_allocs.pprof` 프로파일 요약 (총 7억 4,752만 객체)
 - 앞선 `PERF-POINTLOOKUP-SINGLEPASS-1`로 2위 원인(`ParsePointLookupCandidate`, 23.19%)을 제거한 데 이어, **1위 최대 할당 병목(전체 할당 객체의 43.53%, 3억 2,541만 개)**이 `WTSession.BeginTx`에 남아 있음.
-- **발생 위치** ([`wt_engine.go:2849-2852`](../pkg/storage/wiredtiger/wt_engine.go#L2849-L2852)):
+- **발생 위치** ([`wt_engine.go:2849-2852`](../../pkg/storage/wiredtiger/wt_engine.go#L2849-L2852)):
   ```go
   var snapTables []*storage.TableSchema
   if opts.ReadOnly {
@@ -21,14 +21,14 @@
 - **원인**:
   - 모든 `ReadOnly` 트랜잭션(즉, 모든 `SELECT` 및 Point Lookup)이 시작될 때마다 `s.engine.ListTables()`를 호출함.
   - `Engine.ListTables()`는 `e.mu.RLock()`을 잡고 DB 내 **모든 테이블의 `TableSchema`를 깊은 복사(`TableSchema.Clone()`)**하여 새 슬라이스로 반환함.
-  - 반면 `WTTx.snapTables`는 오직 `WTTx.ListTables()`([`wt_engine.go:3142`](../pkg/storage/wiredtiger/wt_engine.go#L3142))에서만 참조되며, 일반 `SELECT` / Point Lookup 실행 경로에서는 **단 한 번도 사용되지 않음**.
+  - 반면 `WTTx.snapTables`는 오직 `WTTx.ListTables()`([`wt_engine.go:3142`](../../pkg/storage/wiredtiger/wt_engine.go#L3142))에서만 참조되며, 일반 `SELECT` / Point Lookup 실행 경로에서는 **단 한 번도 사용되지 않음**.
   - 결과적으로 초당 10만 회 이상의 `SELECT`마다 불필요한 `RLock` 경합과 전체 스키마 딥 클론 힙 할당이 발생함.
 
 ---
 
 ## 2. 최적화 설계 (Copy-on-Write `atomic.Pointer` 카탈로그 스냅샷)
 
-`memengine`([`pkg/storage/memengine/tx.go:77`](../pkg/storage/memengine/tx.go#L77))에서 이미 검증된 불변 스냅샷 패턴을 WiredTiger `Engine`에도 동일하게 적용합니다.
+`memengine`([`pkg/storage/memengine/tx.go:77`](../../pkg/storage/memengine/tx.go#L77))에서 이미 검증된 불변 스냅샷 패턴을 WiredTiger `Engine`에도 동일하게 적용합니다.
 
 ### Phase 1: `wiredtiger.Engine`에 불변 CoW `tablesSnap` 도입
 - **대상 파일**: `pkg/storage/wiredtiger/wt_engine.go`

@@ -4,7 +4,7 @@
 > **마일스톤**: `v0.95.0` (Core Execution Acceleration)  
 > **관련 태스크**: `PERF-HOTPATH-TRIO-SLOT-ACCELERATION-1`  
 > **불변식 원칙**: `[RULE:RadicalKISS]`, `[RULE:ZeroAllocation]`, `[RULE:LatencyBudget]`, `[RULE:PipelineVerification]`  
-> **연계 문서**: [`doc/LIONSQL_PRAGMATIC_ARCHITECTURAL_CHOICES.md`](../doc/LIONSQL_PRAGMATIC_ARCHITECTURAL_CHOICES.md) (2-Tier Hybrid Execution)
+> **연계 문서**: [`doc/LIONSQL_PRAGMATIC_ARCHITECTURAL_CHOICES.md`](../../doc/LIONSQL_PRAGMATIC_ARCHITECTURAL_CHOICES.md) (2-Tier Hybrid Execution)
 
 ---
 

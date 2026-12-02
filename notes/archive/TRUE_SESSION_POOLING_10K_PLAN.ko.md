@@ -23,11 +23,11 @@
 
 | # | 위치 | 현재 동작 (문제점) | 10,000 연결 시 결과 |
 | :--- | :--- | :--- | :--- |
-| **1** | [`pkg/engine/coordinator_impl.go:658-708`](../pkg/engine/coordinator_impl.go) (`GetOrCreateSession`) | 클라이언트 첫 진입 시 무조건 `c.pool.AcquireSession()`으로 `cs.Session`을 즉시 할당 및 영구 바인딩 | 유휴 연결이나 `SELECT 1`만 날려도 2,000개에서 즉시 `-31802` 폭발 |
-| **2** | [`pkg/engine/sqlexec.go:455`](../pkg/engine/sqlexec.go) (`ExecuteSessionSQLContext`) | 모든 최상위 쿼리마다 `ensureClientStorageSession(cs)`를 호출해 `cs.Session`을 영구 고정 | 단발성 Autocommit 쿼리 1회만으로 세션 1개 영구 점유 |
-| **3** | [`pkg/engine/sqlexec_pointlookup.go:248`](../pkg/engine/sqlexec_pointlookup.go) (`ExecutePointLookup`) | `tx == nil` Autocommit Point Lookup 시 `ensureClientStorageSession(cs)` 호출 후 반납 없이 영구 고정 + `AcquireWorker` 우회 | 2,000+ 연결이 Point Lookup을 실행하는 순간 `session_max=2000` 초과 |
-| **4** | [`pkg/engine/sqlexec.go:882-1040`](../pkg/engine/sqlexec.go) (`CommitSessionTx`, `RollbackSessionTx`) | 명시적 `COMMIT`/`ROLLBACK` 완료 후에도 `cs.Session`을 떼지 않고 5분 Idle Reaper까지 방치 | 트랜잭션이 끝난 유휴 클라이언트들이 WT 세션을 수 분간 점유 |
-| **5** | [`pkg/engine/session_pool.go:168-239`](../pkg/engine/session_pool.go) (`SessionPool.AcquireSession`) | **`MaxActiveSessions` 상한(세마포어) 부재** + 단일 `sync.Mutex` 경합 + 매 `ReleaseSession`마다 CGo `WTSession.Reset()` 강제 호출 | 동시 스파이크 시 무제한 `NewSession()` 호출로 `-31802` 유발 및 커서 캐시 무효화 |
+| **1** | [`pkg/engine/coordinator_impl.go:658-708`](../../pkg/engine/coordinator_impl.go) (`GetOrCreateSession`) | 클라이언트 첫 진입 시 무조건 `c.pool.AcquireSession()`으로 `cs.Session`을 즉시 할당 및 영구 바인딩 | 유휴 연결이나 `SELECT 1`만 날려도 2,000개에서 즉시 `-31802` 폭발 |
+| **2** | [`pkg/engine/sqlexec.go:455`](../../pkg/engine/sqlexec.go) (`ExecuteSessionSQLContext`) | 모든 최상위 쿼리마다 `ensureClientStorageSession(cs)`를 호출해 `cs.Session`을 영구 고정 | 단발성 Autocommit 쿼리 1회만으로 세션 1개 영구 점유 |
+| **3** | [`pkg/engine/sqlexec_pointlookup.go:248`](../../pkg/engine/sqlexec_pointlookup.go) (`ExecutePointLookup`) | `tx == nil` Autocommit Point Lookup 시 `ensureClientStorageSession(cs)` 호출 후 반납 없이 영구 고정 + `AcquireWorker` 우회 | 2,000+ 연결이 Point Lookup을 실행하는 순간 `session_max=2000` 초과 |
+| **4** | [`pkg/engine/sqlexec.go:882-1040`](../../pkg/engine/sqlexec.go) (`CommitSessionTx`, `RollbackSessionTx`) | 명시적 `COMMIT`/`ROLLBACK` 완료 후에도 `cs.Session`을 떼지 않고 5분 Idle Reaper까지 방치 | 트랜잭션이 끝난 유휴 클라이언트들이 WT 세션을 수 분간 점유 |
+| **5** | [`pkg/engine/session_pool.go:168-239`](../../pkg/engine/session_pool.go) (`SessionPool.AcquireSession`) | **`MaxActiveSessions` 상한(세마포어) 부재** + 단일 `sync.Mutex` 경합 + 매 `ReleaseSession`마다 CGo `WTSession.Reset()` 강제 호출 | 동시 스파이크 시 무제한 `NewSession()` 호출로 `-31802` 유발 및 커서 캐시 무효화 |
 
 ---
 
@@ -128,7 +128,7 @@
     - **효과**: `ExecutePointLookup`은 여전히 `AcquireWorker`와 `TxMgr.Lock`을 우회하는 초고속 경로를 유지하면서도, `SessionPool.semSessions`(<= 256)로 완벽히 통제되어 10,000개 동시 요청에서도 `-31802`가 **절대 발생하지 않음**!
 
 ### 3.4 서버 기동 설정 및 WiredTiger `session_max` 정합화 (`cmd/lionsql/server.go`)
-- 현재 [`cmd/lionsql/server.go:565-569`](../cmd/lionsql/server.go#L565-L569):
+- 현재 [`cmd/lionsql/server.go:565-569`](../../cmd/lionsql/server.go#L565-L569):
   ```go
   if cfg.Resources.WTSessionMax > 0 {
       wtEng.SetSessionMax(cfg.Resources.WTSessionMax)
@@ -143,13 +143,13 @@
 
 ### 3.5 기존 테스트 스위트 영향도 분석 및 정합화
 코드베이스 감사에서 기존 1:1 고정 동작을 전제로 작성된 테스트 4건을 사전 식별함:
-1. [`pkg/engine/session_transaction_invariant_test.go`](../pkg/engine/session_transaction_invariant_test.go) (`TestSessionTransactionInvariant_ZeroPoolBypass`):
+1. [`pkg/engine/session_transaction_invariant_test.go`](../../pkg/engine/session_transaction_invariant_test.go) (`TestSessionTransactionInvariant_ZeroPoolBypass`):
    - `GetOrCreateSession` 직후가 아닌 `BEGIN TRANSACTION` 이후 `cs.Session` 고정 및 Zero-Pool-Bypass 검증으로 업데이트 + Autocommit 시 `cs.Session == nil` 및 풀 즉시 반납 검증 추가.
-2. [`pkg/engine/session_pool_sweep_test.go`](../pkg/engine/session_pool_sweep_test.go) (`TestCoordinator_IdleReapedSession_ReacquiresOnNextQuery`):
+2. [`pkg/engine/session_pool_sweep_test.go`](../../pkg/engine/session_pool_sweep_test.go) (`TestCoordinator_IdleReapedSession_ReacquiresOnNextQuery`):
    - Autocommit 쿼리 완료 후 `cs.Session == nil` 즉시 반납 확인 + Idle-in-Transaction 방치 세션 회수 후 다음 쿼리 정상 실행 검증으로 정합화.
-3. [`pkg/engine/session_disconnect_rollback_regression_test.go`](../pkg/engine/session_disconnect_rollback_regression_test.go):
+3. [`pkg/engine/session_disconnect_rollback_regression_test.go`](../../pkg/engine/session_disconnect_rollback_regression_test.go):
    - 활성 트랜잭션 중 연결 종료 시 in-flight 쿼리 완료 전 조기 풀 반납 금지 불변식 유지 확인 및 테스트 보강.
-4. [`pkg/engine/savepoint_ddl_rollback_test.go`](../pkg/engine/savepoint_ddl_rollback_test.go):
+4. [`pkg/engine/savepoint_ddl_rollback_test.go`](../../pkg/engine/savepoint_ddl_rollback_test.go):
    - `cs.Session.BeginTx` 직접 호출부에서 `ensureClientStorageSession` 또는 `BeginSessionTx` 사용으로 정합화.
 
 ---

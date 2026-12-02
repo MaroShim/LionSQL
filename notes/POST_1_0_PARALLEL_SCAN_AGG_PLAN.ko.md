@@ -22,10 +22,10 @@
 OLTP 포인트 쿼리(1~3번: 49k~61k TPS)는 `0.26~0.32 ms` 수준으로 이미 튜닝 한계에 근접했으나, **100만 행 풀스캔 집계(4~5번)**는 PostgreSQL 대비 24~33% 수준에 머물러 있다.
 
 ### 현행 병목 구조
-1. **`GatherIterator` 단일 Feeder 병목** ([pkg/execution/gather.go](../../pkg/execution/gather.go#L176-L240))
+1. **`GatherIterator` 단일 Feeder 병목** ([pkg/execution/gather.go](../pkg/execution/gather.go#L176-L240))
    - `GatherIterator.Open()`이 단일 `g.tx.Scan(g.tableName)` 커서 1개를 Feeder 고루틴 1개로 순회하며 `cursor.Next()`를 100만 회 순차 호출하고, 행마다 `make([]byte, ...)` 힙 복사를 수행한다.
    - 디코딩/필터링만 워커 풀에 분산되고 **스토리지 커서 스캔 자체는 단일 스레드**다.
-2. **워커 로컬 부분 집계(Partial Aggregate) 부재** ([pkg/execution/gather.go](../../pkg/execution/gather.go#L110))
+2. **워커 로컬 부분 집계(Partial Aggregate) 부재** ([pkg/execution/gather.go](../pkg/execution/gather.go#L110))
    - 현재 `GatherIterator`에 구현된 푸시다운은 `SetParallelJoin`(해시 조인 프로브)뿐이며, `COUNT`/`SUM`/`AVG`/`MIN`/`MAX` 및 `GROUP BY`의 워커별 부분 집계가 없다.
    - 100만 행이 모두 상위 단일 집계기(또는 단일 VDBE 루프)를 통과해야 하므로 멀티코어 이득이 상쇄된다.
 

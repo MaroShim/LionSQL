@@ -16,7 +16,7 @@
 - **Linux Ubuntu 24.04 apt (`libwiredtiger-dev 3.2.1-1ubuntu1`)**: `/usr/include/wiredtiger.h`의 기본 isolation이 **`read-committed`** ➔ **Lost Update 발생 ➔ FAIL**.
 
 ### 1.2 Lost Update 발생 메커니즘
-1. [`pkg/storage/wiredtiger/wt_engine.go:83-85`](../pkg/storage/wiredtiger/wt_engine.go)의 `go_wt_open_session`이 `conn->open_session(conn, NULL, NULL, sessionp)`으로, `:2827`의 `BeginTx`가 `C.go_wt_session_begin(s.sess, nil)`로 호출되어 WiredTiger 버전별 기본 격리 수준에 암묵적으로 의존함.
+1. [`pkg/storage/wiredtiger/wt_engine.go:83-85`](../../pkg/storage/wiredtiger/wt_engine.go)의 `go_wt_open_session`이 `conn->open_session(conn, NULL, NULL, sessionp)`으로, `:2827`의 `BeginTx`가 `C.go_wt_session_begin(s.sess, nil)`로 호출되어 WiredTiger 버전별 기본 격리 수준에 암묵적으로 의존함.
 2. Ubuntu `libwiredtiger 3.2.1`에서는 `read-committed`가 기본값이므로:
    - `T1`, `T2`가 동시에 `balance = 10`을 읽음
    - `T1`이 `11`로 갱신 후 커밋 및 쓰기 락 해제
@@ -29,7 +29,7 @@
 매 트랜잭션(`BeginTx`)마다 Go에서 `C.CString("isolation=snapshot")` + `C.free`를 호출하면 146k TPS 핫패스에서 불필요한 C 힙 할당이 발생합니다 (`[RULE:ZeroAllocation]`).
 따라서 CGo 정적 래퍼 2곳에서 **정적 C 문자열 리터럴 `"isolation=snapshot"`**을 직접 전달하여 **0 할당 + 모든 내부/사용자 트랜잭션 100% 일괄 커버**를 달성합니다.
 
-### 2.1 [`pkg/storage/wiredtiger/wt_engine.go`](../pkg/storage/wiredtiger/wt_engine.go) (2곳 수정)
+### 2.1 [`pkg/storage/wiredtiger/wt_engine.go`](../../pkg/storage/wiredtiger/wt_engine.go) (2곳 수정)
 1. **`go_wt_open_session` (`:83-85`)**:
    ```c
    static int go_wt_open_session(WT_CONNECTION *conn, WT_SESSION **sessionp) {

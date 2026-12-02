@@ -10,8 +10,8 @@
 ## 1. 배경 및 문제 진단
 
 1. **현행 우회 경로**:
-   - [`pkg/engine/dml_validator.go:29-33`](../pkg/engine/dml_validator.go#L29-L33): `ValidateDMLStatementAST`가 `UPDATE` + `FROM` 조합을 만나면 검증 없이 `return nil`로 조기 반환함.
-   - [`pkg/engine/sqlexec_dml.go:1650-1670`](../pkg/engine/sqlexec_dml.go#L1650-L1670): `execUpdate`가 `dml.From != ""`인 경우 `updateScope = nil`로 비우고 `ValidateWhereClause(dml.Where)`만 수행한 뒤 `execUpdateFromJoin`으로 넘김.
+   - [`pkg/engine/dml_validator.go:29-33`](../../pkg/engine/dml_validator.go#L29-L33): `ValidateDMLStatementAST`가 `UPDATE` + `FROM` 조합을 만나면 검증 없이 `return nil`로 조기 반환함.
+   - [`pkg/engine/sqlexec_dml.go:1650-1670`](../../pkg/engine/sqlexec_dml.go#L1650-L1670): `execUpdate`가 `dml.From != ""`인 경우 `updateScope = nil`로 비우고 `ValidateWhereClause(dml.Where)`만 수행한 뒤 `execUpdateFromJoin`으로 넘김.
 2. **문제점**:
    - `UPDATE ... FROM`에서 0행이 매칭되거나 `execSelect`로 넘어가기 전 단계에서:
      - 최상위 `SET` 우변 / `WHERE` 절의 **직접 집계 함수(`SUM`, `COUNT` 등) 및 윈도우 함수(`OVER (...)`)** 사용이 `drivingQuery`(`SELECT ... FROM ...`)로 인해 잘못 허용될 수 있음.
