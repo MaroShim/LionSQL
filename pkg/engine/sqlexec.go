@@ -34,6 +34,67 @@ func isAutocommitRetryableDML(stmt string) bool {
 		sqlutil.HasPrefixKeyword(stmt, "MERGE")
 }
 
+// extractSingleRowDMLKey extracts (tableName, canonicalPKBytes) for standalone single-row PK
+// UPDATE/DELETE statements when an OCC/MVCC conflict occurs (ARCH-SAME-ROW-LOCK-QUEUE-1).
+func (s *Coordinator) extractSingleRowDMLKey(cs *ClientSession, stmt string) (string, []byte, bool) {
+	isUpd := sqlutil.HasPrefixKeyword(stmt, "UPDATE")
+	isDel := !isUpd && sqlutil.HasPrefixKeyword(stmt, "DELETE")
+	if !isUpd && !isDel {
+		return "", nil, false
+	}
+	whereIdx := sqlutil.FindTopLevelKeyword(stmt, "WHERE")
+	if whereIdx == -1 {
+		return "", nil, false
+	}
+
+	l := proc.AcquireLexer(stmt)
+	defer proc.ReleaseLexer(l)
+	tok := l.NextToken() // UPDATE or DELETE
+	if isDel {
+		tok = l.NextToken()
+		if tok.Type == proc.TokenFrom || strings.EqualFold(tok.Literal, "FROM") {
+			tok = l.NextToken()
+		}
+	} else {
+		tok = l.NextToken()
+	}
+	if tok.Literal == "" || tok.Type == proc.TokenEOF {
+		return "", nil, false
+	}
+	rawTbl := tok.Literal
+	// Support schema-qualified names like dbo.tbl
+	if next := l.NextToken(); next.Literal == "." {
+		part := l.NextToken()
+		if part.Literal != "" {
+			rawTbl = part.Literal
+		}
+	}
+	tblName := cleanIdentifier(rawTbl)
+	sch, err := s.getTable(cs, tblName)
+	if err != nil || sch == nil || !sch.HasPrimaryKey() || sch.IsCompositePK() {
+		return "", nil, false
+	}
+	pkCol, _ := sch.PrimaryKeyColumn()
+	if pkCol == nil {
+		return "", nil, false
+	}
+
+	whereClause := strings.TrimSpace(stmt[whereIdx+5:])
+	if retIdx := sqlutil.FindTopLevelKeyword(whereClause, "RETURNING"); retIdx != -1 {
+		whereClause = strings.TrimSpace(whereClause[:retIdx])
+	}
+	eqCols, _ := planner.ParseWhereConditions(whereClause)
+	valStr, ok := eqCols[strings.ToLower(pkCol.Name)]
+	if !ok || valStr == "" || strings.HasPrefix(valStr, "@") {
+		return "", nil, false
+	}
+	pkVal := planner.ParseValueToType(valStr, pkCol.Type)
+	if pkVal.IsNull {
+		return "", nil, false
+	}
+	return sch.Name, []byte(pkVal.String()), true
+}
+
 // QueryResult represents the outcome of a SQL statement execution (aliased from engine.QueryResult).
 
 func truncateForLog(s string, maxLen int) string {
@@ -758,31 +819,50 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 
 		var res *QueryResult
 		var err error
-		for attempt := 0; attempt <= maxRetries; attempt++ {
-			if attempt > 0 {
-				if queryCtx.Err() != nil {
-					err = queryCtx.Err()
+		func() {
+			var heldLock storage.RowLockToken
+			defer func() {
+				if s.rowLockQueue != nil {
+					s.rowLockQueue.Release(heldLock)
+				}
+			}()
+			for attempt := 0; attempt <= maxRetries; attempt++ {
+				if attempt > 0 {
+					if queryCtx.Err() != nil {
+						err = queryCtx.Err()
+						break
+					}
+					if s.Metrics() != nil {
+						s.Metrics().RecordConflictRetry()
+					}
+					runtime.Gosched()
+				}
+				res, err = s.execSingleStatement(cs, stmt)
+				if err == nil {
+					if attempt > 0 && s.Metrics() != nil {
+						s.Metrics().RecordConflictRetryRecovered()
+					}
 					break
 				}
-				if s.Metrics() != nil {
-					s.Metrics().RecordConflictRetry()
+				if !storage.IsWriteConflict(err) {
+					break
 				}
-				runtime.Gosched()
-			}
-			res, err = s.execSingleStatement(cs, stmt)
-			if err == nil {
-				if attempt > 0 && s.Metrics() != nil {
-					s.Metrics().RecordConflictRetryRecovered()
+				// [ARCH-SAME-ROW-LOCK-QUEUE-1] Passive FIFO lock queue on first conflict for single-row PK DML.
+				if attempt == 0 && maxRetries > 0 && s.rowLockQueue != nil {
+					if tbl, pkBytes, ok := s.extractSingleRowDMLKey(cs, stmt); ok {
+						tok, lockErr := s.rowLockQueue.Acquire(queryCtx, tbl, pkBytes, storage.DefaultRowLockTimeout)
+						if lockErr != nil {
+							err = lockErr
+							break
+						}
+						heldLock = tok
+					}
 				}
-				break
+				if attempt == maxRetries && maxRetries > 0 && s.Metrics() != nil {
+					s.Metrics().RecordConflictRetryExhausted()
+				}
 			}
-			if !storage.IsWriteConflict(err) {
-				break
-			}
-			if attempt == maxRetries && maxRetries > 0 && s.Metrics() != nil {
-				s.Metrics().RecordConflictRetryExhausted()
-			}
-		}
+		}()
 		if err != nil {
 			isTimeoutOrCancel := errors.Is(err, context.DeadlineExceeded) ||
 				errors.Is(err, context.Canceled) ||

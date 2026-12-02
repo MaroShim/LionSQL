@@ -1,0 +1,189 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+)
+
+const (
+	// DefaultRowLockStripes is the fixed power-of-two stripe count (16K) for Passive RowLockQueue.
+	DefaultRowLockStripes = 16384
+	// DefaultRowLockTimeout is the default maximum wait duration on a hotspot row lock.
+	DefaultRowLockTimeout = 500 * time.Millisecond
+)
+
+// ErrLockTimeout is returned when waiting for a hotspot row lock exceeds lock_timeout.
+var ErrLockTimeout = errors.New("lock wait timeout exceeded")
+
+type rowLockWaiter struct {
+	ch   chan struct{}
+	next *rowLockWaiter
+}
+
+var rowLockWaiterPool = sync.Pool{
+	New: func() any {
+		return &rowLockWaiter{ch: make(chan struct{}, 1)}
+	},
+}
+
+type rowLockStripe struct {
+	mu     sync.Mutex
+	locked bool
+	head   *rowLockWaiter
+	tail   *rowLockWaiter
+}
+
+// RowLockToken identifies an acquired stripe lock for zero-allocation release.
+type RowLockToken struct {
+	stripeIdx uint32
+	acquired  bool
+}
+
+// RowLockQueue is a fixed-stripe passive FIFO lock queue used only after an OCC/MVCC
+// write conflict to serialize hotspot retries without overhead on non-conflicting paths.
+type RowLockQueue struct {
+	stripes [DefaultRowLockStripes]rowLockStripe
+}
+
+// NewRowLockQueue allocates a new fixed-stripe Passive RowLockQueue.
+func NewRowLockQueue() *RowLockQueue {
+	return &RowLockQueue{}
+}
+
+func rowLockStripeIndex(tableName string, pkBytes []byte) uint32 {
+	const (
+		offset64 = 14695981039346656037
+		prime64  = 1099511628211
+	)
+	var h uint64 = offset64
+	for i := 0; i < len(tableName); i++ {
+		c := tableName[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		h ^= uint64(c)
+		h *= prime64
+	}
+	h ^= 0x00
+	h *= prime64
+	for i := 0; i < len(pkBytes); i++ {
+		h ^= uint64(pkBytes[i])
+		h *= prime64
+	}
+	return uint32(h) & (DefaultRowLockStripes - 1)
+}
+
+// Acquire acquires the FIFO lock for (tableName, pkBytes), waiting up to timeout or ctx cancellation.
+func (q *RowLockQueue) Acquire(ctx context.Context, tableName string, pkBytes []byte, timeout time.Duration) (RowLockToken, error) {
+	if q == nil {
+		return RowLockToken{}, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return RowLockToken{}, err
+	}
+	if timeout <= 0 {
+		timeout = DefaultRowLockTimeout
+	}
+
+	idx := rowLockStripeIndex(tableName, pkBytes)
+	s := &q.stripes[idx]
+
+	s.mu.Lock()
+	if !s.locked {
+		s.locked = true
+		s.mu.Unlock()
+		return RowLockToken{stripeIdx: idx, acquired: true}, nil
+	}
+
+	w := rowLockWaiterPool.Get().(*rowLockWaiter)
+	w.next = nil
+	select {
+	case <-w.ch:
+	default:
+	}
+	if s.tail == nil {
+		s.head = w
+		s.tail = w
+	} else {
+		s.tail.next = w
+		s.tail = w
+	}
+	s.mu.Unlock()
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	select {
+	case <-w.ch:
+		rowLockWaiterPool.Put(w)
+		return RowLockToken{stripeIdx: idx, acquired: true}, nil
+	case <-ctx.Done():
+		q.cancelWaiter(s, idx, w)
+		return RowLockToken{}, ctx.Err()
+	case <-timer.C:
+		q.cancelWaiter(s, idx, w)
+		return RowLockToken{}, ErrLockTimeout
+	}
+}
+
+func (q *RowLockQueue) cancelWaiter(s *rowLockStripe, idx uint32, w *rowLockWaiter) {
+	s.mu.Lock()
+	removed := false
+	var prev *rowLockWaiter
+	for cur := s.head; cur != nil; cur = cur.next {
+		if cur == w {
+			if prev == nil {
+				s.head = cur.next
+			} else {
+				prev.next = cur.next
+			}
+			if s.tail == cur {
+				s.tail = prev
+			}
+			cur.next = nil
+			removed = true
+			break
+		}
+		prev = cur
+	}
+	if !removed {
+		// Release already popped w and handed ownership via w.ch; drain and pass baton.
+		select {
+		case <-w.ch:
+			s.passBatonLocked()
+		default:
+		}
+	}
+	s.mu.Unlock()
+	rowLockWaiterPool.Put(w)
+}
+
+func (s *rowLockStripe) passBatonLocked() {
+	if s.head != nil {
+		next := s.head
+		s.head = next.next
+		if s.head == nil {
+			s.tail = nil
+		}
+		next.next = nil
+		next.ch <- struct{}{}
+		return
+	}
+	s.locked = false
+}
+
+// Release releases a previously acquired RowLockToken, waking the next FIFO waiter if any.
+func (q *RowLockQueue) Release(tok RowLockToken) {
+	if q == nil || !tok.acquired {
+		return
+	}
+	s := &q.stripes[tok.stripeIdx]
+	s.mu.Lock()
+	s.passBatonLocked()
+	s.mu.Unlock()
+}

@@ -88,6 +88,7 @@ type Coordinator struct {
 	clientSessionIdleTTL   atomic.Int64
 	maxConnections         atomic.Int64
 	maxConflictSpinRetries atomic.Int32
+	rowLockQueue           *storage.RowLockQueue
 	dialectPreference      string
 	dbMailInitOnce       sync.Once
 	dbMailInitErr        error
@@ -179,6 +180,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 		slowQueries:        NewSlowQueryLogger(cfg.SlowThreshold),
 		generalLog:         NewGeneralLogger(cfg.EnableGeneralLog),
 		pkBypassCache:      make(map[uint64]*PKLookupPlan, 256),
+		rowLockQueue:       storage.NewRowLockQueue(),
 		startTime:          time.Now(),
 		stopCh:             make(chan struct{}),
 	}
