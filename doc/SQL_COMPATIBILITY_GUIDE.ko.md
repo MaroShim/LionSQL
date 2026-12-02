@@ -1,8 +1,8 @@
 # LionSQL 통합 슈퍼셋 SQL 호환성 가이드 (`doc/SQL_COMPATIBILITY_GUIDE.ko.md`)
 
 > - **최초 작성일**: 2026-10-29  
-> - **최종 갱신일**: 2026-11-20  
-> [English Version](SQL_COMPATIBILITY_GUIDE.md)  
+> - **최종 갱신일**: 2026-12-02  
+> [English Version](SQL_COMPATIBILITY_GUIDE.md) | [공식 한도 및 제약사항 (`LIMITATIONS.ko.md`)](LIMITATIONS.ko.md)  
 >  
 > - **문서 상태**: 정식 지원 (Production Ready / 100% Verified)  
 > - **코어 아키텍처 원칙**:  
@@ -19,6 +19,15 @@ LionSQL은 코어 실행 엔진으로 고성능 T-SQL VDBE 바이트코드 가�
 LionSQL의 공식 지원 프로토콜 및 코어 SQL 방언은 **Microsoft SQL Server T-SQL (TDS `:1433`)**과 **PostgreSQL (PGWire v3 `:5433`)**입니다.
 
 LionSQL의 **단일 통합 슈퍼셋(Unified Superset) 아키텍처**는 특정 프로토콜이나 방언 모드(`sql_mode`)에 따라 코드가 갈라지는 파편화를 원천 차단하며, **어떤 클라이언트로 접속하든 T-SQL과 PostgreSQL의 편리한 문법을 100% 동일하게 수용**합니다.
+
+### 1.1. 공식 호환성 포지셔닝 (Official Compatibility Positioning)
+
+| 대상 엔진 / 프로토콜 | 현재 호환 수준 및 실무 지원 범위 | 핵심 실행 아키텍처 |
+| :--- | :--- | :--- |
+| **PostgreSQL (`:5433`, PGWire v3)** | **주요 드라이버 연결 및 실무 OLTP/BI SQL ~90% 수준 호환**<br>- `psql`, `pgx`, `lib/pq`, `psycopg`, JDBC/ODBC, Prisma/SQLAlchemy/Metabase 연동<br>- Simple Query(`Q`) 및 Extended Query(`P`/`B`/`D`/`E`) 기반 Prepared Statement AST/`PlanNode` 재사용<br>- `CTE`, `Window`(`OVER`), `JOIN`, `GROUP BY`, `ROLLUP`/`CUBE`, `RETURNING`, `ON CONFLICT`, `::type` 캐스팅, `JSONB` 연산자(`->`, `->>`), `ILIKE`/정규식(`~`), `CREATE SEQUENCE`/`SERIAL` 지원 | Volcano CBO + VDBE + `pg_catalog`/`information_schema` 에뮬레이션 |
+| **SQL Server (`:1433`, TDS 7.x/8.0)** | **T-SQL 저장 프로시저 및 일반 DDL/DML 자연스럽게 동작**<br>- SSMS, `go-mssqldb`, ADO.NET, DBeaver, Beekeeper, DbGate 연동<br>- `CREATE PROCEDURE`/`FUNCTION`/`TRIGGER`, `IF`/`WHILE`/`TRY...CATCH`, `DECLARE` 테이블 변수/`#temp`, `CURSOR`, `MERGE`, `OUTPUT` 절, `CROSS/OUTER APPLY`<br>- `sp_executesql`, `sp_prepare`/`sp_prepexec`/`sp_execute` Prepared AST/`PointLookupPlan` 재사용 | 2-Tier 파서(Native Pratt + ANTLR4 T-SQL 폴백) + VDBE VM |
+
+> **의도적 미지원(Spec-Out) 경계**: PL/pgSQL 인터프리터, MSSQL CLR(.NET 어셈블리), 분산 2PC 등 전략적으로 제외된 기능 목록은 [공식 한도 및 알려진 제약사항 명세서 (`LIMITATIONS.ko.md`)](LIMITATIONS.ko.md)를 참조하세요.
 
 ---
 

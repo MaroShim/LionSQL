@@ -1,8 +1,8 @@
 # LionSQL Unified Superset SQL Compatibility Guide (`doc/SQL_COMPATIBILITY_GUIDE.md`)
 
 > - **Created**: 2026-11-02  
-> - **Last Updated**: 2026-11-20  
-> [한국어 문서](SQL_COMPATIBILITY_GUIDE.ko.md)  
+> - **Last Updated**: 2026-12-02  
+> [한국어 문서](SQL_COMPATIBILITY_GUIDE.ko.md) | [Limits & Known Issues (`LIMITATIONS.md`)](LIMITATIONS.md)  
 >  
 > - **Document Status**: Production Ready / 100% Verified  
 > - **Core Architectural Principles**:  
@@ -19,6 +19,15 @@ LionSQL adopts a high-concurrency T-SQL VDBE bytecode virtual machine and non-bl
 LionSQL's official core protocols and SQL dialects are **Microsoft SQL Server T-SQL (TDS `:1433`)** and **PostgreSQL (PGWire v3 `:5433`)**.
 
 LionSQL's **Unified Superset Architecture** strictly eliminates dialect fragmentation (`sql_mode`), ensuring that **regardless of client wire protocol, both T-SQL and PostgreSQL conveniences are accepted uniformly**.
+
+### 1.1. Official Compatibility Positioning
+
+| Target Engine / Protocol | Compatibility Level & Practical Coverage | Core Execution Architecture |
+| :--- | :--- | :--- |
+| **PostgreSQL (`:5433`, PGWire v3)** | **Major driver connectivity & ~90% practical OLTP/BI SQL compatibility**<br>- `psql`, `pgx`, `lib/pq`, `psycopg`, JDBC/ODBC, Prisma/SQLAlchemy/Metabase<br>- Simple Query (`Q`) & Extended Query (`P`/`B`/`D`/`E`) with Prepared Statement AST/`PlanNode` reuse<br>- `CTE`, `Window` (`OVER`), `JOIN`, `GROUP BY`, `ROLLUP`/`CUBE`, `RETURNING`, `ON CONFLICT`, `::type` casts, `JSONB` operators (`->`, `->>`), `ILIKE`/regex (`~`), `CREATE SEQUENCE`/`SERIAL` | Volcano CBO + VDBE + `pg_catalog`/`information_schema` emulation |
+| **SQL Server (`:1433`, TDS 7.x/8.0)** | **Natural T-SQL stored procedures & standard DDL/DML execution**<br>- SSMS, `go-mssqldb`, ADO.NET, DBeaver, Beekeeper, DbGate<br>- `CREATE PROCEDURE`/`FUNCTION`/`TRIGGER`, `IF`/`WHILE`/`TRY...CATCH`, `DECLARE` table variables/`#temp`, `CURSOR`, `MERGE`, `OUTPUT` clause, `CROSS/OUTER APPLY`<br>- `sp_executesql`, `sp_prepare`/`sp_prepexec`/`sp_execute` with Prepared AST/`PointLookupPlan` reuse | 2-Tier Parser (Native Pratt + ANTLR4 T-SQL fallback) + VDBE VM |
+
+> **Strategic Spec-Out Boundaries**: For intentionally excluded features (such as PL/pgSQL, MSSQL CLR/.NET assemblies, and distributed 2PC), see [Official Limits & Known Issues (`LIMITATIONS.md`)](LIMITATIONS.md).
 
 ---
 

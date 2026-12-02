@@ -1,10 +1,13 @@
 # LionSQL 공식 한도 및 알려진 제약사항 명세서 (Limitations & Known Issues)
 `doc/LIMITATIONS.ko.md`
 
-> - **최초 작성일**: 2026-11-22
-> - **대상 버전**: LionSQL v0.94.0+ / 1.0-GA
-> - **문서 목적**: 상용 또는 엔터프라이즈 프로덕션 환경에서 LionSQL의 도입 타당성을 객관적으로 평가할 수 있도록, 시스템의 물리적/논리적 한도(Limits & Quotas), 미지원 SQL 문법, 동시성 트레이드오프, 스토리지 엔진별 제약 및 알려진 미해결 과제(Known Issues)를 가감 없이 투명하게 공개합니다.
-> - **연계 불변식**: `GEMINI.md` [Invariant 2, 3, 4, 5, 7, 10, 13, 15] 및 `doc/SPEC_OUT_DECISIONS.ko.md`
+> - **최초 작성일**: 2026-11-22  
+> - **최종 갱신일**: 2026-12-02  
+> - **대상 버전**: LionSQL v0.94.0+ / 1.0-GA  
+> - **문서 목적**: 상용 또는 엔터프라이즈 프로덕션 환경에서 LionSQL의 도입 타당성을 객관적으로 평가할 수 있도록, 시스템의 물리적/논리적 한도(Limits & Quotas), 미지원 SQL 문법, 동시성 트레이드오프, 스토리지 엔진별 제약 및 알려진 미해결 과제(Known Issues)를 가감 없이 투명하게 공개합니다.  
+> - **상호 참조**: 지원되는 통합 SQL 문법 및 방언별 호환 범위는 [통합 슈퍼셋 SQL 호환성 가이드 (`SQL_COMPATIBILITY_GUIDE.ko.md`)](SQL_COMPATIBILITY_GUIDE.ko.md)를 참조하세요.  
+> - **연계 불변식**: `GEMINI.md` [Invariant 2, 3, 4, 5, 7, 10, 13, 15] 및 `doc/SPEC_OUT_DECISIONS.ko.md`  
+> - [English Version](LIMITATIONS.md)
 
 ---
 
@@ -24,6 +27,18 @@ LionSQL은 **"단일 바이너리 초고속 임베디드 OLTP 데이터베이스
 - **대규모 페타바이트급 분산 DW/OLAP**: 수십 대의 노드에 데이터를 분산 셔플링(Shuffle Join)하거나 컬럼 지향 벡터 집계를 수행해야 하는 빅데이터 분석 워크로드 (➔ ClickHouse, DuckDB 권장).
 - **글로벌 다중 지역 멀티 마스터 쓰기 (Multi-Master Active-Active)**: 분산 2PC(Two-Phase Commit)나 Paxos/Raft 기반 멀티 마스터 복제가 필수적인 글로벌 분산 DB 환경 (➔ CockroachDB, Spanner 권장).
 - **무제한 대형 배치 분석 및 비정형 XML 조작**: XML DML/XQuery 중심의 레거시 엔터프라이즈 시스템.
+
+### 1.3 의도적 미지원 영역 (Strategic Spec-Out Boundaries)
+
+LionSQL은 단일 Go 정적 바이너리의 예측 가능한 지연 시간과 락 경합 제로를 유지하기 위해 아래 영역을 **기술적 미완성이 아닌 전략적 Spec-Out**으로 제외합니다. (지원 범위 요약은 [SQL_COMPATIBILITY_GUIDE.ko.md](SQL_COMPATIBILITY_GUIDE.ko.md) 참조)
+
+| 구분 | 의도적 미지원 항목 | 아키텍처 사유 및 권장 대안 |
+| :--- | :--- | :--- |
+| **PostgreSQL** | **PL/pgSQL 절차적 언어 인터프리터** (`CREATE FUNCTION ... LANGUAGE plpgsql`, `DO $$ ... $$`) | 프로시저 실행 엔진을 고성능 T-SQL VDBE VM 단일 아키텍처로 통일. 절차적 로직은 **T-SQL 저장 프로시저(`CREATE PROCEDURE`)** 또는 애플리케이션 계층에서 처리. |
+| **PostgreSQL** | **임의 C 확장 모듈(`.so` 동적 로딩), 논리 디코딩 슬롯, 테이블스페이스/`VACUUM` 튜닝** | 단일 정적 바이너리 원칙(`Invariant 4`) 및 OCC/MVCC 구조로 별도 `VACUUM` 데몬 불필요. |
+| **SQL Server** | **MSSQL CLR (.NET 어셈블리 저장 프로시저/UDF/UDT)** | 외부 런타임(.NET CLR) 임베딩 배제. 표준 T-SQL VDBE 및 Go 내장 함수로 대체. |
+| **SQL Server** | **Service Broker, Linked Server, 분산 트랜잭션(MSDTC/2PC), XML DML/XQuery** | 단일 노드 OLTP 수직 스케일업 우선(`Invariant 5`). 분산 2PC 및 비정형 XML 엔진 배제. |
+| **공통** | **분산 멀티 마스터 샤딩, `READ UNCOMMITTED`(Dirty Read), 중간 컬럼 온라인 `DROP COLUMN`** | Non-Blocking Snapshot Isolation(`Invariant 3`) 및 V2 튜플 코덱(`Invariant 13`) 불변식 준수. |
 
 ---
 
