@@ -613,16 +613,21 @@ func DecodeTupleSelectedWithArena(schema *TableSchema, data []byte, selectedCols
 		return Row{}, errors.New("nil table schema")
 	}
 
-	_, encodedCols, bitmap, offset, err := readTupleHeader(data)
-	if err != nil {
-		return Row{}, err
-	}
-
 	numCols := len(schema.Columns)
-	needed := make([]bool, numCols)
+	var stackNeeded [64]bool
+	var needed []bool
+	if numCols <= len(stackNeeded) {
+		needed = stackNeeded[:numCols]
+	} else {
+		needed = make([]bool, numCols)
+	}
+	maxNeeded := -1
 	for _, idx := range selectedCols {
 		if idx >= 0 && idx < numCols {
 			needed[idx] = true
+			if idx > maxNeeded {
+				maxNeeded = idx
+			}
 		}
 	}
 
@@ -633,9 +638,37 @@ func DecodeTupleSelectedWithArena(schema *TableSchema, data []byte, selectedCols
 		vals = make([]Value, numCols)
 	}
 
+	if err := decodeTupleSelectedInto(schema, data, needed, maxNeeded, vals); err != nil {
+		return Row{}, err
+	}
+	return Row{Values: vals}, nil
+}
+
+// DecodeTupleSelectedInto decodes only columns marked true in needed (up to maxNeeded)
+// directly into caller-provided dest ([]Value of length >= len(schema.Columns)) with zero heap allocations.
+func DecodeTupleSelectedInto(schema *TableSchema, data []byte, needed []bool, maxNeeded int, dest []Value) error {
+	if schema == nil {
+		return errors.New("nil table schema")
+	}
+	if len(dest) < len(schema.Columns) {
+		return fmt.Errorf("destination slice too small: got %d, want %d", len(dest), len(schema.Columns))
+	}
+	return decodeTupleSelectedInto(schema, data, needed, maxNeeded, dest)
+}
+
+func decodeTupleSelectedInto(schema *TableSchema, data []byte, needed []bool, maxNeeded int, vals []Value) error {
+	_, encodedCols, bitmap, offset, err := readTupleHeader(data)
+	if err != nil {
+		return err
+	}
+
 	for i, col := range schema.Columns {
+		if maxNeeded >= 0 && i > maxNeeded {
+			vals[i] = NullValue(col.Type)
+			continue
+		}
 		if i >= encodedCols {
-			if needed[i] && col.Default != "" {
+			if i < len(needed) && needed[i] && col.Default != "" {
 				vals[i] = ParseLiteralDefault(col.Default, col.Type)
 			} else {
 				vals[i] = NullValue(col.Type)
@@ -649,24 +682,23 @@ func DecodeTupleSelectedWithArena(schema *TableSchema, data []byte, selectedCols
 			continue
 		}
 
-		if !needed[i] {
+		if i >= len(needed) || !needed[i] {
 			nextOffset, err := SkipTupleColumn(col.Type, data, offset)
 			if err != nil {
-				return Row{}, fmt.Errorf("%w at col %d (%s)", err, i, col.Name)
+				return fmt.Errorf("%w at col %d (%s)", err, i, col.Name)
 			}
 			vals[i] = NullValue(col.Type)
 			offset = nextOffset
 		} else {
 			v, nextOffset, err := DecodeTupleValue(col.Type, data, offset)
 			if err != nil {
-				return Row{}, fmt.Errorf("%w at col %d (%s)", err, i, col.Name)
+				return fmt.Errorf("%w at col %d (%s)", err, i, col.Name)
 			}
 			vals[i] = v
 			offset = nextOffset
 		}
 	}
-
-	return Row{Values: vals}, nil
+	return nil
 }
 
 // LazyTuple represents a lazily-decoded binary tuple where columns are decoded on demand.

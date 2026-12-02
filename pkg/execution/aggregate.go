@@ -850,6 +850,217 @@ func (a *AggregateIterator) accumulateFused(acc *groupAccumulator, probeTuple, b
 	}
 }
 
+type scanAggBinding struct {
+	fnType    aggFuncType
+	isStar    bool
+	isLiteral bool
+	colIdx    int
+}
+
+func (a *AggregateIterator) tryScanAggregateFusion(ctx context.Context, orderedAccs *[]*groupAccumulator, hasRows *bool) (bool, error) {
+	scan, ok := a.child.(*SeqScanIterator)
+	if !ok || scan == nil || scan.schema == nil || scan.pkMode {
+		return false, nil
+	}
+	if a.groupByMod != proc.GroupByNormal || len(a.groupKeys) > 1 {
+		return false, nil
+	}
+
+	colMap := scan.ColIndexMap()
+	if colMap == nil {
+		return false, nil
+	}
+
+	groupColIdx := -1
+	if len(a.groupKeys) == 1 {
+		if len(a.groupKeyIdx) > 0 && a.groupKeyIdx[0] >= 0 {
+			groupColIdx = a.groupKeyIdx[0]
+		} else {
+			groupColIdx = resolveColIndex(colMap, a.groupKeys[0])
+		}
+		if groupColIdx < 0 || groupColIdx >= len(scan.schema.Columns) {
+			return false, nil
+		}
+		if scan.schema.Columns[groupColIdx].Type != storage.TypeInt {
+			return false, nil
+		}
+	}
+
+	numCols := len(scan.schema.Columns)
+	needed := make([]bool, numCols)
+	maxNeeded := -1
+	markNeeded := func(idx int) {
+		if idx >= 0 && idx < numCols {
+			needed[idx] = true
+			if idx > maxNeeded {
+				maxNeeded = idx
+			}
+		}
+	}
+	if groupColIdx >= 0 {
+		markNeeded(groupColIdx)
+	}
+
+	bindings := make([]scanAggBinding, len(a.fields))
+	for i, f := range a.fields {
+		if f.isDistinct {
+			return false, nil
+		}
+		if f.parsed != nil && !f.isLiteral {
+			if _, isCol := f.parsed.(*proc.ColumnRefExpr); !isCol {
+				return false, nil
+			}
+		}
+		if fnCall, ok := f.fnExpr.(*proc.FunctionCallExpr); ok && fnCall.Filter != nil {
+			return false, nil
+		}
+		if wg, ok := f.fnExpr.(*proc.WithinGroupExpr); ok && wg.Function != nil && wg.Function.Filter != nil {
+			return false, nil
+		}
+		if f.isLiteral {
+			bindings[i] = scanAggBinding{isLiteral: true}
+			continue
+		}
+		switch f.fnType {
+		case aggCount, aggSum, aggTotal, aggAvg, aggMin, aggMax:
+		default:
+			return false, nil
+		}
+		if f.isStar {
+			bindings[i] = scanAggBinding{fnType: f.fnType, isStar: true}
+			continue
+		}
+		colIdx := f.argColIdx
+		if colIdx < 0 {
+			colIdx = resolveColIndex(colMap, f.argCol)
+		}
+		if colIdx < 0 || colIdx >= numCols {
+			return false, nil
+		}
+		markNeeded(colIdx)
+		bindings[i] = scanAggBinding{fnType: f.fnType, colIdx: colIdx}
+	}
+
+	valBuf := make([]storage.Value, numCols)
+	var globalAcc *groupAccumulator
+	var intGroups map[int64]*groupAccumulator
+	var nullAcc *groupAccumulator
+	if len(a.groupKeys) == 0 {
+		globalAcc = a.newGroupAccumulator(Tuple{}, 0)
+		*orderedAccs = append(*orderedAccs, globalAcc)
+	} else {
+		intGroups = make(map[int64]*groupAccumulator)
+	}
+
+	supported, err := scan.ForEachRawTuple(ctx, func(raw []byte) error {
+		*hasRows = true
+		if maxNeeded >= 0 {
+			if err := storage.DecodeTupleSelectedInto(scan.schema, raw, needed, maxNeeded, valBuf); err != nil {
+				return err
+			}
+		}
+
+		var acc *groupAccumulator
+		if len(a.groupKeys) == 0 {
+			acc = globalAcc
+		} else {
+			gv := valBuf[groupColIdx]
+			if gv.IsNull {
+				if nullAcc == nil {
+					gVals := make([]any, numCols)
+					nullAcc = a.newGroupAccumulator(Tuple{Values: gVals, Index: colMap}, 1)
+					*orderedAccs = append(*orderedAccs, nullAcc)
+				}
+				acc = nullAcc
+			} else {
+				gk := gv.IVal
+				acc = intGroups[gk]
+				if acc == nil {
+					gVals := make([]any, numCols)
+					gVals[groupColIdx] = gk
+					acc = a.newGroupAccumulator(Tuple{Values: gVals, Index: colMap}, 1)
+					intGroups[gk] = acc
+					*orderedAccs = append(*orderedAccs, acc)
+				}
+			}
+		}
+
+		for fIdx, b := range bindings {
+			if b.isStar {
+				acc.counts[fIdx]++
+				continue
+			}
+			if b.isLiteral {
+				continue
+			}
+			sv := valBuf[b.colIdx]
+			if sv.IsNull {
+				continue
+			}
+			switch b.fnType {
+			case aggCount:
+				acc.counts[fIdx]++
+			case aggSum, aggTotal, aggAvg:
+				switch sv.Type {
+				case storage.TypeInt:
+					if !acc.isDecimal[fIdx] {
+						acc.intSums[fIdx] += sv.IVal
+						acc.hasIntSum[fIdx] = true
+						acc.counts[fIdx]++
+					} else {
+						acc.decSums[fIdx] = acc.decSums[fIdx].Add(storage.NewDecimalFromInt(sv.IVal, 0))
+						acc.counts[fIdx]++
+					}
+				case storage.TypeFloat, storage.TypeReal:
+					acc.sums[fIdx] += sv.FVal
+					acc.counts[fIdx]++
+				case storage.TypeDecimal:
+					if acc.hasIntSum[fIdx] {
+						acc.decSums[fIdx] = acc.decSums[fIdx].Add(storage.NewDecimalFromInt(acc.intSums[fIdx], 0))
+						acc.intSums[fIdx] = 0
+						acc.hasIntSum[fIdx] = false
+					}
+					acc.isDecimal[fIdx] = true
+					acc.decSums[fIdx] = acc.decSums[fIdx].Add(sv.DVal)
+					acc.counts[fIdx]++
+				default:
+					if fv, isFloat := toFloat64(sv.Interface()); isFloat {
+						acc.sums[fIdx] += fv
+						acc.counts[fIdx]++
+					}
+				}
+			case aggMin:
+				val := sv.Interface()
+				if acc.counts[fIdx] == 0 || CompareValues(val, acc.mins[fIdx]) < 0 {
+					acc.mins[fIdx] = val
+				}
+				acc.counts[fIdx]++
+			case aggMax:
+				val := sv.Interface()
+				if acc.counts[fIdx] == 0 || CompareValues(val, acc.maxs[fIdx]) > 0 {
+					acc.maxs[fIdx] = val
+				}
+				acc.counts[fIdx]++
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		_ = a.child.Close()
+		a.tuples = nil
+		return true, err
+	}
+	if !supported {
+		if len(a.groupKeys) == 0 {
+			// Reset globalAcc added before ForEachRawTuple so fallback path starts clean
+			*orderedAccs = (*orderedAccs)[:0]
+			*hasRows = false
+		}
+		return false, nil
+	}
+	return true, nil
+}
+
 func (a *AggregateIterator) tryJoinAggregateFusion(ctx context.Context, orderedAccs *[]*groupAccumulator, hasRows *bool) (bool, error) {
 	h := findHashJoinIterator(a.child)
 	if h == nil || !h.CanFuseWithAggregate(a.groupKeys, a.groupByMod) {
@@ -1202,6 +1413,10 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 	if fused, fErr := a.tryJoinAggregateFusion(ctx, &orderedAccs, &hasRows); fused {
 		if fErr != nil {
 			return fErr
+		}
+	} else if fused, sErr := a.tryScanAggregateFusion(ctx, &orderedAccs, &hasRows); fused {
+		if sErr != nil {
+			return sErr
 		}
 	} else if len(a.groupKeys) == 0 {
 		// Fast-path: Global aggregation (no GROUP BY). Avoids string formatting and map hashing per tuple.

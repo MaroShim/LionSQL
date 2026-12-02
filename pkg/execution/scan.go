@@ -107,6 +107,68 @@ func (s *SeqScanIterator) Open(ctx context.Context) error {
 	return nil
 }
 
+// ForEachRawTuple streams raw V2 binary tuples directly from the underlying RawTupleCursor,
+// applying any pushdown filterExpr in-place without allocating Chunks, Rows, or Tuple.Values.
+// Returns (false, nil) if the cursor does not support raw binary tuple access.
+func (s *SeqScanIterator) ForEachRawTuple(ctx context.Context, fn func(raw []byte) error) (bool, error) {
+	if s.cursor == nil || s.schema == nil || s.pkMode {
+		return false, nil
+	}
+	rawCur, hasRaw := s.cursor.(storage.RawTupleCursor)
+	if !hasRaw {
+		return false, nil
+	}
+
+	bufPtr := storage.GetTupleBuffer()
+	defer storage.PutTupleBuffer(bufPtr)
+
+	rowTick := 0
+	for s.cursor.Next() {
+		rowTick++
+		if rowTick&255 == 0 {
+			select {
+			case <-ctx.Done():
+				return true, ctx.Err()
+			default:
+			}
+		}
+
+		var raw []byte
+		if rawCur.RawTupleBuffer(bufPtr) {
+			raw = *bufPtr
+		} else if rawData, ok := rawCur.RawTuple(); ok {
+			raw = rawData
+		} else {
+			return false, nil
+		}
+
+		if s.filterExpr != nil {
+			rawTuple := Tuple{
+				Raw:    raw,
+				Schema: s.schema,
+				Index:  s.colIndexMap,
+			}
+			matched, evalErr := EvalTupleBoolExprWithContextErr(rawTuple, s.filterExpr, nil, s.sessionVars)
+			if evalErr != nil {
+				return true, evalErr
+			}
+			if !matched {
+				continue
+			}
+		}
+
+		if err := fn(raw); err != nil {
+			return true, err
+		}
+	}
+
+	s.eof = true
+	if err := s.cursor.Err(); err != nil {
+		return true, err
+	}
+	return true, nil
+}
+
 func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.TableSchema, alias string, colMap *ColumnIndexMap, arena *storage.Arena, requiredCols []int, filterExpr proc.Expr, sessionVars map[string]any, eof *bool, dest *Chunk) error {
 	if cursor == nil || *eof {
 		return io.EOF
