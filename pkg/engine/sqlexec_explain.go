@@ -426,6 +426,85 @@ func (s *Coordinator) execDMLExplain(dmlSQL string, opts planner.ExplainOptions,
 	}, nil
 }
 
+// scanSubqueryLHSStart scans backwards from the end of `before` to find the start offset
+// of the left-hand side expression (parenthesized expr or qualified identifier like [tbl].col).
+func scanSubqueryLHSStart(before string) int {
+	lhsStart := len(before)
+	if lhsStart == 0 {
+		return 0
+	}
+	if before[lhsStart-1] == ')' {
+		depth := 1
+		for i := lhsStart - 2; i >= 0; i-- {
+			if before[i] == ')' {
+				depth++
+			} else if before[i] == '(' {
+				depth--
+				if depth == 0 {
+					lhsStart = i
+					break
+				}
+			}
+		}
+		// Include preceding function name if any (e.g. LOWER(col))
+		for lhsStart > 0 && (sqlutil.IsIdentChar(before[lhsStart-1]) || before[lhsStart-1] == '.') {
+			lhsStart--
+		}
+		return lhsStart
+	}
+
+	// Scan backwards across qualified identifier parts: [a].[b], "a".b, a.b, @var, #tmp
+	for lhsStart > 0 {
+		ch := before[lhsStart-1]
+		if ch == ']' {
+			if openBracket := strings.LastIndex(before[:lhsStart], "["); openBracket != -1 {
+				lhsStart = openBracket
+			} else {
+				break
+			}
+		} else if ch == '\'' || ch == '"' {
+			if openQuote := strings.LastIndex(before[:lhsStart-1], string(ch)); openQuote != -1 {
+				lhsStart = openQuote
+			} else {
+				break
+			}
+		} else if sqlutil.IsIdentChar(ch) || ch == '@' || ch == '#' {
+			lhsStart--
+			continue
+		} else {
+			break
+		}
+		if lhsStart > 0 && before[lhsStart-1] == '.' {
+			lhsStart--
+			continue
+		}
+		break
+	}
+	// Continue if an unquoted segment ended right at a dot (e.g. [repository].owner_id)
+	for lhsStart > 0 && before[lhsStart-1] == '.' {
+		lhsStart--
+		for lhsStart > 0 {
+			ch := before[lhsStart-1]
+			if ch == ']' {
+				if openBracket := strings.LastIndex(before[:lhsStart], "["); openBracket != -1 {
+					lhsStart = openBracket
+				}
+				break
+			} else if ch == '"' || ch == '\'' {
+				if openQuote := strings.LastIndex(before[:lhsStart-1], string(ch)); openQuote != -1 {
+					lhsStart = openQuote
+				}
+				break
+			} else if sqlutil.IsIdentChar(ch) || ch == '@' || ch == '#' {
+				lhsStart--
+			} else {
+				break
+			}
+		}
+	}
+	return lhsStart
+}
+
 func findSubqueryFromKind(s string, kind subqueryKind, startOffset int) (matchStart int, matchEnd int, prefixStr string, innerSQL string, found bool) {
 	if startOffset >= len(s) {
 		return 0, 0, "", "", false
@@ -481,40 +560,7 @@ func findSubqueryFromKind(s string, kind subqueryKind, startOffset int) (matchSt
 						if len(before) == 0 {
 							continue
 						}
-						lhsEnd := len(before)
-						lhsStart := lhsEnd
-						lastChar := before[lhsEnd-1]
-						if lastChar == ')' {
-							depth := 1
-							for i := lhsEnd - 2; i >= 0; i-- {
-								if before[i] == ')' {
-									depth++
-								} else if before[i] == '(' {
-									depth--
-									if depth == 0 {
-										lhsStart = i
-										break
-									}
-								}
-							}
-						} else if lastChar == ']' {
-							if openBracket := strings.LastIndex(before, "["); openBracket != -1 {
-								lhsStart = openBracket
-							}
-						} else if lastChar == '\'' || lastChar == '"' {
-							if openQuote := strings.LastIndex(before[:lhsEnd-1], string(lastChar)); openQuote != -1 {
-								lhsStart = openQuote
-							}
-						} else {
-							for lhsStart > 0 {
-								prev := before[lhsStart-1]
-								if sqlutil.IsIdentChar(prev) || prev == '.' || prev == '@' || prev == '#' {
-									lhsStart--
-								} else {
-									break
-								}
-							}
-						}
+						lhsStart := scanSubqueryLHSStart(before)
 						return lhsStart, closeParenIdx + 1, s[lhsStart:openParenIdx], inner, true
 					}
 				}
@@ -550,40 +596,7 @@ func findSubqueryFromKind(s string, kind subqueryKind, startOffset int) (matchSt
 							if len(beforeOp) == 0 {
 								continue
 							}
-							lhsEnd := len(beforeOp)
-							lhsStart := lhsEnd
-							lastChar := beforeOp[lhsEnd-1]
-							if lastChar == ')' {
-								depth := 1
-								for i := lhsEnd - 2; i >= 0; i-- {
-									if beforeOp[i] == ')' {
-										depth++
-									} else if beforeOp[i] == '(' {
-										depth--
-										if depth == 0 {
-											lhsStart = i
-											break
-										}
-									}
-								}
-							} else if lastChar == ']' {
-								if openBracket := strings.LastIndex(beforeOp, "["); openBracket != -1 {
-									lhsStart = openBracket
-								}
-							} else if lastChar == '\'' || lastChar == '"' {
-								if openQuote := strings.LastIndex(beforeOp[:lhsEnd-1], string(lastChar)); openQuote != -1 {
-									lhsStart = openQuote
-								}
-							} else {
-								for lhsStart > 0 {
-									prev := beforeOp[lhsStart-1]
-									if sqlutil.IsIdentChar(prev) || prev == '.' || prev == '@' || prev == '#' {
-										lhsStart--
-									} else {
-										break
-									}
-								}
-							}
+							lhsStart := scanSubqueryLHSStart(beforeOp)
 							return lhsStart, closeParenIdx + 1, s[lhsStart:openParenIdx], inner, true
 						}
 					}

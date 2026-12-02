@@ -1021,10 +1021,17 @@ func (s *Server) handlePrelogin(conn net.Conn, pkt *Packet, sess *ConnectionSess
 		return nil, err
 	}
 
-	// 2. Perform TDS 7.x TLS Handshake if encryption was negotiated
+	// 2. Perform TDS 7.x TLS Handshake if encryption was negotiated.
+	// Cap at TLS 1.2 for TDS 7.x Prelogin-encapsulated handshakes: in TLS 1.3,
+	// clients (e.g., Node.js tedious / Beekeeper Studio) exit Prelogin framing
+	// immediately upon ServerFinished before sending ClientFinished, deadlocking the server.
 	if shouldDoTLS {
+		tds7TLS := tlsCfg.Clone()
+		if tds7TLS.MaxVersion == 0 || tds7TLS.MaxVersion > tls.VersionTLS12 {
+			tds7TLS.MaxVersion = tls.VersionTLS12
+		}
 		handshakeConn := NewTDSHandshakeConn(conn, sess.SPID)
-		tlsConn := tls.Server(handshakeConn, tlsCfg)
+		tlsConn := tls.Server(handshakeConn, tds7TLS)
 		if err := tlsConn.Handshake(); err != nil {
 			if s.DevMode() {
 				log.Printf("[DEV][TDS][PreloginError] TLS handshake failed for %s (spid=%d): %v", remoteAddr, sess.SPID, err)
@@ -2916,7 +2923,7 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 		return string(buf), nil
 
 	case TypeDateTimeOffsetN: // 0x2B
-		_, _ = r.ReadByte() // scale
+		scale, _ := r.ReadByte()
 		actualLen, err := r.ReadByte()
 		if err != nil {
 			return nil, err
@@ -2930,6 +2937,24 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 		buf := make([]byte, actualLen)
 		if _, err := io.ReadFull(r, buf); err != nil {
 			return nil, err
+		}
+		if actualLen >= 8 {
+			timeLen := int(actualLen) - 5
+			var ticks uint64
+			for i := 0; i < timeLen; i++ {
+				ticks |= uint64(buf[i]) << (8 * i)
+			}
+			nanos := ticks
+			for s := int(scale); s < 9; s++ {
+				nanos *= 10
+			}
+			dateBytes := buf[timeLen : timeLen+3]
+			days := int(dateBytes[0]) | int(dateBytes[1])<<8 | int(dateBytes[2])<<16
+			offsetMins := int16(binary.LittleEndian.Uint16(buf[timeLen+3:]))
+			loc := time.FixedZone("", int(offsetMins)*60)
+			// TDS DATETIMEOFFSET stores UTC time components + offset
+			t := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, days).Add(time.Duration(nanos)).In(loc)
+			return t.Format("2006-01-02 15:04:05"), nil
 		}
 		return string(buf), nil
 

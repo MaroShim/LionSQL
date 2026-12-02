@@ -453,6 +453,13 @@ func (p *Parser) parsePrefix() Expr {
 		}
 		p.nextToken()
 		return &ColumnRefExpr{Name: "*"}
+	case TokenNext:
+		if strings.EqualFold(p.peekToken.Literal, "VALUE") {
+			return nil
+		}
+		funcName := p.curToken.Literal
+		p.nextToken()
+		return &ColumnRefExpr{Name: funcName}
 	case TokenCount, TokenSum, TokenAvg, TokenMin, TokenMax, TokenLeft, TokenRight:
 		funcName := p.curToken.Literal
 		p.nextToken()
