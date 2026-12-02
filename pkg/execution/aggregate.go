@@ -140,8 +140,10 @@ func (a *AggregateIterator) initAccumulatorNeeds() {
 			a.needCounts = true
 			a.needSums = true
 		case aggMin:
+			a.needCounts = true
 			a.needMins = true
 		case aggMax:
+			a.needCounts = true
 			a.needMaxs = true
 		case aggGroupConcat, aggJsonArrayAgg:
 			a.needCounts = true

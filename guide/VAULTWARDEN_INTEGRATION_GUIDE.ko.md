@@ -100,6 +100,9 @@ openssl req -x509 -newkey rsa:2048 -nodes \
   -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
 ```
 
+> [!TIP]
+> 최신 Chromium 기반 브라우저와 Web Vault(2026.7.0+)는 `http://` 접속을 차단하며, 신뢰되지 않은 자체 서명 인증서(`openssl`)도 `net::ERR_CERT_AUTHORITY_INVALID`로 거부합니다. 로컬 브라우저에서 바로 로그인하려면 [`mkcert`](https://github.com/FiloSottile/mkcert)로 로컬 CA 신뢰 인증서를 발급하거나 생성한 `cert.pem`을 OS 신뢰 저장소에 등록하십시오.
+
 #### 2) 컨테이너 기동
 호스트의 LionSQL 인스턴스에 연결하여 Vaultwarden을 기동합니다:
 

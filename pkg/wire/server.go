@@ -1233,7 +1233,7 @@ func (s *Server) handleBind(conn net.Conn, payload []byte, statements *PreparedS
 			if i < len(stmt.ParamTypes) {
 				pType = stmt.ParamTypes[i]
 			}
-			if isBinary || pType == 17 || !utf8.Valid(valBytes) {
+			if isBinary || !utf8.Valid(valBytes) {
 				stVal := decodeBinaryParamValue(valBytes, pType)
 				paramStorageVals[i] = stVal
 				paramVals[i] = formatParamString(stVal)
@@ -2007,9 +2007,16 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			}
 			portal.Statement.PointLookupPlan = nil
 			portal.Statement.SelectPlan = nil
-			if prog, err := s.compileQueryToProgram(portal.Statement.Query); err == nil && prog != nil {
-				portal.Statement.Program = prog
-			} else if s.coordinator != nil {
+			portal.Statement.Program = nil
+			qc, tokens := proc.TokenizeWithCharacteristics(portal.Statement.Query)
+			canVDBE := canCompileToVDBE(portal.Statement.Query, qc) && !s.referencesCatalogView(qc)
+			if canVDBE {
+				if prog, err := s.compileQueryToProgramFromTokens(portal.Statement.Query, tokens); err == nil && prog != nil {
+					portal.Statement.Program = prog
+				}
+			}
+			proc.PutTokenBuffer(tokens)
+			if portal.Statement.Program == nil && s.coordinator != nil {
 				if selPlan, err := s.coordinator.PrepareSelectPlan(portal.Statement.Query); err == nil && selPlan != nil {
 					portal.Statement.SelectPlan = selPlan
 				}

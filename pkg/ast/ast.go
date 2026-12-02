@@ -1053,9 +1053,15 @@ type OrderByItem struct {
 }
 
 func (o OrderByItem) String() string {
-	s := fmt.Sprintf("%s ASC", o.Expr.String())
+	exprStr := o.Expr.String()
+	if cr, ok := o.Expr.(*ColumnRefExpr); ok {
+		if _, isKW := Keywords[strings.ToUpper(cr.Name)]; isKW {
+			exprStr = fmt.Sprintf("%q", cr.Name)
+		}
+	}
+	s := fmt.Sprintf("%s ASC", exprStr)
 	if o.Desc {
-		s = fmt.Sprintf("%s DESC", o.Expr.String())
+		s = fmt.Sprintf("%s DESC", exprStr)
 	}
 	if o.NullsFirst != nil {
 		if *o.NullsFirst {

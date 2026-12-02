@@ -672,7 +672,11 @@ func (s *Coordinator) ExecutePointLookup(
 	var cols []string
 	var colIndices []int
 
-	isWildcard := len(projections) == 0 || (len(projections) == 1 && strings.TrimSpace(projections[0]) == "*")
+	isWildcardProj := func(p string) bool {
+		pt := strings.TrimSpace(p)
+		return pt == "*" || strings.HasSuffix(pt, ".*")
+	}
+	isWildcard := len(projections) == 0 || (len(projections) == 1 && isWildcardProj(projections[0]))
 	if isWildcard {
 		cols = make([]string, len(schema.Columns))
 		colIndices = make([]int, len(schema.Columns))
@@ -685,7 +689,7 @@ func (s *Coordinator) ExecutePointLookup(
 		colIndices = make([]int, 0, len(projections))
 		for _, proj := range projections {
 			projTrim := strings.TrimSpace(proj)
-			if projTrim == "*" {
+			if isWildcardProj(projTrim) {
 				for idx, col := range schema.Columns {
 					cols = append(cols, col.Name)
 					colIndices = append(colIndices, idx)

@@ -100,6 +100,9 @@ openssl req -x509 -newkey rsa:2048 -nodes \
   -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
 ```
 
+> [!TIP]
+> Modern Chromium browsers and Web Vault (2026.7.0+) reject plain `http://` and block untrusted self-signed certificates (`net::ERR_CERT_AUTHORITY_INVALID`). For local browser access, generate a locally trusted certificate using [`mkcert`](https://github.com/FiloSottile/mkcert) or add `cert.pem` to your OS trust store.
+
 #### 2) Launch Container
 Connect Vaultwarden to the host LionSQL instance:
 
