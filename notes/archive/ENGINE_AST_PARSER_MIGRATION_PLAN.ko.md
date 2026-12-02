@@ -7,7 +7,7 @@
 > - **대상 마일스톤**: `v0.94.0` (최우선 Priority 1 과제)
 > - **핵심 목표**: `pkg/engine` 전역의 35+개 수동 문자열 슬라이싱/검색 레거시 함수를 전수 폐기하고, `pkg/proc`의 재귀 하강 Pratt 파서 AST로 전면 일원화
 > - **연계 규칙**: `[RULE:RadicalKISS]`, `[RULE:ModularAbstraction]`, `[RULE:LexicalSafety]`, `[RULE:PipelineVerification]`, `[RULE:PlanPersistence]`, `[RULE:ContinuousBacklog]`
-> - **연계 문서**: [`notes/plans/TRANSACTIONAL_DDL_MODULARIZATION_PLAN.ko.md`](TRANSACTIONAL_DDL_MODULARIZATION_PLAN.ko.md), [`notes/ENGINEERING_CONTEXT.ko.md`](../ENGINEERING_CONTEXT.ko.md)
+> - **연계 문서**: [`notes/plans/TRANSACTIONAL_DDL_MODULARIZATION_PLAN.ko.md`](../TRANSACTIONAL_DDL_MODULARIZATION_PLAN.ko.md), [`notes/ENGINEERING_CONTEXT.ko.md`](../ENGINEERING_CONTEXT.ko.md)
 
 ---
 

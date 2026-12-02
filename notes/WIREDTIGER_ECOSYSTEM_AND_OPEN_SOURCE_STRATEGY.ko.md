@@ -4,7 +4,7 @@
 > **작성자**: LionSQL Core & Storage Architecture Team  
 > **상태**: `CONFIDENTIAL / ACTIVE`  
 > **연관 문서**:
-> - [`notes/plans/WINDOWS_CGO_STANDALONE_ECOSYSTEM_PLAN.ko.md`](plans/WINDOWS_CGO_STANDALONE_ECOSYSTEM_PLAN.ko.md)
+> - [`notes/plans/WINDOWS_CGO_STANDALONE_ECOSYSTEM_PLAN.ko.md`](WINDOWS_CGO_STANDALONE_ECOSYSTEM_PLAN.ko.md)
 > - [`doc/WIREDTIGER_WINDOWS_MSVC_DLL_CGO_GUIDE.ko.md`](../doc/WIREDTIGER_WINDOWS_MSVC_DLL_CGO_GUIDE.ko.md)
 > - [`notes/articles/how-to-link-msvc-c-libraries-with-go-cgo-windows/README.ko.md`](articles/how-to-link-msvc-c-libraries-with-go-cgo-windows/README.ko.md)
 

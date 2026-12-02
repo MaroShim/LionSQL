@@ -157,7 +157,7 @@ flowchart TD
        - `COLMETADATA` -> `ROW` -> `DONE` 토큰에 `Status = DoneFinal | DoneCount` 플래그 부여하여 배치 종료 신호 전달.
   3. **VDBE VM 저장 프로시저 다중 결과셋 지원**: 프로시저 내부에서 다중 `SELECT` 실행 시 결과셋 프레임을 분리하여 `Next` 체인으로 전파.
   4. **클라이언트 드라이버 호환성 오라클 검증**: ADO.NET / JDBC / `go-mssqldb`의 `NextResultSet()` 및 `SELECT 1 AS a; SELECT 2 AS b;` 다중 셋 반환 회귀 테스트 작성.
-  5. **아키텍처 계획서 영속화 (`[RULE:PlanPersistence]`)**: [`notes/plans/archive/TDS_MULTIPLE_RESULT_SETS_PLAN.ko.md`](../../notes/plans/archive/TDS_MULTIPLE_RESULT_SETS_PLAN.ko.md) 등록 완료.
+  5. **아키텍처 계획서 영속화 (`[RULE:PlanPersistence]`)**: [`notes/plans/archive/TDS_MULTIPLE_RESULT_SETS_PLAN.ko.md`](../../notes/archive/TDS_MULTIPLE_RESULT_SETS_PLAN.ko.md) 등록 완료.
 
 ### [결함 108 / 태스크: `FIX-WT-CURSOR-ERROR-PROPAGATION-1`] [완료] WTCursor.Next() 에러 전파 부재로 인한 사일런트 데이터 누락 방지 (Cursor.Err() 인터페이스 확립)
 * **분류**: `Storage / WiredTiger / Cursor / Data Integrity` | **위치**: `pkg/storage/engine.go`, `pkg/storage/wiredtiger/wt_engine.go`, `pkg/execution/scan.go`
@@ -170,7 +170,7 @@ flowchart TD
   2. **`WTCursor` 에러 보존 및 전파**: `ret != 0 && ret != C.WT_NOTFOUND`인 경우 `c.err = fmt.Errorf(...)`를 래치하고 `false` 반환.
   3. **전체 커서 구현체 정합성 보장**: `wtIndexBTreeCursor`, `memCursor`, `SliceCursor`, 테스트 모의 커서에 `Err() error` 전면 구현.
   4. **스캔 루프 Fail-Closed 에러 점검**: `pkg/execution/scan.go` 등 쿼리 스캔 루프에서 `!cursor.Next()` 발생 시 `cursor.Err()`를 점검하여 즉시 Fail-Closed 쿼리 실패 처리.
-  5. **아키텍처 계획서 영속화 (`[RULE:PlanPersistence]`)**: [`notes/plans/WT_CURSOR_ERROR_PROPAGATION_PLAN.ko.md`](../../notes/plans/archive/WT_CURSOR_ERROR_PROPAGATION_PLAN.ko.md) 등록 완료.
+  5. **아키텍처 계획서 영속화 (`[RULE:PlanPersistence]`)**: [`notes/plans/WT_CURSOR_ERROR_PROPAGATION_PLAN.ko.md`](../../notes/archive/WT_CURSOR_ERROR_PROPAGATION_PLAN.ko.md) 등록 완료.
 
 ---
 
@@ -188,7 +188,7 @@ flowchart TD
 ### [결함 3] 트랜잭셔널 DDL(Transactional DDL)의 허위 원자성 및 Dirty DDL Read
 * **분류**: `Isolation / Durability` | **위치**: `pkg/engine/sqlexec_ddl.go:478-524`, `pkg/engine/session.go:99`
 * **현상**: 트랜잭션 내 DDL 시 스토리지에서 즉시 삭제/변경하고 Go 힙 `ddlUndoLog`에만 기록하여 타 세션 노출 및 크래시 시 유실.
-* **해결책**: 트랜잭션 격리 섀도 카탈로그(Catalog Overlay)와 지연 물리 액션 큐(Deferred Action Queue)를 전담하는 `pkg/catalog/txddl` 모듈을 도입하여 `Commit()` 시점에 원자적 교체 및 일괄 적용. 상세 계획: [`notes/plans/TRANSACTIONAL_DDL_MODULARIZATION_PLAN.ko.md`](../../notes/plans/TRANSACTIONAL_DDL_MODULARIZATION_PLAN.ko.md)
+* **해결책**: 트랜잭션 격리 섀도 카탈로그(Catalog Overlay)와 지연 물리 액션 큐(Deferred Action Queue)를 전담하는 `pkg/catalog/txddl` 모듈을 도입하여 `Commit()` 시점에 원자적 교체 및 일괄 적용. 상세 계획: [`notes/plans/TRANSACTIONAL_DDL_MODULARIZATION_PLAN.ko.md`](../../notes/TRANSACTIONAL_DDL_MODULARIZATION_PLAN.ko.md)
 
 ### [결함 4] 동시성 환경에서 외래 키(FK) 검증 시 부모 행 삭제 방지 락 부재 (Ghost Orphan)
 * **분류**: `Consistency` | **위치**: `pkg/storage/wiredtiger/wt_engine.go:2389-2418`

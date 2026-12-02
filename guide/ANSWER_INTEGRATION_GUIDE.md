@@ -11,7 +11,7 @@
 >   - **In-Memory OCC (`compact`)** & **WiredTiger B+Tree (`wiredtiger`)** (100% verified)
 > - **Reference Documents**:
 >   - Live Integration Report: [`notes/ANSWER_INTEGRATION_REPORT.ko.md`](../notes/reports/ANSWER_INTEGRATION_REPORT.ko.md)
->   - Modular Architecture Plan: [`notes/MODULAR_ARCHITECTURE_PLAN.ko.md`](../notes/plans/archive/MODULAR_ARCHITECTURE_PLAN.ko.md)
+>   - Modular Architecture Plan: [`notes/MODULAR_ARCHITECTURE_PLAN.ko.md`](../notes/archive/MODULAR_ARCHITECTURE_PLAN.ko.md)
 > - **한국어 문서**: [`guide/ANSWER_INTEGRATION_GUIDE.ko.md`](ANSWER_INTEGRATION_GUIDE.ko.md)
 
 ---

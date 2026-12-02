@@ -4,7 +4,7 @@
 > - **작성일**: 2026-11-23 (사용자 합의 하 오버엔지니어링 요소 전면 제거 및 압축 조정)
 > - **참조 원본**: `/tmp/OLAP.txt` (CBO 통계 한계, 조인/집계 병목, Intra-Query 병렬 실행기 부재)
 > - **설계 철학**: `[RULE:RadicalKISS]` (과잉 설계 배제, 1.0 체감 속도에 직결되는 5대 핵심 알맹이 집중).
-> - **대안 확정 (Spec-Out 대체)**: 교과서적인 2-Pass Hybrid Grace Hash Join(재귀 파티셔닝, 동적 튜닝)의 과도한 복잡도는 폐기(`OLAP-OUT-OF-CORE-GRACE-HASH-JOIN-1` Spec-Out)하고, 이미 정립된 실속형 대안인 **[`SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md`](plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md)** (`EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1`, 고정 16-버킷 디스크 스필 조인)을 1.0(v0.96.0)으로 당겨와 적용.
+> - **대안 확정 (Spec-Out 대체)**: 교과서적인 2-Pass Hybrid Grace Hash Join(재귀 파티셔닝, 동적 튜닝)의 과도한 복잡도는 폐기(`OLAP-OUT-OF-CORE-GRACE-HASH-JOIN-1` Spec-Out)하고, 이미 정립된 실속형 대안인 **[`SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md`](SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md)** (`EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1`, 고정 16-버킷 디스크 스필 조인)을 1.0(v0.96.0)으로 당겨와 적용.
 > - **목표 릴리스**: 1.0 GA 이전 (v0.95.0 ~ v0.96.0)
 
 ---

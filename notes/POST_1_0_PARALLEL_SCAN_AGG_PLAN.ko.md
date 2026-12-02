@@ -4,9 +4,9 @@
 > **대상 마일스톤**: `Post-1.0`  
 > **관련 규칙**: `[RULE:PlanPersistence]`, `[RULE:ZeroAllocation]`, `[RULE:ZeroOrphan]`, `[RULE:NonBlockingSink]`, `[RULE:RadicalKISS]`  
 > **선행 관련 문서**:
-> - [PARALLEL_SCAN_AND_GATHER_MERGE_PLAN.ko.md](PARALLEL_SCAN_AND_GATHER_MERGE_PLAN.ko.md) (`ARCH-PARALLEL-SCAN-1`, `GatherIterator` 기본 구현 완료)
-> - [PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md](PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md) (`PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1`)
-> - [SCAN_AGGREGATE_FUSION_PLAN.ko.md](SCAN_AGGREGATE_FUSION_PLAN.ko.md) (`RawTuple` 제로-할당 집계 융합)
+> - [PARALLEL_SCAN_AND_GATHER_MERGE_PLAN.ko.md](archive/PARALLEL_SCAN_AND_GATHER_MERGE_PLAN.ko.md) (`ARCH-PARALLEL-SCAN-1`, `GatherIterator` 기본 구현 완료)
+> - [PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md](archive/PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md) (`PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1`)
+> - [SCAN_AGGREGATE_FUSION_PLAN.ko.md](archive/SCAN_AGGREGATE_FUSION_PLAN.ko.md) (`RawTuple` 제로-할당 집계 융합)
 
 ---
 
@@ -49,13 +49,13 @@ OLTP 포인트 쿼리(1~3번: 49k~61k TPS)는 `0.26~0.32 ms` 수준으로 이미
   3. **SMO 및 MVCC GC 보호**: CoW 페이지/Epoch 기반 회수(EBR)로 동시 페이지 분할 중 읽기 커서를 보호하고, 모든 워커가 종료될 때까지 부모 `readTS`를 활성 스냅샷에 유지해 MVCC 구버전 조기 회수를 차단한다(`[RULE:HandleHygiene]`, `[RULE:ZeroOrphan]`).
 
 ### Phase 2: `Scan-Aggregate` 제로-할당 융합 적용
-- **목표**: [SCAN_AGGREGATE_FUSION_PLAN.ko.md](SCAN_AGGREGATE_FUSION_PLAN.ko.md)의 `DecodeTupleSelectedInto` + 원시 누산기를 병렬 스캔 워커 내부에 직접 결합.
+- **목표**: [SCAN_AGGREGATE_FUSION_PLAN.ko.md](archive/SCAN_AGGREGATE_FUSION_PLAN.ko.md)의 `DecodeTupleSelectedInto` + 원시 누산기를 병렬 스캔 워커 내부에 직접 결합.
 - **구현 방향**:
   1. `GROUP BY` 키가 단순 컬럼이고 집계 함수가 `COUNT(*)`, `COUNT(col)`, `SUM(col)`, `AVG(col)`, `MIN(col)`, `MAX(col)`인 경우 `FormatRowWithSelectedCols` / `[]any` 박싱 생략.
   2. `RawTuple` 바이트에서 필요한 컬럼(`bid`, `abalance`)만 스택/재사용 버퍼로 읽어 즉시 누산.
 
 ### Phase 3: 워커 로컬 부분 집계(Partial Aggregate) + Gather 머지
-- **목표**: [PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md](PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md)의 `PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1`을 단일 테이블 `GROUP BY`/전역 집계까지 통합 지원.
+- **목표**: [PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md](archive/PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md)의 `PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1`을 단일 테이블 `GROUP BY`/전역 집계까지 통합 지원.
 - **구현 방향**:
   1. 각 워커가 자신의 키 구간을 스캔하면서 **워커 로컬 해시 테이블(또는 전역 단일 슬롯)**에 부분 상태(`count`, `sum`, `min`, `max`)를 누적.
      - `AVG(x)`는 워커 단계에서 `(sum, count)` 쌍으로 유지하고 최종 Gather 단계에서 `sum / count` 계산.

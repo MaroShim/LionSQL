@@ -11,7 +11,7 @@
 >   - **In-Memory OCC (`compact`)** 및 **WiredTiger B+Tree (`wiredtiger`)** 둘 다 100% 무결성 검증 완료
 > - **참조 문서**:
 >   - 실전 연동 검증 보고서: [`notes/ANSWER_INTEGRATION_REPORT.ko.md`](../notes/reports/ANSWER_INTEGRATION_REPORT.ko.md)
->   - 모듈러 아키텍처 계획: [`notes/MODULAR_ARCHITECTURE_PLAN.ko.md`](../notes/plans/archive/MODULAR_ARCHITECTURE_PLAN.ko.md)
+>   - 모듈러 아키텍처 계획: [`notes/MODULAR_ARCHITECTURE_PLAN.ko.md`](../notes/archive/MODULAR_ARCHITECTURE_PLAN.ko.md)
 > - **English Guide**: [`guide/ANSWER_INTEGRATION_GUIDE.md`](ANSWER_INTEGRATION_GUIDE.md)
 
 ---

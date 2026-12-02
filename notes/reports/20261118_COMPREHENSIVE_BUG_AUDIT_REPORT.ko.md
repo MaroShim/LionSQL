@@ -3,7 +3,7 @@
 > - **작성일자**: 2026-11-18
 > - **감사 대상**: LionSQL Database Engine (Volcano / VDBE / WiredTiger / MemEngine)
 > - **감사 방법론**: 5-Pattern Static AST/Grep Audit + Dual-Path Differential Verification
-> - **조치 계획서**: [`notes/20261118_BUG_REMEDIATION_PLAN.ko.md`](../20261118_BUG_REMEDIATION_PLAN.ko.md)
+> - **조치 계획서**: [`notes/20261118_BUG_REMEDIATION_PLAN.ko.md`](../archive/20261118_BUG_REMEDIATION_PLAN.ko.md)
 > - **조치 상태**: 전 16건 수정 완료 및 회귀 테스트 통과 (`COMPLETED`)
 
 ---

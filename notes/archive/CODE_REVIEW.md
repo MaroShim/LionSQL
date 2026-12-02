@@ -6,7 +6,7 @@
 >
 > - Detailed Korean audit tracker: [`CODE_REVIEW.ko.md`](CODE_REVIEW.ko.md)
 > - Defect resolution archive (107 cases): [`BUG_ARCHIVE.ko.md`](BUG_ARCHIVE.ko.md)
-> - Subsystem modular architecture plan: [`../plans/archive/MODULAR_ARCHITECTURE_PLAN.ko.md`](../plans/archive/MODULAR_ARCHITECTURE_PLAN.ko.md)
+> - Subsystem modular architecture plan: [`../plans/archive/MODULAR_ARCHITECTURE_PLAN.ko.md`](MODULAR_ARCHITECTURE_PLAN.ko.md)
 
 ---
 
@@ -132,7 +132,7 @@ All code reviews and bug remediations must strictly pass all 3 stages in order b
 
 | ID | Priority | Category | Target Location | Description & Remediation | Status | Reference |
 | :--- | :---: | :---: | :--- | :--- | :---: | :--- |
-| **REV-ARCH-001** | P2 | Encapsulation | [`notes/MODULAR_ARCHITECTURE_PLAN.ko.md`](../plans/archive/MODULAR_ARCHITECTURE_PLAN.ko.md) | Wire protocol adapters directly accessing storage engine and session mutex locks. Designed `R-6` SPI decoupled contracts. | `[x]` | Post-1.0 (`v1.1.0+`) |
+| **REV-ARCH-001** | P2 | Encapsulation | [`notes/MODULAR_ARCHITECTURE_PLAN.ko.md`](MODULAR_ARCHITECTURE_PLAN.ko.md) | Wire protocol adapters directly accessing storage engine and session mutex locks. Designed `R-6` SPI decoupled contracts. | `[x]` | Post-1.0 (`v1.1.0+`) |
 
 ---
 
