@@ -1,0 +1,67 @@
+# 1.0 이후 대량 스캔 및 집계 성능 고도화 통합 플랜 (`POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`)
+
+> **작성 일자**: 2026-12-02  
+> **대상 마일스톤**: `Post-1.0`  
+> **관련 규칙**: `[RULE:PlanPersistence]`, `[RULE:ZeroAllocation]`, `[RULE:ZeroOrphan]`, `[RULE:NonBlockingSink]`, `[RULE:RadicalKISS]`  
+> **선행 관련 문서**:
+> - [PARALLEL_SCAN_AND_GATHER_MERGE_PLAN.ko.md](PARALLEL_SCAN_AND_GATHER_MERGE_PLAN.ko.md) (`ARCH-PARALLEL-SCAN-1`, `GatherIterator` 기본 구현 완료)
+> - [PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md](PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md) (`PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1`)
+> - [SCAN_AGGREGATE_FUSION_PLAN.ko.md](SCAN_AGGREGATE_FUSION_PLAN.ko.md) (`RawTuple` 제로-할당 집계 융합)
+
+---
+
+## 1. 배경 및 벤치마크 근거
+
+2026-12-02 macOS 네이티브 동일 조건(`pgbench -i -s 10`, 100만 행 `pgbench_accounts`, `-M prepared -T 8`) 비교 결과:
+
+| 패턴 | 쿼리 | PostgreSQL 16 (Native) | LionSQL WiredTiger | 격차 원인 요약 |
+|---|---|---:|---:|---|
+| 4 | `SELECT COUNT(*), SUM(abalance), AVG(abalance) FROM pgbench_accounts;` (`-c 4 -j 4`) | 60.22 TPS (66.426 ms) | 14.49 TPS (276.083 ms) | 단일 커서 순차 스캔 + 단일 집계기 |
+| 5 | `SELECT bid, COUNT(*), SUM(abalance) FROM pgbench_accounts GROUP BY bid ORDER BY bid;` (`-c 4 -j 4`) | 42.75 TPS (93.575 ms) | 14.00 TPS (285.622 ms) | 단일 커서 순차 스캔 + 단일 집계기 |
+
+OLTP 포인트 쿼리(1~3번: 49k~61k TPS)는 `0.26~0.32 ms` 수준으로 이미 튜닝 한계에 근접했으나, **100만 행 풀스캔 집계(4~5번)**는 PostgreSQL 대비 24~33% 수준에 머물러 있다.
+
+### 현행 병목 구조
+1. **`GatherIterator` 단일 Feeder 병목** ([pkg/execution/gather.go](../../pkg/execution/gather.go#L176-L240))
+   - `GatherIterator.Open()`이 단일 `g.tx.Scan(g.tableName)` 커서 1개를 Feeder 고루틴 1개로 순회하며 `cursor.Next()`를 100만 회 순차 호출하고, 행마다 `make([]byte, ...)` 힙 복사를 수행한다.
+   - 디코딩/필터링만 워커 풀에 분산되고 **스토리지 커서 스캔 자체는 단일 스레드**다.
+2. **워커 로컬 부분 집계(Partial Aggregate) 부재** ([pkg/execution/gather.go](../../pkg/execution/gather.go#L110))
+   - 현재 `GatherIterator`에 구현된 푸시다운은 `SetParallelJoin`(해시 조인 프로브)뿐이며, `COUNT`/`SUM`/`AVG`/`MIN`/`MAX` 및 `GROUP BY`의 워커별 부분 집계가 없다.
+   - 100만 행이 모두 상위 단일 집계기(또는 단일 VDBE 루프)를 통과해야 하므로 멀티코어 이득이 상쇄된다.
+
+---
+
+## 2. 핵심 개선 과제 (3단계)
+
+### Phase 1: 스토리지 키 범위 분할 기반 멀티 커서 병렬 스캔
+- **목표**: Feeder 고루틴 1개 의존을 제거하고, 워커 $W$개가 각자 독립 커서로 서로 다른 키 구간을 동시 스캔.
+- **구현 방향**:
+  1. 스토리지 엔진(`wiredtiger` 또는 차기 `kittyengine`)에 테이블 키 범위 $W$분할 API 추가 (예: PK/레코드 키 샘플링 또는 B+Tree 리프 경계 기반 `[startKey, endKey)` 구간 산출).
+  2. `GatherIterator`의 각 워커가 동일한 읽기 트랜잭션 스냅샷(`Snapshot Isolation`) 아래 자신의 `[startKey, endKey)` 범위 커서만 열어 `RawTupleBuffer`를 직접 순회.
+  3. 100만 회 `make([]byte, ...)` 복사 및 `jobCh` 채널 직렬화 제거.
+- **주의 사항**: 트랜잭션 격리 수준(동일 스냅샷 보장) 및 커서 누수 방지(`[RULE:HandleHygiene]`, `[RULE:ZeroOrphan]`).
+
+### Phase 2: `Scan-Aggregate` 제로-할당 융합 적용
+- **목표**: [SCAN_AGGREGATE_FUSION_PLAN.ko.md](SCAN_AGGREGATE_FUSION_PLAN.ko.md)의 `DecodeTupleSelectedInto` + 원시 누산기를 병렬 스캔 워커 내부에 직접 결합.
+- **구현 방향**:
+  1. `GROUP BY` 키가 단순 컬럼이고 집계 함수가 `COUNT(*)`, `COUNT(col)`, `SUM(col)`, `AVG(col)`, `MIN(col)`, `MAX(col)`인 경우 `FormatRowWithSelectedCols` / `[]any` 박싱 생략.
+  2. `RawTuple` 바이트에서 필요한 컬럼(`bid`, `abalance`)만 스택/재사용 버퍼로 읽어 즉시 누산.
+
+### Phase 3: 워커 로컬 부분 집계(Partial Aggregate) + Gather 머지
+- **목표**: [PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md](PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md)의 `PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1`을 단일 테이블 `GROUP BY`/전역 집계까지 통합 지원.
+- **구현 방향**:
+  1. 각 워커가 자신의 키 구간을 스캔하면서 **워커 로컬 해시 테이블(또는 전역 단일 슬롯)**에 부분 상태(`count`, `sum`, `min`, `max`)를 누적.
+     - `AVG(x)`는 워커 단계에서 `(sum, count)` 쌍으로 유지하고 최종 Gather 단계에서 `sum / count` 계산.
+  2. 스캔 종료 시 각 워커는 100만 행 대신 **그룹 수만큼의 부분 집계 결과만** `Gather` 노드로 전달.
+  3. `Gather` 노드가 $W$개 워커의 부분 집계를 머지한 뒤 `HAVING` / `ORDER BY`를 적용해 반환.
+  4. `4_agg_1m`, `5_groupby_1m`처럼 `VDBE` 우선 경로로 빠지는 경우, 추정 행 수가 큰 대량 스캔 집계는 Volcano `Gather + PartialAgg` 경로로 라우팅되도록 조건 정비.
+
+---
+
+## 3. 검증 및 완료 기준 (Post-1.0 착수 시)
+
+1. **정합성 검증**:
+   - 빈 테이블, 전체 `NULL`, `COUNT(*)` vs `COUNT(col)`, `AVG` 정밀도, 다중 그룹 키, `ORDER BY` 결합 시 단일 스레드 결과와 100% 일치.
+   - `go test -tags wiredtiger -race ./pkg/storage/... ./pkg/execution/... ./pkg/engine/...` 통과.
+2. **성능 게이트**:
+   - 동일 `pgbench -i -s 10` 기준 `4_agg_1m` 및 `5_groupby_1m` 레이턴시와 TPS를 네이티브 PostgreSQL 16 대비 50% -> 80%+ 수준으로 개선 여부 측정.
