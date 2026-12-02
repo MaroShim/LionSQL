@@ -389,6 +389,7 @@ func evaluateValuesToQueryResult(valuesClause string, explicitCols []string, sta
 }
 
 func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *ClientSession) (string, []string, error) {
+	defer cs.withoutSkipRowMaps()()
 	currentSQL := query
 	var createdTables []string
 

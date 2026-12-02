@@ -30,6 +30,17 @@ type QueryResult struct {
 	Next *QueryResult `json:"next,omitempty"`
 }
 
+// RowCount returns the number of result rows regardless of whether Rows or Values is populated.
+func (r *QueryResult) RowCount() int {
+	if r == nil {
+		return 0
+	}
+	if len(r.Rows) > len(r.Values) {
+		return len(r.Rows)
+	}
+	return len(r.Values)
+}
+
 // ReturnStatusFromValue converts a procedure RETURN value into the int32 sent as the TDS RETURNSTATUS token.
 // A missing value (procedure ended without RETURN) and non-integer values map to 0, as in SQL Server.
 func ReturnStatusFromValue(v any) int32 {

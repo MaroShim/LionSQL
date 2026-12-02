@@ -1552,6 +1552,7 @@ func formatCTELiteralValue(v any) string {
 }
 
 func (s *Coordinator) execCTE(query string, start time.Time, cs *ClientSession) (retRes *QueryResult, retErr error) {
+	defer cs.withoutSkipRowMaps()()
 	ctes, mainSQL := planner.ParseCTEs(query)
 	if len(ctes) == 0 {
 		return s.execSelect(query, start, cs)

@@ -43,7 +43,9 @@ func (s *Coordinator) execDeclareCursor(query string, start time.Time, cs *Clien
 	cs.Mu.Unlock()
 
 	// Execute underlying query to materialize cursor snapshot
+	restoreSkip := cs.withoutSkipRowMaps()
 	res, err := s.execSelect(stmt.Query, start, cs)
+	restoreSkip()
 	if err != nil {
 		return nil, fmt.Errorf("cursor query execution failed: %w", err)
 	}

@@ -1132,7 +1132,9 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 	}
 
 	// 1. Execute the SELECT query
+	restoreSkip := cs.withoutSkipRowMaps()
 	selRes, err := s.execSelect(selectPart, start, cs)
+	restoreSkip()
 	if err != nil {
 		return nil, err
 	}
@@ -2348,7 +2350,9 @@ func (s *Coordinator) execDeleteFromJoin(dml *DMLStatement, start time.Time, cs 
 		drivingQuery += " WHERE " + dml.Where
 	}
 
+	restoreSkip := cs.withoutSkipRowMaps()
 	selectRes, err := s.execSelect(drivingQuery, start, cs)
+	restoreSkip()
 	if err != nil {
 		return nil, fmt.Errorf("executing driving query for DELETE FROM: %w", err)
 	}
@@ -2478,7 +2482,9 @@ func (s *Coordinator) execUpdateFromJoin(dml *DMLStatement, start time.Time, cs 
 		drivingQuery += " WHERE " + dml.Where
 	}
 
+	restoreSkip := cs.withoutSkipRowMaps()
 	selectRes, err := s.execSelect(drivingQuery, start, cs)
+	restoreSkip()
 	if err != nil {
 		return nil, fmt.Errorf("executing driving query for UPDATE FROM: %w", err)
 	}

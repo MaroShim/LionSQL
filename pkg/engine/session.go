@@ -82,6 +82,7 @@ type ClientSession struct {
 	InstanceID      uint64 // monotonically increasing lifecycle generation ID for session isolation
 	SPID            int
 	Dialect         Dialect
+	SkipRowMaps     bool // When true (Wire sessions), skip allocating per-row map[string]any when Values is populated
 	Session         storage.Session
 	TxMgr           *tx.Manager // dedicated transaction manager and command serializer (SSOT)
 	sysRegs         SystemRegisters
@@ -1322,6 +1323,18 @@ func (cs *ClientSession) EvalContextMap() map[string]any {
 // ExecuteProgram executes a compiled program in the session's active transaction if present,
 // or in an autocommit session. Mutex synchronization, transaction failure flags, and session
 // life cycles are completely encapsulated within this method.
+// withoutSkipRowMaps temporarily disables SkipRowMaps for internal sub-executors
+// that consume QueryResult.Rows directly, returning a restore closure.
+func (cs *ClientSession) withoutSkipRowMaps() func() {
+	if cs == nil || !cs.SkipRowMaps {
+		return func() {}
+	}
+	cs.SkipRowMaps = false
+	return func() {
+		cs.SkipRowMaps = true
+	}
+}
+
 func (cs *ClientSession) ExecuteProgram(
 	ctx context.Context,
 	prog *proc.Program,
@@ -1366,6 +1379,11 @@ func (cs *ClientSession) ExecuteProgram(
 		}
 		if _, exists := paramMap["arithabort"]; !exists {
 			paramMap["arithabort"] = cs.arithAbort
+		}
+		if cs.SkipRowMaps {
+			if _, exists := paramMap["__skip_row_maps__"]; !exists {
+				paramMap["__skip_row_maps__"] = true
+			}
 		}
 		cs.Mu.Unlock()
 	}

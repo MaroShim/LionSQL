@@ -726,18 +726,21 @@ func (s *Coordinator) ExecutePointLookup(
 		}, nil
 	}
 
-	// Materialize row
-	rowMap := make(map[string]any, len(cols))
+	// Materialize row (skip map[string]any allocation for Wire sessions when Values suffices)
+	skipRowMap := cs != nil && cs.SkipRowMaps
+	var rowMap map[string]any
+	if !skipRowMap {
+		rowMap = make(map[string]any, len(cols))
+	}
 	vals := make([]any, len(cols))
 	for i, colIdx := range colIndices {
+		var anyVal any
 		if colIdx >= 0 && colIdx < len(row.Values) {
-			v := row.Values[colIdx]
-			anyVal := formatStorageValue(v)
+			anyVal = formatStorageValue(row.Values[colIdx])
+		}
+		vals[i] = anyVal
+		if rowMap != nil {
 			rowMap[cols[i]] = anyVal
-			vals[i] = anyVal
-		} else {
-			rowMap[cols[i]] = nil
-			vals[i] = nil
 		}
 	}
 
@@ -745,11 +748,16 @@ func (s *Coordinator) ExecutePointLookup(
 		s.metrics.RecordPKBypassHit()
 	}
 
+	var outRows []map[string]any
+	if rowMap != nil {
+		outRows = []map[string]any{rowMap}
+	}
+
 	return &QueryResult{
 		Success:      true,
 		Command:      "SELECT",
 		Columns:      cols,
-		Rows:         []map[string]any{rowMap},
+		Rows:         outRows,
 		Values:       [][]any{vals},
 		RowsAffected: 1,
 		DurationUS:   time.Since(start).Microseconds(),

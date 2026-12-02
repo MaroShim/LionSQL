@@ -790,6 +790,9 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 	// Bind authenticated user to session
 	s.coordinator.SetSessionUser(sessID, username)
+	if cs := s.coordinator.GetSession(sessID); cs != nil {
+		cs.SkipRowMaps = true
+	}
 
 	_ = WriteParameterStatus(conn, "server_version", "15.0 (LionSQL)")
 	_ = WriteParameterStatus(conn, "server_encoding", "UTF8")
@@ -2181,7 +2184,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			return
 		}
 		if s.DevMode() {
-			log.Printf("[DEV][PGWire][ExecuteFallback] query=%s rows=%d cols=%v rows=%+v", substitutedSQL, len(res.Rows), res.Columns, res.Rows)
+			log.Printf("[DEV][PGWire][ExecuteFallback] query=%s rows=%d cols=%v rows=%+v", substitutedSQL, res.RowCount(), res.Columns, res.Rows)
 		}
 		portal.Result = res
 		portal.Pos = 0
@@ -2202,7 +2205,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		if cmd == "" && portal.Statement != nil {
 			cmd = portal.Statement.Query
 		}
-		_ = WriteCommandComplete(conn, formatPgCommandComplete(cmd, res.RowsAffected, len(res.Rows)))
+		_ = WriteCommandComplete(conn, formatPgCommandComplete(cmd, res.RowsAffected, res.RowCount()))
 
 		if res.Next != nil {
 			bw := getBufioWriter(conn)
@@ -2262,7 +2265,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		return
 	}
 
-	totalRows := len(res.Rows)
+	totalRows := res.RowCount()
 	startIdx := portal.Pos
 	endIdx := totalRows
 
@@ -2275,7 +2278,9 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 	var batchRows []map[string]any
 	var batchVals [][]any
 	if startIdx < totalRows {
-		batchRows = res.Rows[startIdx:endIdx]
+		if len(res.Rows) == totalRows {
+			batchRows = res.Rows[startIdx:endIdx]
+		}
 		if len(res.Values) == totalRows {
 			batchVals = res.Values[startIdx:endIdx]
 		}
@@ -2285,6 +2290,10 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 	var sampleRow map[string]any
 	if len(res.Rows) > 0 {
 		sampleRow = res.Rows[0]
+	}
+	var sampleVals []any
+	if len(res.Values) > 0 {
+		sampleVals = res.Values[0]
 	}
 	var queryForOIDs string
 	if portal.Statement != nil {
@@ -2303,7 +2312,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 	if portal.Statement != nil && len(portal.Statement.ColumnOIDs) == len(res.Columns) {
 		colOIDs = portal.Statement.ColumnOIDs
 	} else {
-		colOIDs = s.resolveColumnOIDs(queryForOIDs, res.Columns, sampleRow)
+		colOIDs = s.resolveColumnOIDsWithVals(queryForOIDs, res.Columns, sampleRow, sampleVals)
 		if portal.Statement != nil && len(colOIDs) > 0 {
 			portal.Statement.ColumnOIDs = colOIDs
 			portal.Statement.ColumnNames = res.Columns
@@ -2381,7 +2390,11 @@ func (s *Server) writeExecutionResult(conn net.Conn, res *runtime.ExecutionResul
 			if len(res.Rows) > 0 {
 				sampleRow = res.Rows[0]
 			}
-			colOIDs = s.resolveColumnOIDs(query, res.Columns, sampleRow)
+			var sampleVals []any
+			if len(res.Values) > 0 {
+				sampleVals = res.Values[0]
+			}
+			colOIDs = s.resolveColumnOIDsWithVals(query, res.Columns, sampleRow, sampleVals)
 		}
 
 		bw := getBufioWriter(conn)
@@ -2390,19 +2403,21 @@ func (s *Server) writeExecutionResult(conn net.Conn, res *runtime.ExecutionResul
 		if err := writePgDataRows(bw, res.Columns, colOIDs, resultFormats, res.Rows, res.Values, false); err != nil {
 			return
 		}
+		rowCnt := res.RowCount()
 		cmd := query
 		if strings.HasPrefix(strings.ToUpper(cmd), "FETCH") {
-			cmd = fmt.Sprintf("FETCH %d", len(res.Rows))
+			cmd = fmt.Sprintf("FETCH %d", rowCnt)
 		}
-		_ = WriteCommandComplete(bw, formatPgCommandComplete(cmd, int64(len(res.Rows)), len(res.Rows)))
+		_ = WriteCommandComplete(bw, formatPgCommandComplete(cmd, int64(rowCnt), rowCnt))
 		_ = bw.Flush()
 		return
 	}
-	rowsCount := int64(len(res.Rows))
+	rowCnt := res.RowCount()
+	rowsCount := int64(rowCnt)
 	if rowsCount == 0 && res.RowsAffected > 0 {
 		rowsCount = res.RowsAffected
 	}
-	_ = WriteCommandComplete(conn, formatPgCommandComplete(query, rowsCount, len(res.Rows)))
+	_ = WriteCommandComplete(conn, formatPgCommandComplete(query, rowsCount, rowCnt))
 }
 
 func (s *Server) handleClose(conn net.Conn, payload []byte, statements *PreparedStatementCache, portals map[string]*Portal) {
@@ -2555,7 +2570,7 @@ func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeR
 		return false
 	}
 	if s.DevMode() {
-		log.Printf("[DEV][PGWire][Success] query=%s cols=%v rows=%d duration=%dµs", trimmed, res.Columns, len(res.Rows), res.DurationUS)
+		log.Printf("[DEV][PGWire][Success] query=%s cols=%v rows=%d duration=%dµs", trimmed, res.Columns, res.RowCount(), res.DurationUS)
 	}
 
 	s.writeQueryResult(conn, res, trimmed, writeRowDesc, resultFormats)
@@ -2579,7 +2594,11 @@ func (s *Server) writeCombinedPointLookupResult(
 		if len(res.Rows) > 0 {
 			sampleRow = res.Rows[0]
 		}
-		colOIDs = s.resolveColumnOIDs(query, res.Columns, sampleRow)
+		var sampleVals []any
+		if len(res.Values) > 0 {
+			sampleVals = res.Values[0]
+		}
+		colOIDs = s.resolveColumnOIDsWithVals(query, res.Columns, sampleRow, sampleVals)
 	}
 
 	if writeRowDesc && len(res.Columns) > 0 {
@@ -2600,19 +2619,24 @@ func (s *Server) writeCombinedPointLookupResult(
 		buf = appendRowDescription(buf, cols)
 	}
 
-	if len(res.Rows) > 0 {
+	rowCnt := res.RowCount()
+	if rowCnt > 0 {
+		var sampleRow map[string]any
+		if len(res.Rows) > 0 {
+			sampleRow = res.Rows[0]
+		}
 		var rowVals []any
 		if len(res.Values) > 0 {
 			rowVals = res.Values[0]
 		}
-		buf = appendDataRowFromRow(buf, res.Columns, colOIDs, resultFormats, res.Rows[0], rowVals)
+		buf = appendDataRowFromRow(buf, res.Columns, colOIDs, resultFormats, sampleRow, rowVals)
 	}
 
 	cmdTag := res.Command
 	if cmdTag == "" {
-		cmdTag = fmt.Sprintf("SELECT %d", len(res.Rows))
+		cmdTag = fmt.Sprintf("SELECT %d", rowCnt)
 	}
-	tag := formatPgCommandComplete(cmdTag, res.RowsAffected, len(res.Rows))
+	tag := formatPgCommandComplete(cmdTag, res.RowsAffected, rowCnt)
 	buf = appendCommandComplete(buf, tag)
 
 	buf = appendReadyForQuery(buf, txStatus)
@@ -2690,6 +2714,10 @@ func cleanColumnIdentifier(s string) string {
 }
 
 func (s *Server) resolveColumnOIDs(query string, colNames []string, sampleRow map[string]any) []int32 {
+	return s.resolveColumnOIDsWithVals(query, colNames, sampleRow, nil)
+}
+
+func (s *Server) resolveColumnOIDsWithVals(query string, colNames []string, sampleRow map[string]any, sampleVals []any) []int32 {
 	oids := make([]int32, len(colNames))
 	tables := make([]*storage.TableSchema, 0)
 
@@ -2750,6 +2778,8 @@ func (s *Server) resolveColumnOIDs(query string, colNames []string, sampleRow ma
 				if val != nil {
 					oid = inferPgOID(val)
 				}
+			} else if i < len(sampleVals) && sampleVals[i] != nil {
+				oid = inferPgOID(sampleVals[i])
 			}
 			if oid == 0 {
 				oid = 25 // text

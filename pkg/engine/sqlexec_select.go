@@ -247,6 +247,7 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 	}
 	defer exec.Close()
 
+	skipRowMaps := cs != nil && cs.SkipRowMaps && !qInfo.Distinct
 	var rows []map[string]any
 	var values [][]any
 	chunk := execution.GetChunk()
@@ -272,7 +273,9 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 				}
 			}
 			values = append(values, vals)
-			rows = append(rows, tuple.ToMap())
+			if !skipRowMaps {
+				rows = append(rows, tuple.ToMap())
+			}
 		}
 		if err == io.EOF {
 			break
@@ -283,13 +286,17 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 		rows, values = deduplicateRowsAndValues(rows, values)
 	}
 
+	rowCount := max(len(rows), len(values))
 	if qInfo.IsTopPercent && qInfo.LimitCount >= 0 {
-		effectiveLimit := int64(math.Ceil(float64(len(rows)) * float64(qInfo.LimitCount) / 100.0))
-		if effectiveLimit < int64(len(rows)) {
-			rows = rows[:effectiveLimit]
+		effectiveLimit := int64(math.Ceil(float64(rowCount) * float64(qInfo.LimitCount) / 100.0))
+		if effectiveLimit < int64(rowCount) {
+			if len(rows) >= int(effectiveLimit) {
+				rows = rows[:effectiveLimit]
+			}
 			if len(values) >= int(effectiveLimit) {
 				values = values[:effectiveLimit]
 			}
+			rowCount = max(len(rows), len(values))
 		}
 	}
 
@@ -307,7 +314,7 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 		Columns:      cols,
 		Rows:         rows,
 		Values:       values,
-		RowsAffected: int64(len(rows)),
+		RowsAffected: int64(rowCount),
 		DurationUS:   time.Since(start).Microseconds(),
 	}, nil
 }
@@ -2072,13 +2079,14 @@ func (s *Coordinator) execVDBESelect(cleaned string, start time.Time, cs *Client
 		Columns:      execRes.Columns,
 		Rows:         execRes.Rows,
 		Values:       execRes.Values,
-		RowsAffected: int64(len(execRes.Rows)),
+		RowsAffected: int64(max(len(execRes.Rows), len(execRes.Values))),
 		DurationUS:   time.Since(start).Microseconds(),
 		Messages:     execRes.Logs,
 	}, nil
 }
 
 func (s *Coordinator) execSetOpSelect(setQuery *planner.SetOpQuery, start time.Time, cs *ClientSession) (*QueryResult, error) {
+	defer cs.withoutSkipRowMaps()()
 	if len(setQuery.Segments) < 2 {
 		return nil, fmt.Errorf("set operator requires at least 2 query branches")
 	}

@@ -28,6 +28,7 @@ func hasApply(query string) bool {
 
 // execApplySelect handles SELECT queries containing CROSS APPLY or OUTER APPLY clauses.
 func (s *Coordinator) execApplySelect(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
+	defer cs.withoutSkipRowMaps()()
 	cleaned := strings.TrimRight(strings.TrimSpace(query), ";")
 
 	// Pre-strip table hints like WITH (NOLOCK) and normalize

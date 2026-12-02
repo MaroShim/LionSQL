@@ -169,6 +169,7 @@ func (ss *sessionSource) GetTableRowCount(name string) int64 {
 }
 
 func (s *Coordinator) execVirtualCatalogJoinSelect(sql string, start time.Time, cs *ClientSession) (*QueryResult, error) {
+	defer cs.withoutSkipRowMaps()()
 	currDb := "master"
 	if cs != nil {
 		cs.Mu.Lock()

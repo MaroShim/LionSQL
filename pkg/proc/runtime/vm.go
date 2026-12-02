@@ -48,6 +48,17 @@ type ExecutionResult struct {
 	TranCount     int
 }
 
+// RowCount returns the number of result rows regardless of whether Rows or Values is populated.
+func (r *ExecutionResult) RowCount() int {
+	if r == nil {
+		return 0
+	}
+	if len(r.Rows) > len(r.Values) {
+		return len(r.Rows)
+	}
+	return len(r.Values)
+}
+
 // TriggerEntry holds metadata and precompiled bytecode for a trigger.
 type TriggerEntry struct {
 	Name      string
@@ -670,6 +681,7 @@ type VMFrame struct {
 	transientTables   map[string][]map[string]any
 	tableVars         map[string]string
 	sessionTempTables map[string]string
+	skipRowMaps       bool
 	catchStack        []int
 	logs            []string
 	rows            []map[string]any
@@ -709,6 +721,11 @@ func (f *VMFrame) bindParams(params map[string]any) {
 	if sttAny, ok := params["__session_temp_tables__"]; ok {
 		if sttMap, ok := sttAny.(map[string]string); ok {
 			f.sessionTempTables = sttMap
+		}
+	}
+	if srmAny, ok := params["__skip_row_maps__"]; ok {
+		if b, ok := srmAny.(bool); ok {
+			f.skipRowMaps = b
 		}
 	}
 	// 1. First pass: bare keys without '@' prefix
@@ -1679,6 +1696,7 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 	}
 	defer exec.Close()
 
+	skipRowMaps := f.skipRowMaps && (queryData == nil || queryData.IntoVar == "") && !qInfo.Distinct
 	var rows []map[string]any
 	var values [][]any
 	for {
@@ -1698,7 +1716,9 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 			}
 		}
 		values = append(values, vals)
-		rows = append(rows, tuple.ToMap())
+		if !skipRowMaps {
+			rows = append(rows, tuple.ToMap())
+		}
 	}
 
 	if qInfo.Distinct {
@@ -1706,9 +1726,12 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 	}
 
 	if qInfo.IsTopPercent && qInfo.LimitCount >= 0 {
-		effectiveLimit := int64(math.Ceil(float64(len(rows)) * float64(qInfo.LimitCount) / 100.0))
-		if effectiveLimit < int64(len(rows)) {
-			rows = rows[:effectiveLimit]
+		totalCnt := max(len(rows), len(values))
+		effectiveLimit := int64(math.Ceil(float64(totalCnt) * float64(qInfo.LimitCount) / 100.0))
+		if effectiveLimit < int64(totalCnt) {
+			if len(rows) >= int(effectiveLimit) {
+				rows = rows[:effectiveLimit]
+			}
 			if len(values) >= int(effectiveLimit) {
 				values = values[:effectiveLimit]
 			}

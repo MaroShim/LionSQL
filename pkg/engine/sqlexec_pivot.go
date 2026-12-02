@@ -291,6 +291,7 @@ func parsePivotQuery(query string) (*pivotParsedQuery, error) {
 }
 
 func (s *Coordinator) execPivotSelect(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
+	defer cs.withoutSkipRowMaps()()
 	pvt, err := parsePivotQuery(query)
 	if err != nil {
 		return nil, err
@@ -899,6 +900,7 @@ func parseUnpivotQuery(query string) (*unpivotParsedQuery, error) {
 }
 
 func (s *Coordinator) execUnpivotSelect(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
+	defer cs.withoutSkipRowMaps()()
 	unpvt, err := parseUnpivotQuery(query)
 	if err != nil {
 		return nil, err
@@ -1232,6 +1234,7 @@ func extractTableAliases(query string) map[string]bool {
 }
 
 func (s *Coordinator) execForJSONSelect(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
+	defer cs.withoutSkipRowMaps()()
 	opts, err := parseForJSONQuery(query)
 	if err != nil {
 		return nil, err

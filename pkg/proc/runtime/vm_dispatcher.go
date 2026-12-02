@@ -2738,7 +2738,7 @@ vmLoop:
 		f.rows = rows
 		f.columns = cols
 		f.values = vals
-		f.rowCount = int64(len(rows))
+		f.rowCount = int64(max(len(rows), len(vals)))
 
 		if queryData != nil && queryData.IntoVar != "" && len(rows) > 0 {
 			var val any
