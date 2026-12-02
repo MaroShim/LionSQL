@@ -502,7 +502,7 @@ func (s *Coordinator) execVirtualCatalogSelect(tableName, projStr, whereClause, 
 
 	// Delegate pg_catalog.* and information_schema.* to the dedicated handler.
 	if virtual.IsPgCatalogTable(norm) {
-		res, err := virtual.ExecPgCatalogSelect(s, norm, projStr, whereClause, orderByClause, limitCount)
+		res, err := virtual.ExecPgCatalogSelect(&sessionSource{Source: s, currDb: currDb}, norm, projStr, whereClause, orderByClause, limitCount)
 		if err != nil {
 			return nil, err
 		}

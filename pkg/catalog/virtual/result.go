@@ -843,7 +843,7 @@ func getMapValueCaseInsensitive(rec map[string]any, col string) any {
 func handleVirtualAggregate(filteredRows []map[string]any, projStr string) (*Result, bool, error) {
 	trimmed := strings.TrimSpace(projStr)
 	upper := strings.ToUpper(trimmed)
-	if !strings.HasPrefix(upper, "STRING_AGG(") {
+	if !strings.HasPrefix(upper, "STRING_AGG(") && !strings.HasPrefix(upper, "COUNT(") {
 		return nil, false, nil
 	}
 
@@ -858,6 +858,31 @@ func handleVirtualAggregate(filteredRows []map[string]any, projStr string) (*Res
 	}
 
 	upperExpr := strings.ToUpper(colExpr)
+	if strings.HasPrefix(upperExpr, "COUNT(") && strings.HasSuffix(upperExpr, ")") {
+		inner := strings.TrimSpace(colExpr[len("COUNT(") : len(colExpr)-1])
+		var cnt int64
+		if inner == "*" || inner == "1" {
+			cnt = int64(len(filteredRows))
+		} else {
+			argCol := cleanIdentifier(inner)
+			for _, fr := range filteredRows {
+				if v := getMapValueCaseInsensitive(fr, argCol); v != nil {
+					cnt++
+				}
+			}
+		}
+		outCol := alias
+		if outCol == "" {
+			outCol = "count"
+		}
+		return &Result{
+			Columns: []string{outCol},
+			Rows: []map[string]any{
+				{outCol: cnt},
+			},
+		}, true, nil
+	}
+
 	if strings.HasPrefix(upperExpr, "STRING_AGG(") && strings.HasSuffix(upperExpr, ")") {
 		inner := colExpr[len("STRING_AGG(") : len(colExpr)-1]
 		parts := sqlutil.SplitTopLevel(inner, ',')

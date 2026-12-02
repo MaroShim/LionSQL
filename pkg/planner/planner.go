@@ -474,8 +474,9 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 				}
 			}
 			if resolvedCol == "" {
+				gIdent := sqlutil.CleanIdentifier(gStr)
 				for _, p := range stmt.Projections {
-					if p.Alias != "" && strings.EqualFold(p.Alias, gStr) {
+					if p.Alias != "" && strings.EqualFold(p.Alias, gIdent) {
 						if _, isLit := p.Expr.(*proc.LiteralExpr); isLit {
 							continue
 						}
@@ -490,7 +491,7 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 							for _, otherP := range stmt.Projections {
 								if otherP.Expr != nil {
 									for _, ref := range ExtractColumnRefs(otherP.Expr.String()) {
-										if strings.EqualFold(ref.Column, gStr) {
+										if strings.EqualFold(ref.Column, gIdent) {
 											isExistingColRef = true
 											break
 										}

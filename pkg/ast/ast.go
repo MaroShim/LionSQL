@@ -60,7 +60,55 @@ type ColumnRefExpr struct {
 	OuterLevel int // 0 = current scope, 1 = parent scope
 }
 
-func (e *ColumnRefExpr) String() string { return e.Name }
+func isSimpleIdentSegment(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		isDigit := c >= '0' && c <= '9'
+		if i == 0 {
+			if !isAlpha && c != '@' && c != '#' {
+				return false
+			}
+		} else if !isAlpha && !isDigit && c != '@' && c != '#' && c != '$' {
+			return false
+		}
+	}
+	return true
+}
+
+// FormatIdentPath preserves simple identifiers verbatim while quoting SQL keywords
+// or special-character segments so AST-to-SQL round-trips re-parse deterministically.
+func FormatIdentPath(name string) string {
+	if name == "" || name == "*" {
+		return name
+	}
+	parts := strings.Split(name, ".")
+	changed := false
+	for i, seg := range parts {
+		if seg == "" || seg == "*" {
+			continue
+		}
+		if (strings.HasPrefix(seg, "\"") && strings.HasSuffix(seg, "\"")) ||
+			(strings.HasPrefix(seg, "[") && strings.HasSuffix(seg, "]")) ||
+			(strings.HasPrefix(seg, "`") && strings.HasSuffix(seg, "`")) {
+			continue
+		}
+		_, isKW := Keywords[strings.ToUpper(seg)]
+		if isKW || !isSimpleIdentSegment(seg) {
+			parts[i] = `"` + strings.ReplaceAll(seg, `"`, `""`) + `"`
+			changed = true
+		}
+	}
+	if !changed {
+		return name
+	}
+	return strings.Join(parts, ".")
+}
+
+func (e *ColumnRefExpr) String() string { return FormatIdentPath(e.Name) }
 
 // BinaryExpr represents binary operation (A + B, A = B, etc.).
 type BinaryExpr struct {

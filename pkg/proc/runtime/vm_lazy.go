@@ -15,6 +15,7 @@ func (f *VMFrame) extractFastEqConditions(schema *storage.TableSchema, where pro
 	if schema == nil || where == nil {
 		return nil
 	}
+	f.syncEvalCtx()
 	evalCtx := f.buildRowEvalMap(nil)
 	eqMap := extractAllEqConditions(where)
 	if len(eqMap) == 0 {
@@ -23,11 +24,17 @@ func (f *VMFrame) extractFastEqConditions(schema *storage.TableSchema, where pro
 
 	var fast []directEqCheck
 	for colIdent, expr := range eqMap {
-		if _, cIdx, found := schema.FindColumn(colIdent); found {
+		if colSchema, cIdx, found := schema.FindColumn(colIdent); found {
 			if vAny, err := proc.EvalRowExpr(expr, evalCtx, nil); err == nil {
+				target := toStorageValue(vAny)
+				if colSchema != nil && colSchema.Type == storage.TypeBool && target.Type != storage.TypeBool {
+					if b, ok := toBoolExactOrPGText(target); ok {
+						target = storage.BoolValue(b)
+					}
+				}
 				fast = append(fast, directEqCheck{
 					colIdx: cIdx,
-					target: toStorageValue(vAny),
+					target: target,
 				})
 			}
 		}

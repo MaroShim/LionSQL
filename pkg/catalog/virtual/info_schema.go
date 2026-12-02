@@ -28,6 +28,15 @@ func init() {
 	registerCatalogView("information_schema.applicable_roles", generateInfoSchemaApplicableRoles)
 }
 
+func defaultCatalog(src Source) string {
+	if dbSrc, ok := src.(interface{ GetCurrentDatabase() string }); ok {
+		if db := dbSrc.GetCurrentDatabase(); db != "" {
+			return db
+		}
+	}
+	return "postgres"
+}
+
 func generateInfoSchemaTables(src Source, whereClause string) ([]string, []map[string]any) {
 	columns := []string{
 		"table_catalog", "table_schema", "table_name", "table_type",
@@ -36,6 +45,7 @@ func generateInfoSchemaTables(src Source, whereClause string) ([]string, []map[s
 		"user_defined_type_name", "is_insertable_into", "is_typed",
 		"commit_action",
 	}
+	defCatalog := defaultCatalog(src)
 	defSchema := "public"
 	if strings.Contains(strings.ToLower(whereClause), "'dbo'") {
 		defSchema = "dbo"
@@ -47,7 +57,7 @@ func generateInfoSchemaTables(src Source, whereClause string) ([]string, []map[s
 			continue
 		}
 		allRows = append(allRows, map[string]any{
-			"table_catalog":                "postgres",
+			"table_catalog":                defCatalog,
 			"table_schema":                 defSchema,
 			"table_name":                   t.Name,
 			"table_type":                   "BASE TABLE",
@@ -68,7 +78,7 @@ func generateInfoSchemaTables(src Source, whereClause string) ([]string, []map[s
 	})
 	for _, v := range views {
 		allRows = append(allRows, map[string]any{
-			"table_catalog":                "postgres",
+			"table_catalog":                defCatalog,
 			"table_schema":                 "public",
 			"table_name":                   v.Name,
 			"table_type":                   "VIEW",
@@ -104,6 +114,7 @@ func generateInfoSchemaColumns(src Source, whereClause string) ([]string, []map[
 		"identity_cycle", "is_generated", "generation_expression",
 		"is_updatable",
 	}
+	defCatalog := defaultCatalog(src)
 	defSchema := "public"
 	if strings.Contains(strings.ToLower(whereClause), "'dbo'") {
 		defSchema = "dbo"
@@ -149,7 +160,7 @@ func generateInfoSchemaColumns(src Source, whereClause string) ([]string, []map[
 				dtPrec = 0
 			}
 			allRows = append(allRows, map[string]any{
-				"table_catalog":            "postgres",
+				"table_catalog":            defCatalog,
 				"table_schema":             defSchema,
 				"table_name":               t.Name,
 				"column_name":              c.Name,

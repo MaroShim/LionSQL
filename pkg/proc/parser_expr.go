@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"strconv"
@@ -8,6 +9,45 @@ import (
 
 	"lionsql/pkg/storage"
 )
+
+// parseBracketArrayLiteral parses PostgreSQL ARRAY['a', 'b', ...] bracketed array literals
+// into a JSON-encoded string LiteralExpr compatible with storage.ParseStringArray.
+func (p *Parser) parseBracketArrayLiteral() Expr {
+	raw := p.curToken.Literal
+	p.nextToken()
+	inner := strings.TrimSpace(raw[1 : len(raw)-1])
+	var elems []string
+	if inner != "" {
+		sub := NewParser(NewLexer(inner))
+		for !sub.curTokenIs(TokenEOF) {
+			expr := sub.parseExpression(precLowest)
+			if expr == nil || len(sub.errors) > 0 {
+				p.addError(fmt.Sprintf("invalid element in ARRAY literal: %s", raw))
+				return nil
+			}
+			if lit, ok := expr.(*LiteralExpr); ok {
+				elems = append(elems, lit.Val.String())
+			} else {
+				elems = append(elems, expr.String())
+			}
+			if sub.curTokenIs(TokenComma) {
+				sub.nextToken()
+			} else {
+				break
+			}
+		}
+		if !sub.curTokenIs(TokenEOF) {
+			p.addError(fmt.Sprintf("unexpected token %q in ARRAY literal", sub.curToken.Literal))
+			return nil
+		}
+	}
+	encoded, err := json.Marshal(elems)
+	if err != nil {
+		p.addError(fmt.Sprintf("failed to encode ARRAY literal: %v", err))
+		return nil
+	}
+	return &LiteralExpr{Val: storage.StringValue(string(encoded))}
+}
 
 // ParseExpr parses an expression starting at lowest precedence.
 func (p *Parser) ParseExpr() Expr {
@@ -553,6 +593,9 @@ func (p *Parser) parsePrefix() Expr {
 			return nil
 		}
 		p.nextToken()
+		if upperIdent == "ARRAY" && p.curTokenIs(TokenIdent) && strings.HasPrefix(p.curToken.Literal, "[") && strings.HasSuffix(p.curToken.Literal, "]") {
+			return p.parseBracketArrayLiteral()
+		}
 		if p.curTokenIs(TokenLParen) {
 			return p.parseFunctionCall(ident)
 		}
