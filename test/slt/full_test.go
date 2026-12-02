@@ -23,6 +23,8 @@ func runSLTFile(t *testing.T, file string) {
 	var eng storage.Engine = memengine.New()
 	cat := catalog.New(eng)
 	coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
+	coord.SetSessionVar("slt_default", "arithabort", false)
+	coord.SetSessionVar("slt_default", "ansi_warnings", false)
 	exec := slt.NewCoordinatorExecutor(coord)
 
 	passCount := 0
