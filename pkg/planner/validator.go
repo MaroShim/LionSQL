@@ -2993,7 +2993,7 @@ func validateDMLScopeExpr(expr proc.Expr, schema *storage.TableSchema, schemas m
 func isScalarFromBuiltin(name string) bool {
 	clean := strings.TrimPrefix(strings.ToLower(proc.CleanSchemaPrefix(name)), "pg_catalog.")
 	switch clean {
-	case "current_schema", "current_schemas", "current_database", "to_regclass":
+	case "current_schema", "current_schemas", "current_database", "to_regclass", "pg_get_viewdef":
 		return true
 	default:
 		return false

@@ -448,6 +448,20 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		return nil, "to_regclass"
 	}
 
+	// PostgreSQL pg_get_viewdef(view [, pretty]) -> text
+	if (strings.HasPrefix(upper, "PG_GET_VIEWDEF(") || strings.HasPrefix(upper, "PG_CATALOG.PG_GET_VIEWDEF(")) && strings.HasSuffix(upper, ")") {
+		openParen := strings.Index(trimmed, "(")
+		inner := strings.TrimSpace(trimmed[openParen+1 : len(trimmed)-1])
+		args := sqlutil.SplitTopLevel(inner, ',')
+		if len(args) == 0 || strings.TrimSpace(args[0]) == "" || strings.EqualFold(strings.TrimSpace(args[0]), "NULL") {
+			return nil, "pg_get_viewdef"
+		}
+		if def, ok := s.resolveViewDef(args[0]); ok {
+			return def, "pg_get_viewdef"
+		}
+		return nil, "pg_get_viewdef"
+	}
+
 	// PostgreSQL Sequence Functions: NEXTVAL, CURRVAL, LASTVAL, SETVAL
 	if strings.HasPrefix(upper, "NEXTVAL(") && strings.HasSuffix(upper, ")") {
 		inner := strings.TrimSpace(trimmed[len("NEXTVAL(") : len(trimmed)-1])
@@ -3469,11 +3483,29 @@ func (s *Coordinator) execGenerateSeries(argsRaw string, qInfo *planner.QueryInf
 func isScalarFromFunction(name string) bool {
 	clean := strings.TrimPrefix(strings.ToLower(proc.CleanSchemaPrefix(name)), "pg_catalog.")
 	switch clean {
-	case "current_schema", "current_schemas", "current_database", "to_regclass":
+	case "current_schema", "current_schemas", "current_database", "to_regclass", "pg_get_viewdef":
 		return true
 	default:
 		return false
 	}
+}
+
+func (s *Coordinator) resolveViewDef(rawTarget string) (string, bool) {
+	if s == nil || s.catalog == nil {
+		return "", false
+	}
+	target := strings.TrimSpace(rawTarget)
+	if idx := strings.Index(target, "::"); idx != -1 {
+		target = strings.TrimSpace(target[:idx])
+	}
+	_, rel := sqlutil.NormalizeRelationName(target)
+	if rel == "" {
+		return "", false
+	}
+	if v, err := s.catalog.GetView(rel); err == nil && v != nil {
+		return v.Query, true
+	}
+	return "", false
 }
 
 func (s *Coordinator) execScalarFunctionFrom(fnName, argsRaw string, qInfo *planner.QueryInfo, start time.Time, cs *ClientSession) (*QueryResult, error) {

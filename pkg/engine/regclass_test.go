@@ -86,3 +86,43 @@ func TestToRegclass(t *testing.T) {
 		t.Fatalf("expected exists_foo=false, got %v", res.Rows[0]["exists_foo"])
 	}
 }
+
+func TestPgGetViewdefAndPgIndexJoinProjection(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, Config{})
+	defer coord.Close()
+
+	sessID := "viewdef-test-sess"
+	if _, err := coord.GetOrCreateSession(sessID); err != nil {
+		t.Fatalf("GetOrCreateSession failed: %v", err)
+	}
+
+	for _, ddl := range []string{
+		"CREATE TABLE view_src (id INT PRIMARY KEY, name VARCHAR(50));",
+		"CREATE INDEX idx_view_src_name ON view_src(name);",
+		"CREATE VIEW v_view_src AS SELECT id, name FROM view_src;",
+	} {
+		if _, err := coord.ExecuteSessionSQL(sessID, ddl); err != nil {
+			t.Fatalf("DDL %q failed: %v", ddl, err)
+		}
+	}
+
+	res, err := coord.ExecuteSessionSQL(sessID, "SELECT pg_get_viewdef('v_view_src');")
+	if err != nil || len(res.Values) != 1 || res.Values[0][0] != "SELECT id, name FROM view_src" {
+		t.Fatalf("SELECT pg_get_viewdef('v_view_src') failed: err=%v res=%+v", err, res)
+	}
+
+	resMissing, err := coord.ExecuteSessionSQL(sessID, "SELECT pg_catalog.pg_get_viewdef('no_such_view');")
+	if err != nil || len(resMissing.Values) != 1 || resMissing.Values[0][0] != nil {
+		t.Fatalf("SELECT pg_get_viewdef('no_such_view') expected NULL: err=%v res=%+v", err, resMissing)
+	}
+
+	idxRes, err := coord.ExecuteSessionSQL(sessID, "SELECT i.indexrelid, c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid WHERE c.relname = 'view_src';")
+	if err != nil {
+		t.Fatalf("pg_index JOIN pg_class failed: %v", err)
+	}
+	if len(idxRes.Columns) != 2 || len(idxRes.Rows) < 2 {
+		t.Fatalf("expected 2 projected columns and >=2 index rows, got cols=%v rows=%d", idxRes.Columns, len(idxRes.Rows))
+	}
+}

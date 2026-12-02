@@ -26,6 +26,9 @@ type SequenceHandlerFunc func(sessID string, op string, seqName string, val int6
 // RegclassHandlerFunc defines the callback for evaluating to_regclass.
 type RegclassHandlerFunc func(sessID string, relName string) (string, bool)
 
+// ViewDefHandlerFunc defines the callback for evaluating pg_get_viewdef.
+type ViewDefHandlerFunc func(sessID string, viewNameOrOID string) (string, bool)
+
 var (
 	uuidv7Mu sync.Mutex
 	lastV7Ms int64
@@ -36,6 +39,9 @@ var (
 
 	globalRegclassMu      sync.RWMutex
 	globalRegclassHandler RegclassHandlerFunc
+
+	globalViewDefMu      sync.RWMutex
+	globalViewDefHandler ViewDefHandlerFunc
 )
 
 // RegisterGlobalSequenceHandler registers the engine's sequence handler callback.
@@ -63,6 +69,20 @@ func getGlobalRegclassHandler() RegclassHandlerFunc {
 	globalRegclassMu.RLock()
 	fn := globalRegclassHandler
 	globalRegclassMu.RUnlock()
+	return fn
+}
+
+// RegisterGlobalViewDefHandler registers the engine's pg_get_viewdef callback.
+func RegisterGlobalViewDefHandler(fn ViewDefHandlerFunc) {
+	globalViewDefMu.Lock()
+	globalViewDefHandler = fn
+	globalViewDefMu.Unlock()
+}
+
+func getGlobalViewDefHandler() ViewDefHandlerFunc {
+	globalViewDefMu.RLock()
+	fn := globalViewDefHandler
+	globalViewDefMu.RUnlock()
 	return fn
 }
 
@@ -202,7 +222,8 @@ func isSysBuiltin(name string) bool {
 		"HASHBYTES", "CHECKSUM", "BINARY_CHECKSUM",
 		"PG_TRY_ADVISORY_LOCK", "PG_TRY_ADVISORY_XACT_LOCK",
 		"PG_ADVISORY_UNLOCK", "PG_ADVISORY_UNLOCK_ALL",
-		"PG_ADVISORY_LOCK", "PG_ADVISORY_XACT_LOCK":
+		"PG_ADVISORY_LOCK", "PG_ADVISORY_XACT_LOCK",
+		"PG_GET_VIEWDEF":
 		return true
 	default:
 		return false
@@ -225,6 +246,21 @@ func evalSysBuiltinWithErrAndSession(upper string, args []storage.Value, sessID 
 			return storage.NullValue(storage.TypeVarChar), nil
 		}
 		return storage.StringValue(rel), nil
+
+	case "PG_GET_VIEWDEF":
+		if len(args) == 0 || args[0].IsNull {
+			return storage.NullValue(storage.TypeVarChar), nil
+		}
+		rawTarget := valToString(args[0])
+		fn := getGlobalViewDefHandler()
+		if fn == nil {
+			return storage.NullValue(storage.TypeVarChar), nil
+		}
+		def, ok := fn(sessID, rawTarget)
+		if !ok {
+			return storage.NullValue(storage.TypeVarChar), nil
+		}
+		return storage.StringValue(def), nil
 
 	case "HASHBYTES":
 		if len(args) >= 1 && !args[0].IsNull {

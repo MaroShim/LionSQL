@@ -179,6 +179,40 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 		}, nil
 	}
 
+	if !strings.Contains(upper, "INDEX_NAME") && !strings.Contains(upper, "IS_PRIMARY") && !strings.Contains(upper, "INDOPTION") &&
+		(strings.Contains(upper, "INDEXRELID") || strings.Contains(upper, "INDRELID")) {
+		idxCols, idxRows := generatePgIndex(src, "")
+		tables, _ := src.ListTables()
+		oidToName := make(map[int]string, len(tables))
+		for tIdx, t := range tables {
+			oidToName[tableBaseOID(tIdx)] = t.Name
+		}
+		targetRel, hasRelFilter := sqlutil.ExtractEqualityFilter(sql, "c.relname", "relname")
+		var joinedRows []map[string]any
+		for _, r := range idxRows {
+			toid, _ := r["indrelid"].(int)
+			relname := oidToName[toid]
+			if hasRelFilter && !strings.EqualFold(relname, targetRel) {
+				continue
+			}
+			rowCopy := make(map[string]any, len(r)+2)
+			for k, v := range r {
+				rowCopy[k] = v
+			}
+			rowCopy["relname"] = relname
+			rowCopy["oid"] = toid
+			joinedRows = append(joinedRows, rowCopy)
+		}
+		projStr := "*"
+		if selIdx := sqlutil.FindTopLevelKeyword(sql, "SELECT"); selIdx != -1 {
+			if fromIdx := sqlutil.FindTopLevelKeyword(sql, "FROM"); fromIdx > selIdx+6 {
+				projStr = strings.TrimSpace(sql[selIdx+6 : fromIdx])
+			}
+		}
+		allCols := append(idxCols, "relname", "oid")
+		return FormatResult(allCols, joinedRows, projStr, "", "", -1)
+	}
+
 	columns := []string{
 		"table_name", "pure_name", "schema_name", "index_name",
 		"is_primary", "is_unique", "indkey", "indoption", "oid",

@@ -331,6 +331,11 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 		return "", false
 	})
 
+	// Register global pg_get_viewdef handler
+	proc.RegisterGlobalViewDefHandler(func(_ string, rawTarget string) (string, bool) {
+		return coord.resolveViewDef(rawTarget)
+	})
+
 	executor.SetQueryExecutor(func(ctx context.Context, sql string, stx storage.Transaction, vars map[string]storage.Value) ([]map[string]any, []string, error) {
 		cs := &ClientSession{
 			ID:         "internal-vm-subquery",
