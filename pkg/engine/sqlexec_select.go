@@ -233,6 +233,10 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 		return rows, cols, err
 	}
 
+	return s.runVolcanoPlan(ctx, plan, tx, cs, qInfo, opts, start)
+}
+
+func (s *Coordinator) runVolcanoPlan(ctx context.Context, plan *planner.PlanNode, tx storage.Transaction, cs *ClientSession, qInfo *planner.QueryInfo, opts execution.ExecutorOptions, start time.Time) (*QueryResult, error) {
 	exec, err := execution.BuildExecutorWithOptions(plan, tx, s.getTableGetter(cs), opts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build volcano executor: %w", err)

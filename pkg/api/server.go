@@ -460,6 +460,16 @@ func (s *Server) ExecutePointLookup(sessID string, tableName string, pkVal stora
 	return s.coordinator.ExecutePointLookup(sessID, tableName, pkVal, projections)
 }
 
+// PrepareSelectPlan analyzes and plans a read-only SELECT query once for reuse across prepared executions.
+func (s *Server) PrepareSelectPlan(rawQuery string) (*engine.PreparedSelectPlan, error) {
+	return s.coordinator.PrepareSelectPlan(rawQuery)
+}
+
+// ExecutePreparedSelectPlan executes a pre-planned SELECT using bound parameter values.
+func (s *Server) ExecutePreparedSelectPlan(sessID string, prep *engine.PreparedSelectPlan, paramNames []string, paramVals []storage.Value, paramStrs []string) (*QueryResult, error) {
+	return s.coordinator.ExecutePreparedSelectPlan(sessID, prep, paramNames, paramVals, paramStrs)
+}
+
 // BeginSessionTx starts an interactive transaction on the specified session directly without query parsing overhead.
 func (s *Server) BeginSessionTx(sessionID string, opts storage.TxOptions) error {
 	return s.coordinator.BeginSessionTx(sessionID, opts)

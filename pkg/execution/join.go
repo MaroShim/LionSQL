@@ -1170,6 +1170,7 @@ type IndexNestedLoopJoinIterator struct {
 	leftKeyIdx       int
 	joinType         string
 	filterCond       string
+	sessionVars      map[string]any
 	currentOuter     Tuple
 	innerCursor      storage.Cursor
 	hasMatch         bool
@@ -1209,6 +1210,11 @@ func NewIndexNestedLoopJoinIterator(outer Iterator, tx storage.Transaction, inne
 // SetFilter sets an optional filter condition evaluated on inner tuples.
 func (n *IndexNestedLoopJoinIterator) SetFilter(cond string) {
 	n.filterCond = strings.TrimSpace(cond)
+}
+
+// SetSessionVars sets session variables for evaluating variable expressions (@var) in inner filters.
+func (n *IndexNestedLoopJoinIterator) SetSessionVars(vars map[string]any) {
+	n.sessionVars = vars
 }
 
 // SetInnerPlan sets an optional inner PlanNode for profiling inner loop execution.
@@ -1302,7 +1308,7 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 					break
 				}
 				innerTuple := FormatRecord(rec, n.innerSchema, n.innerAlias, n.innerColIndexMap)
-				if n.filterCond != "" && !EvalConditionTuple(innerTuple, n.filterCond) {
+				if n.filterCond != "" && !EvalConditionTupleWithContext(innerTuple, n.filterCond, nil, n.sessionVars) {
 					continue
 				}
 
@@ -1429,7 +1435,7 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 					}, nil
 				}
 				innerTuple := FormatRow(row, n.innerSchema, n.innerAlias, n.innerColIndexMap)
-				if n.filterCond == "" || EvalConditionTuple(innerTuple, n.filterCond) {
+				if n.filterCond == "" || EvalConditionTupleWithContext(innerTuple, n.filterCond, nil, n.sessionVars) {
 					n.hasMatch = true
 					if n.innerPlan != nil {
 						n.innerPlan.ActualRows++

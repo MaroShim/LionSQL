@@ -92,6 +92,12 @@ type SQLCoordinator interface {
 	// planner AST allocation, and iterator state machines.
 	ExecutePointLookup(sessID string, tableName string, pkVal storage.Value, projections []string) (*QueryResult, error)
 
+	// PrepareSelectPlan analyzes and plans a read-only SELECT query once for reuse across prepared executions.
+	PrepareSelectPlan(rawQuery string) (*PreparedSelectPlan, error)
+
+	// ExecutePreparedSelectPlan executes a pre-planned SELECT using bound parameter values.
+	ExecutePreparedSelectPlan(sessID string, prep *PreparedSelectPlan, paramNames []string, paramVals []storage.Value, paramStrs []string) (*QueryResult, error)
+
 	// BeginSessionTx starts an interactive transaction on the specified session directly without query parsing overhead.
 	BeginSessionTx(sessionID string, opts storage.TxOptions) error
 

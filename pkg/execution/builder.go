@@ -130,7 +130,7 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 			return nil, fmt.Errorf("index scan schema lookup failed for %q: %w", plan.Relation, sErr)
 		}
 
-		low, high := planner.ParseIndexCond(plan.IndexCond, schema, plan.IndexName)
+		low, high := planner.ParseIndexCondWithVars(plan.IndexCond, schema, opts.SessionVars, plan.IndexName)
 		it := NewIndexScanIterator(tx, plan.Relation, plan.Alias, plan.IndexName, low, high, schema)
 		it.IndexOnly = (plan.Type == planner.NodeIndexOnlyScan)
 		it.Desc = plan.IndexDesc
@@ -415,6 +415,9 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 			nIter := NewIndexNestedLoopJoinIterator(outerIter, tx, innerPlan.Relation, innerPlan.Alias, innerIdx, innerSchema, leftKey, plan.JoinType)
 			if innerPlan.FilterCond != "" {
 				nIter.SetFilter(innerPlan.FilterCond)
+			}
+			if opts.SessionVars != nil {
+				nIter.SetSessionVars(opts.SessionVars)
 			}
 			if instrument {
 				nIter.SetInnerPlan(innerPlan)

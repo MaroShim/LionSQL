@@ -435,6 +435,7 @@ type PreparedStatement struct {
 	Program         *proc.Program
 	ProcParamNames  []string
 	PointLookupPlan *PointLookupPlan
+	SelectPlan      *engine.PreparedSelectPlan
 	ColumnNames     []string
 	ColumnOIDs      []int32
 	NoData          bool
@@ -1161,6 +1162,12 @@ func (s *Server) handleParse(conn net.Conn, payload []byte, statements *Prepared
 					prep.ParamTypes[i] = typeToPgOID(dt)
 				}
 			}
+		}
+	}
+
+	if prep.PointLookupPlan == nil && prep.Program == nil && s.coordinator != nil {
+		if selPlan, err := s.coordinator.PrepareSelectPlan(queryStr); err == nil && selPlan != nil {
+			prep.SelectPlan = selPlan
 		}
 	}
 
@@ -1999,8 +2006,13 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 				}
 			}
 			portal.Statement.PointLookupPlan = nil
+			portal.Statement.SelectPlan = nil
 			if prog, err := s.compileQueryToProgram(portal.Statement.Query); err == nil && prog != nil {
 				portal.Statement.Program = prog
+			} else if s.coordinator != nil {
+				if selPlan, err := s.coordinator.PrepareSelectPlan(portal.Statement.Query); err == nil && selPlan != nil {
+					portal.Statement.SelectPlan = selPlan
+				}
 			}
 			portal.Statement.SchemaVersion = s.SchemaVersion()
 		}
@@ -2130,6 +2142,18 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 					Messages:     execRes.Logs,
 				}
 			}
+			portal.Pos = 0
+			portal.Executed = true
+		}
+
+		// Fast-Path: Execute via pre-planned Volcano SelectPlan (reusing AST & PlanNode)
+		if !portal.Executed && portal.Statement != nil && portal.Statement.SelectPlan != nil && s.coordinator != nil {
+			res, err := s.coordinator.ExecutePreparedSelectPlan(sessID, portal.Statement.SelectPlan, nil, portal.ParamValues, portal.Params)
+			if err != nil {
+				_ = WriteError(conn, err.Error())
+				return
+			}
+			portal.Result = res
 			portal.Pos = 0
 			portal.Executed = true
 		}

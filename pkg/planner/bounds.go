@@ -1,6 +1,7 @@
 package planner
 
 import (
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -582,7 +583,73 @@ func FindIndexAndBounds(schema *storage.TableSchema, whereClause string) (*stora
 
 // ParseIndexCond parses an index condition string (which can be a single condition or AND-separated conditions)
 // and returns the lower and upper bounds for an index scan.
+// ParseIndexCond parses an index condition into low and high storage.Value bounds.
 func ParseIndexCond(cond string, schema *storage.TableSchema, targetIndexName ...string) (*storage.Value, *storage.Value) {
+	return ParseIndexCondWithVars(cond, schema, nil, targetIndexName...)
+}
+
+func lookupBoundVar(name string, vars map[string]any) (any, bool) {
+	if vars == nil || !strings.HasPrefix(name, "@") {
+		return nil, false
+	}
+	if v, ok := vars[name]; ok {
+		return v, true
+	}
+	lower := strings.ToLower(name)
+	if v, ok := vars[lower]; ok {
+		return v, true
+	}
+	bare := strings.TrimPrefix(name, "@")
+	if v, ok := vars[bare]; ok {
+		return v, true
+	}
+	if v, ok := vars[strings.ToLower(bare)]; ok {
+		return v, true
+	}
+	return nil, false
+}
+
+func resolveBoundVarValue(valStr string, colType storage.DataType, vars map[string]any) (storage.Value, bool) {
+	raw, ok := lookupBoundVar(strings.TrimSpace(valStr), vars)
+	if !ok {
+		return storage.Value{}, false
+	}
+	if raw == nil {
+		return storage.NullValue(colType), true
+	}
+	switch v := raw.(type) {
+	case storage.Value:
+		if v.IsNull {
+			return storage.NullValue(colType), true
+		}
+		if v.Type == storage.TypeVarChar && colType != storage.TypeVarChar && colType != storage.TypeUnknown {
+			return ParseValueToType(v.SVal, colType), true
+		}
+		return v, true
+	case int64:
+		if colType == storage.TypeFloat {
+			return storage.FloatValue(float64(v)), true
+		}
+		return storage.IntValue(v), true
+	case int:
+		if colType == storage.TypeFloat {
+			return storage.FloatValue(float64(v)), true
+		}
+		return storage.IntValue(int64(v)), true
+	case float64:
+		return storage.FloatValue(v), true
+	case bool:
+		return storage.BoolValue(v), true
+	case string:
+		return ParseValueToType(v, colType), true
+	default:
+		return ParseValueToType(fmt.Sprintf("%v", v), colType), true
+	}
+}
+
+// ParseIndexCondWithVars parses an index condition into low and high storage.Value bounds,
+// resolving @param placeholders from vars when present.
+func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[string]any, targetIndexName ...string) (*storage.Value, *storage.Value) {
 	cond = stripEnclosingParens(strings.TrimSpace(cond))
 	if cond == "" {
 		return nil, nil
@@ -596,6 +663,17 @@ func ParseIndexCond(cond string, schema *storage.TableSchema, targetIndexName ..
 				if lit, isLit := bin.Right.(*proc.LiteralExpr); isLit {
 					v := lit.Val
 					return &v, &v
+				}
+				if varExpr, isVar := bin.Right.(*proc.VariableExpr); isVar && vars != nil {
+					colType := storage.TypeVarChar
+					if schema != nil && colName != "" {
+						if colMeta, _, found := schema.FindColumn(colName); found && colMeta != nil {
+							colType = colMeta.Type
+						}
+					}
+					if v, ok := resolveBoundVarValue(varExpr.Name, colType, vars); ok {
+						return &v, &v
+					}
 				}
 				valStr := sqlutil.UnquoteSQLString(bin.Right.String())
 				v := storage.StringValue(valStr)
@@ -611,6 +689,15 @@ func ParseIndexCond(cond string, schema *storage.TableSchema, targetIndexName ..
 	extractColBounds := func(colName string) (*storage.Value, *storage.Value, bool) {
 		lowerCol := strings.ToLower(colName)
 		if valStr, ok := eqColVals[lowerCol]; ok {
+			var colType storage.DataType = storage.TypeVarChar
+			if schema != nil {
+				if colMeta, _, found := schema.FindColumn(colName); found && colMeta != nil {
+					colType = colMeta.Type
+				}
+			}
+			if v, ok := resolveBoundVarValue(valStr, colType, vars); ok {
+				return &v, &v, true
+			}
 			if schema != nil {
 				if colMeta, _, found := schema.FindColumn(colName); found && colMeta != nil {
 					parsed := ParseValueToType(valStr, colMeta.Type)
@@ -629,12 +716,20 @@ func ParseIndexCond(cond string, schema *storage.TableSchema, targetIndexName ..
 				}
 			}
 			if r.HasMin {
-				v := ParseValueToType(r.MinVal, colType)
-				lowVal = &v
+				if v, ok := resolveBoundVarValue(r.MinVal, colType, vars); ok {
+					lowVal = &v
+				} else {
+					v := ParseValueToType(r.MinVal, colType)
+					lowVal = &v
+				}
 			}
 			if r.HasMax {
-				v := ParseValueToType(r.MaxVal, colType)
-				highVal = &v
+				if v, ok := resolveBoundVarValue(r.MaxVal, colType, vars); ok {
+					highVal = &v
+				} else {
+					v := ParseValueToType(r.MaxVal, colType)
+					highVal = &v
+				}
 			}
 			if lowVal != nil || highVal != nil {
 				return lowVal, highVal, true
@@ -670,7 +765,24 @@ func ParseIndexCond(cond string, schema *storage.TableSchema, targetIndexName ..
 					}
 				}
 				if len(prefixCols) > 0 {
-					prefixKey := BuildCompositePrefixKey(prefixCols, eqColVals, schema)
+					resolvedEq := eqColVals
+					if vars != nil {
+						resolvedEq = make(map[string]string, len(eqColVals))
+						for k, valStr := range eqColVals {
+							if strings.HasPrefix(valStr, "@") {
+								if raw, ok := lookupBoundVar(valStr, vars); ok && raw != nil {
+									if sv, isSV := raw.(storage.Value); isSV {
+										resolvedEq[k] = sv.String()
+									} else {
+										resolvedEq[k] = fmt.Sprintf("%v", raw)
+									}
+									continue
+								}
+							}
+							resolvedEq[k] = valStr
+						}
+					}
+					prefixKey := BuildCompositePrefixKey(prefixCols, resolvedEq, schema)
 					lowVal := storage.StringValue(prefixKey)
 					highVal := storage.StringValue(prefixKey + "\xff\xff\xff\xff")
 					return &lowVal, &highVal
