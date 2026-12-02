@@ -258,3 +258,60 @@ func TestExplicitTx_UpdateConflict_FailsFast(t *testing.T) {
 		t.Fatalf("expected write conflict or serialization failure on concurrent explicit transaction update, got err=%v, commitErr=%v", err, commitErr)
 	}
 }
+
+// TestPureAmbientSP_HighContentionStress verifies 100 concurrent workers invoking a pure
+// ambient stored procedure incrementing the same hotspot row converge with zero failures.
+func TestPureAmbientSP_HighContentionStress(t *testing.T) {
+	coord, cleanup := setupTestCoord(t)
+	defer cleanup()
+
+	if _, err := coord.ExecuteSQL("CREATE TABLE sp_accounts_stress (id INT PRIMARY KEY, balance INT)"); err != nil {
+		t.Fatalf("CreateTable failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL("INSERT INTO sp_accounts_stress (id, balance) VALUES (1, 0)"); err != nil {
+		t.Fatalf("Insert failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL("CREATE PROCEDURE sp_stress_inc @id INT AS BEGIN UPDATE sp_accounts_stress SET balance = balance + 1 WHERE id = @id; END"); err != nil {
+		t.Fatalf("CreateProcedure failed: %v", err)
+	}
+
+	const numWorkers = 100
+	var wg sync.WaitGroup
+	wg.Add(numWorkers)
+	errCh := make(chan error, numWorkers)
+
+	for i := 0; i < numWorkers; i++ {
+		go func(workerID int) {
+			defer wg.Done()
+			sessID := fmt.Sprintf("sp-stress-worker-%d", workerID)
+			if _, err := coord.ExecuteSessionSQL(sessID, "EXEC sp_stress_inc 1"); err != nil {
+				errCh <- fmt.Errorf("worker %d failed: %w", workerID, err)
+			}
+		}(i)
+	}
+
+	wg.Wait()
+	close(errCh)
+
+	for err := range errCh {
+		t.Fatal(err)
+	}
+
+	res, err := coord.ExecuteSQL("SELECT balance FROM sp_accounts_stress WHERE id = 1")
+	if err != nil {
+		t.Fatalf("Select failed: %v", err)
+	}
+	val := res.Rows[0]["balance"]
+	var balance int64
+	switch v := val.(type) {
+	case int64:
+		balance = v
+	case int:
+		balance = int64(v)
+	case storage.Value:
+		balance = v.IVal
+	}
+	if balance != numWorkers {
+		t.Fatalf("Expected balance = %d, got %d", numWorkers, balance)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -44,7 +45,8 @@ type RowLockToken struct {
 // RowLockQueue is a fixed-stripe passive FIFO lock queue used only after an OCC/MVCC
 // write conflict to serialize hotspot retries without overhead on non-conflicting paths.
 type RowLockQueue struct {
-	stripes [DefaultRowLockStripes]rowLockStripe
+	stripes     [DefaultRowLockStripes]rowLockStripe
+	activeLocks atomic.Int32
 }
 
 // NewRowLockQueue allocates a new fixed-stripe Passive RowLockQueue.
@@ -96,9 +98,49 @@ func (q *RowLockQueue) Acquire(ctx context.Context, tableName string, pkBytes []
 	s.mu.Lock()
 	if !s.locked {
 		s.locked = true
+		q.activeLocks.Add(1)
 		s.mu.Unlock()
 		return RowLockToken{stripeIdx: idx, acquired: true}, nil
 	}
+
+	return q.enqueueAndWaitLocked(ctx, s, idx, timeout)
+}
+
+// AcquireIfContended acquires the lock only if another worker is already holding or waiting on
+// this stripe (hot-spot active). When activeLocks == 0 or the stripe is uncontended, it returns
+// immediately without acquiring any lock (zero overhead on normal lock-free OCC/MVCC paths).
+func (q *RowLockQueue) AcquireIfContended(ctx context.Context, tableName string, pkBytes []byte, timeout time.Duration) (RowLockToken, error) {
+	if q == nil || q.activeLocks.Load() == 0 {
+		return RowLockToken{}, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return RowLockToken{}, err
+	}
+	if timeout <= 0 {
+		timeout = DefaultRowLockTimeout
+	}
+
+	idx := rowLockStripeIndex(tableName, pkBytes)
+	s := &q.stripes[idx]
+
+	s.mu.Lock()
+	if !s.locked {
+		s.mu.Unlock()
+		return RowLockToken{}, nil
+	}
+
+	return q.enqueueAndWaitLocked(ctx, s, idx, timeout)
+}
+
+// HasActiveLocks reports whether any hotspot stripe lock is currently held.
+func (q *RowLockQueue) HasActiveLocks() bool {
+	return q != nil && q.activeLocks.Load() > 0
+}
+
+func (q *RowLockQueue) enqueueAndWaitLocked(ctx context.Context, s *rowLockStripe, idx uint32, timeout time.Duration) (RowLockToken, error) {
 
 	w := rowLockWaiterPool.Get().(*rowLockWaiter)
 	w.next = nil
@@ -155,7 +197,9 @@ func (q *RowLockQueue) cancelWaiter(s *rowLockStripe, idx uint32, w *rowLockWait
 		// Release already popped w and handed ownership via w.ch; drain and pass baton.
 		select {
 		case <-w.ch:
-			s.passBatonLocked()
+			if !s.passBatonLocked() {
+				q.activeLocks.Add(-1)
+			}
 		default:
 		}
 	}
@@ -163,7 +207,7 @@ func (q *RowLockQueue) cancelWaiter(s *rowLockStripe, idx uint32, w *rowLockWait
 	rowLockWaiterPool.Put(w)
 }
 
-func (s *rowLockStripe) passBatonLocked() {
+func (s *rowLockStripe) passBatonLocked() bool {
 	if s.head != nil {
 		next := s.head
 		s.head = next.next
@@ -172,9 +216,10 @@ func (s *rowLockStripe) passBatonLocked() {
 		}
 		next.next = nil
 		next.ch <- struct{}{}
-		return
+		return true
 	}
 	s.locked = false
+	return false
 }
 
 // Release releases a previously acquired RowLockToken, waking the next FIFO waiter if any.
@@ -184,6 +229,8 @@ func (q *RowLockQueue) Release(tok RowLockToken) {
 	}
 	s := &q.stripes[tok.stripeIdx]
 	s.mu.Lock()
-	s.passBatonLocked()
+	if !s.passBatonLocked() {
+		q.activeLocks.Add(-1)
+	}
 	s.mu.Unlock()
 }

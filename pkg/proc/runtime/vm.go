@@ -272,6 +272,7 @@ type Executor struct {
 	prepStmts              map[string]*prepStmtEntry
 	nextPrepID             atomic.Int64
 	maxConflictSpinRetries atomic.Int32
+	rowLockQueue           *storage.RowLockQueue
 	retryHook              atomic.Pointer[ConflictRetryHook]
 }
 
@@ -332,6 +333,11 @@ func (e *Executor) SetConflictRetryHook(fn ConflictRetryHook) {
 		return
 	}
 	e.retryHook.Store(&fn)
+}
+
+// SetRowLockQueue attaches a shared Passive FIFO RowLockQueue for hotspot conflict serialization.
+func (e *Executor) SetRowLockQueue(q *storage.RowLockQueue) {
+	e.rowLockQueue = q
 }
 
 func (e *Executor) emitRetryEvent(ev ConflictRetryEvent) {
@@ -703,6 +709,23 @@ type VMFrame struct {
 	isPostgres      bool
 	arithAbortOff   bool
 	ctx             context.Context
+	lastWriteTable  string
+	lastWritePK     []byte
+	skipContendLock bool
+	contendedLock   storage.RowLockToken
+}
+
+func (f *VMFrame) recordWriteTarget(tableName string, pkVal storage.Value) {
+	f.lastWriteTable = tableName
+	f.lastWritePK = append(f.lastWritePK[:0], pkVal.String()...)
+	if !f.skipContendLock && f.executor != nil && f.executor.rowLockQueue != nil && f.executor.rowLockQueue.HasActiveLocks() && f.tranCount == 1 {
+		if tok, err := f.executor.rowLockQueue.AcquireIfContended(f.ctx, tableName, f.lastWritePK, storage.DefaultRowLockTimeout); err == nil {
+			if tok != (storage.RowLockToken{}) {
+				f.executor.rowLockQueue.Release(f.contendedLock)
+				f.contendedLock = tok
+			}
+		}
+	}
 }
 
 func (f *VMFrame) bindParams(params map[string]any) {
@@ -951,6 +974,13 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 		}
 	}
 
+	var heldLock storage.RowLockToken
+	defer func() {
+		if e.rowLockQueue != nil {
+			e.rowLockQueue.Release(heldLock)
+		}
+	}()
+
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		if attempt > 0 {
 			if ctx != nil && ctx.Err() != nil {
@@ -960,7 +990,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			goruntime.Gosched()
 		}
 
-		res, err := e.runAmbientOnce(ctx, prog, params, session, opts)
+		res, conflictTbl, conflictPK, err := e.runAmbientOnce(ctx, prog, params, session, opts, heldLock != (storage.RowLockToken{}))
 		if err == nil {
 			if attempt > 0 {
 				e.emitRetryEvent(ConflictRetryRecovered)
@@ -973,26 +1003,44 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			}
 			return nil, err
 		}
+		// [ARCH-SAME-ROW-LOCK-QUEUE-1] Passive FIFO lock queue on first conflict for pure ambient SPs.
+		if attempt == 0 && maxRetries > 0 && e.rowLockQueue != nil && conflictTbl != "" && len(conflictPK) > 0 {
+			tok, lockErr := e.rowLockQueue.Acquire(ctx, conflictTbl, conflictPK, storage.DefaultRowLockTimeout)
+			if lockErr != nil {
+				return nil, lockErr
+			}
+			heldLock = tok
+		}
 	}
 
 	return nil, storage.ErrSerializationFailure
 }
 
-func (e *Executor) runAmbientOnce(ctx context.Context, prog *proc.Program, params map[string]any, session storage.Session, opts storage.TxOptions) (*ExecutionResult, error) {
+func (e *Executor) runAmbientOnce(ctx context.Context, prog *proc.Program, params map[string]any, session storage.Session, opts storage.TxOptions, skipContendLock bool) (*ExecutionResult, string, []byte, error) {
 	start := time.Now()
 
 	tx, err := session.BeginTx(opts)
 	if err != nil {
-		return nil, fmt.Errorf("failed to begin ambient transaction: %w", err)
+		return nil, "", nil, fmt.Errorf("failed to begin ambient transaction: %w", err)
 	}
 
 	frame := e.newFrame(prog, tx)
 	frame.session = session
 	frame.ctx = ctx
+	frame.lastWriteTable = ""
+	frame.lastWritePK = frame.lastWritePK[:0]
+	frame.skipContendLock = skipContendLock
+	frame.contendedLock = storage.RowLockToken{}
 	if tx != nil {
 		frame.tranCount = 1
 	}
-	defer e.releaseFrame(frame)
+	defer func() {
+		if e.rowLockQueue != nil {
+			e.rowLockQueue.Release(frame.contendedLock)
+			frame.contendedLock = storage.RowLockToken{}
+		}
+		e.releaseFrame(frame)
+	}()
 
 	// Bind parameters
 	frame.bindParams(params)
@@ -1002,18 +1050,26 @@ func (e *Executor) runAmbientOnce(ctx context.Context, prog *proc.Program, param
 		if frame.tx != nil {
 			_ = frame.tx.Rollback()
 		}
-		return nil, fmt.Errorf("execution error (rolled back): %w", err)
+		var pkCopy []byte
+		if len(frame.lastWritePK) > 0 && storage.IsWriteConflict(err) {
+			pkCopy = append([]byte(nil), frame.lastWritePK...)
+		}
+		return nil, frame.lastWriteTable, pkCopy, fmt.Errorf("execution error (rolled back): %w", err)
 	}
 
 	if frame.tx != nil {
 		if err := frame.tx.Commit(); err != nil && !errors.Is(err, storage.ErrTxClosed) {
 			_ = frame.tx.Rollback()
-			return nil, fmt.Errorf("failed to commit ambient transaction: %w", err)
+			var pkCopy []byte
+			if len(frame.lastWritePK) > 0 && storage.IsWriteConflict(err) {
+				pkCopy = append([]byte(nil), frame.lastWritePK...)
+			}
+			return nil, frame.lastWriteTable, pkCopy, fmt.Errorf("failed to commit ambient transaction: %w", err)
 		}
 		_ = frame.tx.Rollback()
 	}
 
-	return frame.buildExecutionResult(start, retVal), nil
+	return frame.buildExecutionResult(start, retVal), "", nil, nil
 }
 
 // RunInTx executes a program within an existing transaction context.
@@ -2612,6 +2668,7 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 					return 0, err
 				}
 			}
+			f.recordWriteTarget(targetTable, pkVal)
 			if err := f.tx.Update(targetTable, pkVal, recUpdates); err != nil {
 				return 0, fmt.Errorf("update error on %s: %w", targetTable, err)
 			}
@@ -2797,6 +2854,7 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 		}
 	}
 	for i, item := range toUpdate {
+		f.recordWriteTarget(targetTable, item.pk)
 		if err := f.tx.Update(targetTable, item.pk, item.updates); err != nil {
 			if errors.Is(err, storage.ErrKeyNotFound) {
 				continue

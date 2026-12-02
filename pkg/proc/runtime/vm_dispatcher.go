@@ -1906,6 +1906,7 @@ vmLoop:
 					}
 				}
 
+				f.recordWriteTarget(targetTable, pkVal)
 				if err := f.tx.UpdateRow(targetTable, pkVal, updatedRow); err != nil {
 					if errors.Is(err, storage.ErrKeyNotFound) {
 						f.rowCount = 0
@@ -1988,6 +1989,7 @@ vmLoop:
 			}
 		}
 
+		f.recordWriteTarget(targetTable, pkVal)
 		if err := f.tx.Update(targetTable, pkVal, rec); err != nil {
 			if errors.Is(err, storage.ErrKeyNotFound) {
 				f.rowCount = 0
@@ -2083,6 +2085,7 @@ vmLoop:
 			oldRec, _ = f.tx.Get(targetTable, pkVal)
 		}
 
+		f.recordWriteTarget(targetTable, pkVal)
 		if err := f.tx.Delete(targetTable, pkVal); err != nil {
 			if errors.Is(err, storage.ErrKeyNotFound) {
 				f.rowCount = 0

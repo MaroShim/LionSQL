@@ -827,6 +827,16 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 				}
 			}()
 			for attempt := 0; attempt <= maxRetries; attempt++ {
+				if attempt == 0 && maxRetries > 0 && s.rowLockQueue != nil && s.rowLockQueue.HasActiveLocks() {
+					if tbl, pkBytes, ok := s.extractSingleRowDMLKey(cs, stmt); ok {
+						tok, lockErr := s.rowLockQueue.AcquireIfContended(queryCtx, tbl, pkBytes, storage.DefaultRowLockTimeout)
+						if lockErr != nil {
+							err = lockErr
+							break
+						}
+						heldLock = tok
+					}
+				}
 				if attempt > 0 {
 					if queryCtx.Err() != nil {
 						err = queryCtx.Err()
