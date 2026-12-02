@@ -33,10 +33,14 @@ OLTP 포인트 쿼리(1~3번: 49k~61k TPS)는 `0.26~0.32 ms` 수준으로 이미
 
 ## 2. 핵심 개선 과제 (3단계)
 
-### Phase 1: 스토리지 키 범위 분할 기반 멀티 커서 병렬 스캔
+### Phase 1: Pure-Go 스토리지(`kittyengine`) 키 범위 분할 기반 멀티 커서 병렬 스캔
+- **구현 대상 엔진**: **WiredTiger(CGO)가 아닌 차기 Pure-Go 스토리지 엔진(`kittyengine`)에서 구현**한다.
+  - **선정 사유**:
+    1. CGO 경계 왕복 비용(`next()`당 호출 오버헤드)이 0이며, B+Tree 노드/페이지 구조를 Go에서 직접 다뤄 키 범위(`[startKey, endKey)`) 분할을 단순하게 구현할 수 있다.
+    2. C 세션/커서 수명 관리 리스크 없이 순수 Go 고루틴, `context.Context`, `go test -race`만으로 동시성 안전성을 검증할 수 있다.
 - **목표**: Feeder 고루틴 1개 의존을 제거하고, 워커 $W$개가 각자 독립 커서로 서로 다른 키 구간을 동시 스캔.
 - **구현 방향**:
-  1. 스토리지 엔진(`wiredtiger` 또는 차기 `kittyengine`)에 테이블 키 범위 $W$분할 API 추가 (예: PK/레코드 키 샘플링 또는 B+Tree 리프 경계 기반 `[startKey, endKey)` 구간 산출).
+  1. Pure-Go 엔진(`kittyengine`)에 테이블 키 범위 $W$분할 SPI 추가 (B+Tree 상위 노드/리프 경계 기반 `[startKey, endKey)` 구간 산출).
   2. `GatherIterator`의 각 워커가 동일한 읽기 트랜잭션 스냅샷(`Snapshot Isolation`) 아래 자신의 `[startKey, endKey)` 범위 커서만 열어 `RawTupleBuffer`를 직접 순회.
   3. 100만 회 `make([]byte, ...)` 복사 및 `jobCh` 채널 직렬화 제거.
 - **주의 사항**: 트랜잭션 격리 수준(동일 스냅샷 보장) 및 커서 누수 방지(`[RULE:HandleHygiene]`, `[RULE:ZeroOrphan]`).
