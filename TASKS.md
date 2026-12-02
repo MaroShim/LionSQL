@@ -33,7 +33,7 @@
 | `DONE` | **`ARCH-PARALLEL-SCAN-1`** | `v0.95.0` | Engine | P1 | Intra-Query 멀티코어 병렬 쿼리 실행기 (ParallelSeqScan & Gather Merge) | [`notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `PENDING` | **`ARCH-PLAN-CACHE-PARAMETERIZATION-1`** | `v1.99.0` | Planner | P3 | 정규화된 플랜 캐시 및 파라미터화 (Plan Cache Parameterization & Normalization) | [`notes/plans/SQL_COMPREHENSIVE_INTEGRITY_AND_SEMANTIC_PLAN.ko.md`](notes/plans/SQL_COMPREHENSIVE_INTEGRITY_AND_SEMANTIC_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-PRED`** |  | Ecosystem | P3 | & `ARCH-RULE-SLUG`) |  |  |
-| `PENDING` | **`ARCH-SAME-ROW-LOCK-QUEUE-1`** | `1.0-GA` | Engine | P2 | 1.0 Spec: Fixed-Stripe FIFO Lock Queue exclusively for same-row modifications (Lock-before-BeginTx & deadlock timeout) | [`notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md`](notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md) |  |
+| `DONE` | **`ARCH-SAME-ROW-LOCK-QUEUE-1`** | `1.0-GA` | Engine | P2 | 1.0 Spec: Fixed-Stripe FIFO Lock Queue exclusively for same-row modifications (Lock-before-BeginTx & deadlock timeout) | [`notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md`](notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md) |  |
 | `COMPLETED` | **`ARCH-SEMANTIC-VALIDATOR-GATEKEEPER-1`** | `v0.95.0` | Architecture | P1 | 단일 시맨틱 검증 게이트웨이(Scope Gatekeeper & DML Contract) 아키텍처 구축 | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
 | `PENDING` | **`ARCH-STANDALONE-OUTBOX-CDC-STREAMING-1`** | `Post-1.0` | ARCHITECTURE | P2 | Decouple Outbox Dispatcher into Standalone Subsystem Worker via CDC Streaming Socket | [`notes/plans/STANDALONE_OUTBOX_WORKER_CDC_STREAMING_PLAN.ko.md`](notes/plans/STANDALONE_OUTBOX_WORKER_CDC_STREAMING_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-TOAST-OUT-OF-ROW-CHUNKS-1`** | `v0.95.0` | Storage | P2 | TOAST (Out-of-Row LOB) 청크 아키텍처 기반 설계 및 8,060B 분리 | [`notes/plans/v0.95.0_PLAN.ko.md`](notes/plans/v0.95.0_PLAN.ko.md) |  |
@@ -635,7 +635,7 @@
 | `DONE` | **`PERF-TOP-N-SORT-FUSION-1`** | `v0.95.0` | Execution | P2 | Top-N Sort Fusion (ORDER BY ... LIMIT k 전체 정렬 생략 및 Bounded Min-Heap 인-플레이스 선별) | [`notes/plans/TOP_N_SORT_FUSION_PLAN.ko.md`](notes/plans/TOP_N_SORT_FUSION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-VDBE-EXTREME-OPT-1`** |  | Durability | P2 | T-SQL VDBE 바이트코드 VM 극강의 성능 쥐어짜기 5대 혁신 | [`notes/plans/VDBE_VM_EXTREME_OPTIMIZATION_PLAN.ko.md`](notes/plans/VDBE_VM_EXTREME_OPTIMIZATION_PLAN.ko.md) | - [x] **Phase 1 (`PERF-VDBE-SLOT-1`)*... |
 | `DONE` | **`PERF-VDBE-FRAME-SLIM-1`** | `v0.95.0` | Engine | P2 | VDBE 프레임/레지스터 슬림 초기화 및 포지셔널 파라미터 슬라이스 직결 | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
-| `PENDING` | **`PERF-VDBE-HOTPATH-EXPANSION-1`** | `v1.1.0` | Execution | P1 | 단일 테이블 포인트 룩업 및 단일 행 DML 핫패스 VDBE 바이트코드 직결 (300ns & 0-Alloc) | [`notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md`](notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-VDBE-HOTPATH-EXPANSION-1`** | `v1.99.0` | Execution | P1 | 단일 테이블 포인트 룩업 및 단일 행 DML 핫패스 VDBE 바이트코드 직결 (300ns & 0-Alloc) | [`notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md`](notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-VDBE-ZERO-ALLOC-ACCELERATION-1`** | `v0.96.0` | Engine | P1 | VDBE 제로-얼로케이션 및 슬롯 직접 참조 가속 (evalCtx 제거, TxReadCache 풀링, OpUpdate 인플레이스 갱신) | [`notes/VDBE_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/VDBE_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-VECTOR-PRIMITIVE-ACCUM-1`** | `v0.95.0` | Execution | P1 | Vectorized Primitive Accumulator: Interface 언박싱 제거 및 타입 특화 집계 루프 | [`notes/plans/VECTOR_PRIMITIVE_ACCUM_PLAN.ko.md`](notes/plans/VECTOR_PRIMITIVE_ACCUM_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-WAL-ZERO-ALLOC-1`** | `v1.10.0` | Storage | P2 | In-Memory OCC WAL 단일 풀 버퍼 직렬화 및 writeFrame Zero-Alloc | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
@@ -937,8 +937,8 @@
 
 ---
 
-### [PENDING] 1.0 Spec: Fixed-Stripe FIFO Lock Queue exclusively for same-row modifications (Lock-before-BeginTx & deadlock timeout) `ARCH-SAME-ROW-LOCK-QUEUE-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-01 09:36:15
+### [DONE] 1.0 Spec: Fixed-Stripe FIFO Lock Queue exclusively for same-row modifications (Lock-before-BeginTx & deadlock timeout) `ARCH-SAME-ROW-LOCK-QUEUE-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-02 08:33:35
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md`](notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md)
 
@@ -6015,8 +6015,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ---
 
 ### [PENDING] 단일 테이블 포인트 룩업 및 단일 행 DML 핫패스 VDBE 바이트코드 직결 (300ns & 0-Alloc) `PERF-VDBE-HOTPATH-EXPANSION-1`
-- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-11-25 02:42:38
-- **Milestone**: `v1.1.0`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-02 08:45:28
+- **Milestone**: `v1.99.0`
 - **Plan Doc**: [`notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md`](notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md)
 
 ---
