@@ -12,6 +12,7 @@ import (
 // ValidateBuiltinArity validates the argument count (arity) for built-in scalar, aggregate, window, and system functions.
 func ValidateBuiltinArity(name string, argc int) error {
 	upper := strings.ToUpper(cleanBuiltinName(name))
+	upper = strings.TrimPrefix(upper, "PG_CATALOG.")
 	if _, ok := customScalarFunctions.Load(upper); ok {
 		return nil
 	}
@@ -169,18 +170,21 @@ var customScalarFunctions sync.Map
 // RegisterScalarFunction registers a native Go scalar function into the runtime UDF catalog.
 func RegisterScalarFunction(name string, fn ScalarFunction) {
 	upper := strings.ToUpper(cleanBuiltinName(name))
+	upper = strings.TrimPrefix(upper, "PG_CATALOG.")
 	customScalarFunctions.Store(upper, fn)
 }
 
 // UnregisterScalarFunction removes a user-registered native Go scalar function from the catalog.
 func UnregisterScalarFunction(name string) {
 	upper := strings.ToUpper(cleanBuiltinName(name))
+	upper = strings.TrimPrefix(upper, "PG_CATALOG.")
 	customScalarFunctions.Delete(upper)
 }
 
 // HasScalarFunction checks whether a user-registered native Go scalar function exists.
 func HasScalarFunction(name string) bool {
 	upper := strings.ToUpper(cleanBuiltinName(name))
+	upper = strings.TrimPrefix(upper, "PG_CATALOG.")
 	_, ok := customScalarFunctions.Load(upper)
 	return ok
 }
@@ -188,6 +192,7 @@ func HasScalarFunction(name string) bool {
 // EvalBuiltinWithSession evaluates standard T-SQL and PostgreSQL scalar functions with session context.
 func EvalBuiltinWithSession(name string, args []storage.Value, sessID string) (storage.Value, error) {
 	upper := strings.ToUpper(cleanBuiltinName(name))
+	upper = strings.TrimPrefix(upper, "PG_CATALOG.")
 
 	// 1. Fast-path lookup for registered native Go scalar functions
 	if val, ok := customScalarFunctions.Load(upper); ok {
@@ -236,6 +241,7 @@ func EvalBuiltin(name string, args []storage.Value) storage.Value {
 // IsBuiltinFunction reports whether the named function is a built-in scalar function.
 func IsBuiltinFunction(name string) bool {
 	upper := strings.ToUpper(cleanBuiltinName(name))
+	upper = strings.TrimPrefix(upper, "PG_CATALOG.")
 	if _, ok := customScalarFunctions.Load(upper); ok {
 		return true
 	}

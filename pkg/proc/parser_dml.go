@@ -583,6 +583,29 @@ func (p *Parser) parseGeneralSelect() (*GeneralSelectStmt, error) {
 		if p.curTokenIs(TokenDistinct) {
 			stmt.Distinct = true
 			p.nextToken() // eat DISTINCT
+			if p.curTokenIs(TokenOn) {
+				stmt.Distinct = false
+				p.nextToken() // eat ON
+				if !p.curTokenIs(TokenLParen) {
+					return nil, fmt.Errorf("expected ( after DISTINCT ON")
+				}
+				p.nextToken() // eat (
+				for !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenEOF) {
+					expr := p.parseExpression(precLowest)
+					if expr != nil {
+						stmt.DistinctOn = append(stmt.DistinctOn, expr)
+					}
+					if p.curTokenIs(TokenComma) {
+						p.nextToken()
+					} else {
+						break
+					}
+				}
+				if !p.curTokenIs(TokenRParen) {
+					return nil, fmt.Errorf("expected ) closing DISTINCT ON")
+				}
+				p.nextToken() // eat )
+			}
 		} else if p.curTokenIs(TokenAll) || (p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "ALL")) {
 			p.nextToken() // eat ALL (default SQL quantifier)
 		} else if p.curTokenIs(TokenTop) {

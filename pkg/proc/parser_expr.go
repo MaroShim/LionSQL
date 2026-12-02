@@ -257,6 +257,7 @@ func (p *Parser) parseExpression(precedence int) Expr {
 			if !p.curTokenCanBeType() {
 				return nil
 			}
+			isIntv := strings.EqualFold(p.curToken.Literal, "INTERVAL")
 			dt, prec, scale, isFixed := p.parseTypeSpec()
 			leftExp = &CastExpr{
 				Expr:       leftExp,
@@ -265,6 +266,7 @@ func (p *Parser) parseExpression(precedence int) Expr {
 				Scale:      scale,
 				Try:        false,
 				IsFixed:    isFixed,
+				IsInterval: isIntv,
 			}
 
 		case TokenCollate:
@@ -537,6 +539,7 @@ func (p *Parser) parsePrefix() Expr {
 					Precision:  prec,
 					Scale:      scale,
 					IsFixed:    isFixed,
+					IsInterval: upperIdent == "INTERVAL",
 				}
 			}
 			p.addError(fmt.Sprintf("expected string literal after %s type specification at line %d:%d", upperIdent, p.curToken.Line, p.curToken.Col))
@@ -1226,6 +1229,30 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 	}
 	p.allowStar = prevAllowStar
 
+	var inlineOrderExpr Expr
+	inlineOrderDesc := false
+	if p.curTokenIs(TokenOrder) || (p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "ORDER")) {
+		p.nextToken() // eat ORDER
+		if p.curTokenIs(TokenBy) || (p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "BY")) {
+			p.nextToken() // eat BY
+		}
+		inlineOrderExpr = p.parseExpression(precLowest)
+		if p.curTokenIs(TokenDesc) {
+			inlineOrderDesc = true
+			p.nextToken()
+		} else if p.curTokenIs(TokenAsc) {
+			p.nextToken()
+		}
+		// Consume any secondary ORDER BY expressions cleanly if present
+		for p.curTokenIs(TokenComma) {
+			p.nextToken()
+			_ = p.parseExpression(precLowest)
+			if p.curTokenIs(TokenDesc) || p.curTokenIs(TokenAsc) {
+				p.nextToken()
+			}
+		}
+	}
+
 	if !p.curTokenIs(TokenRParen) {
 		p.addError(fmt.Sprintf("expected ) closing function %s", name))
 		return nil
@@ -1282,6 +1309,19 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 				p.nextToken() // eat )
 			}
 		}
+	}
+
+	if inlineOrderExpr != nil {
+		wg := &WithinGroupExpr{
+			Function: fn,
+			OrderBy:  inlineOrderExpr,
+			Desc:     inlineOrderDesc,
+		}
+		if p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "OVER") && p.peekTokenIs(TokenLParen) {
+			wg.HasOver = true
+			wg.OverClause = p.parseOverClause()
+		}
+		return wg
 	}
 
 	if p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "WITHIN") {

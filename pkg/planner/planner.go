@@ -123,6 +123,7 @@ type PlanNode struct {
 	LimitCount       int64       `json:"limit_count,omitempty"`
 	OffsetCount      int64       `json:"offset_count,omitempty"`
 	Projections      []string    `json:"projections,omitempty"`
+	DistinctOn       []string    `json:"distinct_on,omitempty"`
 	GroupKeys        []string             `json:"group_keys,omitempty"`
 	GroupByModifier  proc.GroupByModifier `json:"group_by_modifier,omitempty"`
 	HavingCond       string               `json:"having_cond,omitempty"`
@@ -156,6 +157,10 @@ func (n *PlanNode) Clone() *PlanNode {
 	if len(n.Projections) > 0 {
 		cp.Projections = make([]string, len(n.Projections))
 		copy(cp.Projections, n.Projections)
+	}
+	if len(n.DistinctOn) > 0 {
+		cp.DistinctOn = make([]string, len(n.DistinctOn))
+		copy(cp.DistinctOn, n.DistinctOn)
 	}
 	if len(n.GroupKeys) > 0 {
 		cp.GroupKeys = make([]string, len(n.GroupKeys))
@@ -204,6 +209,7 @@ type QueryInfo struct {
 	OffsetCount   int64
 	HasAggregates bool
 	Distinct      bool
+	DistinctOn    []string
 	IsAnalyze     bool
 	QueryHints    []string
 	AST           *proc.GeneralSelectStmt
@@ -337,7 +343,14 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 	}
 
 	if err := ValidateQueryASTWithArithAbort(stmt, nil, arithAbortOff); err != nil {
-		return &QueryInfo{
+		var distinctOnCols []string
+	for _, de := range stmt.DistinctOn {
+		if de != nil {
+			distinctOnCols = append(distinctOnCols, de.String())
+		}
+	}
+
+	return &QueryInfo{
 			Err:           err,
 			RawQuery:      stmt.RawSQL,
 			ArithAbortOff: arithAbortOff,
@@ -539,6 +552,13 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 		fromTable = fmt.Sprintf("%s(%s)", stmt.From.Name, strings.Join(args, ", "))
 	}
 
+	var distinctOnCols []string
+	for _, de := range stmt.DistinctOn {
+		if de != nil {
+			distinctOnCols = append(distinctOnCols, de.String())
+		}
+	}
+
 	return &QueryInfo{
 		Err:           qErr,
 		RawQuery:      stmt.RawSQL,
@@ -560,6 +580,7 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 		OffsetCount:   stmt.Offset,
 		HasAggregates: hasAgg,
 		Distinct:      stmt.Distinct,
+		DistinctOn:    distinctOnCols,
 		IsAnalyze:     stmt.IsAnalyze,
 		QueryHints:    stmt.QueryHints,
 		AST:           stmt,
@@ -2076,6 +2097,10 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 		}
 	}
 
+	if len(q.DistinctOn) > 0 {
+		sortAfterProj = false
+	}
+
 	// Order By -> Sort Node (Pre-projection for table column sorting)
 	if q.OrderByClause != "" && !sortAfterProj {
 		orderItems := sqlutil.ParseOrderBy(q.OrderByClause)
@@ -2125,6 +2150,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 		projNode := &PlanNode{
 			Type:          NodeProjection,
 			Projections:   q.Projections,
+			DistinctOn:    q.DistinctOn,
 			StartupCost:   currentNode.StartupCost,
 			TotalCost:     currentNode.TotalCost + float64(currentNode.EstimatedRows)*0.001,
 			EstimatedRows: currentNode.EstimatedRows,

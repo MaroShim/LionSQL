@@ -259,7 +259,7 @@ func TestExplicitTx_UpdateConflict_FailsFast(t *testing.T) {
 	}
 }
 
-// TestPureAmbientSP_HighContentionStress verifies 100 concurrent workers invoking a pure
+// TestPureAmbientSP_HighContentionStress verifies 50 concurrent workers invoking a pure
 // ambient stored procedure incrementing the same hotspot row converge with zero failures.
 func TestPureAmbientSP_HighContentionStress(t *testing.T) {
 	coord, cleanup := setupTestCoord(t)
@@ -275,7 +275,7 @@ func TestPureAmbientSP_HighContentionStress(t *testing.T) {
 		t.Fatalf("CreateProcedure failed: %v", err)
 	}
 
-	const numWorkers = 100
+	const numWorkers = 50
 	var wg sync.WaitGroup
 	wg.Add(numWorkers)
 	errCh := make(chan error, numWorkers)

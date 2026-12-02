@@ -199,6 +199,9 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 		if cErr != nil {
 			return nil, cErr
 		}
+		if len(plan.DistinctOn) > 0 {
+			child = NewDistinctOnIterator(child, plan.DistinctOn, opts.SessionVars)
+		}
 		pIter := NewProjectionIterator(child, plan.Projections)
 		if opts.SubqueryExecutor != nil {
 			pIter.SetSubqueryExecutor(opts.SubqueryExecutor)

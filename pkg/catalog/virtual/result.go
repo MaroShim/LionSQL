@@ -181,6 +181,19 @@ func FormatResult(columns []string, allRows []map[string]any, projStr, whereClau
 		}
 	}
 
+	parsedExprs := make(map[string]proc.Expr)
+	for _, col := range selectedCols {
+		src := colSourceMap[col]
+		if src == "" {
+			src = col
+		}
+		if strings.ContainsRune(src, '(') {
+			if pe := proc.ParseExprLowest(src); pe != nil {
+				parsedExprs[col] = pe
+			}
+		}
+	}
+
 	finalRows := make([]map[string]any, 0, len(filteredRows))
 	for _, fr := range filteredRows {
 		row := make(map[string]any, len(selectedCols))
@@ -338,6 +351,11 @@ func FormatResult(columns []string, allRows []map[string]any, projStr, whereClau
 				} else if strings.Contains(upperSrc, "COUNT(") {
 					val = int64(0)
 					found = true
+				} else if pe := parsedExprs[col]; pe != nil {
+					if ev, err := proc.EvalRowExpr(pe, fr, nil); err == nil {
+						val = ev
+						found = true
+					}
 				}
 			}
 

@@ -1907,6 +1907,9 @@ func (c *Compiler) compileExpr(expr Expr) (int32, error) {
 		return r, nil
 
 	case *CastExpr:
+		if e.IsInterval {
+			return 0, fmt.Errorf("interval cast requires row evaluator")
+		}
 		srcReg, err := c.compileExpr(e.Expr)
 		if err != nil {
 			return 0, err

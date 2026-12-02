@@ -198,6 +198,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 	}
 	coord.maxConflictSpinRetries.Store(int32(maxSpinRetries))
 	executor.SetMaxConflictSpinRetries(maxSpinRetries)
+	executor.SetRowLockQueue(coord.rowLockQueue)
 	executor.SetConflictRetryHook(func(ev runtime.ConflictRetryEvent) {
 		if coord.metrics == nil {
 			return
@@ -523,6 +524,11 @@ func (c *Coordinator) Catalog() *catalog.Catalog {
 // StorageEngine returns the underlying storage engine.
 func (c *Coordinator) StorageEngine() storage.Engine {
 	return c.engine
+}
+
+// RowLockQueue returns the coordinator's shared Passive FIFO RowLockQueue.
+func (c *Coordinator) RowLockQueue() *storage.RowLockQueue {
+	return c.rowLockQueue
 }
 
 // Executor returns the underlying runtime VM executor.

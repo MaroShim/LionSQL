@@ -740,6 +740,19 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 			return nil, err
 		}
 		stVal := anyToStorageVal(val)
+		if e.IsInterval {
+			if stVal.IsNull {
+				return nil, nil
+			}
+			iv, ok := ParseSQLInterval(valToString(stVal))
+			if !ok {
+				if e.Try {
+					return nil, nil
+				}
+				return nil, fmt.Errorf("invalid input syntax for type interval: %q", valToString(stVal))
+			}
+			return iv, nil
+		}
 		res, err := EvalCast(stVal, e.TargetType, e.Precision, e.Scale, e.Style, e.Try, e.IsFixed)
 		if err != nil {
 			return nil, err
@@ -1447,6 +1460,9 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		if left == nil || right == nil {
 			return nil, nil
 		}
+		if res, ok := ApplyIntervalArithmetic(left, right, TokenPlus); ok {
+			return res, nil
+		}
 		if isPG {
 			_, isStr1 := isStringType(left)
 			_, isStr2 := isStringType(right)
@@ -1489,6 +1505,9 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 	case TokenMinus:
 		if left == nil || right == nil {
 			return nil, nil
+		}
+		if res, ok := ApplyIntervalArithmetic(left, right, TokenMinus); ok {
+			return res, nil
 		}
 		if i1, isInt1 := isInteger(left); isInt1 {
 			if i2, isInt2 := isInteger(right); isInt2 {

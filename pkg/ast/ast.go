@@ -150,6 +150,7 @@ type CastExpr struct {
 	Style      int
 	Try        bool
 	IsFixed    bool
+	IsInterval bool
 }
 
 func (e *CastExpr) exprNode() {}
@@ -1116,6 +1117,7 @@ type GeneralSelectStmt struct {
 	OffsetExpr   Expr
 	SetOps       []SetOpBranch
 	Distinct     bool
+	DistinctOn   []Expr
 	TopPercent   bool
 	TopWithTies  bool
 	IsExplain    bool

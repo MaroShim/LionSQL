@@ -551,6 +551,16 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		if !ok || val == nil {
 			return nil, true
 		}
+		if e.IsInterval {
+			iv, ok := proc.ParseSQLInterval(fmt.Sprintf("%v", val))
+			if !ok {
+				if e.Try {
+					return nil, true
+				}
+				return fmt.Errorf("invalid input syntax for type interval: %v", val), true
+			}
+			return iv, true
+		}
 		sVal := toStorageValFromAny(val)
 		casted, err := proc.EvalCast(sVal, e.TargetType, e.Precision, e.Scale, e.Style, e.Try, e.IsFixed)
 		if err != nil {
@@ -968,6 +978,11 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		return nil, false
 
 	case proc.TokenPlus, proc.TokenMinus, proc.TokenAsterisk, proc.TokenSlash, proc.TokenDiv, proc.TokenPercent:
+		if e.Op == proc.TokenPlus || e.Op == proc.TokenMinus {
+			if res, ok := proc.ApplyIntervalArithmetic(left, right, e.Op); ok {
+				return res, true
+			}
+		}
 		// Decimal support
 		if isDecValue(left) || isDecValue(right) {
 			lDec, _ := tryDecimal(left)

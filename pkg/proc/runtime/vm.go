@@ -718,14 +718,6 @@ type VMFrame struct {
 func (f *VMFrame) recordWriteTarget(tableName string, pkVal storage.Value) {
 	f.lastWriteTable = tableName
 	f.lastWritePK = append(f.lastWritePK[:0], pkVal.String()...)
-	if !f.skipContendLock && f.executor != nil && f.executor.rowLockQueue != nil && f.executor.rowLockQueue.HasActiveLocks() && f.tranCount == 1 {
-		if tok, err := f.executor.rowLockQueue.AcquireIfContended(f.ctx, tableName, f.lastWritePK, storage.DefaultRowLockTimeout); err == nil {
-			if tok != (storage.RowLockToken{}) {
-				f.executor.rowLockQueue.Release(f.contendedLock)
-				f.contendedLock = tok
-			}
-		}
-	}
 }
 
 func (f *VMFrame) bindParams(params map[string]any) {
@@ -966,6 +958,46 @@ func (e *Executor) RunContext(ctx context.Context, prog *proc.Program, procName 
 // RunContextWithOptions executes a precompiled bytecode program with ambient transaction and explicit transaction options.
 // If the program is marked RetrySafe at compile time and encounters a transient write-write conflict,
 // it performs bounded zero-sleep micro-yield retries (runtime.Gosched) with a fresh transaction snapshot.
+func extractAmbientDMLKey(prog *proc.Program, params map[string]any) (string, []byte, bool) {
+	if prog == nil || len(params) == 0 {
+		return "", nil, false
+	}
+	for i := range prog.Instructions {
+		inst := &prog.Instructions[i]
+		if inst.Op == proc.OpUpdateWhere || inst.Op == proc.OpUpdate || inst.Op == proc.OpDelete {
+			if int(inst.Aux) > 0 && int(inst.Aux) < len(prog.AuxData) {
+				if data, ok := prog.AuxData[inst.Aux].(*proc.DMLData); ok && data != nil {
+					var valExpr proc.Expr
+					if data.WhereVal != nil {
+						valExpr = data.WhereVal
+					} else if data.WhereExpr != nil {
+						if _, ve, eqOK := extractSimpleEq(data.WhereExpr); eqOK {
+							valExpr = ve
+						}
+					}
+					if valExpr != nil {
+						if v, isVar := valExpr.(*proc.VariableExpr); isVar {
+							clean := strings.TrimPrefix(v.Name, "@")
+							for _, key := range []string{v.Name, "@" + clean, clean, strings.ToLower(clean), strings.ToLower("@" + clean)} {
+								if raw, exists := params[key]; exists && raw != nil {
+									sv := toStorageValue(raw)
+									if !sv.IsNull {
+										return strings.Trim(data.Table, "[]\"`"), []byte(sv.String()), true
+									}
+								}
+							}
+						} else if lit, isLit := valExpr.(*proc.LiteralExpr); isLit && !lit.Val.IsNull {
+							return strings.Trim(data.Table, "[]\"`"), []byte(lit.Val.String()), true
+						}
+					}
+				}
+			}
+			break
+		}
+	}
+	return "", nil, false
+}
+
 func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program, procName string, params map[string]any, session storage.Session, opts storage.TxOptions) (*ExecutionResult, error) {
 	maxRetries := 0
 	if prog != nil && prog.RetrySafe {
@@ -982,6 +1014,15 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 	}()
 
 	for attempt := 0; attempt <= maxRetries; attempt++ {
+		if attempt == 0 && maxRetries > 0 && e.rowLockQueue != nil && e.rowLockQueue.HasActiveLocks() {
+			if tbl, pkBytes, ok := extractAmbientDMLKey(prog, params); ok {
+				tok, lockErr := e.rowLockQueue.AcquireIfContended(ctx, tbl, pkBytes, storage.DefaultRowLockTimeout)
+				if lockErr != nil {
+					return nil, lockErr
+				}
+				heldLock = tok
+			}
+		}
 		if attempt > 0 {
 			if ctx != nil && ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -1004,7 +1045,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			return nil, err
 		}
 		// [ARCH-SAME-ROW-LOCK-QUEUE-1] Passive FIFO lock queue on first conflict for pure ambient SPs.
-		if attempt == 0 && maxRetries > 0 && e.rowLockQueue != nil && conflictTbl != "" && len(conflictPK) > 0 {
+		if attempt == 0 && heldLock == (storage.RowLockToken{}) && maxRetries > 0 && e.rowLockQueue != nil && conflictTbl != "" && len(conflictPK) > 0 {
 			tok, lockErr := e.rowLockQueue.Acquire(ctx, conflictTbl, conflictPK, storage.DefaultRowLockTimeout)
 			if lockErr != nil {
 				return nil, lockErr

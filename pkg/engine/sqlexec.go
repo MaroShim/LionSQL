@@ -858,7 +858,7 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 					break
 				}
 				// [ARCH-SAME-ROW-LOCK-QUEUE-1] Passive FIFO lock queue on first conflict for single-row PK DML.
-				if attempt == 0 && maxRetries > 0 && s.rowLockQueue != nil {
+				if attempt == 0 && heldLock == (storage.RowLockToken{}) && maxRetries > 0 && s.rowLockQueue != nil {
 					if tbl, pkBytes, ok := s.extractSingleRowDMLKey(cs, stmt); ok {
 						tok, lockErr := s.rowLockQueue.Acquire(queryCtx, tbl, pkBytes, storage.DefaultRowLockTimeout)
 						if lockErr != nil {

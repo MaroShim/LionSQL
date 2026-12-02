@@ -2556,8 +2556,8 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 			return nil, err
 		}
 
-		// If query has joins, table/query hints, or subqueries, execute via Volcano CBO Engine
-		if len(qInfo.Joins) > 0 || qInfo.Join != nil || len(qInfo.TableHints) > 0 || len(qInfo.QueryHints) > 0 {
+		// If query has joins, table/query hints, DISTINCT ON, or subqueries, execute via Volcano CBO Engine
+		if len(qInfo.Joins) > 0 || qInfo.Join != nil || len(qInfo.TableHints) > 0 || len(qInfo.QueryHints) > 0 || len(qInfo.DistinctOn) > 0 {
 			return s.execVolcanoSelect(qInfo, start, cs)
 		}
 
