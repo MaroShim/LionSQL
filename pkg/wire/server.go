@@ -2554,8 +2554,7 @@ func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeR
 									return true
 								}
 							}
-							s.writeQueryResult(conn, res, trimmed, writeRowDesc, resultFormats)
-							return false
+							return s.writeQueryResult(conn, res, trimmed, writeRowDesc, resultFormats, txStatus)
 						}
 					}
 				}
@@ -2573,8 +2572,7 @@ func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeR
 		log.Printf("[DEV][PGWire][Success] query=%s cols=%v rows=%d duration=%dµs", trimmed, res.Columns, res.RowCount(), res.DurationUS)
 	}
 
-	s.writeQueryResult(conn, res, trimmed, writeRowDesc, resultFormats)
-	return false
+	return s.writeQueryResult(conn, res, trimmed, writeRowDesc, resultFormats, s.coordinator.GetSessionTxStatus(sessID))
 }
 
 func (s *Server) writeCombinedPointLookupResult(
@@ -2647,18 +2645,38 @@ func (s *Server) writeCombinedPointLookupResult(
 	return err
 }
 
-func (s *Server) writeQueryResult(conn io.Writer, res *engine.QueryResult, query string, writeRowDesc bool, resultFormats []int16) {
-	bw := getBufioWriter(conn)
-	defer putBufioWriter(bw)
-	defer func() { _ = bw.Flush() }()
+func (s *Server) writeQueryResult(conn io.Writer, res *engine.QueryResult, query string, writeRowDesc bool, resultFormats []int16, txStatus byte) bool {
+	bp := getPgChunkBuf()
+	buf := (*bp)[:0]
+	defer func() {
+		*bp = buf[:0]
+		putPgChunkBuf(bp)
+	}()
+
+	rowsInChunk := 0
+	flushIfNeeded := func() error {
+		if len(buf) >= pgStreamFlushBytes || rowsInChunk >= pgStreamFlushRows {
+			if _, err := conn.Write(buf); err != nil {
+				return err
+			}
+			buf = buf[:0]
+			rowsInChunk = 0
+		}
+		return nil
+	}
 
 	for cur := res; cur != nil; cur = cur.Next {
+		rowCnt := cur.RowCount()
 		if len(cur.Columns) > 0 {
 			var sampleRow map[string]any
 			if len(cur.Rows) > 0 {
 				sampleRow = cur.Rows[0]
 			}
-			colOIDs := s.resolveColumnOIDs(query, cur.Columns, sampleRow)
+			var sampleVals []any
+			if len(cur.Values) > 0 {
+				sampleVals = cur.Values[0]
+			}
+			colOIDs := s.resolveColumnOIDsWithVals(query, cur.Columns, sampleRow, sampleVals)
 
 			if writeRowDesc {
 				cols := make([]ColumnMeta, len(cur.Columns))
@@ -2675,28 +2693,49 @@ func (s *Server) writeQueryResult(conn io.Writer, res *engine.QueryResult, query
 					}
 					cols[i] = ColumnMeta{Name: c, DataType: oid, Format: fmtCode}
 				}
-				_ = WriteRowDescription(bw, cols)
-				_ = bw.Flush()
+				buf = appendRowDescription(buf, cols)
 			}
 
-			if err := writePgDataRows(bw, cur.Columns, colOIDs, resultFormats, cur.Rows, cur.Values, false); err != nil {
-				return
+			for rIdx := 0; rIdx < rowCnt; rIdx++ {
+				var row map[string]any
+				if rIdx < len(cur.Rows) {
+					row = cur.Rows[rIdx]
+				}
+				var rowVals []any
+				if rIdx < len(cur.Values) {
+					rowVals = cur.Values[rIdx]
+				}
+				buf = appendDataRowFromRow(buf, cur.Columns, colOIDs, resultFormats, row, rowVals)
+				rowsInChunk++
+				if err := flushIfNeeded(); err != nil {
+					return false
+				}
 			}
+
 			cmd := cur.Command
 			if cmd == "" {
-				cmd = fmt.Sprintf("SELECT %d", len(cur.Rows))
+				cmd = fmt.Sprintf("SELECT %d", rowCnt)
 			}
-			tag := formatPgCommandComplete(cmd, cur.RowsAffected, len(cur.Rows))
-			_ = WriteCommandComplete(bw, tag)
+			tag := formatPgCommandComplete(cmd, cur.RowsAffected, rowCnt)
+			buf = appendCommandComplete(buf, tag)
 		} else {
 			cmd := cur.Command
 			if cmd == "" {
 				cmd = query
 			}
-			_ = WriteCommandComplete(bw, formatPgCommandComplete(cmd, cur.RowsAffected, len(cur.Rows)))
+			buf = appendCommandComplete(buf, formatPgCommandComplete(cmd, cur.RowsAffected, rowCnt))
 		}
 	}
-	_ = bw.Flush()
+
+	if txStatus != 0 {
+		buf = appendReadyForQuery(buf, txStatus)
+	}
+	if len(buf) > 0 {
+		if _, err := conn.Write(buf); err != nil {
+			return false
+		}
+	}
+	return txStatus != 0
 }
 
 func cleanColumnIdentifier(s string) string {
