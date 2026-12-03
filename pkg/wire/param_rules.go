@@ -194,7 +194,7 @@ func (s *Server) describeDMLReturningColumns(dml *engine.DMLStatement) []ColumnM
 				for _, c := range tbl.Columns {
 					cols = append(cols, ColumnMeta{
 						Name:     c.Name,
-						DataType: typeToPgOID(c.Type),
+						DataType: columnToPgOID(c),
 					})
 				}
 			}
@@ -223,7 +223,7 @@ func (s *Server) describeDMLReturningColumns(dml *engine.DMLStatement) []ColumnM
 		if tbl != nil {
 			for _, c := range tbl.Columns {
 				if strings.EqualFold(c.Name, lookupCol) || strings.EqualFold(c.Name, outName) {
-					oid = typeToPgOID(c.Type)
+					oid = columnToPgOID(c)
 					break
 				}
 			}
@@ -359,7 +359,7 @@ func (s *Server) describeWithQueryColumns(query string) ([]ColumnMeta, bool) {
 					outCols = append(outCols, cList...)
 				} else if tbl := s.lookupTableSchema(src); tbl != nil {
 					for _, c := range tbl.Columns {
-						outCols = append(outCols, ColumnMeta{Name: c.Name, DataType: typeToPgOID(c.Type)})
+						outCols = append(outCols, ColumnMeta{Name: c.Name, DataType: columnToPgOID(c)})
 					}
 				}
 			}
@@ -480,7 +480,7 @@ func (s *Server) inferStmtDMLParamTypes(stmtSQL string, count int, oids []int32)
 		}
 		for _, c := range tbl.Columns {
 			if strings.EqualFold(c.Name, cName) {
-				return typeToPgOID(c.Type)
+				return columnToPgOID(c)
 			}
 		}
 		return 0
@@ -562,7 +562,7 @@ func (s *Server) inferStmtDMLParamTypes(stmtSQL string, count int, oids []int32)
 	// C. WHERE clause comparisons against tbl columns (e.g. WHERE item_id = $1 AND (quantity - reserved_quantity) >= $2)
 	if dml.Where != "" {
 		for _, c := range tbl.Columns {
-			colOID := typeToPgOID(c.Type)
+			colOID := columnToPgOID(c)
 			if colOID == 0 {
 				continue
 			}

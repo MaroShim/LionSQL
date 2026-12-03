@@ -199,3 +199,71 @@ func TestPGX_InfoSchemaMasterCatalogTablesAndColumns(t *testing.T) {
 		t.Fatalf("expected count=1 for INFORMATION_SCHEMA.COLUMNS master.email, got %d", colCnt)
 	}
 }
+
+func TestPGX_TypesBatchAndPreparedSum(t *testing.T) {
+	srv, port := startTestPostgresServer(t)
+	defer srv.Close()
+
+	connStr := fmt.Sprintf("postgres://postgres:secret@127.0.0.1:%d/master?sslmode=disable", port)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	conn, err := pgx.Connect(ctx, connStr)
+	if err != nil {
+		t.Fatalf("pgx.Connect failed: %v", err)
+	}
+	defer conn.Close(ctx)
+
+	if _, err := conn.Exec(ctx, `CREATE TABLE pgx_types_reg (id bigserial PRIMARY KEY, i2 smallint, i4 int, i8 bigint, b boolean, txt text)`); err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+
+	var id int64
+	if err := conn.QueryRow(ctx, `INSERT INTO pgx_types_reg (i2, i4, i8, b, txt) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+		int16(123), int32(456789), int64(9000000000), true, "hello 'pgx'").Scan(&id); err != nil {
+		t.Fatalf("INSERT RETURNING id failed: %v", err)
+	}
+
+	var i2 int16
+	var i4 int32
+	var i8 int64
+	var b bool
+	var txt string
+	if err := conn.QueryRow(ctx, `SELECT i2, i4, i8, b, txt FROM pgx_types_reg WHERE id = $1 AND b = $2`, id, true).Scan(&i2, &i4, &i8, &b, &txt); err != nil {
+		t.Fatalf("SELECT failed: %v", err)
+	}
+	if i2 != 123 || i4 != 456789 || i8 != 9000000000 || !b || txt != "hello 'pgx'" {
+		t.Fatalf("unexpected roundtrip: i2=%d i4=%d i8=%d b=%v txt=%q", i2, i4, i8, b, txt)
+	}
+
+	batch := &pgx.Batch{}
+	batch.Queue(`INSERT INTO pgx_types_reg (i4, b, txt) VALUES ($1, $2, $3)`, int32(10), true, "b1")
+	batch.Queue(`SELECT count(*) FROM pgx_types_reg WHERE b = $1`, true)
+	br := conn.SendBatch(ctx, batch)
+	if _, err := br.Exec(); err != nil {
+		t.Fatalf("batch[0] failed: %v", err)
+	}
+	var cnt int64
+	if err := br.QueryRow().Scan(&cnt); err != nil {
+		t.Fatalf("batch[1] failed: %v", err)
+	}
+	_ = br.Close()
+	if cnt != 2 {
+		t.Fatalf("expected cnt=2, got %d", cnt)
+	}
+
+	sd, err := conn.Prepare(ctx, "prep_sum_reg", `SELECT SUM(i4) FROM pgx_types_reg WHERE b = $1`)
+	if err != nil {
+		t.Fatalf("Prepare failed: %v", err)
+	}
+	var sumVal int64
+	if err := conn.QueryRow(ctx, sd.Name, true).Scan(&sumVal); err != nil {
+		t.Fatalf("Execute prepared SUM failed: %v", err)
+	}
+	if sumVal != 456799 {
+		t.Fatalf("expected sumVal=456799, got %d", sumVal)
+	}
+	if err := conn.Deallocate(ctx, sd.Name); err != nil {
+		t.Fatalf("Deallocate failed: %v", err)
+	}
+}

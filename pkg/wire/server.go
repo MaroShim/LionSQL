@@ -1133,7 +1133,7 @@ func (s *Server) handleParse(conn net.Conn, payload []byte, statements *Prepared
 						Projections: cand.Projections,
 					}
 					if paramIdx < len(prep.ParamTypes) && prep.ParamTypes[paramIdx] == 0 {
-						prep.ParamTypes[paramIdx] = typeToPgOID(pkCol.Type)
+						prep.ParamTypes[paramIdx] = columnToPgOID(*pkCol)
 					}
 				}
 			}
@@ -1545,7 +1545,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 		if isWildcard {
 			cols = make([]ColumnMeta, len(tbl.Columns))
 			for i, col := range tbl.Columns {
-				cols[i] = ColumnMeta{Name: col.Name, DataType: typeToPgOID(col.Type)}
+				cols[i] = ColumnMeta{Name: col.Name, DataType: columnToPgOID(col)}
 			}
 		} else {
 			for _, p := range plan.Projections {
@@ -1559,7 +1559,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 					aliasTarget = colTarget
 				}
 				if col, _, ok := tbl.FindColumn(colTarget); ok {
-					cols = append(cols, ColumnMeta{Name: aliasTarget, DataType: typeToPgOID(col.Type)})
+					cols = append(cols, ColumnMeta{Name: aliasTarget, DataType: columnToPgOID(*col)})
 				}
 			}
 		}
@@ -1653,7 +1653,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 						}
 						cols = append(cols, ColumnMeta{
 							Name:     c.Name,
-							DataType: typeToPgOID(c.Type),
+							DataType: columnToPgOID(c),
 						})
 					}
 					recordCols(cols)
@@ -1685,7 +1685,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 							}
 							cols = append(cols, ColumnMeta{
 								Name:     c.Name,
-								DataType: typeToPgOID(c.Type),
+								DataType: columnToPgOID(c),
 							})
 						}
 						continue
@@ -1697,7 +1697,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 							}
 							cols = append(cols, ColumnMeta{
 								Name:     c.Name,
-								DataType: typeToPgOID(c.Type),
+								DataType: columnToPgOID(c),
 							})
 						}
 						continue
@@ -1730,11 +1730,11 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 						lookupName = outColName
 					}
 
-					var colType storage.DataType = storage.TypeVarChar
+					var oid int32 = 25
 					found := false
 					for _, c := range tbl.Columns {
 						if strings.EqualFold(c.Name, lookupName) || strings.EqualFold(c.Name, colName) {
-							colType = c.Type
+							oid = columnToPgOID(c)
 							found = true
 							break
 						}
@@ -1746,7 +1746,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 								if strings.EqualFold(jt.Name, cleanColumnIdentifier(target)) {
 									for _, c := range jt.Columns {
 										if strings.EqualFold(c.Name, lookupName) {
-											colType = c.Type
+											oid = columnToPgOID(c)
 											found = true
 											break
 										}
@@ -1761,13 +1761,32 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 							}
 						}
 					}
-					var oid int32 = 25
-					if found {
-						oid = typeToPgOID(colType)
-					} else if strings.HasPrefix(strings.ToUpper(lookupName), "COUNT") || strings.HasSuffix(strings.ToUpper(rawExpr), "::BIGINT") || strings.HasSuffix(strings.ToUpper(rawExpr), "::INT8") {
-						oid = 20 // int8
-					} else if _, errInt := strconv.ParseInt(rawExpr, 10, 64); errInt == nil {
-						oid = 23 // int4
+					if !found {
+						oid = 25
+						upperLookup := strings.ToUpper(lookupName)
+						upperRaw := strings.ToUpper(rawExpr)
+						if strings.HasPrefix(upperLookup, "COUNT") || strings.HasPrefix(upperRaw, "COUNT(") ||
+							strings.HasPrefix(upperRaw, "SUM(") || strings.HasSuffix(upperRaw, "::BIGINT") || strings.HasSuffix(upperRaw, "::INT8") {
+							oid = 20 // int8
+							if strings.HasPrefix(upperRaw, "SUM(") && strings.HasSuffix(upperRaw, ")") {
+								innerCol := cleanColumnIdentifier(rawExpr[4 : len(rawExpr)-1])
+								for _, c := range tbl.Columns {
+									if strings.EqualFold(c.Name, innerCol) {
+										switch c.Type {
+										case storage.TypeFloat, storage.TypeReal:
+											oid = 701
+										case storage.TypeDecimal:
+											oid = 1700
+										}
+										break
+									}
+								}
+							}
+						} else if strings.HasPrefix(upperRaw, "AVG(") {
+							oid = 701 // float8
+						} else if _, errInt := strconv.ParseInt(rawExpr, 10, 64); errInt == nil {
+							oid = 23 // int4
+						}
 					} else if strings.EqualFold(rawExpr, "true") || strings.EqualFold(rawExpr, "false") {
 						oid = 16 // bool
 					}
@@ -2813,7 +2832,7 @@ func (s *Server) resolveColumnOIDsWithVals(query string, colNames []string, samp
 		for _, t := range tables {
 			for _, c := range t.Columns {
 				if strings.EqualFold(c.Name, cleanCol) || strings.EqualFold(c.Name, bareCol) || strings.EqualFold(c.Name, colName) {
-					oid = typeToPgOID(c.Type)
+					oid = columnToPgOID(c)
 					break
 				}
 			}
@@ -3415,6 +3434,19 @@ func substituteParams(sql string, params []string, paramTypes []int32, paramValu
 		}
 		return fmt.Sprintf("$%d", idx)
 	})
+}
+
+func columnToPgOID(c storage.Column) int32 {
+	if c.Type == storage.TypeInt {
+		switch c.Precision {
+		case 1, 2:
+			return 21 // INT2
+		case 8:
+			return 20 // INT8
+		}
+		return 23 // INT4
+	}
+	return typeToPgOID(c.Type)
 }
 
 func typeToPgOID(t storage.DataType) int32 {
