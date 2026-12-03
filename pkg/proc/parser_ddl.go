@@ -421,7 +421,7 @@ func (p *Parser) ParseTrigger() (*CreateTriggerStmt, error) {
 				p.nextToken()
 			}
 
-			if p.curTokenIs(TokenComma) {
+			if p.curTokenIs(TokenComma) || p.curTokenIs(TokenOr) {
 				p.nextToken()
 			} else {
 				break
@@ -472,7 +472,7 @@ func (p *Parser) ParseTrigger() (*CreateTriggerStmt, error) {
 				p.nextToken()
 			}
 
-			if p.curTokenIs(TokenComma) {
+			if p.curTokenIs(TokenComma) || p.curTokenIs(TokenOr) {
 				p.nextToken()
 			} else {
 				break
