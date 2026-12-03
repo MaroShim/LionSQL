@@ -41,7 +41,29 @@ func (s *Coordinator) ValidateDMLStatementAST(query string, cs *ClientSession) e
 		// Non-standard vendor syntax or expressions fallback gracefully to string-based checks
 		return nil
 	}
-	schemas := s.buildValidationSchemas(cs)
+	var schemas map[string]*storage.TableSchema
+	if !sqlutil.ContainsKeyword(query, "SELECT", true) && !sqlutil.ContainsKeyword(query, "EXISTS", true) && !sqlutil.ContainsKeyword(query, "MERGE", true) {
+		if _, rawTable, ok := dmlHead(query); ok && rawTable != "" {
+			tblName := cleanIdentifier(rawTable)
+			var targetSchema *storage.TableSchema
+			if tbl, tblErr := s.getTable(cs, tblName); tblErr == nil && tbl != nil {
+				targetSchema = tbl
+			} else if baseSchema, _, _, viewOk := s.resolveUpdatableView(cs, tblName); viewOk && baseSchema != nil {
+				targetSchema = baseSchema
+			}
+			if targetSchema != nil {
+				schemas = map[string]*storage.TableSchema{
+					targetSchema.Name:                  targetSchema,
+					strings.ToLower(targetSchema.Name): targetSchema,
+					tblName:                            targetSchema,
+					strings.ToLower(tblName):           targetSchema,
+				}
+			}
+		}
+	}
+	if schemas == nil {
+		schemas = s.buildValidationSchemas(cs)
+	}
 	return planner.ValidateDMLStmt(parsed, schemas)
 }
 

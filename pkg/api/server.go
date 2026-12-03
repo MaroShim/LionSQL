@@ -470,6 +470,16 @@ func (s *Server) ExecutePreparedSelectPlan(sessID string, prep *engine.PreparedS
 	return s.coordinator.ExecutePreparedSelectPlan(sessID, prep, paramNames, paramVals, paramStrs)
 }
 
+// PrepareDMLPlan analyzes and pre-parses a single-table DML query for reuse across prepared executions.
+func (s *Server) PrepareDMLPlan(rawQuery string) (*engine.PreparedDMLPlan, error) {
+	return s.coordinator.PrepareDMLPlan(rawQuery)
+}
+
+// ExecutePreparedDMLPlan executes a pre-planned DML statement using bound parameter values.
+func (s *Server) ExecutePreparedDMLPlan(sessID string, plan *engine.PreparedDMLPlan, paramVals []storage.Value, paramStrs []string) (*QueryResult, error) {
+	return s.coordinator.ExecutePreparedDMLPlan(sessID, plan, paramVals, paramStrs)
+}
+
 // BeginSessionTx starts an interactive transaction on the specified session directly without query parsing overhead.
 func (s *Server) BeginSessionTx(sessionID string, opts storage.TxOptions) error {
 	return s.coordinator.BeginSessionTx(sessionID, opts)

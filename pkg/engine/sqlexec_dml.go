@@ -1704,15 +1704,8 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 			return nil, err
 		}
 	}
-	var deleteScope *planner.TableScope
-	if dml.From == "" {
-		deleteScope = planner.NewTableScope()
-		if len(updateSchemas) > 0 && updateSchemas[0] != nil {
-			deleteScope.Register(dml.Table, dml.TableAlias, updateSchemas[0])
-		}
-	}
-	if deleteScope != nil {
-		if err := ValidateWhereClauseWithScope(dml.Where, deleteScope); err != nil {
+	if updateScope != nil {
+		if err := ValidateWhereClauseWithScope(dml.Where, updateScope); err != nil {
 			return nil, err
 		}
 	} else if err := ValidateWhereClauseWithSchemas(dml.Where, updateSchemas...); err != nil {

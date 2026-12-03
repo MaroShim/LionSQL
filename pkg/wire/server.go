@@ -436,6 +436,7 @@ type PreparedStatement struct {
 	ProcParamNames  []string
 	PointLookupPlan *PointLookupPlan
 	SelectPlan      *engine.PreparedSelectPlan
+	DMLPlan         *engine.PreparedDMLPlan
 	ColumnNames     []string
 	ColumnOIDs      []int32
 	NoData          bool
@@ -1186,6 +1187,8 @@ func (s *Server) handleParse(conn net.Conn, payload []byte, statements *Prepared
 	if prep.PointLookupPlan == nil && prep.Program == nil && s.coordinator != nil {
 		if selPlan, err := s.coordinator.PrepareSelectPlan(queryStr); err == nil && selPlan != nil {
 			prep.SelectPlan = selPlan
+		} else if dmlPlan, err := s.coordinator.PrepareDMLPlan(queryStr); err == nil && dmlPlan != nil {
+			prep.DMLPlan = dmlPlan
 		}
 	}
 
@@ -2044,6 +2047,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			}
 			portal.Statement.PointLookupPlan = nil
 			portal.Statement.SelectPlan = nil
+			portal.Statement.DMLPlan = nil
 			portal.Statement.Program = nil
 			qc, tokens := proc.TokenizeWithCharacteristics(portal.Statement.Query)
 			canVDBE := canCompileToVDBE(portal.Statement.Query, qc) && !s.referencesCatalogView(qc)
@@ -2056,6 +2060,8 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			if portal.Statement.Program == nil && s.coordinator != nil {
 				if selPlan, err := s.coordinator.PrepareSelectPlan(portal.Statement.Query); err == nil && selPlan != nil {
 					portal.Statement.SelectPlan = selPlan
+				} else if dmlPlan, err := s.coordinator.PrepareDMLPlan(portal.Statement.Query); err == nil && dmlPlan != nil {
+					portal.Statement.DMLPlan = dmlPlan
 				}
 			}
 			portal.Statement.SchemaVersion = s.SchemaVersion()
@@ -2193,6 +2199,18 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		// Fast-Path: Execute via pre-planned Volcano SelectPlan (reusing AST & PlanNode)
 		if !portal.Executed && portal.Statement != nil && portal.Statement.SelectPlan != nil && s.coordinator != nil {
 			res, err := s.coordinator.ExecutePreparedSelectPlan(sessID, portal.Statement.SelectPlan, nil, portal.ParamValues, portal.Params)
+			if err != nil {
+				_ = WriteError(conn, err.Error())
+				return
+			}
+			portal.Result = res
+			portal.Pos = 0
+			portal.Executed = true
+		}
+
+		// Fast-Path: Execute via pre-parsed PreparedDMLPlan (reusing ASTs & PK slot)
+		if !portal.Executed && portal.Statement != nil && portal.Statement.DMLPlan != nil && s.coordinator != nil {
+			res, err := s.coordinator.ExecutePreparedDMLPlan(sessID, portal.Statement.DMLPlan, portal.ParamValues, portal.Params)
 			if err != nil {
 				_ = WriteError(conn, err.Error())
 				return

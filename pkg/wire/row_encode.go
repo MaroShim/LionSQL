@@ -427,15 +427,7 @@ func writePgDataRows(w io.Writer, colNames []string, colOIDs []int32, formats []
 
 	var writeErr error
 	if len(buf) > 0 {
-		if _, writeErr = w.Write(buf); writeErr == nil {
-			if f, ok := w.(flusher); ok {
-				writeErr = f.Flush()
-			}
-		}
-	} else {
-		if f, ok := w.(flusher); ok {
-			writeErr = f.Flush()
-		}
+		_, writeErr = w.Write(buf)
 	}
 	*bp = buf
 	putPgChunkBuf(bp)

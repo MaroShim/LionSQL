@@ -98,6 +98,12 @@ type SQLCoordinator interface {
 	// ExecutePreparedSelectPlan executes a pre-planned SELECT using bound parameter values.
 	ExecutePreparedSelectPlan(sessID string, prep *PreparedSelectPlan, paramNames []string, paramVals []storage.Value, paramStrs []string) (*QueryResult, error)
 
+	// PrepareDMLPlan analyzes and pre-parses a single-table DML query for reuse across prepared executions.
+	PrepareDMLPlan(rawQuery string) (*PreparedDMLPlan, error)
+
+	// ExecutePreparedDMLPlan executes a pre-planned DML statement using bound parameter values.
+	ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPlan, paramVals []storage.Value, paramStrs []string) (*QueryResult, error)
+
 	// BeginSessionTx starts an interactive transaction on the specified session directly without query parsing overhead.
 	BeginSessionTx(sessionID string, opts storage.TxOptions) error
 

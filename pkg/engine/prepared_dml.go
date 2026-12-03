@@ -1,0 +1,462 @@
+package engine
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"lionsql/pkg/auth"
+	"lionsql/pkg/planner"
+	"lionsql/pkg/proc"
+	"lionsql/pkg/sqlutil"
+	"lionsql/pkg/storage"
+)
+
+// preparedSetAssignment holds a pre-parsed SET col = expr assignment for PreparedDMLPlan.
+type preparedSetAssignment struct {
+	ColName    string
+	TargetType storage.DataType
+	Expr       proc.Expr
+}
+
+// PreparedDMLPlan caches the validated, pre-parsed ASTs and PK lookup metadata for a
+// parameterized single-table UPDATE statement so repeated Execute calls bypass string
+// parameter substitution, re-lexing, re-parsing, and schema scope construction.
+type PreparedDMLPlan struct {
+	RawSQL         string
+	TableName      string
+	TableAlias     string
+	Schema         *storage.TableSchema
+	SchemaVersion  uint64
+	SetAssignments []preparedSetAssignment
+	WhereClause    string
+	WhereExpr      proc.Expr
+	PKParamIdx     int
+	HasStaticPK    bool
+	StaticPKVal    storage.Value
+	PKColType      storage.DataType
+	OutInfo        outputClauseInfo
+	OutputCols     []string
+}
+
+// PrepareDMLPlan analyzes and pre-parses a single-table UPDATE statement for repeated
+// execution across PGWire ('P'/'E') prepared statements. Returns (nil, nil) if the query
+// requires dynamic fallback (triggers, subqueries, FROM/JOIN, multi-statement, or views).
+func (s *Coordinator) PrepareDMLPlan(rawQuery string) (*PreparedDMLPlan, error) {
+	if s == nil {
+		return nil, nil
+	}
+	cleaned := StripLeadingComments(rawQuery)
+	trimmed := strings.TrimRight(strings.TrimSpace(cleaned), ";")
+	if trimmed == "" || !sqlutil.HasPrefixKeyword(trimmed, "UPDATE") {
+		return nil, nil
+	}
+	if strings.ContainsRune(trimmed, ';') || strings.ContainsRune(trimmed, '#') {
+		return nil, nil
+	}
+	if sqlutil.ContainsKeyword(trimmed, "SELECT", true) ||
+		sqlutil.ContainsKeyword(trimmed, "EXISTS", true) ||
+		sqlutil.ContainsKeyword(trimmed, "FROM", true) ||
+		sqlutil.ContainsKeyword(trimmed, "JOIN", true) ||
+		sqlutil.ContainsKeyword(trimmed, "WITH", true) ||
+		sqlutil.ContainsKeyword(trimmed, "TOP", true) {
+		return nil, nil
+	}
+
+	dml, parseErr := ParseDMLCommand(trimmed)
+	if parseErr != nil || dml.Table == "" || dml.From != "" || (dml.HasWhere && dml.Where == "") {
+		return nil, nil
+	}
+
+	tableName := cleanIdentifier(dml.Table)
+	schema, err := s.getTable(nil, tableName)
+	if err != nil || schema == nil {
+		return nil, nil
+	}
+	if s.executor != nil && s.executor.HasTriggers(tableName, "UPDATE") {
+		return nil, nil
+	}
+
+	if err := s.ValidateDMLStatementAST(trimmed, nil); err != nil {
+		return nil, err
+	}
+	if err := s.ValidateDMLTableTarget(dml.Table); err != nil {
+		return nil, err
+	}
+
+	scope := planner.NewTableScope()
+	scope.Register(dml.Table, dml.TableAlias, schema)
+	if err := ValidateSetClauseWithScope(dml.Set, schema, scope); err != nil {
+		return nil, err
+	}
+	if err := ValidateWhereClauseWithScope(dml.Where, scope); err != nil {
+		return nil, err
+	}
+	if dml.Output != "" {
+		if err := ValidateOutputClause(dml.Output, schema); err != nil {
+			return nil, err
+		}
+	}
+
+	setPairs := sqlutil.SplitSetClauses(dml.Set)
+	if len(setPairs) == 0 {
+		return nil, nil
+	}
+	assignments := make([]preparedSetAssignment, 0, len(setPairs))
+	for _, pair := range setPairs {
+		colSchema, _, found := schema.FindColumn(pair.Column)
+		if !found || colSchema == nil {
+			return nil, nil
+		}
+		p := proc.NewParser(proc.NewLexer(pair.Value))
+		expr := p.ParseExpr()
+		if expr == nil || len(p.Errors()) > 0 {
+			return nil, nil
+		}
+		assignments = append(assignments, preparedSetAssignment{
+			ColName:    colSchema.Name,
+			TargetType: colSchema.Type,
+			Expr:       expr,
+		})
+	}
+
+	var whereExpr proc.Expr
+	if dml.Where != "" {
+		p := proc.NewParser(proc.NewLexer(dml.Where))
+		whereExpr = p.ParseExpr()
+		if whereExpr == nil || len(p.Errors()) > 0 {
+			return nil, nil
+		}
+	}
+
+	var outInfo outputClauseInfo
+	var outputCols []string
+	if dml.Output != "" {
+		outInfo = parseOutputClauseInfo(dml.Output)
+		if outInfo.IntoTable != "" {
+			return nil, nil
+		}
+		if len(outInfo.Projs) > 0 {
+			_, outputCols = evaluateOutputRow(outInfo.Projs, nil, nil, schema)
+		}
+	}
+
+	pkParamIdx := -1
+	hasStaticPK := false
+	var staticPKVal storage.Value
+	var pkColType storage.DataType
+	if dml.Where != "" && !schema.IsCompositePK() && !sqlutil.HasTopLevelOr(dml.Where) {
+		if pkCol, pkErr := schema.PrimaryKeyColumn(); pkErr == nil && pkCol != nil {
+			pkColType = pkCol.Type
+			eqColVals, _ := planner.ParseWhereConditions(dml.Where)
+			if valStr, ok := eqColVals[strings.ToLower(pkCol.Name)]; ok && !strings.EqualFold(valStr, "NULL") {
+				if strings.HasPrefix(valStr, "$") {
+					if idx, convErr := strconv.Atoi(valStr[1:]); convErr == nil && idx >= 1 {
+						pkParamIdx = idx - 1
+					}
+				} else {
+					staticPKVal = planner.ParseValueToType(valStr, pkCol.Type)
+					hasStaticPK = true
+				}
+			}
+		}
+	}
+
+	return &PreparedDMLPlan{
+		RawSQL:         trimmed,
+		TableName:      schema.Name,
+		TableAlias:     dml.TableAlias,
+		Schema:         schema,
+		SchemaVersion:  s.SchemaVersion(),
+		SetAssignments: assignments,
+		WhereClause:    dml.Where,
+		WhereExpr:      whereExpr,
+		PKParamIdx:     pkParamIdx,
+		HasStaticPK:    hasStaticPK,
+		StaticPKVal:    staticPKVal,
+		PKColType:      pkColType,
+		OutInfo:        outInfo,
+		OutputCols:     outputCols,
+	}, nil
+}
+
+func resolveDMLParamStorageValue(paramVals []storage.Value, paramStrs []string, idx int, targetType storage.DataType) storage.Value {
+	if idx >= 0 && idx < len(paramVals) {
+		v := paramVals[idx]
+		if v.IsNull {
+			return storage.NullValue(targetType)
+		}
+		if v.Type == targetType {
+			return v
+		}
+		switch targetType {
+		case storage.TypeVarChar:
+			if v.Type == storage.TypeVarChar {
+				return storage.StringValue(v.SVal)
+			}
+		case storage.TypeInt:
+			if v.Type == storage.TypeInt {
+				return v
+			}
+		}
+		return ConvertValue(v.Interface(), targetType)
+	}
+	if idx >= 0 && idx < len(paramStrs) {
+		return planner.ParseValueToType(paramStrs[idx], targetType)
+	}
+	return storage.NullValue(targetType)
+}
+
+// ExecutePreparedDMLPlan executes a pre-validated, pre-parsed PreparedDMLPlan with bound
+// parameters, bypassing SQL string substitution, re-parsing, and schema scope allocation.
+func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPlan, paramVals []storage.Value, paramStrs []string) (*QueryResult, error) {
+	if s == nil || plan == nil || plan.Schema == nil {
+		return nil, fmt.Errorf("invalid prepared DML plan")
+	}
+	if s.SchemaVersion() != plan.SchemaVersion {
+		return nil, fmt.Errorf("prepared DML plan stale")
+	}
+
+	if sessID == "" {
+		sessID = "default"
+	}
+	cs, err := s.GetOrCreateSession(sessID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkTableAccess(cs, plan.TableName, auth.PrivUpdate); err != nil {
+		return nil, err
+	}
+
+	var tx storage.Transaction
+	var closeFn func()
+	isEphemeral := false
+	isExplicitTx := false
+	if cs != nil && cs.Tx() != nil {
+		tx = wrapSessionTx(cs, cs.Tx())
+		isExplicitTx = true
+	} else {
+		session, cfn, err := s.acquireSessionForQuery(cs)
+		if err != nil {
+			return nil, err
+		}
+		closeFn = cfn
+		t, err := session.BeginTx(cs.TxOptions())
+		if err != nil {
+			if closeFn != nil {
+				closeFn()
+			}
+			return nil, err
+		}
+		tx = wrapSessionTx(cs, t)
+		isEphemeral = true
+	}
+
+	rollbackEphemeral := func() {
+		if isEphemeral && tx != nil {
+			_ = tx.Rollback()
+			if closeFn != nil {
+				closeFn()
+			}
+		}
+	}
+
+	var cursor storage.Cursor
+	if plan.PKParamIdx >= 0 && (plan.PKParamIdx < len(paramVals) || plan.PKParamIdx < len(paramStrs)) {
+		pkVal := resolveDMLParamStorageValue(paramVals, paramStrs, plan.PKParamIdx, plan.PKColType)
+		rec, getErr := tx.Get(plan.TableName, pkVal)
+		if getErr == nil && rec != nil {
+			cursor = &singleRecordCursor{rec: rec}
+		} else if errors.Is(getErr, storage.ErrKeyNotFound) || (getErr == nil && rec == nil) {
+			cursor = &singleRecordCursor{done: true}
+		} else {
+			rollbackEphemeral()
+			return nil, getErr
+		}
+	} else if plan.HasStaticPK {
+		rec, getErr := tx.Get(plan.TableName, plan.StaticPKVal)
+		if getErr == nil && rec != nil {
+			cursor = &singleRecordCursor{rec: rec}
+		} else if errors.Is(getErr, storage.ErrKeyNotFound) || (getErr == nil && rec == nil) {
+			cursor = &singleRecordCursor{done: true}
+		} else {
+			rollbackEphemeral()
+			return nil, getErr
+		}
+	} else {
+		var scanErr error
+		cursor, scanErr = tx.Scan(plan.TableName)
+		if scanErr != nil {
+			rollbackEphemeral()
+			return nil, scanErr
+		}
+	}
+
+	type updateEntry struct {
+		pk   storage.Value
+		rec  storage.Record
+		orig storage.Record
+	}
+	var toUpdate []updateEntry
+	var scanErr error
+	nParams := len(paramVals)
+	if len(paramStrs) > nParams {
+		nParams = len(paramStrs)
+	}
+
+	for cursor.Next() {
+		rec, recErr := cursor.Record()
+		if recErr != nil {
+			scanErr = fmt.Errorf("failed to read record during UPDATE scan: %w", recErr)
+			break
+		}
+
+		rMap := make(map[string]any, len(rec)+nParams)
+		for k, v := range rec {
+			rMap[k] = formatStorageValue(v)
+		}
+		for i := 0; i < nParams; i++ {
+			pKey := "$" + strconv.Itoa(i+1)
+			if i < len(paramVals) {
+				if paramVals[i].IsNull {
+					rMap[pKey] = nil
+				} else {
+					rMap[pKey] = paramVals[i]
+				}
+			} else if i < len(paramStrs) {
+				rMap[pKey] = paramStrs[i]
+			}
+		}
+
+		if plan.WhereExpr != nil {
+			matches, wErr := proc.EvalBoolExprWithErr(plan.WhereExpr, rMap, nil)
+			if wErr != nil {
+				scanErr = wErr
+				break
+			}
+			if !matches {
+				continue
+			}
+		}
+
+		pkVal, hasPK := plan.Schema.ResolveRecordPK(rec)
+		if !hasPK {
+			scanErr = fmt.Errorf("table %q has no primary key to identify row for update", plan.TableName)
+			break
+		}
+
+		origSnapshot := rec.Clone()
+		recUpdates := make(storage.Record, len(plan.SetAssignments))
+		var evalErr error
+		for _, a := range plan.SetAssignments {
+			resVal, eErr := proc.EvalUpdateRowExpr(a.Expr, rMap, nil)
+			if eErr != nil {
+				evalErr = eErr
+				break
+			}
+			if resVal == nil {
+				recUpdates.Set(a.ColName, storage.NullValue(a.TargetType))
+			} else {
+				recUpdates.Set(a.ColName, ConvertValue(resVal, a.TargetType))
+			}
+		}
+		if evalErr != nil {
+			scanErr = evalErr
+			break
+		}
+
+		toUpdate = append(toUpdate, updateEntry{pk: pkVal, rec: recUpdates, orig: origSnapshot})
+	}
+	if scanErr == nil {
+		scanErr = cursor.Err()
+	}
+	cursor.Close()
+
+	if scanErr != nil {
+		rollbackEphemeral()
+		return nil, scanErr
+	}
+
+	var outputRows []map[string]any
+	var outputVals [][]any
+	updatedCount := int64(0)
+	var updateErr error
+	hasStmtSP := false
+	if isExplicitTx {
+		hasStmtSP = s.beginStmtSavepoint(cs)
+	}
+
+	for _, item := range toUpdate {
+		if plan.Schema.HasCheckConstraints() {
+			merged := item.orig.Clone()
+			for k, v := range item.rec {
+				merged[k] = v
+			}
+			if err := proc.ValidateRecordChecks(plan.Schema, merged); err != nil {
+				updateErr = fmt.Errorf("check constraint violation on %q: %w", plan.TableName, err)
+				break
+			}
+		}
+		if err := tx.Update(plan.TableName, item.pk, item.rec); err != nil {
+			if isEphemeral && storage.IsWriteConflict(err) {
+				updateErr = err
+				break
+			}
+			if errors.Is(err, storage.ErrKeyExists) || errors.Is(err, storage.ErrUniqueViolation) {
+				updateErr = fmt.Errorf("duplicate key value violates unique constraint on %q: %w", plan.TableName, err)
+				break
+			}
+			updateErr = fmt.Errorf("update row error: %w", err)
+			break
+		}
+		if len(plan.OutInfo.Projs) > 0 {
+			newRec := make(storage.Record, len(item.orig))
+			for k, v := range item.orig {
+				newRec[k] = v
+			}
+			for k, v := range item.rec {
+				newRec[k] = v
+			}
+			if err := s.routeOutputRowDirect(tx, plan.OutInfo, item.orig, newRec, plan.Schema, cs, &outputRows, &outputVals); err != nil {
+				updateErr = err
+				break
+			}
+		}
+		updatedCount++
+	}
+
+	if updateErr != nil {
+		if isExplicitTx {
+			s.rollbackStmtSavepoint(cs, hasStmtSP)
+		}
+		rollbackEphemeral()
+		return nil, updateErr
+	}
+	if isExplicitTx {
+		s.releaseStmtSavepoint(cs, hasStmtSP)
+	}
+	if isEphemeral {
+		if err := tx.Commit(); err != nil {
+			if closeFn != nil {
+				closeFn()
+			}
+			return nil, fmt.Errorf("commit error: %w", err)
+		}
+		if closeFn != nil {
+			closeFn()
+		}
+	}
+
+	res := &QueryResult{
+		Success:      true,
+		Command:      fmt.Sprintf("UPDATE %d", updatedCount),
+		RowsAffected: updatedCount,
+	}
+	if len(plan.OutInfo.Projs) > 0 {
+		res.Columns = plan.OutputCols
+		res.Rows = outputRows
+		res.Values = outputVals
+	}
+	return res, nil
+}
