@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-02
+> - **Last Synced**: 2026-12-03
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -574,6 +574,7 @@
 | `DONE` | **`PERF-CTE-EPHEMERAL-1`** |  | Durability | P2 | 세션 로컬 에페머럴 CTE 버퍼 및 Zero-DDL 최적화 | [`notes/plans/SESSION_EPHEMERAL_CTE_BUFFER_PLAN.ko.md`](notes/plans/SESSION_EPHEMERAL_CTE_BUFFER_PLAN.ko.md) |  |
 | `DONE` | **`PERF-CTE-LOWERING-VDBE-1`** |  | Durability | P2 | Writable CTE Stored Procedure 바이트코드 Lowering 가속 | [`notes/plans/WRITABLE_CTE_BYTECODE_LOWERING_PLAN.ko.md`](notes/plans/WRITABLE_CTE_BYTECODE_LOWERING_PLAN.ko.md) |  |
 | `DONE` | **`PERF-CURSOR-ZERO-COPY-SCAN-1`** | `v0.95.0` | Storage | P1 | WiredTiger 커서 Zero-Copy 버퍼 재사용 및 Scan 힙 메모리 할당 제거 | [`notes/plans/CURSOR_ZERO_COPY_SCAN_PLAN.ko.md`](notes/plans/CURSOR_ZERO_COPY_SCAN_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-DML-EXPLICIT-TX-ROW-QUEUE-1`** | `Post-1.0` | Engine | P3 | 고경합 명시적 BEGIN 트랜잭션 단일 행 PK DML용 Passive Row Lock Queue 확장 재검토 | [`notes/DML_INDEX_SEEK_AND_CONTENTION_PLAN.ko.md`](notes/DML_INDEX_SEEK_AND_CONTENTION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-EXEC-TUPLE-DEFENSIVE-PAD-1`** | `1.0-GA` | Engine | P2 | Volcano 쿼리 실행기 동적 프로젝션 슬라이스 경계 방어 및 가변 폭 튜플 자동 Null 패딩 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `SPEC_OUT` | **`PERF-EXEC-VECTORIZED-BATCH-1`** | `Spec-Out` | Execution | P4 | Vectorized 1024-Row Batch Processing Pipeline across Volcano Operators | [`notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-EXISTS-SUBQUERY-LIMIT-1`** | `1.0-GA` | Engine | P2 | EXISTS (SELECT ...) 구문 평가 시 암시적 LIMIT 1 푸시다운 및 1건 조기 탈출(결함 73) | [`notes/plans/ACID_CORE_INTEGRITY_STABILIZATION_PLAN.ko.md`](notes/plans/ACID_CORE_INTEGRITY_STABILIZATION_PLAN.ko.md) |  |
@@ -5557,6 +5558,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 - **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-11-24 06:22:13
 - **Milestone**: `v0.95.0`
 - **Plan Doc**: [`notes/plans/CURSOR_ZERO_COPY_SCAN_PLAN.ko.md`](notes/plans/CURSOR_ZERO_COPY_SCAN_PLAN.ko.md)
+
+---
+
+### [PENDING] 고경합 명시적 BEGIN 트랜잭션 단일 행 PK DML용 Passive Row Lock Queue 확장 재검토 `PERF-DML-EXPLICIT-TX-ROW-QUEUE-1`
+- **Domain**: Engine | **Priority**: P3 | **Updated**: 2026-12-03 09:30:18
+- **Milestone**: `Post-1.0`
+- **Plan Doc**: [`notes/DML_INDEX_SEEK_AND_CONTENTION_PLAN.ko.md`](notes/DML_INDEX_SEEK_AND_CONTENTION_PLAN.ko.md)
 
 ---
 
