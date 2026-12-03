@@ -46,6 +46,9 @@ func CheckNoREC(coord *engine.Coordinator, sessID string, pair grammar.NoRECPair
 	}
 
 	if errOpt == nil && errUnopt != nil {
+		if IsDataDomainError(errUnopt) {
+			return nil, nil // Unoptimized full-scan CASE evaluated a data-domain error on a row validly skipped by optimized WHERE/IndexScan
+		}
 		return &Discrepancy{
 			Type:            DiscrepancyErrorDiff,
 			Table:           pair.Table,
