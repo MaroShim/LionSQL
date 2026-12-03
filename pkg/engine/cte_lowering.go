@@ -519,3 +519,116 @@ func buildQueryResultFromExecResult(execRes *runtime.ExecutionResult, colNames [
 
 	return res
 }
+
+// tryRewriteSelectCTEUpdate lowers a single-table SELECT-CTE + UPDATE ... FROM pattern
+// (e.g. WITH target AS (SELECT pk FROM t WHERE ...) UPDATE t SET ... [OUTPUT ...] FROM target WHERE t.pk = target.pk [RETURNING ...])
+// into an equivalent single-table UPDATE statement that avoids ephemeral table materialization
+// and Volcano join overhead, enabling RowLockQueue and fast-path DML execution.
+func (s *Coordinator) tryRewriteSelectCTEUpdate(cs *ClientSession, ctes []planner.CTEInfo, mainSQL string) (string, bool) {
+	if s == nil || len(ctes) != 1 {
+		return "", false
+	}
+	cte := ctes[0]
+	cteName := cleanIdentifier(cte.Name)
+	if cteName == "" {
+		return "", false
+	}
+
+	dml, err := ParseDMLCommand(mainSQL)
+	if err != nil || dml == nil || dml.kind != dmlUpdate || dml.From == "" || dml.Where == "" {
+		return "", false
+	}
+	if !strings.EqualFold(cleanIdentifier(dml.From), cteName) {
+		return "", false
+	}
+
+	targetTbl := cleanIdentifier(dml.Table)
+	if targetTbl == "" {
+		return "", false
+	}
+
+	// Parse CTE inner SELECT
+	unwrappedInner := sqlutil.UnwrapOuterParens(strings.TrimSpace(cte.InnerSQL))
+	parsedCTE, err := proc.ParseSQL(unwrappedInner)
+	if err != nil {
+		return "", false
+	}
+	sel, ok := parsedCTE.(*proc.GeneralSelectStmt)
+	if !ok || sel == nil {
+		return "", false
+	}
+	if sel.From.Subquery != nil || sel.From.IsTVF || len(sel.Joins) > 0 ||
+		sel.Distinct || sel.Limit >= 0 || sel.Offset != 0 ||
+		len(sel.GroupBy) > 0 || sel.Having != nil || len(sel.SetOps) > 0 {
+		return "", false
+	}
+	if !strings.EqualFold(cleanIdentifier(sel.From.Name), targetTbl) {
+		return "", false
+	}
+
+	sch, err := s.getTable(cs, targetTbl)
+	if err != nil || sch == nil || !sch.HasPrimaryKey() || sch.IsCompositePK() {
+		return "", false
+	}
+	pkCol, _ := sch.PrimaryKeyColumn()
+	if pkCol == nil {
+		return "", false
+	}
+
+	// Ensure SET clause does not reference the CTE alias
+	if sqlutil.ContainsKeyword(dml.Set, cteName+".", false) {
+		return "", false
+	}
+
+	// Verify mainSQL WHERE is strictly <target>.<pk> = <cte>.<pk>
+	pWhere := proc.NewParser(proc.NewLexer(dml.Where))
+	whereExpr := pWhere.ParseExpr()
+	bin, ok := whereExpr.(*proc.BinaryExpr)
+	if !ok || bin.Op != proc.TokenEq || len(pWhere.Errors()) > 0 {
+		return "", false
+	}
+	leftStr := strings.TrimSpace(bin.Left.String())
+	rightStr := strings.TrimSpace(bin.Right.String())
+
+	isTargetPK := func(s string) bool {
+		if strings.EqualFold(s, targetTbl+"."+pkCol.Name) {
+			return true
+		}
+		if dml.TableAlias != "" && strings.EqualFold(s, dml.TableAlias+"."+pkCol.Name) {
+			return true
+		}
+		return false
+	}
+	isCTEPK := func(s string) bool {
+		return strings.EqualFold(s, cteName+"."+pkCol.Name)
+	}
+	if !((isTargetPK(leftStr) && isCTEPK(rightStr)) || (isCTEPK(leftStr) && isTargetPK(rightStr))) {
+		return "", false
+	}
+
+	// Reconstruct equivalent single-table UPDATE
+	var sb strings.Builder
+	sb.WriteString("UPDATE ")
+	sb.WriteString(dml.Table)
+	if dml.TableAlias != "" {
+		sb.WriteString(" AS ")
+		sb.WriteString(dml.TableAlias)
+	}
+	sb.WriteString(" SET ")
+	sb.WriteString(dml.Set)
+	hasOutput := dml.Output != ""
+	isReturning := hasOutput && sqlutil.FindTopLevelKeyword(mainSQL, "RETURNING") != -1
+	if hasOutput && !isReturning {
+		sb.WriteString(" OUTPUT ")
+		sb.WriteString(dml.Output)
+	}
+	if sel.Where != nil {
+		sb.WriteString(" WHERE ")
+		sb.WriteString(sel.Where.String())
+	}
+	if isReturning {
+		sb.WriteString(" RETURNING ")
+		sb.WriteString(dml.Output)
+	}
+	return sb.String(), true
+}

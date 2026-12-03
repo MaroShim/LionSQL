@@ -54,7 +54,7 @@ type Server struct {
 
 // NewServer creates a new TDS wire protocol server.
 func NewServer(addr string, cat *catalog.Catalog, eng storage.Engine) *Server {
-	return NewServerWithCache(addr, cat, eng, runtime.NewPlanCache())
+	return NewServerWithCache(addr, cat, eng, nil)
 }
 
 // NewServerWithCache creates a new TDS wire protocol server with an existing bytecode PlanCache.
@@ -1797,41 +1797,37 @@ func (s *Server) handleRPCExecuteSQL(conn net.Conn, rpc *parsedRPC, sess *Connec
 		boundParams = append(boundParams, p)
 	}
 
-	// Fast-path: Execute via precompiled VDBE bytecode Program if available
+	// Fast-path: Execute via unified engine.PreparedPlan (PointLookup, VDBE, SelectPlan, DMLPlan)
 	trimmedStmt := strings.TrimSpace(stmt)
-	if trimmedStmt != "" {
+	if trimmedStmt != "" && s.coordinator != nil {
 		normalizedStmt := replaceQuestionPlaceholders(trimmedStmt)
-		var prog *proc.Program
-		var procParamNames []string
-
-		if engine.CanCompileToVDBEQuery(normalizedStmt, s.catalog) {
-			if cache := s.BytecodePlanCache(); cache != nil {
-				prog, _ = cache.GetOrCompile(normalizedStmt)
-			} else {
-				prog, _ = proc.Compile(normalizedStmt)
-			}
-		}
-
-		if prog == nil && s.catalog != nil {
-			if procInfo := engine.ResolvePreparedProcedure(normalizedStmt, s.catalog, s.BytecodePlanCache()); procInfo != nil && procInfo.Program != nil {
-				prog = procInfo.Program
-				procParamNames = procInfo.ParamNames
-			}
-		}
-
-		if len(procParamNames) == 0 && paramsDecl != "" {
-			decls := parseParamDeclarations(paramsDecl)
-			if len(decls) > 0 {
-				procParamNames = make([]string, len(decls))
-				for i, d := range decls {
-					procParamNames[i] = d.Name
+		plan := s.coordinator.PrepareQueryPlan(normalizedStmt)
+		if plan != nil {
+			if plan.Program != nil {
+				procParamNames := plan.ProcParamNames
+				if len(procParamNames) == 0 && paramsDecl != "" {
+					decls := parseParamDeclarations(paramsDecl)
+					if len(decls) > 0 {
+						procParamNames = make([]string, len(decls))
+						for i, d := range decls {
+							procParamNames[i] = d.Name
+						}
+					}
 				}
-			}
-		}
-
-		if prog != nil {
-			if s.executeVDBEPreparedFastPath(ctx, conn, prog, boundParams, sess, nil, procParamNames) {
-				return
+				if s.executeVDBEPreparedFastPath(ctx, conn, plan.Program, boundParams, sess, nil, procParamNames) {
+					return
+				}
+			} else if plan.Tier != engine.PlanTierFallback {
+				paramNames, paramVals, paramStrs := rpcParamsToStorageArgs(boundParams)
+				res, handled, err := s.coordinator.ExecutePreparedNonVDBEPlan(sess.SessionID, plan, paramNames, paramVals, paramStrs)
+				if handled {
+					if err != nil {
+						s.respondRPCError(conn, sess, err)
+						return
+					}
+					s.respondRPCQueryResult(conn, res, sess, nil)
+					return
+				}
 			}
 		}
 	}

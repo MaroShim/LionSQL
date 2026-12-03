@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"lionsql/pkg/planner"
 	"lionsql/pkg/proc"
@@ -64,16 +65,81 @@ type PreparedPlan struct {
 	DMLPlan        *PreparedDMLPlan
 }
 
+// MaxPreparedPlanCacheEntries bounds the in-memory PreparedPlan cache ([RULE:BoundedBuffers]).
+const MaxPreparedPlanCacheEntries = 2048
+
+// PreparedPlanCache caches PreparedPlan entries keyed by normalized SQL string and
+// invalidated automatically on SchemaVersion changes.
+type PreparedPlanCache struct {
+	mu            sync.RWMutex
+	capacity      int
+	schemaVersion uint64
+	items         map[string]*PreparedPlan
+}
+
+// NewPreparedPlanCache constructs a bounded PreparedPlanCache.
+func NewPreparedPlanCache(capacity int) *PreparedPlanCache {
+	if capacity <= 0 {
+		capacity = MaxPreparedPlanCacheEntries
+	}
+	return &PreparedPlanCache{
+		capacity: capacity,
+		items:    make(map[string]*PreparedPlan, 128),
+	}
+}
+
+// Get returns a cached PreparedPlan matching rawQuery and currentSchemaVersion.
+func (c *PreparedPlanCache) Get(rawQuery string, currentSchemaVersion uint64) *PreparedPlan {
+	if c == nil || rawQuery == "" {
+		return nil
+	}
+	c.mu.RLock()
+	if c.schemaVersion != currentSchemaVersion {
+		c.mu.RUnlock()
+		return nil
+	}
+	p := c.items[rawQuery]
+	c.mu.RUnlock()
+	return p
+}
+
+// Put stores a PreparedPlan in the cache, clearing stale entries on SchemaVersion bumps
+// and evicting when at capacity.
+func (c *PreparedPlanCache) Put(rawQuery string, plan *PreparedPlan) {
+	if c == nil || rawQuery == "" || plan == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.schemaVersion != plan.SchemaVersion {
+		clear(c.items)
+		c.schemaVersion = plan.SchemaVersion
+	} else if len(c.items) >= c.capacity {
+		// Evict an arbitrary entry to respect the bounded capacity invariant.
+		for k := range c.items {
+			delete(c.items, k)
+			break
+		}
+	}
+	c.items[rawQuery] = plan
+	c.mu.Unlock()
+}
+
 // PrepareQueryPlan classifies and prepares rawQuery through the canonical 4-tier
 // pipeline (PointLookup -> VDBE/StoredProc -> SelectPlan -> DMLPlan -> Fallback).
 func (s *Coordinator) PrepareQueryPlan(rawQuery string) *PreparedPlan {
+	if s == nil {
+		return &PreparedPlan{Query: rawQuery, Tier: PlanTierFallback}
+	}
+	currVer := s.SchemaVersion()
+	if s.preparedPlanCache != nil {
+		if cached := s.preparedPlanCache.Get(rawQuery, currVer); cached != nil {
+			return cached
+		}
+	}
 	plan := &PreparedPlan{
 		Query:         rawQuery,
-		SchemaVersion: s.SchemaVersion(),
+		SchemaVersion: currVer,
 		Tier:          PlanTierFallback,
-	}
-	if s == nil {
-		return plan
 	}
 
 	// 1. PointLookup fast-path (single non-composite PK equality filter with parameter)
@@ -167,6 +233,9 @@ func (s *Coordinator) PrepareQueryPlan(rawQuery string) *PreparedPlan {
 		}
 	}
 
+	if s.preparedPlanCache != nil {
+		s.preparedPlanCache.Put(rawQuery, plan)
+	}
 	return plan
 }
 

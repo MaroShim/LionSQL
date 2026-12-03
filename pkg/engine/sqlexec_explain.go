@@ -1579,6 +1579,19 @@ func (s *Coordinator) execCTE(query string, start time.Time, cs *ClientSession) 
 		cs, _ = s.GetOrCreateSession("default")
 	}
 
+	// Fast-Path: Rewrite single-table SELECT-CTE + UPDATE ... FROM into direct single-table UPDATE
+	if rewrittenSQL, ok := s.tryRewriteSelectCTEUpdate(cs, ctes, mainSQL); ok {
+		var qCtx context.Context
+		hasActiveTx := false
+		if cs != nil {
+			qCtx = cs.QueryCtx
+			cs.Mu.Lock()
+			hasActiveTx = cs.Tx() != nil
+			cs.Mu.Unlock()
+		}
+		return s.execDMLWithConflictRetry(qCtx, cs, rewrittenSQL, !hasActiveTx)
+	}
+
 	// Fast-Path: Lower linear mutation CTEs directly to VDBE bytecode VM (PERF-CTE-LOWERING-VDBE-1)
 	if detectLinearWritableCTE(ctes, mainSQL) {
 		res, err := s.tryExecuteLoweredLinearWritableCTE(context.Background(), ctes, mainSQL, cs, start)

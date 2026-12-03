@@ -36,6 +36,74 @@ func isAutocommitRetryableDML(stmt string) bool {
 
 // extractSingleRowDMLKey extracts (tableName, canonicalPKBytes) for standalone single-row PK
 // UPDATE/DELETE statements when an OCC/MVCC conflict occurs (ARCH-SAME-ROW-LOCK-QUEUE-1).
+func (s *Coordinator) execDMLWithConflictRetry(queryCtx context.Context, cs *ClientSession, stmt string, allowRetry bool) (*QueryResult, error) {
+	if queryCtx == nil {
+		queryCtx = context.Background()
+	}
+	maxRetries := 0
+	if allowRetry {
+		if budget := int(s.maxConflictSpinRetries.Load()); budget > 0 {
+			maxRetries = budget
+		}
+	}
+
+	var res *QueryResult
+	var err error
+	var heldLock storage.RowLockToken
+	defer func() {
+		if s.rowLockQueue != nil {
+			s.rowLockQueue.Release(heldLock)
+		}
+	}()
+	effectiveMaxRetries := maxRetries
+	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
+		if attempt == 0 && maxRetries > 0 && s.rowLockQueue != nil && s.rowLockQueue.HasActiveLocks() {
+			if tbl, pkBytes, ok := s.extractSingleRowDMLKey(cs, stmt); ok {
+				tok, lockErr := s.rowLockQueue.AcquireIfContended(queryCtx, tbl, pkBytes, storage.DefaultRowLockTimeout)
+				if lockErr != nil {
+					return nil, lockErr
+				}
+				heldLock = tok
+			}
+		}
+		if attempt > 0 {
+			if queryCtx.Err() != nil {
+				return nil, queryCtx.Err()
+			}
+			if s.Metrics() != nil {
+				s.Metrics().RecordConflictRetry()
+			}
+			runtime.Gosched()
+		}
+		res, err = s.execSingleStatement(cs, stmt)
+		if err == nil {
+			if attempt > 0 && s.Metrics() != nil {
+				s.Metrics().RecordConflictRetryRecovered()
+			}
+			return res, nil
+		}
+		if !storage.IsWriteConflict(err) {
+			return nil, err
+		}
+		if attempt == 0 && !heldLock.Acquired() && maxRetries > 0 && s.rowLockQueue != nil {
+			if tbl, pkBytes, ok := s.extractSingleRowDMLKey(cs, stmt); ok {
+				tok, lockErr := s.rowLockQueue.Acquire(queryCtx, tbl, pkBytes, storage.DefaultRowLockTimeout)
+				if lockErr != nil {
+					return nil, lockErr
+				}
+				heldLock = tok
+			}
+		}
+		if heldLock.Acquired() && (heldLock.Waited() || (s.rowLockQueue != nil && s.rowLockQueue.HasWaiters())) && effectiveMaxRetries == maxRetries {
+			effectiveMaxRetries = maxRetries + 12
+		}
+		if attempt == effectiveMaxRetries && maxRetries > 0 && s.Metrics() != nil {
+			s.Metrics().RecordConflictRetryExhausted()
+		}
+	}
+	return res, err
+}
+
 func (s *Coordinator) extractSingleRowDMLKey(cs *ClientSession, stmt string) (string, []byte, bool) {
 	isUpd := sqlutil.HasPrefixKeyword(stmt, "UPDATE")
 	isDel := !isUpd && sqlutil.HasPrefixKeyword(stmt, "DELETE")
@@ -810,73 +878,8 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 
 		// Single-layer zero-sleep spin/yield conflict retry for standalone autocommit DML (TX-SPIN-YIELD-RETRY-1).
 		// Explicitly excludes active transactions (cs.Tx() != nil), multi-statement batches, DDL, and EXEC/CALL.
-		maxRetries := 0
-		if (cs == nil || cs.Tx() == nil) && len(stmts) == 1 && isAutocommitRetryableDML(stmt) {
-			if budget := int(s.maxConflictSpinRetries.Load()); budget > 0 {
-				maxRetries = budget
-			}
-		}
-
-		var res *QueryResult
-		var err error
-		func() {
-			var heldLock storage.RowLockToken
-			defer func() {
-				if s.rowLockQueue != nil {
-					s.rowLockQueue.Release(heldLock)
-				}
-			}()
-			effectiveMaxRetries := maxRetries
-			for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
-				if attempt == 0 && maxRetries > 0 && s.rowLockQueue != nil && s.rowLockQueue.HasActiveLocks() {
-					if tbl, pkBytes, ok := s.extractSingleRowDMLKey(cs, stmt); ok {
-						tok, lockErr := s.rowLockQueue.AcquireIfContended(queryCtx, tbl, pkBytes, storage.DefaultRowLockTimeout)
-						if lockErr != nil {
-							err = lockErr
-							break
-						}
-						heldLock = tok
-					}
-				}
-				if attempt > 0 {
-					if queryCtx.Err() != nil {
-						err = queryCtx.Err()
-						break
-					}
-					if s.Metrics() != nil {
-						s.Metrics().RecordConflictRetry()
-					}
-					runtime.Gosched()
-				}
-				res, err = s.execSingleStatement(cs, stmt)
-				if err == nil {
-					if attempt > 0 && s.Metrics() != nil {
-						s.Metrics().RecordConflictRetryRecovered()
-					}
-					break
-				}
-				if !storage.IsWriteConflict(err) {
-					break
-				}
-				// [ARCH-SAME-ROW-LOCK-QUEUE-1] Passive FIFO lock queue on first conflict for single-row PK DML.
-				if attempt == 0 && !heldLock.Acquired() && maxRetries > 0 && s.rowLockQueue != nil {
-					if tbl, pkBytes, ok := s.extractSingleRowDMLKey(cs, stmt); ok {
-						tok, lockErr := s.rowLockQueue.Acquire(queryCtx, tbl, pkBytes, storage.DefaultRowLockTimeout)
-						if lockErr != nil {
-							err = lockErr
-							break
-						}
-						heldLock = tok
-					}
-				}
-				if heldLock.Acquired() && (heldLock.Waited() || (s.rowLockQueue != nil && s.rowLockQueue.HasWaiters())) && effectiveMaxRetries == maxRetries {
-					effectiveMaxRetries = maxRetries + 12
-				}
-				if attempt == effectiveMaxRetries && maxRetries > 0 && s.Metrics() != nil {
-					s.Metrics().RecordConflictRetryExhausted()
-				}
-			}
-		}()
+		allowRetry := (cs == nil || cs.Tx() == nil) && len(stmts) == 1 && isAutocommitRetryableDML(stmt)
+		res, err := s.execDMLWithConflictRetry(queryCtx, cs, stmt, allowRetry)
 		if err != nil {
 			isTimeoutOrCancel := errors.Is(err, context.DeadlineExceeded) ||
 				errors.Is(err, context.Canceled) ||

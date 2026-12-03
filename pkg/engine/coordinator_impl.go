@@ -79,6 +79,7 @@ type Coordinator struct {
 	replication        *replication.Manager
 	pkBypassCache      map[uint64]*PKLookupPlan
 	pkBypassMu         sync.RWMutex
+	preparedPlanCache  *PreparedPlanCache
 	identSlots              sync.Map // lowerTableName (string) -> *TableIdentity
 	lastGlobalIdentity      atomic.Int64
 	lastGlobalScopeIdentity atomic.Int64
@@ -181,6 +182,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 		slowQueries:        NewSlowQueryLogger(cfg.SlowThreshold),
 		generalLog:         NewGeneralLogger(cfg.EnableGeneralLog),
 		pkBypassCache:      make(map[uint64]*PKLookupPlan, 256),
+		preparedPlanCache:  NewPreparedPlanCache(MaxPreparedPlanCacheEntries),
 		rowLockQueue:       storage.NewRowLockQueue(),
 		startTime:          time.Now(),
 		stopCh:             make(chan struct{}),
