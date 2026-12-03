@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -352,6 +353,19 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 			cs.Vars[k] = v.Interface()
 			if !strings.HasPrefix(k, "@") {
 				cs.Vars["@"+k] = v.Interface()
+			}
+		}
+		if transients := runtime.TransientTablesFromContext(ctx); len(transients) > 0 {
+			for tName, tRows := range transients {
+				var cols []string
+				if len(tRows) > 0 {
+					for k := range tRows[0] {
+						cols = append(cols, k)
+					}
+					sort.Strings(cols)
+				}
+				schema, rows, recs := buildCTEEphemeralTable(tName, cols, cols, &QueryResult{Columns: cols, Rows: tRows}, coord.engine, "")
+				cs.RegisterEphemeralTable(tName, schema, rows, recs)
 			}
 		}
 		trimmed := strings.TrimSpace(sql)

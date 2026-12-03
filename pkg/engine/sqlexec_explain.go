@@ -1568,6 +1568,9 @@ func (s *Coordinator) execCTE(query string, start time.Time, cs *ClientSession) 
 	defer cs.withoutSkipRowMaps()()
 	ctes, mainSQL := planner.ParseCTEs(query)
 	if len(ctes) == 0 {
+		if sqlutil.HasPrefixKeyword(sqlutil.UnwrapOuterParens(strings.TrimSpace(query)), "WITH") {
+			return nil, fmt.Errorf("syntax error in WITH clause: invalid or unsupported CTE definition")
+		}
 		return s.execSelect(query, start, cs)
 	}
 

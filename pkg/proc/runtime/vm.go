@@ -1356,6 +1356,7 @@ func (e *Executor) newFrame(prog *proc.Program, tx storage.Transaction) *VMFrame
 	f.rowCount = 0
 	f.tranCount = 0
 	f.txFailed = false
+	f.skipRowMaps = false
 	f.lastIdentity = 0
 	f.scopeIdentity = 0
 	f.lastError = 0
@@ -1454,6 +1455,7 @@ func (f *VMFrame) resetForPool() {
 	f.rowCount = 0
 	f.tranCount = 0
 	f.txFailed = false
+	f.skipRowMaps = false
 	f.lastIdentity = 0
 	f.scopeIdentity = 0
 	f.lastError = 0
@@ -2074,6 +2076,28 @@ func sanitizeTransientRows(rows []map[string]any) []map[string]any {
 	return res
 }
 
+type transientTablesCtxKey struct{}
+
+// WithTransientTables attaches trigger/VM transient tables to a context for QueryExecutor calls.
+func WithTransientTables(ctx context.Context, tables map[string][]map[string]any) context.Context {
+	if len(tables) == 0 {
+		return ctx
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, transientTablesCtxKey{}, tables)
+}
+
+// TransientTablesFromContext retrieves transient tables attached by WithTransientTables.
+func TransientTablesFromContext(ctx context.Context) map[string][]map[string]any {
+	if ctx == nil {
+		return nil
+	}
+	t, _ := ctx.Value(transientTablesCtxKey{}).(map[string][]map[string]any)
+	return t
+}
+
 func (f *VMFrame) execInsertSelect(data *proc.DMLData) (int64, error) {
 	if data.Select == nil {
 		return 0, nil
@@ -2105,7 +2129,8 @@ func (f *VMFrame) execInsertSelect(data *proc.DMLData) (int64, error) {
 			}
 		}
 	}
-	rows, cols, err := qe(f.ctx, selectSQL, f.tx, f.getStorageVarsMap())
+	qeCtx := WithTransientTables(f.ctx, f.transientTables)
+	rows, cols, err := qe(qeCtx, selectSQL, f.tx, f.getStorageVarsMap())
 	if err != nil {
 		return 0, fmt.Errorf("INSERT INTO ... SELECT query execution failed: %w", err)
 	}

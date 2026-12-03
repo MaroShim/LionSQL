@@ -528,7 +528,26 @@ func (p *Parser) ParseSQLStatement() (Statement, error) {
 	}
 }
 
+func isKnownBareTableHint(lit string) bool {
+	switch strings.ToUpper(lit) {
+	case "NOLOCK", "HOLDLOCK", "UPDLOCK", "TABLOCK", "TABLOCKX", "READPAST",
+		"READUNCOMMITTED", "READCOMMITTED", "REPEATABLEREAD", "SERIALIZABLE",
+		"NOWAIT", "ROWLOCK", "PAGLOCK":
+		return true
+	}
+	return false
+}
+
 func (p *Parser) parseTableHints() []string {
+	if p.curTokenIs(TokenLParen) && isKnownBareTableHint(p.peekToken.Literal) {
+		p.nextToken() // eat (
+		hintName := p.curToken.Literal
+		p.nextToken() // eat hint
+		if p.curTokenIs(TokenRParen) {
+			p.nextToken() // eat )
+		}
+		return []string{hintName}
+	}
 	if !p.curTokenIs(TokenWith) {
 		return nil
 	}
@@ -546,15 +565,18 @@ func (p *Parser) parseTableHints() []string {
 		}
 		if p.curTokenIs(TokenLParen) {
 			p.nextToken() // eat (
-			inner := ""
-			if !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenEOF) {
-				inner = p.curToken.Literal
+			var inner []string
+			for !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenEOF) {
+				inner = append(inner, p.curToken.Literal)
 				p.nextToken()
+				if p.curTokenIs(TokenComma) {
+					p.nextToken()
+				}
 			}
 			if p.curTokenIs(TokenRParen) {
 				p.nextToken() // eat )
 			}
-			hintName = fmt.Sprintf("%s(%s)", hintName, inner)
+			hintName = fmt.Sprintf("%s(%s)", hintName, strings.Join(inner, ", "))
 		} else if strings.EqualFold(hintName, "INDEX") && (p.curTokenIs(TokenIdent) || p.curTokenIs(TokenInt)) {
 			hintName = fmt.Sprintf("INDEX(%s)", p.curToken.Literal)
 			p.nextToken()
@@ -562,8 +584,6 @@ func (p *Parser) parseTableHints() []string {
 		hints = append(hints, hintName)
 		if p.curTokenIs(TokenComma) {
 			p.nextToken() // eat ,
-		} else {
-			break
 		}
 	}
 	if p.curTokenIs(TokenRParen) {
@@ -784,7 +804,10 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 
 			var tvfArgs []Expr
 			isTVF := false
-			if p.curTokenIs(TokenLParen) {
+			var preAliasHints []string
+			if p.curTokenIs(TokenLParen) && isKnownBareTableHint(p.peekToken.Literal) {
+				preAliasHints = p.parseTableHints()
+			} else if p.curTokenIs(TokenLParen) {
 				isTVF = true
 				p.nextToken() // eat (
 				for !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenEOF) {
@@ -819,8 +842,11 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 					p.nextToken()
 				}
 			}
-			colAliases := p.parseColumnAliasList()
 			fromHints := p.parseTableHints()
+			if len(preAliasHints) > 0 {
+				fromHints = append(preAliasHints, fromHints...)
+			}
+			colAliases := p.parseColumnAliasList()
 
 			stmt.From = TableRef{Name: tblName, Alias: alias, ColumnAliases: colAliases, IsTVF: isTVF, TVFArgs: tvfArgs, Hints: fromHints}
 		}
@@ -1054,7 +1080,10 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 
 			var tvfArgs []Expr
 			isTVF := false
-			if p.curTokenIs(TokenLParen) {
+			var preAliasHints []string
+			if p.curTokenIs(TokenLParen) && isKnownBareTableHint(p.peekToken.Literal) {
+				preAliasHints = p.parseTableHints()
+			} else if p.curTokenIs(TokenLParen) {
 				isTVF = true
 				p.nextToken() // eat (
 				for !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenEOF) {
@@ -1099,6 +1128,9 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 			}
 			colAliases := p.parseColumnAliasList()
 			jHints := p.parseTableHints()
+			if len(preAliasHints) > 0 {
+				jHints = append(preAliasHints, jHints...)
+			}
 
 			var onExpr Expr
 			if !isApply && joinType != "CROSS" {

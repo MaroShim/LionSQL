@@ -839,6 +839,20 @@ func (p *Parser) parseTx() (Statement, error) {
 }
 
 
+func (p *Parser) isStatementBoundary() bool {
+	switch p.curToken.Type {
+	case TokenSemicolon, TokenEnd, TokenEOF,
+		TokenSelect, TokenWith, TokenInsert, TokenUpdate, TokenDelete, TokenTruncate, TokenMerge,
+		TokenDeclare, TokenSet, TokenIf, TokenElse, TokenWhile, TokenBegin, TokenReturn,
+		TokenPrint, TokenRaiserror, TokenThrow, TokenBreak, TokenContinue,
+		TokenCommit, TokenRollback, TokenSave, TokenSavepoint,
+		TokenOpen, TokenFetch, TokenClose, TokenDeallocate,
+		TokenExec, TokenGoto, TokenWaitfor, TokenAlter, TokenCreate, TokenDrop:
+		return true
+	}
+	return false
+}
+
 func (p *Parser) parseExec() (Statement, error) {
 	p.nextToken() // eat EXEC
 	var returnVar string
@@ -875,7 +889,7 @@ func (p *Parser) parseExec() (Statement, error) {
 	var args []Expr
 	var argNames []string
 	var outVars []string
-	for !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEnd) && !p.curTokenIs(TokenEOF) {
+	for !p.isStatementBoundary() {
 		arg := p.parseExpression(precLowest)
 		argName := ""
 		outVar := ""
