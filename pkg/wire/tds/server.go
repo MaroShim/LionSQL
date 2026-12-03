@@ -58,20 +58,47 @@ func NewServer(addr string, cat *catalog.Catalog, eng storage.Engine) *Server {
 	return NewServerWithCache(addr, cat, eng, runtime.NewPlanCache())
 }
 
+// canCompileToVDBETDS mirrors PGWire's VDBE eligibility guard so CTEs, RETURNING/OUTPUT
+// queries, joins, and subqueries route through the unified Coordinator engine instead of OpQuery.
+func canCompileToVDBETDS(query string) bool {
+	qc, tokens := proc.TokenizeWithCharacteristics(query)
+	proc.PutTokenBuffer(tokens)
+	if qc.StatementType == "TX" {
+		return false
+	}
+	if qc.HasReturning || qc.HasOutput || qc.HasOnConflict {
+		return false
+	}
+	if sqlutil.HasPrefixKeyword(engine.StripLeadingComments(query), "WITH") {
+		return false
+	}
+	if qc.HasJoin || qc.HasSubquery || qc.HasDerivedTable {
+		return false
+	}
+	return true
+}
+
 // NewServerWithCache creates a new TDS wire protocol server with an existing bytecode PlanCache.
 func NewServerWithCache(addr string, cat *catalog.Catalog, eng storage.Engine, cache *runtime.PlanCache) *Server {
-	if cache == nil {
-		cache = runtime.NewPlanCache()
-	}
-	executor := runtime.NewExecutor(cache)
-	if eng != nil {
-		executor.SetTableGetter(eng.GetTable)
+	coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
+	executor := coord.Executor()
+	if cache != nil && cache != coord.BytecodePlanCache() {
+		executor = runtime.NewExecutor(cache)
+		if eng != nil {
+			executor.SetTableGetter(eng.GetTable)
+		}
+		if qe := coord.Executor(); qe != nil {
+			executor.SetQueryExecutor(qe.GetQueryExecutor())
+		}
+		executor.SetIdentityProvider(coord)
+	} else {
+		cache = coord.BytecodePlanCache()
 	}
 	return &Server{
 		addr:        addr,
 		catalog:     cat,
 		engine:      eng,
-		coordinator: engine.NewCoordinator(cat, eng, engine.DefaultConfig()),
+		coordinator: coord,
 		planCache:   proc.NewPlanCache(),
 		byteCache:   cache,
 		executor:    executor,
@@ -114,24 +141,22 @@ func (s *Server) syncCoordinatorCaches(coord engine.SQLCoordinator) {
 	if coord == nil {
 		return
 	}
-	var byteCache *runtime.PlanCache
-	var astCache *proc.PlanCache
-	if c, ok := coord.(*engine.Coordinator); ok && c != nil {
-		byteCache = c.BytecodePlanCache()
-		astCache = c.PlanCache()
-	} else if srv, ok := coord.(interface{ Coordinator() *engine.Coordinator }); ok && srv != nil && srv.Coordinator() != nil {
-		c := srv.Coordinator()
-		byteCache = c.BytecodePlanCache()
-		astCache = c.PlanCache()
+	var c *engine.Coordinator
+	if direct, ok := coord.(*engine.Coordinator); ok && direct != nil {
+		c = direct
+	} else if srv, ok := coord.(interface{ Coordinator() *engine.Coordinator }); ok && srv != nil {
+		c = srv.Coordinator()
 	}
-	if byteCache != nil {
+	if c == nil {
+		return
+	}
+	if byteCache := c.BytecodePlanCache(); byteCache != nil {
 		s.byteCache = byteCache
-		s.executor = runtime.NewExecutor(byteCache)
-		if s.engine != nil {
-			s.executor.SetTableGetter(s.engine.GetTable)
-		}
 	}
-	if astCache != nil {
+	if exec := c.Executor(); exec != nil {
+		s.executor = exec
+	}
+	if astCache := c.PlanCache(); astCache != nil {
 		s.planCache = astCache
 	}
 }
@@ -1400,12 +1425,14 @@ func (s *Server) populateTdsPreparedPlans(prep *TdsPreparedStatement) {
 			}
 		}
 	}
-	if cache := s.BytecodePlanCache(); cache != nil {
-		if prog, err := cache.GetOrCompile(stmt); err == nil && prog != nil {
+	if canCompileToVDBETDS(stmt) {
+		if cache := s.BytecodePlanCache(); cache != nil {
+			if prog, err := cache.GetOrCompile(stmt); err == nil && prog != nil {
+				prep.Program = prog
+			}
+		} else if prog, err := proc.Compile(stmt); err == nil && prog != nil {
 			prep.Program = prog
 		}
-	} else if prog, err := proc.Compile(stmt); err == nil && prog != nil {
-		prep.Program = prog
 	}
 	if prep.Program == nil && s.catalog != nil {
 		if procInfo := engine.ResolvePreparedProcedure(stmt, s.catalog, s.BytecodePlanCache()); procInfo != nil && procInfo.Program != nil {
@@ -1630,19 +1657,21 @@ func (s *Server) handleRPCExecute(conn net.Conn, rpc *parsedRPC, sess *Connectio
 			}
 		}
 		var newProg *proc.Program
-		var err error
-		if cache := s.BytecodePlanCache(); cache != nil {
-			newProg, err = cache.GetOrCompile(prep.Query)
-		} else {
-			newProg, err = proc.Compile(prep.Query)
-		}
-		if err != nil {
-			var buf bytes.Buffer
-			buf.Write(BuildError(207, 1, 16, fmt.Sprintf("Invalid column name or schema mismatch: %v", err), "LionSQL", "", 1))
-			buf.Write(BuildReturnStatus(-1))
-			buf.Write(BuildDoneProc(DoneFinal|DoneError, 0, 0))
-			_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
-			return
+		if canCompileToVDBETDS(prep.Query) {
+			var err error
+			if cache := s.BytecodePlanCache(); cache != nil {
+				newProg, err = cache.GetOrCompile(prep.Query)
+			} else {
+				newProg, err = proc.Compile(prep.Query)
+			}
+			if err != nil {
+				var buf bytes.Buffer
+				buf.Write(BuildError(207, 1, 16, fmt.Sprintf("Invalid column name or schema mismatch: %v", err), "LionSQL", "", 1))
+				buf.Write(BuildReturnStatus(-1))
+				buf.Write(BuildDoneProc(DoneFinal|DoneError, 0, 0))
+				_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
+				return
+			}
 		}
 		prep.Program = newProg
 		prep.PointLookupPlan = nil
@@ -1927,10 +1956,12 @@ func (s *Server) handleRPCExecuteSQL(conn net.Conn, rpc *parsedRPC, sess *Connec
 		var prog *proc.Program
 		var procParamNames []string
 
-		if cache := s.BytecodePlanCache(); cache != nil {
-			prog, _ = cache.GetOrCompile(normalizedStmt)
-		} else {
-			prog, _ = proc.Compile(normalizedStmt)
+		if canCompileToVDBETDS(normalizedStmt) {
+			if cache := s.BytecodePlanCache(); cache != nil {
+				prog, _ = cache.GetOrCompile(normalizedStmt)
+			} else {
+				prog, _ = proc.Compile(normalizedStmt)
+			}
 		}
 
 		if prog == nil && s.catalog != nil {

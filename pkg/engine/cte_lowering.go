@@ -239,6 +239,12 @@ func compileLinearWritableCTE(ctes []planner.CTEInfo, mainSQL string) (*proc.Pro
 		default:
 			return nil, nil, fmt.Errorf("unsupported CTE statement type: %T", stmt)
 		}
+		for _, col := range outputCols {
+			trimmedCol := strings.TrimSpace(col)
+			if trimmedCol == "*" || strings.HasSuffix(trimmedCol, ".*") {
+				return nil, nil, fmt.Errorf("wildcard RETURNING/OUTPUT requires schema expansion fallback")
+			}
+		}
 	}
 
 	// 2. Parse and lower main query

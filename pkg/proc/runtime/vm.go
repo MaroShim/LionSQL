@@ -359,6 +359,11 @@ func (e *Executor) SetQueryExecutor(qe QueryExecutor) {
 	e.queryExecutor = qe
 }
 
+// GetQueryExecutor returns the registered subquery execution callback.
+func (e *Executor) GetQueryExecutor() QueryExecutor {
+	return e.getQueryExecutor()
+}
+
 func (e *Executor) getQueryExecutor() QueryExecutor {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
