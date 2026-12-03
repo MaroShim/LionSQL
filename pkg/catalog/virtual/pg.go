@@ -360,6 +360,7 @@ func execClassSelect(src Source, sql string) (*Result, error) {
 	}
 
 	var allRows []map[string]any
+	defCatalog := defaultCatalog(src)
 	tables := src.GetSortedTables()
 	views := src.GetSortedViews()
 
@@ -403,6 +404,7 @@ func execClassSelect(src Source, sql string) (*Result, error) {
 					"content":        v.Query,
 					"hash":           "view_hash",
 					"proargtypes":    nil,
+					"current_database": defCatalog,
 				})
 			}
 		}
@@ -415,6 +417,7 @@ func execClassSelect(src Source, sql string) (*Result, error) {
 			toid := tableBaseOID(tIdx)
 			allRows = append(allRows, map[string]any{
 				"oid":                 toid,
+				"current_database":    defCatalog,
 				"c.oid":               toid,
 				"relname":             t.Name,
 				"c.relname":           t.Name,
