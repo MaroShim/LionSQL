@@ -789,10 +789,28 @@ func (s *Server) handleConnection(conn net.Conn) {
 		return
 	}
 
-	// Bind authenticated user to session
-	s.coordinator.SetSessionUser(sessID, username)
+	// Create/bind session dialect, authenticated user, and startup database
+	s.coordinator.SetSessionDialect(sessID, engine.DialectPostgres)
+	bindUser := s.coordinator.IsAuthEnabled() || strings.EqualFold(username, "postgres") || strings.EqualFold(username, "sa") || strings.EqualFold(username, "dbo")
+	if !bindUser && authSvc != nil {
+		if login, err := authSvc.GetLogin(username); err == nil && login != nil {
+			bindUser = true
+		}
+	}
+	if bindUser {
+		s.coordinator.SetSessionUser(sessID, username)
+	}
 	if cs := s.coordinator.GetSession(sessID); cs != nil {
+		cs.Mu.Lock()
 		cs.SkipRowMaps = true
+		if dbName := strings.TrimSpace(startupParams["database"]); dbName != "" {
+			cs.Database = dbName
+			if cs.Vars == nil {
+				cs.Vars = make(map[string]any)
+			}
+			cs.Vars["current_database"] = dbName
+		}
+		cs.Mu.Unlock()
 	}
 
 	_ = WriteParameterStatus(conn, "server_version", "15.0 (LionSQL)")
@@ -2247,7 +2265,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		return
 	}
 
-	if len(res.Columns) == 0 {
+	if len(res.Columns) == 0 || (portal.Statement != nil && portal.Statement.NoData) {
 		if portal.Statement != nil {
 			portal.Statement.NoData = true
 		}

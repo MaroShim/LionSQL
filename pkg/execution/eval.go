@@ -98,6 +98,19 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 	}
 
 	switch e := expr.(type) {
+	case *proc.TupleExpr:
+		vals := make([]any, len(e.Elements))
+		for i, elem := range e.Elements {
+			v, okElem := EvalTupleExprWithContext(t, elem, execSubquery, sessionVars)
+			if err, isErr := v.(error); isErr {
+				return err, true
+			}
+			if okElem {
+				vals[i] = v
+			}
+		}
+		return vals, true
+
 	case *planner.BoundColumnRef:
 		if e.TupleSlot >= 0 {
 			if val, ok := t.GetIdx(e.TupleSlot); ok {
@@ -450,30 +463,69 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 			if err != nil {
 				return err, true
 			}
-			if len(cols) > 1 {
-				return fmt.Errorf("subquery must return only one column, returned %d", len(cols)), true
-			}
-			for _, r := range subRows {
-				var itemVal any
-				if len(cols) > 0 {
-					itemVal = r[cols[0]]
-				} else {
-					for _, v := range r {
-						itemVal = v
+			if valSlice, isTuple := val.([]any); isTuple {
+				if len(cols) != len(valSlice) {
+					return fmt.Errorf("subquery must return %d columns, returned %d", len(valSlice), len(cols)), true
+				}
+				for _, r := range subRows {
+					rowMatched := true
+					rowHasNull := false
+					for k, lhsVal := range valSlice {
+						itemVal := r[cols[k]]
+						if lhsVal == nil || itemVal == nil {
+							rowHasNull = true
+							rowMatched = false
+							continue
+						}
+						if sv, ok := lhsVal.(storage.Value); ok && sv.IsNull {
+							rowHasNull = true
+							rowMatched = false
+							continue
+						}
+						if sv, ok := itemVal.(storage.Value); ok && sv.IsNull {
+							rowHasNull = true
+							rowMatched = false
+							continue
+						}
+						if CompareValues(lhsVal, itemVal) != 0 {
+							rowMatched = false
+							break
+						}
+					}
+					if rowMatched {
+						found = true
 						break
 					}
+					if rowHasNull {
+						hasNull = true
+					}
 				}
-				if itemVal == nil {
-					hasNull = true
-					continue
+			} else {
+				if len(cols) > 1 {
+					return fmt.Errorf("subquery must return only one column, returned %d", len(cols)), true
 				}
-				if sv, ok := itemVal.(storage.Value); ok && sv.IsNull {
-					hasNull = true
-					continue
-				}
-				if CompareValues(val, itemVal) == 0 {
-					found = true
-					break
+				for _, r := range subRows {
+					var itemVal any
+					if len(cols) > 0 {
+						itemVal = r[cols[0]]
+					} else {
+						for _, v := range r {
+							itemVal = v
+							break
+						}
+					}
+					if itemVal == nil {
+						hasNull = true
+						continue
+					}
+					if sv, ok := itemVal.(storage.Value); ok && sv.IsNull {
+						hasNull = true
+						continue
+					}
+					if CompareValues(val, itemVal) == 0 {
+						found = true
+						break
+					}
 				}
 			}
 		} else {

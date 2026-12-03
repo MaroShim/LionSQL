@@ -493,29 +493,62 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 			if err != nil {
 				return nil, err
 			}
-			if len(cols) > 1 {
-				return nil, fmt.Errorf("subquery must return only one column, returned %d", len(cols))
-			}
-			for _, r := range subRows {
-				var itemVal any
-				if len(cols) > 0 {
-					itemVal = r[cols[0]]
-				} else {
-					for _, v := range r {
-						itemVal = v
+			if valSlice, isTuple := val.([]any); isTuple {
+				if len(cols) != len(valSlice) {
+					return nil, fmt.Errorf("subquery must return %d columns, returned %d", len(valSlice), len(cols))
+				}
+				for _, r := range subRows {
+					rowMatched := true
+					rowHasNull := false
+					for k, lhsVal := range valSlice {
+						itemVal := r[cols[k]]
+						if isNullVal(lhsVal) || isNullVal(itemVal) {
+							rowHasNull = true
+							rowMatched = false
+							continue
+						}
+						matched, _ := evalRowBinaryOp(TokenEq, lhsVal, itemVal)
+						if matched == nil {
+							rowHasNull = true
+							rowMatched = false
+						} else if b, ok := matched.(bool); !ok || !b {
+							rowMatched = false
+							break
+						}
+					}
+					if rowMatched {
+						found = true
 						break
 					}
+					if rowHasNull {
+						hasNull = true
+					}
 				}
-				if isNullVal(itemVal) {
-					hasNull = true
-					continue
+			} else {
+				if len(cols) > 1 {
+					return nil, fmt.Errorf("subquery must return only one column, returned %d", len(cols))
 				}
-				matched, _ := evalRowBinaryOp(TokenEq, val, itemVal)
-				if matched == nil {
-					hasNull = true
-				} else if b, ok := matched.(bool); ok && b {
-					found = true
-					break
+				for _, r := range subRows {
+					var itemVal any
+					if len(cols) > 0 {
+						itemVal = r[cols[0]]
+					} else {
+						for _, v := range r {
+							itemVal = v
+							break
+						}
+					}
+					if isNullVal(itemVal) {
+						hasNull = true
+						continue
+					}
+					matched, _ := evalRowBinaryOp(TokenEq, val, itemVal)
+					if matched == nil {
+						hasNull = true
+					} else if b, ok := matched.(bool); ok && b {
+						found = true
+						break
+					}
 				}
 			}
 		} else {

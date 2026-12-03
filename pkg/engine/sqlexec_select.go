@@ -35,6 +35,22 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 	if qInfo.TableAlias != "" {
 		outerNames = append(outerNames, cleanIdentifier(qInfo.TableAlias))
 	}
+	for _, j := range qInfo.Joins {
+		if j.Table != "" {
+			outerNames = append(outerNames, cleanIdentifier(j.Table))
+		}
+		if j.Alias != "" {
+			outerNames = append(outerNames, cleanIdentifier(j.Alias))
+		}
+	}
+	if qInfo.Join != nil {
+		if qInfo.Join.Table != "" {
+			outerNames = append(outerNames, cleanIdentifier(qInfo.Join.Table))
+		}
+		if qInfo.Join.Alias != "" {
+			outerNames = append(outerNames, cleanIdentifier(qInfo.Join.Alias))
+		}
+	}
 	if qInfo.WhereClause != "" {
 		if err := ValidateWhereClause(qInfo.WhereClause); err != nil {
 			return nil, err
@@ -578,6 +594,8 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 	switch upper {
 	case "CURRENT_DATABASE()", "CURRENT_DATABASE":
 		return currDB, "current_database"
+	case "CURRENT_CATALOG()", "CURRENT_CATALOG":
+		return currDB, "current_catalog"
 	case "CURRENT_SCHEMA()", "CURRENT_SCHEMA":
 		if cs != nil && cs.IsPostgres() {
 			return "public", "current_schema"
@@ -3483,7 +3501,7 @@ func (s *Coordinator) execGenerateSeries(argsRaw string, qInfo *planner.QueryInf
 func isScalarFromFunction(name string) bool {
 	clean := strings.TrimPrefix(strings.ToLower(proc.CleanSchemaPrefix(name)), "pg_catalog.")
 	switch clean {
-	case "current_schema", "current_schemas", "current_database", "to_regclass", "pg_get_viewdef":
+	case "current_schema", "current_schemas", "current_database", "current_catalog", "to_regclass", "pg_get_viewdef":
 		return true
 	default:
 		return false

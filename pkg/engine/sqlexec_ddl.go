@@ -1383,6 +1383,13 @@ func (s *Coordinator) execAlterTable(query string, start time.Time, cs *ClientSe
 		}
 		lastRes = res
 	}
+	if cs != nil {
+		if shadow := cs.GetShadowCatalog(); shadow != nil {
+			if updatedSch, err := s.engine.GetTable(tableName); err == nil && updatedSch != nil {
+				shadow.MarkTableAltered(updatedSch)
+			}
+		}
+	}
 	return lastRes, nil
 }
 
@@ -1641,15 +1648,45 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 
 	case proc.AlterDropConstraint:
 		cName := act.ConstraintName
-		if strings.HasSuffix(strings.ToLower(cName), "_pkey") || sqlutil.ContainsKeyword(rawQuery, "PRIMARY KEY", false) {
-			if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		clean := strings.ToLower(strings.TrimSpace(cName))
+		isPK := strings.HasSuffix(clean, "_pkey") || sqlutil.ContainsKeyword(rawQuery, "PRIMARY KEY", false)
+		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+			if isPK {
 				for i := range sch.Columns {
 					sch.Columns[i].PrimaryKey = false
 				}
-				return nil
-			}); err != nil {
-				return nil, err
 			}
+			if len(sch.ForeignKeys) > 0 {
+				filteredFKs := sch.ForeignKeys[:0]
+				for _, fk := range sch.ForeignKeys {
+					if !strings.EqualFold(fk.Name, cName) {
+						filteredFKs = append(filteredFKs, fk)
+					}
+				}
+				sch.ForeignKeys = filteredFKs
+			}
+			if len(sch.CheckConstraints) > 0 {
+				prefix := clean + ":"
+				filteredChks := sch.CheckConstraints[:0]
+				for _, chk := range sch.CheckConstraints {
+					lowerChk := strings.ToLower(chk)
+					if !strings.HasPrefix(lowerChk, prefix) && lowerChk != clean {
+						filteredChks = append(filteredChks, chk)
+					}
+				}
+				sch.CheckConstraints = filteredChks
+			}
+			for i := range sch.Columns {
+				if sch.Columns[i].CheckExpr != "" {
+					lowerChk := strings.ToLower(sch.Columns[i].CheckExpr)
+					if strings.HasPrefix(lowerChk, clean+":") || lowerChk == clean {
+						sch.Columns[i].CheckExpr = ""
+					}
+				}
+			}
+			return nil
+		}); err != nil {
+			return nil, err
 		}
 		_ = s.engine.DropIndex(tableName, cName)
 		s.InvalidatePKBypassCache()

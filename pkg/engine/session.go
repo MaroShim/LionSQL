@@ -1385,6 +1385,14 @@ func (cs *ClientSession) ExecuteProgram(
 				paramMap["__skip_row_maps__"] = true
 			}
 		}
+		if cs.Database != "" {
+			if _, exists := paramMap["current_database"]; !exists {
+				paramMap["current_database"] = cs.Database
+			}
+			if _, exists := paramMap["db_name"]; !exists {
+				paramMap["db_name"] = cs.Database
+			}
+		}
 		cs.Mu.Unlock()
 	}
 	if cs == nil {

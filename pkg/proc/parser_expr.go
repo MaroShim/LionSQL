@@ -286,6 +286,16 @@ func (p *Parser) parseExpression(precedence int) Expr {
 				leftExp = &IsDistinctExpr{Left: leftExp, Right: rightExp, Not: isNot}
 				break
 			}
+			if p.curTokenIs(TokenBool) {
+				boolVal := strings.EqualFold(p.curToken.Literal, "TRUE")
+				p.nextToken() // eat TRUE/FALSE
+				leftExp = &IsDistinctExpr{
+					Left:  leftExp,
+					Right: &LiteralExpr{Val: storage.BoolValue(boolVal)},
+					Not:   !isNot,
+				}
+				break
+			}
 			if !p.curTokenIs(TokenNull) {
 				return nil
 			}
@@ -599,7 +609,7 @@ func (p *Parser) parsePrefix() Expr {
 		if p.curTokenIs(TokenLParen) {
 			return p.parseFunctionCall(ident)
 		}
-		if upperIdent == "CURRENT_TIMESTAMP" || upperIdent == "CURRENT_DATE" || upperIdent == "CURRENT_TIME" || upperIdent == "GETDATE" {
+		if upperIdent == "CURRENT_TIMESTAMP" || upperIdent == "CURRENT_DATE" || upperIdent == "CURRENT_TIME" || upperIdent == "GETDATE" || upperIdent == "CURRENT_CATALOG" || upperIdent == "CURRENT_DATABASE" {
 			return &FunctionCallExpr{Name: upperIdent}
 		}
 		return &ColumnRefExpr{Name: ident}
@@ -1132,6 +1142,39 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 		}
 		return &FunctionCallExpr{
 			Name: "SUBSTRING",
+			Args: args,
+		}
+	}
+
+	if strings.EqualFold(name, "POSITION") {
+		substrExpr := p.parseExpression(precEquals)
+		if p.curTokenIs(TokenIn) {
+			p.nextToken() // eat IN
+			strExpr := p.parseExpression(precLowest)
+			if p.curTokenIs(TokenRParen) {
+				p.nextToken() // eat )
+			}
+			return &FunctionCallExpr{
+				Name: "CHARINDEX",
+				Args: []Expr{substrExpr, strExpr},
+			}
+		}
+		var args []Expr
+		if substrExpr != nil {
+			args = append(args, substrExpr)
+		}
+		for p.curTokenIs(TokenComma) {
+			p.nextToken() // eat ,
+			arg := p.parseExpression(precLowest)
+			if arg != nil {
+				args = append(args, arg)
+			}
+		}
+		if p.curTokenIs(TokenRParen) {
+			p.nextToken() // eat )
+		}
+		return &FunctionCallExpr{
+			Name: "CHARINDEX",
 			Args: args,
 		}
 	}

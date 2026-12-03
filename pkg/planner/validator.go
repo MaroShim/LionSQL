@@ -1557,12 +1557,16 @@ func ValidateSubqueryExprsWithParent(expr proc.Expr, schemas map[string]*storage
 	return WalkAST(expr, func(n proc.Expr) error {
 		var subQuery *proc.GeneralSelectStmt
 		checkArity := false
+		expectedArity := 1
 
 		switch sub := n.(type) {
 		case *proc.InExpr:
 			if sub.Query != nil {
 				subQuery = sub.Query
 				checkArity = true
+				if tup, ok := sub.Expr.(*proc.TupleExpr); ok && len(tup.Elements) > 1 {
+					expectedArity = len(tup.Elements)
+				}
 			}
 		case *proc.ScalarSubqueryExpr:
 			if sub.Query != nil {
@@ -1602,8 +1606,11 @@ func ValidateSubqueryExprsWithParent(expr proc.Expr, schemas map[string]*storage
 						}
 					}
 				}
-				if arity != 1 {
-					return fmt.Errorf("subquery must return only one column, returned %d (SQLSTATE 42601)", arity)
+				if arity != expectedArity {
+					if expectedArity == 1 {
+						return fmt.Errorf("subquery must return only one column, returned %d (SQLSTATE 42601)", arity)
+					}
+					return fmt.Errorf("subquery must return %d columns, returned %d (SQLSTATE 42601)", expectedArity, arity)
 				}
 			}
 

@@ -34,7 +34,7 @@ func ValidateBuiltinArity(name string, argc int) error {
 	// 0 to 1 arguments
 	case "RAND", "RANDOM", "GEN_RANDOM_UUID", "NOW", "CURRENT_TIMESTAMP", "CURRENT_DATE", "CURRENT_TIME",
 		"DB_NAME", "DB_ID", "SCHEMA_NAME", "SCHEMA_ID", "SUSER_NAME", "SUSER_SNAME", "USER_NAME", "USER_ID", "SUSER_ID",
-		"CURRENT_SCHEMA", "CURRENT_SCHEMAS", "CURRENT_DATABASE", "PERMISSIONS":
+		"CURRENT_SCHEMA", "CURRENT_SCHEMAS", "CURRENT_DATABASE", "CURRENT_CATALOG", "PERMISSIONS":
 		if argc > 1 {
 			return fmt.Errorf("The %s function requires 0 to 1 arguments.", lower)
 		}

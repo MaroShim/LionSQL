@@ -1795,11 +1795,14 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 			var evalMap map[string]any
 			rowSubExec = func(rawSubSQL string) ([]map[string]any, []string, error) {
 				if evalMap == nil {
-					evalMap = make(map[string]any, len(rec)*2)
+					evalMap = make(map[string]any, len(rec)*3)
 					for k, v := range rec {
 						sv := formatStorageValue(v)
 						evalMap[k] = sv
 						evalMap[tableName+"."+k] = sv
+						if dml.TableAlias != "" {
+							evalMap[dml.TableAlias+"."+k] = sv
+						}
 					}
 				}
 				paramSQL := sqlutil.ParameterizeSubquery(rawSubSQL, evalMap)
@@ -2149,11 +2152,14 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 			var evalMap map[string]any
 			rowSubExec = func(rawSubSQL string) ([]map[string]any, []string, error) {
 				if evalMap == nil {
-					evalMap = make(map[string]any, len(rec)*2)
+					evalMap = make(map[string]any, len(rec)*3)
 					for k, v := range rec {
 						sv := formatStorageValue(v)
 						evalMap[k] = sv
 						evalMap[tableName+"."+k] = sv
+						if dml.TableAlias != "" {
+							evalMap[dml.TableAlias+"."+k] = sv
+						}
 					}
 				}
 				paramSQL := sqlutil.ParameterizeSubquery(rawSubSQL, evalMap)
@@ -2428,8 +2434,6 @@ func (s *Coordinator) execDeleteFromJoin(dml *DMLStatement, start time.Time, cs 
 	return &QueryResult{
 		Success:      true,
 		Command:      "DELETE",
-		Columns:      []string{"rows_affected"},
-		Rows:         []map[string]any{{"rows_affected": deletedCount}},
 		RowsAffected: deletedCount,
 		DurationUS:   time.Since(start).Microseconds(),
 		Messages:     []string{fmt.Sprintf("%d rows deleted from %q", deletedCount, targetTable)},
@@ -2573,8 +2577,6 @@ func (s *Coordinator) execUpdateFromJoin(dml *DMLStatement, start time.Time, cs 
 	return &QueryResult{
 		Success:      true,
 		Command:      "UPDATE",
-		Columns:      []string{"rows_affected"},
-		Rows:         []map[string]any{{"rows_affected": updatedCount}},
 		RowsAffected: updatedCount,
 		DurationUS:   time.Since(start).Microseconds(),
 		Messages:     []string{fmt.Sprintf("%d rows updated in %q", updatedCount, targetTable)},

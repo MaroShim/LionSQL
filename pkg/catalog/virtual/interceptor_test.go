@@ -227,6 +227,36 @@ func TestVirtual_PGJDBC_GetTables_TableType(t *testing.T) {
 	}
 }
 
+func TestVirtual_Liquibase_PGMetadata(t *testing.T) {
+	src := newTestMockSource()
+
+	// 1. (pg_settings max_index_keys is covered at engine level: TestMetabasePgSettingsMaxIndexKeys)
+
+	// 2. Liquibase enrichPostgresqlResult (pg_index + pg_am + pg_namespace)
+	qIdxType := `SELECT ns.nspname as TABLE_SCHEM, tab.relname as TABLE_NAME, cls.relname as INDEX_NAME, am.amname as INDEX_TYPE FROM pg_index idx JOIN pg_class cls ON cls.oid=idx.indexrelid JOIN pg_class tab ON tab.oid=idx.indrelid JOIN pg_am am ON am.oid=cls.relam JOIN pg_namespace ns ON ns.oid=cls.relnamespace WHERE ns.nspname = 'public' AND tab.relname = 'users'`
+	resIdxType, err := virtual.Execute(src, qIdxType)
+	if err != nil || len(resIdxType.Rows) == 0 {
+		t.Fatalf("enrichPostgresqlResult failed: err=%v rows=%+v", err, resIdxType)
+	}
+	if resIdxType.Rows[0]["INDEX_TYPE"] != "btree" || resIdxType.Rows[0]["TABLE_NAME"] != "users" {
+		t.Fatalf("unexpected enrichPostgresqlResult row: %+v", resIdxType.Rows[0])
+	}
+
+	// 3. pgjdbc getIndexInfo
+	qIdxInfo := `SELECT tmp.TABLE_CAT AS "TABLE_CAT", tmp.TABLE_SCHEM AS "TABLE_SCHEM", tmp.TABLE_NAME AS "TABLE_NAME", tmp.NON_UNIQUE AS "NON_UNIQUE", tmp.INDEX_NAME AS "INDEX_NAME", tmp.ORDINAL_POSITION AS "ORDINAL_POSITION", '' AS "COLUMN_NAME" FROM (SELECT ct.relname AS TABLE_NAME FROM pg_catalog.pg_class ct JOIN pg_catalog.pg_namespace n ON (ct.relnamespace = n.oid) JOIN pg_catalog.pg_index i ON (ct.oid = i.indrelid) WHERE n.nspname = 'public' AND ct.relname = 'users') AS tmp`
+	resIdxInfo, err := virtual.Execute(src, qIdxInfo)
+	if err != nil || len(resIdxInfo.Rows) == 0 || resIdxInfo.Rows[0]["COLUMN_NAME"] == nil {
+		t.Fatalf("getIndexInfo failed: err=%v rows=%+v", err, resIdxInfo)
+	}
+
+	// 4. pgjdbc getPrimaryKeys
+	qPK := `SELECT result.TABLE_CAT, result.TABLE_SCHEM, result.TABLE_NAME, result.COLUMN_NAME, result.KEY_SEQ, result.PK_NAME FROM (SELECT current_database() AS TABLE_CAT, n.nspname AS TABLE_SCHEM, ct.relname AS TABLE_NAME, a.attname AS COLUMN_NAME, (information_schema._pg_expandarray(con.conkey)).n AS KEY_SEQ, con.conname AS PK_NAME FROM pg_catalog.pg_constraint con JOIN pg_catalog.pg_class ct ON (con.conrelid = ct.oid) JOIN pg_catalog.pg_namespace n ON (ct.relnamespace = n.oid) JOIN pg_catalog.pg_attribute a ON (a.attrelid = ct.oid) WHERE con.contype = 'p' AND n.nspname = 'public' AND ct.relname = 'users') result`
+	resPK, err := virtual.Execute(src, qPK)
+	if err != nil || len(resPK.Rows) != 1 || resPK.Rows[0]["KEY_SEQ"] != int16(1) || resPK.Rows[0]["COLUMN_NAME"] != "id" {
+		t.Fatalf("getPrimaryKeys failed: err=%v rows=%+v", err, resPK)
+	}
+}
+
 func TestExecute_MSSQLVirtualCatalog(t *testing.T) {
 	src := newTestMockSource()
 

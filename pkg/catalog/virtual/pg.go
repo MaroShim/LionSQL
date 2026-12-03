@@ -122,9 +122,44 @@ func pgTypeMod(t storage.DataType, maxLen int) int {
 }
 
 func execPgConstraintPrimaryKeySelect(src Source, sql string) (*Result, error) {
+	upper := strings.ToUpper(sql)
 	targetSchema := "public"
 	if sch, ok := sqlutil.ExtractEqualityFilter(sql, "n.nspname", "s.table_schema", "nspname", "table_schema"); ok {
 		targetSchema = sch
+	}
+
+	if strings.Contains(upper, "KEY_SEQ") && strings.Contains(upper, "PK_NAME") {
+		targetRel, hasRelFilter := sqlutil.ExtractEqualityFilterDeep(sql, "ct.relname", "c.relname", "t.relname", "relname", "table_name")
+		columns := []string{
+			"TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME",
+			"COLUMN_NAME", "KEY_SEQ", "PK_NAME",
+		}
+		var rows []map[string]any
+		tables, _ := src.ListTables()
+		catName := defaultCatalog(src)
+		for _, t := range tables {
+			if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
+				continue
+			}
+			keySeq := int16(1)
+			for _, c := range t.Columns {
+				if c.PrimaryKey {
+					rows = append(rows, map[string]any{
+						"TABLE_CAT":   catName,
+						"TABLE_SCHEM": targetSchema,
+						"TABLE_NAME":  t.Name,
+						"COLUMN_NAME": c.Name,
+						"KEY_SEQ":     keySeq,
+						"PK_NAME":     "pk_" + t.Name,
+					})
+					keySeq++
+				}
+			}
+		}
+		return &Result{
+			Columns: columns,
+			Rows:    rows,
+		}, nil
 	}
 
 	columns := []string{
@@ -213,13 +248,112 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 		return FormatResult(allCols, joinedRows, projStr, "", "", -1)
 	}
 
+	if sch, ok := sqlutil.ExtractEqualityFilter(sql, "n.nspname", "ns.nspname", "nspname", "schema_name"); ok && sch != "" {
+		targetSchema = sch
+	}
+	targetRel, hasRelFilter := sqlutil.ExtractEqualityFilterDeep(sql, "ct.relname", "tab.relname", "c.relname", "t.relname", "relname", "table_name")
+
+	if strings.Contains(upper, "NON_UNIQUE") && strings.Contains(upper, "ORDINAL_POSITION") && strings.Contains(upper, "COLUMN_NAME") {
+		columns := []string{
+			"TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "NON_UNIQUE",
+			"INDEX_QUALIFIER", "INDEX_NAME", "TYPE", "ORDINAL_POSITION",
+			"COLUMN_NAME", "ASC_OR_DESC", "CARDINALITY", "PAGES",
+			"FILTER_CONDITION", "REMARKS",
+		}
+		var rows []map[string]any
+		tables, _ := src.ListTables()
+		catName := defaultCatalog(src)
+		for _, t := range tables {
+			if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
+				continue
+			}
+			var pkCols []string
+			for _, c := range t.Columns {
+				if c.PrimaryKey {
+					pkCols = append(pkCols, c.Name)
+				}
+			}
+			for pos, colName := range pkCols {
+				rows = append(rows, map[string]any{
+					"TABLE_CAT":        catName,
+					"TABLE_SCHEM":      targetSchema,
+					"TABLE_NAME":       t.Name,
+					"NON_UNIQUE":       false,
+					"INDEX_QUALIFIER":  nil,
+					"INDEX_NAME":       "pk_" + t.Name,
+					"TYPE":             int16(3),
+					"ORDINAL_POSITION": int16(pos + 1),
+					"COLUMN_NAME":      colName,
+					"ASC_OR_DESC":      "A",
+					"CARDINALITY":      float64(0),
+					"PAGES":            int32(0),
+					"FILTER_CONDITION": nil,
+					"REMARKS":          nil,
+				})
+			}
+			for _, idx := range t.Indexes {
+				for pos, colName := range idx.Columns {
+					rows = append(rows, map[string]any{
+						"TABLE_CAT":        catName,
+						"TABLE_SCHEM":      targetSchema,
+						"TABLE_NAME":       t.Name,
+						"NON_UNIQUE":       !idx.Unique,
+						"INDEX_QUALIFIER":  nil,
+						"INDEX_NAME":       idx.Name,
+						"TYPE":             int16(3),
+						"ORDINAL_POSITION": int16(pos + 1),
+						"COLUMN_NAME":      colName,
+						"ASC_OR_DESC":      "A",
+						"CARDINALITY":      float64(0),
+						"PAGES":            int32(0),
+						"FILTER_CONDITION": nil,
+						"REMARKS":          nil,
+					})
+				}
+			}
+		}
+		return &Result{
+			Columns: columns,
+			Rows:    rows,
+		}, nil
+	}
+
 	columns := []string{
 		"table_name", "pure_name", "schema_name", "index_name",
 		"is_primary", "is_unique", "indkey", "indoption", "oid",
 	}
 	var allRows []map[string]any
 	tables, _ := src.ListTables()
+	appendIdxRow := func(tblName, idxName string, isPrimary, isUnique bool, toid int) {
+		allRows = append(allRows, map[string]any{
+			"table_name":  tblName,
+			"tab.relname": tblName,
+			"ct.relname":  tblName,
+			"t.relname":   tblName,
+			"pure_name":   tblName,
+			"schema_name": targetSchema,
+			"nspname":     targetSchema,
+			"ns.nspname":  targetSchema,
+			"n.nspname":   targetSchema,
+			"index_name":  idxName,
+			"cls.relname": idxName,
+			"ci.relname":  idxName,
+			"amname":      "btree",
+			"am.amname":   "btree",
+			"index_type":  "btree",
+			"is_primary":  isPrimary,
+			"indisprimary": isPrimary,
+			"is_unique":   isUnique,
+			"indisunique": isUnique,
+			"indkey":      "1",
+			"indoption":   "0",
+			"oid":         toid,
+		})
+	}
 	for tIdx, t := range tables {
+		if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
+			continue
+		}
 		toid := tableBaseOID(tIdx)
 		hasPK := false
 		for _, c := range t.Columns {
@@ -229,36 +363,19 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 			}
 		}
 		if hasPK {
-			allRows = append(allRows, map[string]any{
-				"table_name":  t.Name,
-				"pure_name":   t.Name,
-				"schema_name": targetSchema,
-				"index_name":  "pk_" + t.Name,
-				"is_primary":  true,
-				"is_unique":   true,
-				"indkey":      "1",
-				"indoption":   "0",
-				"oid":         toid,
-			})
+			appendIdxRow(t.Name, "pk_"+t.Name, true, true, toid)
 		}
 		for _, idx := range t.Indexes {
-			allRows = append(allRows, map[string]any{
-				"table_name":  t.Name,
-				"pure_name":   t.Name,
-				"schema_name": targetSchema,
-				"index_name":  idx.Name,
-				"is_primary":  false,
-				"is_unique":   idx.Unique,
-				"indkey":      "1",
-				"indoption":   "0",
-				"oid":         toid,
-			})
+			appendIdxRow(t.Name, idx.Name, false, idx.Unique, toid)
 		}
 	}
-	return &Result{
-		Columns: columns,
-		Rows:    allRows,
-	}, nil
+	projStr := "*"
+	if selIdx := sqlutil.FindTopLevelKeyword(sql, "SELECT"); selIdx != -1 {
+		if fromIdx := sqlutil.FindTopLevelKeyword(sql, "FROM"); fromIdx > selIdx+6 {
+			projStr = strings.TrimSpace(sql[selIdx+6 : fromIdx])
+		}
+	}
+	return FormatResult(columns, allRows, projStr, "", "", -1)
 }
 
 func execPgTriggerSelect(src Source, sql string) (*Result, error) {
@@ -1547,6 +1664,9 @@ func generatePgSettings(src Source, whereClause string) ([]string, []map[string]
 		{"standard_conforming_strings", "on", "Version and Platform Compatibility / Previous PostgreSQL Versions", "Causes ... to be treated literally in strings.", "bool"},
 		{"integer_datetimes", "on", "Preset Options", "Datetimes are integer based.", "bool"},
 		{"max_connections", "200", "Connections and Authentication / Connection Settings", "Sets the maximum number of concurrent connections.", "integer"},
+		{"max_index_keys", "32", "Preset Options", "Shows the maximum number of index keys.", "integer"},
+		{"max_identifier_length", "63", "Preset Options", "Shows the maximum identifier length.", "integer"},
+		{"max_function_args", "100", "Preset Options", "Shows the maximum number of function arguments.", "integer"},
 		{"work_mem", "4MB", "Resource Usage / Memory", "Sets the maximum memory to be used for query workspaces.", "integer"},
 		{"search_path", "\"$user\", public", "Client Connection Defaults / Statement Behavior", "Sets the schema search order for names that are not schema-qualified.", "string"},
 	}

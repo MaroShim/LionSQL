@@ -35,7 +35,7 @@ func (p *Planner) decorrelateExists(q *QueryInfo, tableExists func(string) bool)
 		if !found {
 			break
 		}
-		if isInsideOrBranch(q.WhereClause, mStart, mEnd) {
+		if isInsideOrBranch(q.WhereClause, mStart, mEnd) || isInsideCaseExpr(q.WhereClause, mStart) {
 			break
 		}
 
@@ -113,6 +113,11 @@ func (p *Planner) decorrelateExists(q *QueryInfo, tableExists func(string) bool)
 			// Uncorrelated EXISTS, leave for existing boolean resolution
 			break
 		}
+		if hasOuterCorrelatedResidual(remainingConds, innerNames) {
+			// Residual predicates that still reference outer tables cannot be evaluated as a
+			// SEMI/ANTI join filter; keep the correlated subquery for row-by-row evaluation.
+			break
+		}
 
 		jType := "SEMI"
 		if isNot {
@@ -143,7 +148,7 @@ func (p *Planner) decorrelateIn(q *QueryInfo, tableExists func(string) bool) err
 		if !found {
 			break
 		}
-		if isInsideOrBranch(q.WhereClause, mStart, mEnd) {
+		if isInsideOrBranch(q.WhereClause, mStart, mEnd) || isInsideCaseExpr(q.WhereClause, mStart) {
 			break
 		}
 
@@ -159,7 +164,7 @@ func (p *Planner) decorrelateIn(q *QueryInfo, tableExists func(string) bool) err
 				break
 			}
 		}
-		if outerCol == "" {
+		if outerCol == "" || strings.HasPrefix(strings.TrimSpace(outerCol), "(") {
 			break
 		}
 
@@ -601,6 +606,65 @@ func isInsideOrBranch(where string, start, end int) bool {
 	// 3. In where[scopeStart:scopeEnd], check if 'OR' exists at the same scope depth
 	scopeStr := where[scopeStart:scopeEnd]
 	return findKeywordIndex(scopeStr, "OR") != -1
+}
+
+// hasOuterCorrelatedResidual reports whether any residual subquery predicate references a
+// table or alias qualifier that does not belong to the subquery itself (an outer correlation).
+func hasOuterCorrelatedResidual(conds []string, innerNames []string) bool {
+	inner := make(map[string]bool, len(innerNames))
+	for _, n := range innerNames {
+		if n != "" {
+			inner[strings.ToLower(cleanIdent(n))] = true
+		}
+	}
+	for _, c := range conds {
+		for _, ref := range ExtractColumnRefs(c) {
+			q := strings.ToLower(cleanIdent(ref.TableOrAlias))
+			if q != "" && !inner[q] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isInsideCaseExpr reports whether the byte offset start of where lies inside an unclosed
+// CASE ... END expression. A subquery used as a CASE branch condition or result is a value
+// expression, not a top-level conjunct, so it cannot be rewritten into a SEMI/ANTI join.
+func isInsideCaseExpr(where string, start int) bool {
+	if start > len(where) {
+		start = len(where)
+	}
+	depth := 0
+	inQuote := false
+	for i := 0; i < start; i++ {
+		c := where[i]
+		if c == '\'' {
+			if inQuote && i+1 < len(where) && where[i+1] == '\'' {
+				i++
+				continue
+			}
+			inQuote = !inQuote
+			continue
+		}
+		if inQuote || !sqlutil.IsIdentChar(c) || (i > 0 && sqlutil.IsIdentChar(where[i-1])) {
+			continue
+		}
+		j := i
+		for j < len(where) && sqlutil.IsIdentChar(where[j]) {
+			j++
+		}
+		switch strings.ToUpper(where[i:j]) {
+		case "CASE":
+			depth++
+		case "END":
+			if depth > 0 {
+				depth--
+			}
+		}
+		i = j - 1
+	}
+	return depth > 0
 }
 
 func isIdent(s string) bool {

@@ -2717,6 +2717,7 @@ func ParameterizeSubquery(subquerySQL string, row map[string]any) string {
 		}
 	}
 
+	shadowed := extractDeclaredFromAliases(subquerySQL)
 	replacements := make(map[string]string, len(row)*2)
 	for k, v := range row {
 		// If qualified keys exist, only qualified references should be substituted
@@ -2724,12 +2725,154 @@ func ParameterizeSubquery(subquerySQL string, row map[string]any) string {
 		if hasQualified && !strings.Contains(k, ".") {
 			continue
 		}
-		lit := FormatSQLLiteral(v)
 		normKey := strings.ToLower(CleanIdentifierParts(k))
+		if dot := strings.LastIndexByte(normKey, '.'); dot != -1 {
+			if shadowed[normKey[:dot]] {
+				continue
+			}
+		}
+		lit := FormatSQLLiteral(v)
 		replacements[normKey] = lit
 		replacements[strings.ToLower(k)] = lit
 	}
 	return ReplaceCorrelatedTokens(subquerySQL, replacements)
+}
+
+// extractDeclaredFromAliases collects table and alias identifiers declared in FROM/JOIN
+// clauses of sql so ParameterizeSubquery does not shadow inner table references with outer values.
+func extractDeclaredFromAliases(sql string) map[string]bool {
+	aliases := make(map[string]bool)
+	n := len(sql)
+	inSingleQuote := false
+	inDoubleQuote := false
+	inLineComment := false
+	inBlockComment := false
+
+	nextWord := func(pos int) (word string, end int) {
+		for pos < n && (sql[pos] == ' ' || sql[pos] == '\t' || sql[pos] == '\n' || sql[pos] == '\r') {
+			pos++
+		}
+		if pos >= n {
+			return "", pos
+		}
+		if sql[pos] == '"' || sql[pos] == '[' || sql[pos] == '`' {
+			closeCh := sql[pos]
+			if closeCh == '[' {
+				closeCh = ']'
+			}
+			pos++
+			start := pos
+			for pos < n && sql[pos] != closeCh {
+				pos++
+			}
+			w := sql[start:pos]
+			if pos < n {
+				pos++
+			}
+			return w, pos
+		}
+		start := pos
+		for pos < n && (IsIdentChar(sql[pos]) || sql[pos] == '.') {
+			pos++
+		}
+		return sql[start:pos], pos
+	}
+
+	for i := 0; i < n; i++ {
+		ch := sql[i]
+		if inLineComment {
+			if ch == '\n' {
+				inLineComment = false
+			}
+			continue
+		}
+		if inBlockComment {
+			if ch == '*' && i+1 < n && sql[i+1] == '/' {
+				inBlockComment = false
+				i++
+			}
+			continue
+		}
+		if inSingleQuote {
+			if ch == '\'' {
+				if i+1 < n && sql[i+1] == '\'' {
+					i++
+					continue
+				}
+				inSingleQuote = false
+			}
+			continue
+		}
+		if inDoubleQuote {
+			if ch == '"' {
+				inDoubleQuote = false
+			}
+			continue
+		}
+		switch ch {
+		case '\'':
+			inSingleQuote = true
+			continue
+		case '"':
+			inDoubleQuote = true
+			continue
+		case '-':
+			if i+1 < n && sql[i+1] == '-' {
+				inLineComment = true
+				i++
+				continue
+			}
+		case '/':
+			if i+1 < n && sql[i+1] == '*' {
+				inBlockComment = true
+				i++
+				continue
+			}
+		}
+		if !IsIdentChar(ch) || (i > 0 && IsIdentChar(sql[i-1])) {
+			continue
+		}
+		j := i
+		for j < n && IsIdentChar(sql[j]) {
+			j++
+		}
+		kw := strings.ToUpper(sql[i:j])
+		if kw == "FROM" || kw == "JOIN" {
+			tbl, p := nextWord(j)
+			if tbl != "" && !strings.HasPrefix(tbl, "(") {
+				cleanTbl := strings.ToLower(CleanIdentifier(tbl))
+				if dot := strings.LastIndexByte(cleanTbl, '.'); dot != -1 {
+					cleanTbl = cleanTbl[dot+1:]
+				}
+				next, p2 := nextWord(p)
+				if strings.EqualFold(next, "AS") {
+					alias, _ := nextWord(p2)
+					if a := strings.ToLower(CleanIdentifier(alias)); a != "" {
+						aliases[a] = true
+					}
+				} else if next != "" && !isClauseBoundaryWord(next) {
+					if a := strings.ToLower(CleanIdentifier(next)); a != "" {
+						aliases[a] = true
+					}
+				} else if cleanTbl != "" {
+					aliases[cleanTbl] = true
+				}
+			}
+		}
+		i = j - 1
+	}
+	return aliases
+}
+
+func isClauseBoundaryWord(w string) bool {
+	switch strings.ToUpper(w) {
+	case "WHERE", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "NATURAL",
+		"ON", "USING", "GROUP", "ORDER", "HAVING", "LIMIT", "OFFSET",
+		"UNION", "INTERSECT", "EXCEPT", "SET", "VALUES", "FOR", "WITH", "WINDOW":
+		return true
+	default:
+		return false
+	}
 }
 
 // IsCorrelatedSubquery reports whether innerSQL references any of outerNames (e.g. outer.col, [outer].[col]).

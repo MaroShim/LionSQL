@@ -524,7 +524,7 @@ var catalogRouteTable = []RouteRule{
 	{
 		Name: "PG_ConstraintsPrimary",
 		Match: func(upper string, qc *proc.QueryCharacteristics) bool {
-			return strings.Contains(upper, "PG_CONSTRAINT") && !strings.Contains(upper, "PG_ATTRIBUTE")
+			return strings.Contains(upper, "PG_CONSTRAINT") && (!strings.Contains(upper, "PG_ATTRIBUTE") || (strings.Contains(upper, "KEY_SEQ") && strings.Contains(upper, "PK_NAME")))
 		},
 		Handler: func(src Source, sql string) (*Result, error) {
 			return execPgConstraintPrimaryKeySelect(src, sql)

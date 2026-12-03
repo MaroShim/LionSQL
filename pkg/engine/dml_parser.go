@@ -315,7 +315,7 @@ func parseInsertBody(st *DMLStatement, sc *dmlScanner) error {
 		if cut == len(body) {
 			if openP := sqlutil.FindTopLevelChar(body, '('); openP != -1 {
 				rem := strings.TrimSpace(body[openP+1:])
-				if sqlutil.HasPrefixKeyword(rem, "SELECT") {
+				if sqlutil.HasPrefixKeyword(rem, "SELECT") || sqlutil.HasPrefixKeyword(rem, "WITH") {
 					cut = openP
 				}
 			}
@@ -340,7 +340,7 @@ func parseInsertBody(st *DMLStatement, sc *dmlScanner) error {
 	if strings.HasPrefix(probe, "(") {
 		probe = strings.TrimSpace(probe[1:])
 	}
-	if len(probe) > 6 && strings.EqualFold(probe[:6], "SELECT") && (isDMLSpace(probe[6]) || probe[6] == '(' || probe[6] == '*') {
+	if (len(probe) > 6 && strings.EqualFold(probe[:6], "SELECT") && (isDMLSpace(probe[6]) || probe[6] == '(' || probe[6] == '*')) || sqlutil.HasPrefixKeyword(probe, "WITH") {
 		if retIdx := sqlutil.FindTopLevelKeyword(rest, "RETURNING"); retIdx != -1 {
 			st.Select = strings.TrimSpace(rest[:retIdx])
 			st.Output = strings.TrimSpace(rest[retIdx+len("RETURNING"):])

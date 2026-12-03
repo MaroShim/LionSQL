@@ -2591,7 +2591,7 @@ vmLoop:
 			} else {
 				f.regs[inst.A] = storage.IntValue(0)
 			}
-		} else if strings.EqualFold(callData.Name, "DB_NAME") || strings.EqualFold(callData.Name, "CURRENT_DATABASE") {
+		} else if strings.EqualFold(callData.Name, "DB_NAME") || strings.EqualFold(callData.Name, "CURRENT_DATABASE") || strings.EqualFold(callData.Name, "CURRENT_CATALOG") {
 			if len(args) == 0 {
 				if dbVal, ok := f.getVar("current_database"); ok && !dbVal.IsNull && dbVal.SVal != "" {
 					f.regs[inst.A] = dbVal

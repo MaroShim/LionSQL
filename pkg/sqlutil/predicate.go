@@ -595,6 +595,42 @@ func DesugarBareTableIn(sql string) string {
 	return sb.String()
 }
 
+// maxEqualityFilterSubqueryDepth bounds the subquery nesting explored by ExtractEqualityFilterDeep.
+const maxEqualityFilterSubqueryDepth = 16
+
+// ExtractEqualityFilterDeep behaves like ExtractEqualityFilter but, when the top level has no
+// matching predicate, descends into parenthesized (SELECT ...) subqueries (derived tables) in order.
+// This covers JDBC metadata queries that wrap the filtered SELECT in "(...) AS tmp".
+func ExtractEqualityFilterDeep(sql string, targetCols ...string) (string, bool) {
+	return extractEqualityFilterDeep(sql, 0, targetCols)
+}
+
+func extractEqualityFilterDeep(sql string, depth int, targetCols []string) (string, bool) {
+	if v, ok := ExtractEqualityFilter(sql, targetCols...); ok {
+		return v, true
+	}
+	if depth >= maxEqualityFilterSubqueryDepth {
+		return "", false
+	}
+	for i := 0; i < len(sql); i++ {
+		if sql[i] != '(' {
+			continue
+		}
+		end := FindMatchingParen(sql, i)
+		if end <= i {
+			continue
+		}
+		inner := sql[i+1 : end]
+		if HasPrefixKeyword(inner, "SELECT") {
+			if v, ok := extractEqualityFilterDeep(inner, depth+1, targetCols); ok {
+				return v, true
+			}
+		}
+		i = end
+	}
+	return "", false
+}
+
 // ExtractEqualityFilter scans a SQL string for an equality predicate:
 // `<targetCol> = <literal>` or `<qualifier>.<targetCol> = <literal>`
 // respecting Dyck-balanced parentheses, string literals, and comments.

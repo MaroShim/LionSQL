@@ -267,3 +267,52 @@ func TestPGX_TypesBatchAndPreparedSum(t *testing.T) {
 		t.Fatalf("Deallocate failed: %v", err)
 	}
 }
+
+func TestPGX_CurrentCatalogAndUpdateFromNoData(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	srv, port := startTestPostgresServer(t)
+	defer srv.Close()
+
+	dsn := fmt.Sprintf("postgres://postgres:secret@127.0.0.1:%d/master?sslmode=disable", port)
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("pgx.Connect failed: %v", err)
+	}
+	defer conn.Close(ctx)
+
+	var curCat, curDB string
+	if err := conn.QueryRow(ctx, `SELECT current_catalog`).Scan(&curCat); err != nil {
+		t.Fatalf("SELECT current_catalog failed: %v", err)
+	}
+	if err := conn.QueryRow(ctx, `SELECT current_database()`).Scan(&curDB); err != nil {
+		t.Fatalf("SELECT current_database() failed: %v", err)
+	}
+	if curCat != "master" || curDB != "master" {
+		t.Fatalf("expected current_catalog=master current_database=master, got %q / %q", curCat, curDB)
+	}
+
+	if _, err := conn.Exec(ctx, `CREATE TABLE u_tgt (id INT PRIMARY KEY, val TEXT, uid INT)`); err != nil {
+		t.Fatalf("CREATE u_tgt failed: %v", err)
+	}
+	if _, err := conn.Exec(ctx, `CREATE TABLE u_src (id INT PRIMARY KEY, val TEXT)`); err != nil {
+		t.Fatalf("CREATE u_src failed: %v", err)
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO u_src (id, val) VALUES (1, 'updated')`); err != nil {
+		t.Fatalf("INSERT u_src failed: %v", err)
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO u_tgt (id, val, uid) VALUES (10, 'old', 1)`); err != nil {
+		t.Fatalf("INSERT u_tgt failed: %v", err)
+	}
+	if _, err := conn.Exec(ctx, `UPDATE u_tgt c SET val = u.val FROM u_src u WHERE c.uid = u.id`); err != nil {
+		t.Fatalf("UPDATE ... FROM failed: %v", err)
+	}
+	var got string
+	if err := conn.QueryRow(ctx, `SELECT val FROM u_tgt WHERE id = 10`).Scan(&got); err != nil {
+		t.Fatalf("SELECT u_tgt failed: %v", err)
+	}
+	if got != "updated" {
+		t.Fatalf("expected updated, got %q", got)
+	}
+}

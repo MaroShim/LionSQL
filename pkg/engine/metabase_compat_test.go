@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"fmt"
 	"testing"
 
 	"lionsql/pkg/catalog"
@@ -176,5 +177,330 @@ func TestMetabaseIdentityMigrationAndInsert(t *testing.T) {
 		t.Fatalf("expected 2 rows, got %d", len(resSelect.Rows))
 	}
 	t.Logf("Rows: %+v", resSelect.Rows)
+}
+
+func TestMetabaseDataPermissionsInsertSelectWithCaseExists(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.Config{})
+	defer coord.Close()
+
+	setup := []string{
+		`CREATE TABLE permissions_group (id INT PRIMARY KEY, name VARCHAR(255))`,
+		`CREATE TABLE metabase_database (id INT PRIMARY KEY)`,
+		`CREATE TABLE permissions (id INT PRIMARY KEY, object VARCHAR(254), group_id INT)`,
+		`CREATE TABLE data_permissions (group_id INT, perm_type VARCHAR(64), db_id INT, perm_value VARCHAR(64))`,
+		`INSERT INTO permissions_group (id, name) VALUES (1, 'All Users'), (2, 'Administrators')`,
+		`INSERT INTO metabase_database (id) VALUES (7)`,
+	}
+	for i, s := range setup {
+		if _, err := coord.ExecuteSessionSQL("s1", s); err != nil {
+			t.Fatalf("setup %d failed: %v", i, err)
+		}
+	}
+
+	// Shape of Metabase migration v50.2024-01-10T03:27:30: NOT EXISTS conjunct plus
+	// CASE WHEN [NOT] EXISTS (...) used as a boolean condition in the same WHERE.
+	q := `INSERT INTO data_permissions (group_id, perm_type, db_id, perm_value)
+SELECT pg.id, 'perms/data-access', md.id,
+       CASE WHEN EXISTS (SELECT 1 FROM permissions p WHERE p.group_id = pg.id AND p.object = concat('/db/', md.id, '/')) THEN 'unrestricted'
+            WHEN NOT EXISTS (SELECT 1 FROM permissions p WHERE p.group_id = pg.id AND p.object LIKE concat('/db/', md.id, '/schema/%')) THEN 'no-self-service'
+       END
+FROM permissions_group pg
+CROSS JOIN metabase_database md
+WHERE pg.name != 'Administrators'
+  AND NOT EXISTS (SELECT 1 FROM data_permissions dp WHERE dp.group_id = pg.id AND dp.db_id = md.id AND dp.perm_type = 'perms/data-access')
+  AND CASE
+        WHEN EXISTS (SELECT 1 FROM permissions p WHERE p.group_id = pg.id AND p.object = concat('/db/', md.id, '/')) THEN TRUE
+        WHEN NOT EXISTS (SELECT 1 FROM permissions p WHERE p.group_id = pg.id AND p.object LIKE concat('/db/', md.id, '/schema/%')) THEN TRUE
+        ELSE FALSE
+      END`
+	if _, err := coord.ExecuteSessionSQL("s1", q); err != nil {
+		t.Fatalf("INSERT ... SELECT with CASE WHEN EXISTS failed: %v", err)
+	}
+	res, err := coord.ExecuteSessionSQL("s1", `SELECT group_id, perm_value FROM data_permissions`)
+	if err != nil {
+		t.Fatalf("SELECT failed: %v", err)
+	}
+	if len(res.Rows) != 1 || fmt.Sprint(res.Rows[0]["group_id"]) != "1" || fmt.Sprint(res.Rows[0]["perm_value"]) != "no-self-service" {
+		t.Fatalf("unexpected rows: %+v", res.Rows)
+	}
+}
+
+func TestMetabaseInsertWithCTESelect(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.Config{})
+	defer coord.Close()
+
+	for _, s := range []string{
+		`CREATE TABLE data_permissions (group_id INT, perm_type VARCHAR(64), db_id INT, perm_value VARCHAR(64))`,
+		`INSERT INTO data_permissions (group_id, perm_type, db_id, perm_value) VALUES (1, 'perms/view-data', 5, 'unrestricted')`,
+	} {
+		if _, err := coord.ExecuteSessionSQL("s1", s); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	q := `INSERT INTO data_permissions (group_id, perm_type, db_id, perm_value)
+WITH ConsistentPermissions AS (
+  SELECT group_id, db_id, MIN(perm_value) AS common_value
+  FROM data_permissions
+  WHERE perm_type = 'perms/view-data'
+  GROUP BY group_id, db_id
+  HAVING COUNT(DISTINCT perm_value) = 1
+)
+SELECT cp.group_id, 'perms/view-data-db', cp.db_id, cp.common_value
+FROM ConsistentPermissions cp`
+	if _, err := coord.ExecuteSessionSQL("s1", q); err != nil {
+		t.Fatalf("INSERT ... WITH ... SELECT failed: %v", err)
+	}
+	res, err := coord.ExecuteSessionSQL("s1", `SELECT perm_value FROM data_permissions WHERE perm_type = 'perms/view-data-db'`)
+	if err != nil {
+		t.Fatalf("SELECT failed: %v", err)
+	}
+	if len(res.Rows) != 1 || fmt.Sprint(res.Rows[0]["perm_value"]) != "unrestricted" {
+		t.Fatalf("unexpected rows: %+v", res.Rows)
+	}
+}
+
+func TestMetabaseDeleteTupleInSubquery(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.Config{})
+	defer coord.Close()
+
+	setup := []string{
+		`CREATE TABLE data_permissions (group_id INT, perm_type VARCHAR(64), db_id INT, table_id INT, perm_value VARCHAR(64))`,
+		`INSERT INTO data_permissions (group_id, perm_type, db_id, table_id, perm_value) VALUES (1, 'perms/view-data', 5, NULL, 'unrestricted')`,
+		`INSERT INTO data_permissions (group_id, perm_type, db_id, table_id, perm_value) VALUES (1, 'perms/view-data', 5, 10, 'unrestricted')`,
+		`INSERT INTO data_permissions (group_id, perm_type, db_id, table_id, perm_value) VALUES (2, 'perms/view-data', 5, 10, 'unrestricted')`,
+	}
+	for i, s := range setup {
+		if _, err := coord.ExecuteSessionSQL("s1", s); err != nil {
+			t.Fatalf("setup %d failed: %v", i, err)
+		}
+	}
+
+	delSQL := `DELETE FROM data_permissions
+WHERE (group_id, db_id) IN (
+  SELECT group_id, db_id
+  FROM data_permissions
+  WHERE table_id IS NULL AND perm_type = 'perms/view-data'
+)
+AND perm_type = 'perms/view-data'
+AND table_id IS NOT NULL`
+	if _, err := coord.ExecuteSessionSQL("s1", delSQL); err != nil {
+		t.Fatalf("DELETE tuple IN failed: %v", err)
+	}
+	res, err := coord.ExecuteSessionSQL("s1", `SELECT group_id, table_id FROM data_permissions ORDER BY group_id`)
+	if err != nil {
+		t.Fatalf("SELECT failed: %v", err)
+	}
+	if len(res.Rows) != 2 {
+		t.Fatalf("expected 2 remaining rows, got %+v", res.Rows)
+	}
+}
+
+func TestMetabaseCollectionArchivedDirectly(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.Config{})
+	defer coord.Close()
+
+	setup := []string{
+		`CREATE TABLE collection (id INT PRIMARY KEY, location VARCHAR(255), archived BOOLEAN, archived_directly BOOLEAN)`,
+		`INSERT INTO collection (id, location, archived, archived_directly) VALUES (1, '/', false, true), (2, '/1/', true, true), (3, '/1/2/', true, true)`,
+	}
+	for i, s := range setup {
+		if _, err := coord.ExecuteSessionSQL("s1", s); err != nil {
+			t.Fatalf("setup %d failed: %v", i, err)
+		}
+	}
+
+	q := `WITH CollectionWithParentID AS (
+  SELECT
+    id,
+    archived,
+    CASE
+      WHEN location = '/' THEN NULL
+      ELSE RIGHT(TRIM(TRAILING '/' FROM location), POSITION('/' IN REVERSE(TRIM(TRAILING '/' FROM location))) - 1)::INTEGER
+    END AS parent_id
+  FROM collection
+)
+UPDATE collection c
+SET archived_directly = (
+  cp.parent_id IS NULL
+  OR NOT EXISTS (
+    SELECT 1
+    FROM CollectionWithParentID pp
+    WHERE pp.id = cp.parent_id
+    AND pp.archived = true
+  )
+)
+FROM CollectionWithParentID cp
+WHERE c.id = cp.id`
+	if _, err := coord.ExecuteSessionSQL("s1", q); err != nil {
+		t.Fatalf("CTE UPDATE FROM failed: %v", err)
+	}
+	res, err := coord.ExecuteSessionSQL("s1", `SELECT id, archived_directly FROM collection ORDER BY id`)
+	if err != nil {
+		t.Fatalf("SELECT failed: %v", err)
+	}
+	t.Logf("rows=%+v", res.Rows)
+}
+
+func TestMetabaseUpdateAliasCorrelatedExists(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.Config{})
+	defer coord.Close()
+
+	setup := []string{
+		`CREATE TABLE data_permissions (id INT PRIMARY KEY, group_id INT, db_id INT, table_id INT, perm_type VARCHAR(64), perm_value VARCHAR(64))`,
+		`INSERT INTO data_permissions (id, group_id, db_id, table_id, perm_type, perm_value) VALUES (1, 1, 5, 10, 'perms/download-results', 'full')`,
+		`INSERT INTO data_permissions (id, group_id, db_id, table_id, perm_type, perm_value) VALUES (2, 1, 5, 10, 'perms/view-data', 'blocked')`,
+	}
+	for i, s := range setup {
+		if _, err := coord.ExecuteSessionSQL("s1", s); err != nil {
+			t.Fatalf("setup %d failed: %v", i, err)
+		}
+	}
+
+	q := `UPDATE data_permissions as update_dp SET perm_value = 'no' WHERE update_dp.perm_type = 'perms/download-results'
+  AND update_dp.perm_value <> 'no'
+  AND EXISTS (
+    SELECT 1 FROM data_permissions as dp
+    WHERE dp.group_id = update_dp.group_id
+      AND dp.db_id = update_dp.db_id
+      AND dp.table_id = update_dp.table_id
+      AND dp.perm_type = 'perms/view-data'
+      AND dp.perm_value = 'blocked'
+  )`
+	if _, err := coord.ExecuteSessionSQL("s1", q); err != nil {
+		t.Fatalf("UPDATE AS alias with correlated EXISTS failed: %v", err)
+	}
+	res, err := coord.ExecuteSessionSQL("s1", `SELECT perm_value FROM data_permissions WHERE id = 1`)
+	if err != nil {
+		t.Fatalf("SELECT failed: %v", err)
+	}
+	if len(res.Rows) != 1 || fmt.Sprint(res.Rows[0]["perm_value"]) != "no" {
+		t.Fatalf("expected perm_value='no', got %+v", res.Rows)
+	}
+}
+
+func TestMetabaseWindowCaseOrderBy(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.Config{})
+	defer coord.Close()
+
+	setup := []string{
+		`CREATE TABLE metabase_table (id INT PRIMARY KEY, db_id INT, schema VARCHAR(64), name VARCHAR(64), active BOOLEAN, created_at INT, is_defective_duplicate BOOLEAN)`,
+		`INSERT INTO metabase_table (id, db_id, schema, name, active, created_at, is_defective_duplicate) VALUES (1, 1, 'public', 't', true, 100, false), (2, 1, 'public', 't', false, 200, false)`,
+	}
+	for i, s := range setup {
+		if _, err := coord.ExecuteSessionSQL("s1", s); err != nil {
+			t.Fatalf("setup %d failed: %v", i, err)
+		}
+	}
+
+	q := `UPDATE metabase_table mt SET is_defective_duplicate = TRUE WHERE mt.id IN ( SELECT id FROM ( SELECT mt.id, ROW_NUMBER() OVER ( PARTITION BY mt.db_id, COALESCE(mt.schema, ''), mt.name ORDER BY CASE WHEN mt.active THEN 0 ELSE 1 END, mt.created_at ) AS row_num FROM metabase_table mt ) x WHERE x.row_num > 1 )`
+	if _, err := coord.ExecuteSessionSQL("s1", q); err != nil {
+		t.Fatalf("UPDATE window derived table failed: %v", err)
+	}
+	res, err := coord.ExecuteSessionSQL("s1", `SELECT id, is_defective_duplicate FROM metabase_table ORDER BY id`)
+	if err != nil {
+		t.Fatalf("SELECT failed: %v", err)
+	}
+	t.Logf("rows=%+v", res.Rows)
+}
+
+func TestMetabasePermissionsInsertSelect(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.Config{})
+	defer coord.Close()
+
+	stmts := []string{
+		`CREATE TABLE public.permissions_group (id integer NOT NULL, name character varying(255) NOT NULL);`,
+		`ALTER TABLE public.permissions_group ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (SEQUENCE NAME public.permissions_group_id_seq START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1);`,
+		`ALTER TABLE ONLY public.permissions_group ADD CONSTRAINT permissions_group_pkey PRIMARY KEY (id);`,
+		`--
+-- Name: permissions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.permissions (
+    id integer NOT NULL,
+    object character varying(254) NOT NULL,
+    group_id integer NOT NULL
+);`,
+		`--
+-- Name: permissions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.permissions ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.permissions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);`,
+		`ALTER TABLE ONLY public.permissions ADD CONSTRAINT permissions_group_id_object_key UNIQUE (group_id, object);`,
+		`ALTER TABLE ONLY public.permissions ADD CONSTRAINT permissions_pkey PRIMARY KEY (id);`,
+		`INSERT INTO public.permissions_group (name) VALUES ('All Users'), ('Administrators');`,
+		`-- v43.00-006;
+INSERT INTO public.permissions (group_id, object) SELECT
+  admin_group.id AS group_id,
+  '/' AS object
+FROM (
+  SELECT id
+  FROM public.permissions_group
+  WHERE name = 'Administrators'
+) admin_group;`,
+	}
+	for i, s := range stmts {
+		if _, err := coord.ExecuteSessionSQL("s1", s); err != nil {
+			t.Fatalf("stmt %d failed: %v\nSQL: %s", i, err, s)
+		}
+	}
+}
+
+func TestMetabasePgSettingsMaxIndexKeys(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.Config{})
+	defer coord.Close()
+
+	res, err := coord.ExecuteSessionSQL("s1", `SELECT setting FROM pg_catalog.pg_settings WHERE name='max_index_keys'`)
+	if err != nil {
+		t.Fatalf("pg_settings query failed: %v", err)
+	}
+	if len(res.Rows) != 1 || fmt.Sprint(res.Rows[0]["setting"]) != "32" {
+		t.Fatalf("expected max_index_keys=32, got %+v", res.Rows)
+	}
+}
+
+func TestMetabaseDropAndRecreateConstraint(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.Config{})
+	defer coord.Close()
+
+	stmts := []string{
+		`CREATE TABLE parent_tbl (id INT PRIMARY KEY);`,
+		`CREATE TABLE child_tbl (id INT PRIMARY KEY, model_id INT, CONSTRAINT fk_action_model_id FOREIGN KEY (model_id) REFERENCES parent_tbl(id));`,
+		`ALTER TABLE child_tbl DROP CONSTRAINT fk_action_model_id;`,
+		`ALTER TABLE child_tbl ADD CONSTRAINT fk_action_model_id FOREIGN KEY (model_id) REFERENCES parent_tbl(id);`,
+		`ALTER TABLE child_tbl ADD CONSTRAINT chk_model_pos CHECK (model_id >= 0);`,
+		`ALTER TABLE child_tbl DROP CONSTRAINT chk_model_pos;`,
+		`ALTER TABLE child_tbl ADD CONSTRAINT chk_model_pos CHECK (model_id >= 0);`,
+	}
+	for i, s := range stmts {
+		if _, err := coord.ExecuteSessionSQL("s1", s); err != nil {
+			t.Fatalf("stmt %d failed: %v\nSQL: %s", i, err, s)
+		}
+	}
 }
 
