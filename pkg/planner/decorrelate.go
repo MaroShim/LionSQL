@@ -63,7 +63,11 @@ func (p *Planner) decorrelateExists(q *QueryInfo, tableExists func(string) bool)
 		innerNames := []string{strings.ToLower(cleanIdent(subTbl)), strings.ToLower(cleanIdent(subAlias)), strings.ToLower(subTbl), strings.ToLower(subAlias)}
 
 		for _, c := range conds {
-			cTrim := strings.TrimSpace(c)
+			cOrig := strings.TrimSpace(c)
+			if cOrig == "" {
+				continue
+			}
+			cTrim := cOrig
 			for strings.HasPrefix(cTrim, "(") && strings.HasSuffix(cTrim, ")") && sqlutil.FindMatchingParen(cTrim, 0) == len(cTrim)-1 {
 				cTrim = strings.TrimSpace(cTrim[1 : len(cTrim)-1])
 			}
@@ -106,7 +110,7 @@ func (p *Planner) decorrelateExists(q *QueryInfo, tableExists func(string) bool)
 					}
 				}
 			}
-			remainingConds = append(remainingConds, cTrim)
+			remainingConds = append(remainingConds, cOrig)
 		}
 
 		if leftKey == "" {
@@ -353,7 +357,7 @@ func qualifyUnqualifiedCols(whereStr string, alias string) string {
 	_ = WalkAST(expr, func(node proc.Expr) error {
 		if colRef, ok := node.(*proc.ColumnRefExpr); ok {
 			clean := strings.TrimSpace(colRef.Name)
-			if !strings.Contains(clean, ".") && !strings.HasPrefix(clean, "@") && !proc.IsBuiltinFunction(clean) && !proc.IsDatePart(clean) {
+			if !strings.Contains(clean, ".") && !strings.HasPrefix(clean, "@") && !proc.IsBuiltinFunction(clean) {
 				colRef.Name = alias + "." + clean
 			}
 		}

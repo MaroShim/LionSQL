@@ -389,7 +389,7 @@ type TdsPreparedStatement struct {
 }
 
 // DefaultMaxPreparedPerSession is the maximum number of prepared statements retained per connection session.
-const DefaultMaxPreparedPerSession = 256
+const DefaultMaxPreparedPerSession = 1024
 
 type tdsPreparedEntry struct {
 	handle int32

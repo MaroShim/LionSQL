@@ -450,7 +450,7 @@ type Portal struct {
 }
 
 // DefaultMaxPreparedPerSession is the maximum number of prepared statements retained per connection session.
-const DefaultMaxPreparedPerSession = 256
+const DefaultMaxPreparedPerSession = 1024
 
 // MaxSessionPortals is the maximum number of active portals allowed per connection session ([RULE:BoundedBuffers]).
 const MaxSessionPortals = 1024
