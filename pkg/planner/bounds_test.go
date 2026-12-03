@@ -199,3 +199,50 @@ func TestSplitOnAnd_MultilineAndTabs(t *testing.T) {
 		}
 	}
 }
+
+func TestBounds_FindPKLookupValue(t *testing.T) {
+	strSchema := &storage.TableSchema{
+		Name: "inventories",
+		Columns: []storage.Column{
+			{Name: "item_id", Type: storage.TypeVarChar, PrimaryKey: true},
+			{Name: "quantity", Type: storage.TypeInt},
+			{Name: "reserved_quantity", Type: storage.TypeInt},
+		},
+	}
+
+	val, ok := FindPKLookupValue(strSchema, "item_id = 'bench_item_088' AND (quantity - reserved_quantity) >= 1")
+	if !ok || val.SVal != "bench_item_088" {
+		t.Fatalf("expected PK lookup 'bench_item_088', got ok=%v val=%+v", ok, val)
+	}
+
+	if _, ok := FindPKLookupValue(strSchema, "item_id = 'a' OR item_id = 'b'"); ok {
+		t.Fatalf("expected disjunction OR to disable PK lookup")
+	}
+
+	if _, ok := FindPKLookupValue(strSchema, "quantity = 10"); ok {
+		t.Fatalf("expected non-PK column to disable PK lookup")
+	}
+
+	intSchema := &storage.TableSchema{
+		Name: "orders",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "status", Type: storage.TypeVarChar},
+		},
+	}
+	intVal, ok := FindPKLookupValue(intSchema, "id = 42 AND status = 'open'")
+	if !ok || intVal.IVal != 42 {
+		t.Fatalf("expected INT PK lookup 42, got ok=%v val=%+v", ok, intVal)
+	}
+
+	compSchema := &storage.TableSchema{
+		Name: "comp",
+		Columns: []storage.Column{
+			{Name: "k1", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "k2", Type: storage.TypeInt, PrimaryKey: true},
+		},
+	}
+	if _, ok := FindPKLookupValue(compSchema, "k1 = 1"); ok {
+		t.Fatalf("expected composite PK to disable single-column PK lookup")
+	}
+}

@@ -1590,6 +1590,59 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 	}, nil
 }
 
+// singleRecordCursor wraps a single storage.Record (or zero records) as a storage.Cursor
+// for primary-key point lookups in DML statements.
+type singleRecordCursor struct {
+	rec  storage.Record
+	done bool
+}
+
+func (c *singleRecordCursor) Next() bool {
+	if c.done || c.rec == nil {
+		return false
+	}
+	c.done = true
+	return true
+}
+
+func (c *singleRecordCursor) Record() (storage.Record, error) {
+	return c.rec, nil
+}
+
+func (c *singleRecordCursor) Row() (storage.Row, error) {
+	return storage.Row{}, nil
+}
+
+func (c *singleRecordCursor) Close() error {
+	return nil
+}
+
+func (c *singleRecordCursor) Err() error {
+	return nil
+}
+
+// openDMLScanCursor selects the fastest deterministic access path (single-column PK seek,
+// secondary/unique index scan, or full table scan fallback) for UPDATE and DELETE.
+// Callers still evaluate the full WHERE predicate on yielded rows to enforce residual filters.
+func (s *Coordinator) openDMLScanCursor(tx storage.Transaction, schema *storage.TableSchema, tableName, whereClause string) (storage.Cursor, error) {
+	if schema != nil && whereClause != "" {
+		if pkVal, ok := planner.FindPKLookupValue(schema, whereClause); ok {
+			rec, err := tx.Get(tableName, pkVal)
+			if err == nil && rec != nil {
+				return &singleRecordCursor{rec: rec}, nil
+			}
+			if errors.Is(err, storage.ErrKeyNotFound) || (err == nil && rec == nil) {
+				return &singleRecordCursor{done: true}, nil
+			}
+			return nil, err
+		}
+		if idx, lowVal, highVal, ok := s.findIndexAndBounds(schema, whereClause); ok && idx != nil {
+			return tx.IndexScan(tableName, idx.Name, lowVal, highVal)
+		}
+	}
+	return tx.Scan(tableName)
+}
+
 func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	cleaned := strings.TrimRight(strings.TrimSpace(query), ";")
 
@@ -1738,7 +1791,7 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 		isEphemeral = true
 	}
 
-	cursor, err := tx.Scan(tableName)
+	cursor, err := s.openDMLScanCursor(tx, schema, tableName, whereClause)
 	if err != nil {
 		if isEphemeral {
 			_ = tx.Rollback()
@@ -2112,7 +2165,7 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 		defer tx.Rollback()
 	}
 
-	cursor, err := tx.Scan(tableName)
+	cursor, err := s.openDMLScanCursor(tx, schema, tableName, whereClause)
 	if err != nil {
 		if isEphemeral {
 			_ = tx.Rollback()

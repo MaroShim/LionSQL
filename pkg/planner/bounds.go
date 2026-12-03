@@ -454,6 +454,27 @@ func ParseValueToType(s string, t storage.DataType) storage.Value {
 	return storage.StringValue(s)
 }
 
+// FindPKLookupValue checks if the WHERE clause contains a top-level conjunctive
+// equality condition on the table's single-column primary key with a literal value.
+func FindPKLookupValue(schema *storage.TableSchema, whereClause string) (storage.Value, bool) {
+	if schema == nil || whereClause == "" || schema.IsCompositePK() {
+		return storage.Value{}, false
+	}
+	pkCol, err := schema.PrimaryKeyColumn()
+	if err != nil || pkCol == nil {
+		return storage.Value{}, false
+	}
+	if sqlutil.HasTopLevelOr(whereClause) {
+		return storage.Value{}, false
+	}
+	eqColVals, _ := ParseWhereConditions(whereClause)
+	valStr, ok := eqColVals[strings.ToLower(pkCol.Name)]
+	if !ok || strings.EqualFold(valStr, "NULL") {
+		return storage.Value{}, false
+	}
+	return ParseValueToType(valStr, pkCol.Type), true
+}
+
 // FindIndexAndBounds finds the best candidate index for a table schema given a WHERE clause,
 // returning the matched IndexSchema, lowVal, highVal, and ok=true if an index scan can be used.
 func FindIndexAndBounds(schema *storage.TableSchema, whereClause string) (*storage.IndexSchema, *storage.Value, *storage.Value, bool) {
