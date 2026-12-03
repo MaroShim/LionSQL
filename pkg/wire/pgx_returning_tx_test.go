@@ -233,4 +233,32 @@ RETURNING id, reserved_quantity, updated_by;`, 100, 2, "charlie").Scan(&id, &res
 			t.Fatalf("Commit failed: %v", err)
 		}
 	})
+
+	t.Run("SqlcLeadingComment_ReturningExplicitCols", func(t *testing.T) {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			t.Fatalf("Begin failed: %v", err)
+		}
+		defer tx.Rollback(ctx)
+
+		var retItem, updBy string
+		var qty, resQty int
+		err = tx.QueryRow(ctx, `-- name: ReserveInventory :one
+UPDATE inventories
+SET reserved_quantity = reserved_quantity + $2,
+    updated_by = $3,
+    updated_at = CURRENT_TIMESTAMP
+WHERE item_id = $1
+  AND (quantity - reserved_quantity) >= $2
+RETURNING item_id, quantity, reserved_quantity, updated_by;`, 100, 1, "sqlc").Scan(&retItem, &qty, &resQty, &updBy)
+		if err != nil {
+			t.Fatalf("sqlc comment UPDATE RETURNING failed: %v", err)
+		}
+		if retItem != "100" || qty != 10 || resQty != 8 || updBy != "sqlc" {
+			t.Fatalf("unexpected values: item=%q qty=%d res=%d updBy=%q", retItem, qty, resQty, updBy)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("Commit failed: %v", err)
+		}
+	})
 }

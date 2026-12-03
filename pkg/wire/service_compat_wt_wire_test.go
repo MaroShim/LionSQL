@@ -783,4 +783,66 @@ RETURNING *;`, "bench_item_000", 3, "alice")
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatalf("Commit failed: %v", err)
 	}
+
+	t.Run("50_Concurrent_Workers_BeginUpdateReturning", func(t *testing.T) {
+		for i := 1; i < 100; i++ {
+			id := i + 1
+			itemID := fmt.Sprintf("bench_item_%03d", i)
+			if _, err := conn.Exec(ctx, `INSERT INTO inventories (id, item_id, quantity, reserved_quantity, updated_by, col7, col8, col9) VALUES ($1, $2, 1000, 0, 'init', 7, 8, 9)`, id, itemID); err != nil {
+				t.Fatalf("seed %d failed: %v", i, err)
+			}
+		}
+
+		const workers = 50
+		const iters = 4
+		errCh := make(chan error, workers*iters)
+		doneCh := make(chan struct{}, workers)
+
+		for w := 0; w < workers; w++ {
+			go func(w int) {
+				defer func() { doneCh <- struct{}{} }()
+				wConn, err := pgx.Connect(ctx, dsn)
+				if err != nil {
+					errCh <- fmt.Errorf("w%d connect: %w", w, err)
+					return
+				}
+				defer wConn.Close(ctx)
+
+				for it := 0; it < iters; it++ {
+					itemID := fmt.Sprintf("bench_item_%03d", (w*iters+it)%100)
+					tx, err := wConn.Begin(ctx)
+					if err != nil {
+						errCh <- fmt.Errorf("w%d begin: %w", w, err)
+						return
+					}
+					var id, itemQty, resQty, c7, c8, c9 int
+					var retItem, updBy string
+					var updAt *time.Time
+					err = tx.QueryRow(ctx, `UPDATE inventories
+SET reserved_quantity = reserved_quantity + $2,
+    updated_by = $3,
+    updated_at = CURRENT_TIMESTAMP
+WHERE item_id = $1
+  AND (quantity - reserved_quantity) >= $2
+RETURNING *;`, itemID, 1, fmt.Sprintf("w%d", w)).Scan(&id, &retItem, &itemQty, &resQty, &updBy, &updAt, &c7, &c8, &c9)
+					if err != nil {
+						_ = tx.Rollback(ctx)
+						if err == pgx.ErrNoRows {
+							errCh <- fmt.Errorf("w%d item=%s got pgx.ErrNoRows", w, itemID)
+							return
+						}
+						continue // expected write-conflict under contention
+					}
+					_ = tx.Commit(ctx)
+				}
+			}(w)
+		}
+		for w := 0; w < workers; w++ {
+			<-doneCh
+		}
+		close(errCh)
+		for err := range errCh {
+			t.Fatal(err)
+		}
+	})
 }

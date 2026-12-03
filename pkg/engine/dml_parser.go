@@ -233,7 +233,7 @@ func dmlHead(sql string) (dmlKind, string, bool) {
 // ParseDMLCommand parses an INSERT / UPSERT / UPDATE / DELETE statement in a
 // single pass over the text.
 func ParseDMLCommand(sql string) (*DMLStatement, error) {
-	sql = strings.TrimRight(strings.TrimSpace(sql), ";")
+	sql = strings.TrimRight(strings.TrimSpace(sqlutil.StripLeadingComments(sql)), ";")
 	st, sc, ok := scanDMLHead(sql)
 	if !ok {
 		return nil, fmt.Errorf("not a DML statement")
