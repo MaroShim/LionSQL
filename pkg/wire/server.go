@@ -21,7 +21,6 @@ import (
 	"unicode/utf8"
 
 	"lionsql/pkg/catalog"
-	"lionsql/pkg/catalog/virtual"
 	"lionsql/pkg/engine"
 	"lionsql/pkg/planner"
 	"lionsql/pkg/proc"
@@ -120,18 +119,25 @@ func NewServer(addr string, cat *catalog.Catalog, eng storage.Engine) *Server {
 
 // NewServerWithCache creates a new PostgreSQL wire protocol server with an existing bytecode PlanCache.
 func NewServerWithCache(addr string, cat *catalog.Catalog, eng storage.Engine, cache *runtime.PlanCache) *Server {
-	if cache == nil {
-		cache = runtime.NewPlanCache()
-	}
-	executor := runtime.NewExecutor(cache)
-	if eng != nil {
-		executor.SetTableGetter(eng.GetTable)
+	coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
+	executor := coord.Executor()
+	if cache != nil && cache != coord.BytecodePlanCache() {
+		executor = runtime.NewExecutor(cache)
+		if eng != nil {
+			executor.SetTableGetter(eng.GetTable)
+		}
+		if qe := coord.Executor(); qe != nil {
+			executor.SetQueryExecutor(qe.GetQueryExecutor())
+		}
+		executor.SetIdentityProvider(coord)
+	} else {
+		cache = coord.BytecodePlanCache()
 	}
 	return &Server{
 		addr:        addr,
 		catalog:     cat,
 		engine:      eng,
-		coordinator: engine.NewCoordinator(cat, eng, engine.DefaultConfig()),
+		coordinator: coord,
 		planCache:   proc.NewPlanCache(),
 		byteCache:   cache,
 		executor:    executor,
@@ -173,24 +179,22 @@ func (s *Server) syncCoordinatorCaches(coord engine.SQLCoordinator) {
 	if coord == nil {
 		return
 	}
-	var byteCache *runtime.PlanCache
-	var astCache *proc.PlanCache
-	if c, ok := coord.(*engine.Coordinator); ok && c != nil {
-		byteCache = c.BytecodePlanCache()
-		astCache = c.PlanCache()
-	} else if srv, ok := coord.(interface{ Coordinator() *engine.Coordinator }); ok && srv != nil && srv.Coordinator() != nil {
-		c := srv.Coordinator()
-		byteCache = c.BytecodePlanCache()
-		astCache = c.PlanCache()
+	var c *engine.Coordinator
+	if direct, ok := coord.(*engine.Coordinator); ok && direct != nil {
+		c = direct
+	} else if srv, ok := coord.(interface{ Coordinator() *engine.Coordinator }); ok && srv != nil {
+		c = srv.Coordinator()
 	}
-	if byteCache != nil {
+	if c == nil {
+		return
+	}
+	if byteCache := c.BytecodePlanCache(); byteCache != nil {
 		s.byteCache = byteCache
-		s.executor = runtime.NewExecutor(byteCache)
-		if s.engine != nil {
-			s.executor.SetTableGetter(s.engine.GetTable)
-		}
 	}
-	if astCache != nil {
+	if exec := c.Executor(); exec != nil {
+		s.executor = exec
+	}
+	if astCache := c.PlanCache(); astCache != nil {
 		s.planCache = astCache
 	}
 }
@@ -1017,53 +1021,15 @@ func (s *Server) handleSimpleQuery(conn net.Conn, query string, sessID string, s
 }
 
 func isVirtualCatalogQuery(query string, qc proc.QueryCharacteristics) bool {
-	for _, tbl := range qc.TargetTables {
-		if virtual.IsVirtualTable(tbl) {
-			return true
-		}
-	}
-	return virtual.IsVirtualCatalogJoinQuery(query)
+	return engine.IsVirtualCatalogQuery(query, qc, nil)
 }
 
 func canCompileToVDBE(query string, qc proc.QueryCharacteristics) bool {
-	// Bypass transaction boundary statements (must route to session-level transaction manager)
-	if qc.StatementType == "TX" {
-		return false
-	}
-	// Bypass virtual catalog tables (must route to virtual catalog views)
-	if isVirtualCatalogQuery(query, qc) {
-		return false
-	}
-	// Bypass OUTPUT / RETURNING clauses (must route to sqlexec engine for returning rows)
-	if qc.HasReturning || qc.HasOutput {
-		return false
-	}
-	// Bypass ON CONFLICT / UPSERT (handled by sqlexec_dml UPSERT engine)
-	if qc.HasOnConflict {
-		return false
-	}
-	// Bypass complex relational algebra (joins, subqueries, derived tables) to Tier-2 CBO engine
-	if qc.HasJoin || qc.HasSubquery || qc.HasDerivedTable {
-		return false
-	}
-	return true
+	return engine.CanCompileToVDBE(query, qc, nil)
 }
 
 func (s *Server) referencesCatalogView(qc proc.QueryCharacteristics) bool {
-	if s.catalog == nil {
-		return false
-	}
-	for _, tbl := range qc.TargetTables {
-		if v, err := s.catalog.GetView(tbl); err == nil && v != nil {
-			return true
-		}
-		if idx := strings.LastIndex(tbl, "."); idx != -1 {
-			if v, err := s.catalog.GetView(tbl[idx+1:]); err == nil && v != nil {
-				return true
-			}
-		}
-	}
-	return false
+	return engine.IsVirtualCatalogQuery("", qc, s.catalog)
 }
 
 func (s *Server) compileQueryToProgram(query string) (*proc.Program, error) {
@@ -1161,7 +1127,7 @@ func (s *Server) handleParse(conn net.Conn, payload []byte, statements *Prepared
 
 	qc, tokens := proc.TokenizeWithCharacteristics(queryStr)
 	defer proc.PutTokenBuffer(tokens)
-	if canCompileToVDBE(queryStr, qc) && !s.referencesCatalogView(qc) {
+	if engine.CanCompileToVDBE(queryStr, qc, s.catalog) {
 		if prog, err := s.compileQueryToProgramFromTokens(queryStr, tokens); err == nil && prog != nil {
 			prep.Program = prog
 		}
@@ -2050,8 +2016,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			portal.Statement.DMLPlan = nil
 			portal.Statement.Program = nil
 			qc, tokens := proc.TokenizeWithCharacteristics(portal.Statement.Query)
-			canVDBE := canCompileToVDBE(portal.Statement.Query, qc) && !s.referencesCatalogView(qc)
-			if canVDBE {
+			if engine.CanCompileToVDBE(portal.Statement.Query, qc, s.catalog) {
 				if prog, err := s.compileQueryToProgramFromTokens(portal.Statement.Query, tokens); err == nil && prog != nil {
 					portal.Statement.Program = prog
 				}

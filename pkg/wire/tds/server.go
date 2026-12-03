@@ -58,26 +58,6 @@ func NewServer(addr string, cat *catalog.Catalog, eng storage.Engine) *Server {
 	return NewServerWithCache(addr, cat, eng, runtime.NewPlanCache())
 }
 
-// canCompileToVDBETDS mirrors PGWire's VDBE eligibility guard so CTEs, RETURNING/OUTPUT
-// queries, joins, and subqueries route through the unified Coordinator engine instead of OpQuery.
-func canCompileToVDBETDS(query string) bool {
-	qc, tokens := proc.TokenizeWithCharacteristics(query)
-	proc.PutTokenBuffer(tokens)
-	if qc.StatementType == "TX" {
-		return false
-	}
-	if qc.HasReturning || qc.HasOutput || qc.HasOnConflict {
-		return false
-	}
-	if sqlutil.HasPrefixKeyword(engine.StripLeadingComments(query), "WITH") {
-		return false
-	}
-	if qc.HasJoin || qc.HasSubquery || qc.HasDerivedTable {
-		return false
-	}
-	return true
-}
-
 // NewServerWithCache creates a new TDS wire protocol server with an existing bytecode PlanCache.
 func NewServerWithCache(addr string, cat *catalog.Catalog, eng storage.Engine, cache *runtime.PlanCache) *Server {
 	coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
@@ -1425,7 +1405,7 @@ func (s *Server) populateTdsPreparedPlans(prep *TdsPreparedStatement) {
 			}
 		}
 	}
-	if canCompileToVDBETDS(stmt) {
+	if engine.CanCompileToVDBEQuery(stmt, s.catalog) {
 		if cache := s.BytecodePlanCache(); cache != nil {
 			if prog, err := cache.GetOrCompile(stmt); err == nil && prog != nil {
 				prep.Program = prog
@@ -1657,7 +1637,7 @@ func (s *Server) handleRPCExecute(conn net.Conn, rpc *parsedRPC, sess *Connectio
 			}
 		}
 		var newProg *proc.Program
-		if canCompileToVDBETDS(prep.Query) {
+		if engine.CanCompileToVDBEQuery(prep.Query, s.catalog) {
 			var err error
 			if cache := s.BytecodePlanCache(); cache != nil {
 				newProg, err = cache.GetOrCompile(prep.Query)
@@ -1956,7 +1936,7 @@ func (s *Server) handleRPCExecuteSQL(conn net.Conn, rpc *parsedRPC, sess *Connec
 		var prog *proc.Program
 		var procParamNames []string
 
-		if canCompileToVDBETDS(normalizedStmt) {
+		if engine.CanCompileToVDBEQuery(normalizedStmt, s.catalog) {
 			if cache := s.BytecodePlanCache(); cache != nil {
 				prog, _ = cache.GetOrCompile(normalizedStmt)
 			} else {
