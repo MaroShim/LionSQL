@@ -826,7 +826,8 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 					s.rowLockQueue.Release(heldLock)
 				}
 			}()
-			for attempt := 0; attempt <= maxRetries; attempt++ {
+			effectiveMaxRetries := maxRetries
+			for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
 				if attempt == 0 && maxRetries > 0 && s.rowLockQueue != nil && s.rowLockQueue.HasActiveLocks() {
 					if tbl, pkBytes, ok := s.extractSingleRowDMLKey(cs, stmt); ok {
 						tok, lockErr := s.rowLockQueue.AcquireIfContended(queryCtx, tbl, pkBytes, storage.DefaultRowLockTimeout)
@@ -858,7 +859,7 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 					break
 				}
 				// [ARCH-SAME-ROW-LOCK-QUEUE-1] Passive FIFO lock queue on first conflict for single-row PK DML.
-				if attempt == 0 && heldLock == (storage.RowLockToken{}) && maxRetries > 0 && s.rowLockQueue != nil {
+				if attempt == 0 && !heldLock.Acquired() && maxRetries > 0 && s.rowLockQueue != nil {
 					if tbl, pkBytes, ok := s.extractSingleRowDMLKey(cs, stmt); ok {
 						tok, lockErr := s.rowLockQueue.Acquire(queryCtx, tbl, pkBytes, storage.DefaultRowLockTimeout)
 						if lockErr != nil {
@@ -868,7 +869,10 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 						heldLock = tok
 					}
 				}
-				if attempt == maxRetries && maxRetries > 0 && s.Metrics() != nil {
+				if heldLock.Acquired() && (heldLock.Waited() || (s.rowLockQueue != nil && s.rowLockQueue.HasWaiters())) && effectiveMaxRetries == maxRetries {
+					effectiveMaxRetries = maxRetries + 12
+				}
+				if attempt == effectiveMaxRetries && maxRetries > 0 && s.Metrics() != nil {
 					s.Metrics().RecordConflictRetryExhausted()
 				}
 			}

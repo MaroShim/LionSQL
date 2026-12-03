@@ -1032,7 +1032,8 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 		}
 	}()
 
-	for attempt := 0; attempt <= maxRetries; attempt++ {
+	effectiveMaxRetries := maxRetries
+	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
 		if attempt == 0 && maxRetries > 0 && e.rowLockQueue != nil && e.rowLockQueue.HasActiveLocks() {
 			if tbl, pkBytes, ok := e.extractAmbientDMLKey(prog, params); ok {
 				tok, lockErr := e.rowLockQueue.AcquireIfContended(ctx, tbl, pkBytes, storage.DefaultRowLockTimeout)
@@ -1050,26 +1051,32 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			goruntime.Gosched()
 		}
 
-		res, conflictTbl, conflictPK, err := e.runAmbientOnce(ctx, prog, params, session, opts, heldLock != (storage.RowLockToken{}))
+		res, conflictTbl, conflictPK, err := e.runAmbientOnce(ctx, prog, params, session, opts, heldLock.Acquired())
 		if err == nil {
 			if attempt > 0 {
 				e.emitRetryEvent(ConflictRetryRecovered)
 			}
 			return res, nil
 		}
-		if !storage.IsWriteConflict(err) || attempt == maxRetries {
-			if maxRetries > 0 && storage.IsWriteConflict(err) {
-				e.emitRetryEvent(ConflictRetryExhausted)
-			}
+		if !storage.IsWriteConflict(err) {
 			return nil, err
 		}
 		// [ARCH-SAME-ROW-LOCK-QUEUE-1] Passive FIFO lock queue on first conflict for pure ambient SPs.
-		if attempt == 0 && heldLock == (storage.RowLockToken{}) && maxRetries > 0 && e.rowLockQueue != nil && conflictTbl != "" && len(conflictPK) > 0 {
+		if attempt == 0 && !heldLock.Acquired() && maxRetries > 0 && e.rowLockQueue != nil && conflictTbl != "" && len(conflictPK) > 0 {
 			tok, lockErr := e.rowLockQueue.Acquire(ctx, conflictTbl, conflictPK, storage.DefaultRowLockTimeout)
 			if lockErr != nil {
 				return nil, lockErr
 			}
 			heldLock = tok
+		}
+		if heldLock.Acquired() && (heldLock.Waited() || (e.rowLockQueue != nil && e.rowLockQueue.HasWaiters())) && effectiveMaxRetries == maxRetries {
+			effectiveMaxRetries = maxRetries + 12
+		}
+		if attempt == effectiveMaxRetries {
+			if maxRetries > 0 {
+				e.emitRetryEvent(ConflictRetryExhausted)
+			}
+			return nil, err
 		}
 	}
 

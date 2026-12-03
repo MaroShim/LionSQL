@@ -40,13 +40,21 @@ type rowLockStripe struct {
 type RowLockToken struct {
 	stripeIdx uint32
 	acquired  bool
+	waited    bool
 }
+
+// Acquired reports whether this token holds an active stripe lock.
+func (t RowLockToken) Acquired() bool { return t.acquired }
+
+// Waited reports whether the caller queued behind an active lock holder before acquiring this token.
+func (t RowLockToken) Waited() bool { return t.waited }
 
 // RowLockQueue is a fixed-stripe passive FIFO lock queue used only after an OCC/MVCC
 // write conflict to serialize hotspot retries without overhead on non-conflicting paths.
 type RowLockQueue struct {
 	stripes     [DefaultRowLockStripes]rowLockStripe
 	activeLocks atomic.Int32
+	waiterCount atomic.Int32
 }
 
 // NewRowLockQueue allocates a new fixed-stripe Passive RowLockQueue.
@@ -140,7 +148,14 @@ func (q *RowLockQueue) HasActiveLocks() bool {
 	return q != nil && q.activeLocks.Load() > 0
 }
 
+// HasWaiters reports whether any goroutine is currently waiting in the FIFO queue.
+func (q *RowLockQueue) HasWaiters() bool {
+	return q != nil && q.waiterCount.Load() > 0
+}
+
 func (q *RowLockQueue) enqueueAndWaitLocked(ctx context.Context, s *rowLockStripe, idx uint32, timeout time.Duration) (RowLockToken, error) {
+	q.waiterCount.Add(1)
+	defer q.waiterCount.Add(-1)
 
 	w := rowLockWaiterPool.Get().(*rowLockWaiter)
 	w.next = nil
@@ -163,7 +178,7 @@ func (q *RowLockQueue) enqueueAndWaitLocked(ctx context.Context, s *rowLockStrip
 	select {
 	case <-w.ch:
 		rowLockWaiterPool.Put(w)
-		return RowLockToken{stripeIdx: idx, acquired: true}, nil
+		return RowLockToken{stripeIdx: idx, acquired: true, waited: true}, nil
 	case <-ctx.Done():
 		q.cancelWaiter(s, idx, w)
 		return RowLockToken{}, ctx.Err()
