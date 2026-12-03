@@ -4333,29 +4333,6 @@ func storageNeg(a storage.Value) storage.Value {
 	return a
 }
 
-func toBoolExactOrPGText(v storage.Value) (bool, bool) {
-	if v.IsNull {
-		return false, false
-	}
-	switch v.Type {
-	case storage.TypeBool:
-		return v.BVal, true
-	case storage.TypeInt:
-		return v.IVal != 0, true
-	case storage.TypeFloat, storage.TypeReal:
-		return v.FVal != 0, true
-	case storage.TypeVarChar:
-		s := strings.TrimSpace(v.SVal)
-		if strings.EqualFold(s, "true") || strings.EqualFold(s, "t") || s == "1" {
-			return true, true
-		}
-		if strings.EqualFold(s, "false") || strings.EqualFold(s, "f") || s == "0" {
-			return false, true
-		}
-	}
-	return false, false
-}
-
 func storageEq(a, b storage.Value) bool {
 	return storageEqCS(a, b, false)
 }
@@ -4368,8 +4345,8 @@ func storageEqCS(a, b storage.Value, cs bool) bool {
 		return false
 	}
 	if a.Type == storage.TypeBool || b.Type == storage.TypeBool {
-		if b1, okB1 := toBoolExactOrPGText(a); okB1 {
-			if b2, okB2 := toBoolExactOrPGText(b); okB2 {
+		if b1, okB1 := storage.ToBoolValue(a); okB1 {
+			if b2, okB2 := storage.ToBoolValue(b); okB2 {
 				return b1 == b2
 			}
 		}

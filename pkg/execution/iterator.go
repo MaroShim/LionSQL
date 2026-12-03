@@ -885,52 +885,6 @@ func CompareValues(a, b any) int {
 }
 
 // CompareValuesCS compares two generic values, supporting case-sensitive string matching if cs=true.
-func isStrictBool(v any) bool {
-	if _, ok := v.(bool); ok {
-		return true
-	}
-	if sv, ok := v.(storage.Value); ok && !sv.IsNull && sv.Type == storage.TypeBool {
-		return true
-	}
-	return false
-}
-
-func toBoolCompareVal(v any) (bool, bool) {
-	switch x := v.(type) {
-	case bool:
-		return x, true
-	case storage.Value:
-		if x.IsNull {
-			return false, false
-		}
-		if x.Type == storage.TypeBool {
-			return x.BVal, true
-		}
-		if x.Type == storage.TypeInt {
-			return x.IVal != 0, true
-		}
-		if x.Type == storage.TypeVarChar {
-			v = x.SVal
-		} else {
-			return false, false
-		}
-	case int:
-		return x != 0, true
-	case int64:
-		return x != 0, true
-	}
-	if s, ok := v.(string); ok {
-		t := strings.TrimSpace(s)
-		if strings.EqualFold(t, "true") || strings.EqualFold(t, "t") || t == "1" {
-			return true, true
-		}
-		if strings.EqualFold(t, "false") || strings.EqualFold(t, "f") || t == "0" {
-			return false, true
-		}
-	}
-	return false, false
-}
-
 func CompareValuesCS(a, b any, cs bool) int {
 	if a == nil && b == nil {
 		return 0
@@ -958,9 +912,9 @@ func CompareValuesCS(a, b any, cs bool) int {
 	}
 
 	// 1.5. Boolean comparison (including PostgreSQL text literals 't'/'f'/'true'/'false'/'1'/'0')
-	if isStrictBool(a) || isStrictBool(b) {
-		if bA, okA := toBoolCompareVal(a); okA {
-			if bB, okB := toBoolCompareVal(b); okB {
+	if storage.IsStrictBoolAny(a) || storage.IsStrictBoolAny(b) {
+		if bA, okA := storage.ToBoolAny(a); okA {
+			if bB, okB := storage.ToBoolAny(b); okB {
 				if bA == bB {
 					return 0
 				}

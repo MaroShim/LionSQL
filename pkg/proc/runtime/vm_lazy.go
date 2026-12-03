@@ -28,7 +28,7 @@ func (f *VMFrame) extractFastEqConditions(schema *storage.TableSchema, where pro
 			if vAny, err := proc.EvalRowExpr(expr, evalCtx, nil); err == nil {
 				target := toStorageValue(vAny)
 				if colSchema != nil && colSchema.Type == storage.TypeBool && target.Type != storage.TypeBool {
-					if b, ok := toBoolExactOrPGText(target); ok {
+					if b, ok := storage.ToBoolValue(target); ok {
 						target = storage.BoolValue(b)
 					}
 				}

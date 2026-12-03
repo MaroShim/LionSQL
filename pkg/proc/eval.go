@@ -1244,52 +1244,6 @@ func evalRowBinaryOp(op TokenType, left, right any) (any, error) {
 	return evalRowBinaryOpWithContext(op, left, right, false, false)
 }
 
-func toBoolAny(v any) (bool, bool) {
-	switch x := v.(type) {
-	case bool:
-		return x, true
-	case storage.Value:
-		if x.IsNull {
-			return false, false
-		}
-		if x.Type == storage.TypeBool {
-			return x.BVal, true
-		}
-		if x.Type == storage.TypeInt {
-			return x.IVal != 0, true
-		}
-		if x.Type == storage.TypeVarChar {
-			v = x.SVal
-		} else {
-			return false, false
-		}
-	case int:
-		return x != 0, true
-	case int64:
-		return x != 0, true
-	}
-	if s, ok := v.(string); ok {
-		t := strings.TrimSpace(s)
-		if strings.EqualFold(t, "true") || strings.EqualFold(t, "t") || t == "1" {
-			return true, true
-		}
-		if strings.EqualFold(t, "false") || strings.EqualFold(t, "f") || t == "0" {
-			return false, true
-		}
-	}
-	return false, false
-}
-
-func isStrictBoolAny(v any) bool {
-	if _, ok := v.(bool); ok {
-		return true
-	}
-	if sv, ok := v.(storage.Value); ok && !sv.IsNull && sv.Type == storage.TypeBool {
-		return true
-	}
-	return false
-}
-
 func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, arithAbortOff bool) (any, error) {
 	isPG := isPostgres
 	if isNullVal(left) || isNullVal(right) {
@@ -1386,9 +1340,9 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		if isNullVal(left) || isNullVal(right) {
 			return nil, nil
 		}
-		if isStrictBoolAny(left) || isStrictBoolAny(right) {
-			if b1, ok1 := toBoolAny(left); ok1 {
-				if b2, ok2 := toBoolAny(right); ok2 {
+		if storage.IsStrictBoolAny(left) || storage.IsStrictBoolAny(right) {
+			if b1, ok1 := storage.ToBoolAny(left); ok1 {
+				if b2, ok2 := storage.ToBoolAny(right); ok2 {
 					return b1 == b2, nil
 				}
 			}
@@ -1414,9 +1368,9 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		if isNullVal(left) || isNullVal(right) {
 			return nil, nil
 		}
-		if isStrictBoolAny(left) || isStrictBoolAny(right) {
-			if b1, ok1 := toBoolAny(left); ok1 {
-				if b2, ok2 := toBoolAny(right); ok2 {
+		if storage.IsStrictBoolAny(left) || storage.IsStrictBoolAny(right) {
+			if b1, ok1 := storage.ToBoolAny(left); ok1 {
+				if b2, ok2 := storage.ToBoolAny(right); ok2 {
 					return b1 != b2, nil
 				}
 			}

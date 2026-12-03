@@ -329,6 +329,7 @@ func generateInfoSchemaTableConstraints(src Source, whereClause string) ([]strin
 		"constraint_type", "is_deferrable", "initially_deferred",
 		"enforced", "nulls_distinct",
 	}
+	defCatalog := defaultCatalog(src)
 	tables, _ := src.ListTables()
 	var allRows []map[string]any
 	for _, t := range tables {
@@ -342,10 +343,10 @@ func generateInfoSchemaTableConstraints(src Source, whereClause string) ([]strin
 		}
 		if hasPK {
 			allRows = append(allRows, map[string]any{
-				"constraint_catalog": "postgres",
+				"constraint_catalog": defCatalog,
 				"constraint_schema":  "public",
 				"constraint_name":    fmt.Sprintf("%s_pkey", t.Name),
-				"table_catalog":      "postgres",
+				"table_catalog":      defCatalog,
 				"table_schema":       "public",
 				"table_name":         t.Name,
 				"constraint_type":    "PRIMARY KEY",
@@ -361,10 +362,10 @@ func generateInfoSchemaTableConstraints(src Source, whereClause string) ([]strin
 				continue
 			}
 			allRows = append(allRows, map[string]any{
-				"constraint_catalog": "postgres",
+				"constraint_catalog": defCatalog,
 				"constraint_schema":  "public",
 				"constraint_name":    idx.Name,
-				"table_catalog":      "postgres",
+				"table_catalog":      defCatalog,
 				"table_schema":       "public",
 				"table_name":         t.Name,
 				"constraint_type":    "UNIQUE",
@@ -377,10 +378,10 @@ func generateInfoSchemaTableConstraints(src Source, whereClause string) ([]strin
 		// FOREIGN KEY
 		for _, fk := range t.ForeignKeys {
 			allRows = append(allRows, map[string]any{
-				"constraint_catalog": "postgres",
+				"constraint_catalog": defCatalog,
 				"constraint_schema":  "public",
 				"constraint_name":    fk.Name,
-				"table_catalog":      "postgres",
+				"table_catalog":      defCatalog,
 				"table_schema":       "public",
 				"table_name":         t.Name,
 				"constraint_type":    "FOREIGN KEY",
@@ -400,6 +401,7 @@ func generateInfoSchemaKeyColumnUsage(src Source, whereClause string) ([]string,
 		"table_catalog", "table_schema", "table_name",
 		"column_name", "ordinal_position", "position_in_unique_constraint",
 	}
+	defCatalog := defaultCatalog(src)
 	tables, _ := src.ListTables()
 	var allRows []map[string]any
 	for _, t := range tables {
@@ -408,10 +410,10 @@ func generateInfoSchemaKeyColumnUsage(src Source, whereClause string) ([]string,
 		for cIdx, c := range t.Columns {
 			if c.PrimaryKey {
 				allRows = append(allRows, map[string]any{
-					"constraint_catalog":            "postgres",
+					"constraint_catalog":            defCatalog,
 					"constraint_schema":             "public",
 					"constraint_name":               fmt.Sprintf("%s_pkey", t.Name),
-					"table_catalog":                 "postgres",
+					"table_catalog":                 defCatalog,
 					"table_schema":                  "public",
 					"table_name":                    t.Name,
 					"column_name":                   c.Name,
@@ -430,10 +432,10 @@ func generateInfoSchemaKeyColumnUsage(src Source, whereClause string) ([]string,
 				for cIdx, c := range t.Columns {
 					if strings.EqualFold(c.Name, idxCol) {
 						allRows = append(allRows, map[string]any{
-							"constraint_catalog":            "postgres",
+							"constraint_catalog":            defCatalog,
 							"constraint_schema":             "public",
 							"constraint_name":               idx.Name,
-							"table_catalog":                 "postgres",
+							"table_catalog":                 defCatalog,
 							"table_schema":                  "public",
 							"table_name":                    t.Name,
 							"column_name":                   c.Name,
@@ -451,10 +453,10 @@ func generateInfoSchemaKeyColumnUsage(src Source, whereClause string) ([]string,
 				for cIdx, c := range t.Columns {
 					if strings.EqualFold(c.Name, fkCol) {
 						allRows = append(allRows, map[string]any{
-							"constraint_catalog":            "postgres",
+							"constraint_catalog":            defCatalog,
 							"constraint_schema":             "public",
 							"constraint_name":               fk.Name,
-							"table_catalog":                 "postgres",
+							"table_catalog":                 defCatalog,
 							"table_schema":                  "public",
 							"table_name":                    t.Name,
 							"column_name":                   c.Name,
@@ -476,15 +478,16 @@ func generateInfoSchemaReferentialConstraints(src Source, whereClause string) ([
 		"unique_constraint_catalog", "unique_constraint_schema", "unique_constraint_name",
 		"match_option", "update_rule", "delete_rule",
 	}
+	defCatalog := defaultCatalog(src)
 	tables, _ := src.ListTables()
 	var allRows []map[string]any
 	for _, t := range tables {
 		for _, fk := range t.ForeignKeys {
 			allRows = append(allRows, map[string]any{
-				"constraint_catalog":        "postgres",
+				"constraint_catalog":        defCatalog,
 				"constraint_schema":         "public",
 				"constraint_name":           fk.Name,
-				"unique_constraint_catalog": "postgres",
+				"unique_constraint_catalog": defCatalog,
 				"unique_constraint_schema":  "public",
 				"unique_constraint_name":    fmt.Sprintf("%s_pkey", fk.ParentTable),
 				"match_option":              "NONE",
@@ -501,6 +504,7 @@ func generateInfoSchemaConstraintColumnUsage(src Source, whereClause string) ([]
 		"table_catalog", "table_schema", "table_name",
 		"column_name", "constraint_catalog", "constraint_schema", "constraint_name",
 	}
+	defCatalog := defaultCatalog(src)
 	tables, _ := src.ListTables()
 	var allRows []map[string]any
 	for _, t := range tables {
@@ -508,11 +512,11 @@ func generateInfoSchemaConstraintColumnUsage(src Source, whereClause string) ([]
 		for _, c := range t.Columns {
 			if c.PrimaryKey {
 				allRows = append(allRows, map[string]any{
-					"table_catalog":      "postgres",
+					"table_catalog":      defCatalog,
 					"table_schema":       "public",
 					"table_name":         t.Name,
 					"column_name":        c.Name,
-					"constraint_catalog": "postgres",
+					"constraint_catalog": defCatalog,
 					"constraint_schema":  "public",
 					"constraint_name":    fmt.Sprintf("%s_pkey", t.Name),
 				})
@@ -522,11 +526,11 @@ func generateInfoSchemaConstraintColumnUsage(src Source, whereClause string) ([]
 		for _, fk := range t.ForeignKeys {
 			for _, refCol := range fk.ParentColumns {
 				allRows = append(allRows, map[string]any{
-					"table_catalog":      "postgres",
+					"table_catalog":      defCatalog,
 					"table_schema":       "public",
 					"table_name":         fk.ParentTable,
 					"column_name":        refCol,
-					"constraint_catalog": "postgres",
+					"constraint_catalog": defCatalog,
 					"constraint_schema":  "public",
 					"constraint_name":    fk.Name,
 				})
@@ -543,6 +547,7 @@ func generateInfoSchemaViews(src Source, whereClause string) ([]string, []map[st
 		"is_insertable_into", "is_trigger_updatable",
 		"is_trigger_deletable", "is_trigger_insertable_into",
 	}
+	defCatalog := defaultCatalog(src)
 	var allRows []map[string]any
 	if src != nil {
 		views := src.ListViews()
@@ -551,7 +556,7 @@ func generateInfoSchemaViews(src Source, whereClause string) ([]string, []map[st
 		})
 		for _, v := range views {
 			allRows = append(allRows, map[string]any{
-				"table_catalog":              "postgres",
+				"table_catalog":              defCatalog,
 				"table_schema":               "public",
 				"table_name":                 v.Name,
 				"view_definition":            v.Query,
