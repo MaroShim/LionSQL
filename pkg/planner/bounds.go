@@ -792,7 +792,7 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 					}
 					prefixKey := BuildCompositePrefixKey(prefixCols, resolvedEq, schema)
 					lowVal := storage.StringValue(prefixKey)
-					highVal := storage.StringValue(prefixKey + "\xff\xff\xff\xff")
+					highVal := storage.StringValue(prefixKey + "\x00\xff\xff\xff\xff")
 					return &lowVal, &highVal
 				}
 			}
