@@ -187,7 +187,7 @@ func FormatResult(columns []string, allRows []map[string]any, projStr, whereClau
 		if src == "" {
 			src = col
 		}
-		if strings.ContainsRune(src, '(') {
+		if strings.ContainsAny(src, "( +-*/=<>!~") {
 			if pe := proc.ParseExprLowest(src); pe != nil {
 				parsedExprs[col] = pe
 			}

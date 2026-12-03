@@ -212,6 +212,21 @@ func TestExecute_PostgreSQLVirtualCatalog(t *testing.T) {
 	}
 }
 
+func TestVirtual_PGJDBC_GetTables_TableType(t *testing.T) {
+	src := newTestMockSource()
+	q := `SELECT current_database() AS "TABLE_CAT", n.nspname AS "TABLE_SCHEM", c.relname AS "TABLE_NAME", CASE n.nspname ~ '^pg_' OR n.nspname = 'information_schema' WHEN true THEN CASE WHEN n.nspname = 'pg_catalog' OR n.nspname = 'information_schema' THEN CASE c.relkind WHEN 'r' THEN 'SYSTEM TABLE' WHEN 'v' THEN 'SYSTEM VIEW' ELSE NULL END ELSE NULL END WHEN false THEN CASE c.relkind WHEN 'r' THEN 'TABLE' WHEN 'v' THEN 'VIEW' ELSE NULL END ELSE NULL END AS "TABLE_TYPE" FROM pg_catalog.pg_namespace n, pg_catalog.pg_class c WHERE c.relnamespace = n.oid AND n.nspname LIKE 'public' AND c.relname LIKE 'users'`
+	res, err := virtual.Execute(src, q)
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+	if len(res.Rows) == 0 {
+		t.Fatalf("expected >=1 row, got 0")
+	}
+	if res.Rows[0]["TABLE_TYPE"] != "TABLE" {
+		t.Fatalf("expected TABLE_TYPE='TABLE', got %#v (row=%+v)", res.Rows[0]["TABLE_TYPE"], res.Rows[0])
+	}
+}
+
 func TestExecute_MSSQLVirtualCatalog(t *testing.T) {
 	src := newTestMockSource()
 
