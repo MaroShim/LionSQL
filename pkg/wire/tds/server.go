@@ -661,7 +661,7 @@ func (s *Server) executeVDBEPreparedFastPath(
 		return true
 	}
 
-	if cs != nil && cs.InTransaction() && runErr != nil {
+	if runErr != nil {
 		var buf bytes.Buffer
 		num, state, sev, msg := extractTdsErrorInfo(runErr)
 		buf.Write(BuildError(num, state, sev, msg, "LionSQL", "", 1))

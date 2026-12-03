@@ -958,7 +958,7 @@ func (e *Executor) RunContext(ctx context.Context, prog *proc.Program, procName 
 // RunContextWithOptions executes a precompiled bytecode program with ambient transaction and explicit transaction options.
 // If the program is marked RetrySafe at compile time and encounters a transient write-write conflict,
 // it performs bounded zero-sleep micro-yield retries (runtime.Gosched) with a fresh transaction snapshot.
-func extractAmbientDMLKey(prog *proc.Program, params map[string]any) (string, []byte, bool) {
+func (e *Executor) extractAmbientDMLKey(prog *proc.Program, params map[string]any) (string, []byte, bool) {
 	if prog == nil || len(params) == 0 {
 		return "", nil, false
 	}
@@ -967,12 +967,26 @@ func extractAmbientDMLKey(prog *proc.Program, params map[string]any) (string, []
 		if inst.Op == proc.OpUpdateWhere || inst.Op == proc.OpUpdate || inst.Op == proc.OpDelete {
 			if int(inst.Aux) > 0 && int(inst.Aux) < len(prog.AuxData) {
 				if data, ok := prog.AuxData[inst.Aux].(*proc.DMLData); ok && data != nil {
+					tblName := strings.Trim(data.Table, "[]\"`")
 					var valExpr proc.Expr
 					if data.WhereVal != nil {
 						valExpr = data.WhereVal
 					} else if data.WhereExpr != nil {
 						if _, ve, eqOK := extractSimpleEq(data.WhereExpr); eqOK {
 							valExpr = ve
+						} else {
+							eqs := extractAllEqConditions(data.WhereExpr)
+							if len(eqs) > 0 {
+								if tg := e.getTableGetter(); tg != nil {
+									if schema, sErr := tg(tblName); sErr == nil && schema != nil && !schema.IsCompositePK() {
+										if pkCol, pkErr := schema.PrimaryKeyColumn(); pkErr == nil && pkCol != nil {
+											if ve, found := eqs[strings.ToLower(pkCol.Name)]; found {
+												valExpr = ve
+											}
+										}
+									}
+								}
+							}
 						}
 					}
 					if valExpr != nil {
@@ -982,12 +996,12 @@ func extractAmbientDMLKey(prog *proc.Program, params map[string]any) (string, []
 								if raw, exists := params[key]; exists && raw != nil {
 									sv := toStorageValue(raw)
 									if !sv.IsNull {
-										return strings.Trim(data.Table, "[]\"`"), []byte(sv.String()), true
+										return tblName, []byte(sv.String()), true
 									}
 								}
 							}
 						} else if lit, isLit := valExpr.(*proc.LiteralExpr); isLit && !lit.Val.IsNull {
-							return strings.Trim(data.Table, "[]\"`"), []byte(lit.Val.String()), true
+							return tblName, []byte(lit.Val.String()), true
 						}
 					}
 				}
@@ -1015,7 +1029,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		if attempt == 0 && maxRetries > 0 && e.rowLockQueue != nil && e.rowLockQueue.HasActiveLocks() {
-			if tbl, pkBytes, ok := extractAmbientDMLKey(prog, params); ok {
+			if tbl, pkBytes, ok := e.extractAmbientDMLKey(prog, params); ok {
 				tok, lockErr := e.rowLockQueue.AcquireIfContended(ctx, tbl, pkBytes, storage.DefaultRowLockTimeout)
 				if lockErr != nil {
 					return nil, lockErr
