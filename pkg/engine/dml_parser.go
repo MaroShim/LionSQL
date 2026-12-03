@@ -270,21 +270,38 @@ func splitOutputWhere(body string) (head, output, from, where string) {
 		end = whereIdx
 	}
 	if outIdx != -1 {
-		output = strings.TrimSpace(body[outIdx+len("OUTPUT") : end])
+		afterOut := body[outIdx+len("OUTPUT") : end]
+		if fromIdx := sqlutil.FindTopLevelKeyword(afterOut, "FROM"); fromIdx != -1 {
+			output = strings.TrimSpace(afterOut[:fromIdx])
+			from = strings.TrimSpace(afterOut[fromIdx+len("FROM"):])
+			if from == "" {
+				return "FROM", output, from, where
+			}
+		} else if usingIdx := sqlutil.FindTopLevelKeyword(afterOut, "USING"); usingIdx != -1 {
+			output = strings.TrimSpace(afterOut[:usingIdx])
+			from = strings.TrimSpace(afterOut[usingIdx+len("USING"):])
+			if from == "" {
+				return "USING", output, from, where
+			}
+		} else {
+			output = strings.TrimSpace(afterOut)
+		}
 		end = outIdx
 	}
 	head = strings.TrimSpace(body[:end])
-	if fromIdx := sqlutil.FindTopLevelKeyword(head, "FROM"); fromIdx != -1 {
-		from = strings.TrimSpace(head[fromIdx+len("FROM"):])
-		head = strings.TrimSpace(head[:fromIdx])
-		if from == "" {
-			head = "FROM" // mark invalid so caller fails
-		}
-	} else if usingIdx := sqlutil.FindTopLevelKeyword(head, "USING"); usingIdx != -1 {
-		from = strings.TrimSpace(head[usingIdx+len("USING"):])
-		head = strings.TrimSpace(head[:usingIdx])
-		if from == "" {
-			head = "USING" // mark invalid so caller fails
+	if from == "" {
+		if fromIdx := sqlutil.FindTopLevelKeyword(head, "FROM"); fromIdx != -1 {
+			from = strings.TrimSpace(head[fromIdx+len("FROM"):])
+			head = strings.TrimSpace(head[:fromIdx])
+			if from == "" {
+				head = "FROM" // mark invalid so caller fails
+			}
+		} else if usingIdx := sqlutil.FindTopLevelKeyword(head, "USING"); usingIdx != -1 {
+			from = strings.TrimSpace(head[usingIdx+len("USING"):])
+			head = strings.TrimSpace(head[:usingIdx])
+			if from == "" {
+				head = "USING" // mark invalid so caller fails
+			}
 		}
 	}
 	return head, output, from, where

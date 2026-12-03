@@ -2565,6 +2565,16 @@ func (s *Coordinator) execUpdateFromJoin(dml *DMLStatement, start time.Time, cs 
 		isEphemeral = true
 	}
 
+	var outInfo outputClauseInfo
+	var outputCols []string
+	var outputRows []map[string]any
+	if dml.Output != "" {
+		outInfo = parseOutputClauseInfo(dml.Output)
+		if len(outInfo.Projs) > 0 {
+			_, outputCols = evaluateOutputRow(outInfo.Projs, nil, nil, schema)
+		}
+	}
+
 	updatedCount := int64(0)
 	for _, row := range selectRes.Rows {
 		var pkParts []string
@@ -2593,6 +2603,10 @@ func (s *Coordinator) execUpdateFromJoin(dml *DMLStatement, start time.Time, cs 
 		if err != nil {
 			continue
 		}
+		var origSnapshot storage.Record
+		if len(outInfo.Projs) > 0 {
+			origSnapshot = rec.Clone()
+		}
 		for _, u := range updCols {
 			newVal := row[u.aliasCol]
 			colDef, _, found := schema.FindColumn(u.colName)
@@ -2607,6 +2621,10 @@ func (s *Coordinator) execUpdateFromJoin(dml *DMLStatement, start time.Time, cs 
 				_ = tx.Rollback()
 			}
 			return nil, err
+		}
+		if len(outInfo.Projs) > 0 {
+			outRow, _ := evaluateOutputRow(outInfo.Projs, origSnapshot, rec, schema)
+			outputRows = append(outputRows, outRow)
 		}
 		updatedCount++
 	}
@@ -2623,6 +2641,8 @@ func (s *Coordinator) execUpdateFromJoin(dml *DMLStatement, start time.Time, cs 
 	return &QueryResult{
 		Success:      true,
 		Command:      "UPDATE",
+		Columns:      outputCols,
+		Rows:         outputRows,
 		RowsAffected: updatedCount,
 		DurationUS:   time.Since(start).Microseconds(),
 		Messages:     []string{fmt.Sprintf("%d rows updated in %q", updatedCount, targetTable)},

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -1599,15 +1600,112 @@ func (s *Coordinator) execCTE(query string, start time.Time, cs *ClientSession) 
 		}
 	}
 
+	hasActiveTx := false
+	if cs != nil {
+		cs.Mu.Lock()
+		hasActiveTx = cs.Tx() != nil
+		cs.Mu.Unlock()
+	}
+
+	if !hasWrite || hasActiveTx {
+		return s.execCTEOnce(query, ctes, mainSQL, start, cs, hasWrite, hasActiveTx)
+	}
+
+	maxRetries := int(s.maxConflictSpinRetries.Load())
+	var heldLock storage.RowLockToken
+	defer func() {
+		if s.rowLockQueue != nil {
+			s.rowLockQueue.Release(heldLock)
+		}
+	}()
+
+	var res *QueryResult
+	var err error
+	effectiveMaxRetries := maxRetries
+	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
+		if attempt == 0 && maxRetries > 0 && s.rowLockQueue != nil && s.rowLockQueue.HasActiveLocks() {
+			if tbl, pkBytes, ok := s.extractWritableCTELockKey(cs, ctes, mainSQL); ok {
+				tok, lockErr := s.rowLockQueue.AcquireIfContended(context.Background(), tbl, pkBytes, storage.DefaultRowLockTimeout)
+				if lockErr != nil {
+					return nil, lockErr
+				}
+				heldLock = tok
+			}
+		}
+		if attempt > 0 {
+			if s.Metrics() != nil {
+				s.Metrics().RecordConflictRetry()
+			}
+			runtime.Gosched()
+		}
+		res, err = s.execCTEOnce(query, ctes, mainSQL, start, cs, true, false)
+		if err == nil {
+			if attempt > 0 && s.Metrics() != nil {
+				s.Metrics().RecordConflictRetryRecovered()
+			}
+			return res, nil
+		}
+		if !storage.IsWriteConflict(err) {
+			return nil, err
+		}
+		if attempt == 0 && !heldLock.Acquired() && maxRetries > 0 && s.rowLockQueue != nil {
+			if tbl, pkBytes, ok := s.extractWritableCTELockKey(cs, ctes, mainSQL); ok {
+				tok, lockErr := s.rowLockQueue.Acquire(context.Background(), tbl, pkBytes, storage.DefaultRowLockTimeout)
+				if lockErr != nil {
+					return nil, lockErr
+				}
+				heldLock = tok
+			}
+		}
+		if heldLock.Acquired() && (heldLock.Waited() || (s.rowLockQueue != nil && s.rowLockQueue.HasWaiters())) && effectiveMaxRetries == maxRetries {
+			effectiveMaxRetries = maxRetries + 12
+		}
+		if attempt == effectiveMaxRetries && maxRetries > 0 && s.Metrics() != nil {
+			s.Metrics().RecordConflictRetryExhausted()
+		}
+	}
+	return nil, err
+}
+
+func (s *Coordinator) extractWritableCTELockKey(cs *ClientSession, ctes []planner.CTEInfo, mainSQL string) (string, []byte, bool) {
+	if tbl, pkBytes, ok := s.extractSingleRowDMLKey(cs, mainSQL); ok {
+		return tbl, pkBytes, true
+	}
+	_, rawTbl, ok := dmlHead(mainSQL)
+	if !ok || rawTbl == "" {
+		return "", nil, false
+	}
+	tblName := cleanIdentifier(rawTbl)
+	sch, err := s.getTable(cs, tblName)
+	if err != nil || sch == nil || !sch.HasPrimaryKey() || sch.IsCompositePK() {
+		return "", nil, false
+	}
+	pkCol, _ := sch.PrimaryKeyColumn()
+	if pkCol == nil {
+		return "", nil, false
+	}
+	for _, cte := range ctes {
+		whereIdx := sqlutil.FindTopLevelKeyword(cte.InnerSQL, "WHERE")
+		if whereIdx == -1 {
+			continue
+		}
+		eqCols, _ := planner.ParseWhereConditions(strings.TrimSpace(cte.InnerSQL[whereIdx+5:]))
+		if valStr, found := eqCols[strings.ToLower(pkCol.Name)]; found && valStr != "" && !strings.HasPrefix(valStr, "@") && !strings.HasPrefix(valStr, "$") {
+			pkVal := planner.ParseValueToType(valStr, pkCol.Type)
+			if !pkVal.IsNull {
+				return sch.Name, []byte(pkVal.String()), true
+			}
+		}
+	}
+	return "", nil, false
+}
+
+func (s *Coordinator) execCTEOnce(query string, ctes []planner.CTEInfo, mainSQL string, start time.Time, cs *ClientSession, hasWrite, hasActiveTx bool) (retRes *QueryResult, retErr error) {
 	startedImplicitTx := false
 	usedSavepoint := false
 	const cteSavepointName = "__lionsql_cte_atomic_sp"
 
 	if hasWrite && cs != nil {
-		cs.Mu.Lock()
-		hasActiveTx := cs.Tx() != nil
-		cs.Mu.Unlock()
-
 		if !hasActiveTx {
 			if err := s.beginSessionTxUnderTxMgrLock(cs, cs.TxOptions()); err != nil {
 				return nil, fmt.Errorf("begin implicit CTE transaction error: %w", err)
