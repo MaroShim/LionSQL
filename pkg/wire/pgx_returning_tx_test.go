@@ -207,4 +207,30 @@ RETURNING *;`
 		rows.Close()
 		_ = br.Close()
 	})
+
+	t.Run("ExplicitColumns_TxQuery", func(t *testing.T) {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			t.Fatalf("Begin failed: %v", err)
+		}
+		defer tx.Rollback(ctx)
+
+		var id, reserved int
+		var updatedBy string
+		err = tx.QueryRow(ctx, `UPDATE inventories
+SET reserved_quantity = reserved_quantity + $2,
+    updated_by = $3
+WHERE item_id = $1
+  AND (quantity - reserved_quantity) >= $2
+RETURNING id, reserved_quantity, updated_by;`, 100, 2, "charlie").Scan(&id, &reserved, &updatedBy)
+		if err != nil {
+			t.Fatalf("tx.QueryRow UPDATE RETURNING explicit cols failed: %v", err)
+		}
+		if id != 1 || reserved != 7 || updatedBy != "charlie" {
+			t.Fatalf("unexpected scanned values: id=%d reserved=%d updatedBy=%q", id, reserved, updatedBy)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("Commit failed: %v", err)
+		}
+	})
 }

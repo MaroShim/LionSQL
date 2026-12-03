@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	_ "github.com/lib/pq"
 	_ "github.com/microsoft/go-mssqldb"
 
@@ -716,4 +717,70 @@ func TestWT_EnterpriseServices_TDS(t *testing.T) {
 		t.Fatalf("expected 6 services via TDS, got %d", totalServices)
 	}
 	t.Logf("TDS Enterprise Services on WiredTiger PASSED successfully!")
+}
+
+func TestWT_PGX_UpdateReturningInsideBeginTx(t *testing.T) {
+	_, port, cleanup := startTestWT_PGServer(t)
+	defer cleanup()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	dsn := fmt.Sprintf("postgres://postgres:secret@127.0.0.1:%d/master?sslmode=disable", port)
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("pgx.Connect failed: %v", err)
+	}
+	defer conn.Close(ctx)
+
+	if _, err := conn.Exec(ctx, `CREATE TABLE inventories (
+		id INT PRIMARY KEY,
+		item_id VARCHAR(64) NOT NULL UNIQUE,
+		quantity INT NOT NULL,
+		reserved_quantity INT NOT NULL,
+		updated_by TEXT,
+		updated_at TIMESTAMP,
+		col7 INT,
+		col8 INT,
+		col9 INT
+	)`); err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO inventories (id, item_id, quantity, reserved_quantity, updated_by, col7, col8, col9) VALUES (1, 'bench_item_000', 1000, 0, 'init', 7, 8, 9)`); err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatalf("Begin failed: %v", err)
+	}
+	defer tx.Rollback(ctx)
+
+	rows, err := tx.Query(ctx, `UPDATE inventories
+SET reserved_quantity = reserved_quantity + $2,
+    updated_by = $3,
+    updated_at = CURRENT_TIMESTAMP
+WHERE item_id = $1
+  AND (quantity - reserved_quantity) >= $2
+RETURNING *;`, "bench_item_000", 3, "alice")
+	if err != nil {
+		t.Fatalf("tx.Query UPDATE RETURNING * failed: %v", err)
+	}
+	defer rows.Close()
+
+	fds := rows.FieldDescriptions()
+	if len(fds) != 9 {
+		t.Fatalf("expected 9 field descriptions, got %d", len(fds))
+	}
+	if !rows.Next() {
+		t.Fatalf("expected 1 row, got none (err=%v)", rows.Err())
+	}
+	vals, err := rows.Values()
+	if err != nil || len(vals) != 9 {
+		t.Fatalf("rows.Values err=%v len=%d", err, len(vals))
+	}
+	rows.Close()
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("Commit failed: %v", err)
+	}
 }
