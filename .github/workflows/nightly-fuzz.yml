@@ -2,8 +2,8 @@ name: Nightly Dual-Engine Differential Fuzzing
 
 on:
   schedule:
-    # Runs daily at 18:00 UTC (03:00 KST / 3:00 AM KST)
-    - cron: '0 18 * * *'
+    # Runs hourly (15m duration per run)
+    - cron: '0 * * * *'
   workflow_dispatch:
     inputs:
       duration:
