@@ -40,6 +40,19 @@ type PreparedDMLPlan struct {
 	OutputCols     []string
 }
 
+func parsePositionalParamMarker(valStr string) (int, bool) {
+	if strings.HasPrefix(valStr, "$") {
+		if idx, err := strconv.Atoi(valStr[1:]); err == nil && idx >= 1 {
+			return idx - 1, true
+		}
+	} else if len(valStr) >= 3 && (valStr[0] == '@') && (valStr[1] == 'p' || valStr[1] == 'P') {
+		if idx, err := strconv.Atoi(valStr[2:]); err == nil && idx >= 1 {
+			return idx - 1, true
+		}
+	}
+	return -1, false
+}
+
 // PrepareDMLPlan analyzes and pre-parses a single-table UPDATE statement for repeated
 // execution across PGWire ('P'/'E') prepared statements. Returns (nil, nil) if the query
 // requires dynamic fallback (triggers, subqueries, FROM/JOIN, multi-statement, or views).
@@ -151,11 +164,9 @@ func (s *Coordinator) PrepareDMLPlan(rawQuery string) (*PreparedDMLPlan, error) 
 			pkColType = pkCol.Type
 			eqColVals, _ := planner.ParseWhereConditions(dml.Where)
 			if valStr, ok := eqColVals[strings.ToLower(pkCol.Name)]; ok && !strings.EqualFold(valStr, "NULL") {
-				if strings.HasPrefix(valStr, "$") {
-					if idx, convErr := strconv.Atoi(valStr[1:]); convErr == nil && idx >= 1 {
-						pkParamIdx = idx - 1
-					}
-				} else {
+				if idx, isPos := parsePositionalParamMarker(valStr); isPos {
+					pkParamIdx = idx
+				} else if !strings.HasPrefix(valStr, "@") {
 					staticPKVal = planner.ParseValueToType(valStr, pkCol.Type)
 					hasStaticPK = true
 				}
@@ -317,16 +328,18 @@ func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPla
 			rMap[k] = formatStorageValue(v)
 		}
 		for i := 0; i < nParams; i++ {
-			pKey := "$" + strconv.Itoa(i+1)
+			var pVal any
 			if i < len(paramVals) {
 				if paramVals[i].IsNull {
-					rMap[pKey] = nil
+					pVal = nil
 				} else {
-					rMap[pKey] = paramVals[i]
+					pVal = paramVals[i]
 				}
 			} else if i < len(paramStrs) {
-				rMap[pKey] = paramStrs[i]
+				pVal = paramStrs[i]
 			}
+			rMap["$"+strconv.Itoa(i+1)] = pVal
+			rMap["@p"+strconv.Itoa(i+1)] = pVal
 		}
 
 		if plan.WhereExpr != nil {

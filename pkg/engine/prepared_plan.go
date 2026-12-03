@@ -1,0 +1,253 @@
+package engine
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"lionsql/pkg/planner"
+	"lionsql/pkg/proc"
+	"lionsql/pkg/proc/runtime"
+	"lionsql/pkg/sqlutil"
+	"lionsql/pkg/storage"
+)
+
+// PreparedPlanTier identifies the canonical execution tier selected for a prepared query.
+// Both PGWire and TDS share this single classification and execution pipeline.
+type PreparedPlanTier uint8
+
+const (
+	PlanTierFallback PreparedPlanTier = iota
+	PlanTierPointLookup
+	PlanTierVDBE
+	PlanTierSelect
+	PlanTierDML
+)
+
+// String returns a human-readable tier name for diagnostics and parity tests.
+func (t PreparedPlanTier) String() string {
+	switch t {
+	case PlanTierPointLookup:
+		return "PointLookup"
+	case PlanTierVDBE:
+		return "VDBE"
+	case PlanTierSelect:
+		return "Select"
+	case PlanTierDML:
+		return "DML"
+	default:
+		return "Fallback"
+	}
+}
+
+// PreparedPointLookupPlan holds pre-resolved metadata for O(1) primary key lookups.
+type PreparedPointLookupPlan struct {
+	TableName   string
+	Schema      *storage.TableSchema
+	PKColumn    string
+	ParamIndex  int
+	ParamName   string
+	Projections []string
+}
+
+// PreparedPlan is the canonical, protocol-neutral prepared execution plan shared by
+// PGWire and TDS.
+type PreparedPlan struct {
+	Query          string
+	SchemaVersion  uint64
+	Tier           PreparedPlanTier
+	PointLookup    *PreparedPointLookupPlan
+	Program        *proc.Program
+	ProcParamNames []string
+	ProcParamTypes []storage.DataType
+	SelectPlan     *PreparedSelectPlan
+	DMLPlan        *PreparedDMLPlan
+}
+
+// PrepareQueryPlan classifies and prepares rawQuery through the canonical 4-tier
+// pipeline (PointLookup -> VDBE/StoredProc -> SelectPlan -> DMLPlan -> Fallback).
+func (s *Coordinator) PrepareQueryPlan(rawQuery string) *PreparedPlan {
+	plan := &PreparedPlan{
+		Query:         rawQuery,
+		SchemaVersion: s.SchemaVersion(),
+		Tier:          PlanTierFallback,
+	}
+	if s == nil {
+		return plan
+	}
+
+	// 1. PointLookup fast-path (single non-composite PK equality filter with parameter)
+	if cand := ParsePointLookupCandidate(rawQuery); cand != nil && cand.ParamMarker != "" {
+		if sch, err := s.engine.GetTable(cand.TableName); err == nil && sch != nil && sch.HasPrimaryKey() && !sch.IsCompositePK() {
+			if pkCol, _ := sch.PrimaryKeyColumn(); pkCol != nil && strings.EqualFold(pkCol.Name, cand.PKColumn) {
+				paramIdx := 0
+				paramName := ""
+				marker := cand.ParamMarker
+				if strings.HasPrefix(marker, "@") {
+					paramName = strings.ToLower(strings.TrimSpace(marker))
+					lower := strings.TrimPrefix(paramName, "@")
+					if strings.HasPrefix(lower, "p") {
+						if pNum, err := strconv.Atoi(lower[1:]); err == nil && pNum >= 1 {
+							paramIdx = pNum - 1
+						}
+					}
+				} else if strings.HasPrefix(marker, "$") {
+					if pNum, err := strconv.Atoi(marker[1:]); err == nil && pNum >= 1 {
+						paramIdx = pNum - 1
+					}
+				}
+				plan.PointLookup = &PreparedPointLookupPlan{
+					TableName:   sch.Name,
+					Schema:      sch,
+					PKColumn:    pkCol.Name,
+					ParamIndex:  paramIdx,
+					ParamName:   paramName,
+					Projections: cand.Projections,
+				}
+				plan.Tier = PlanTierPointLookup
+			}
+		}
+	}
+
+	// 2. VDBE bytecode fast-path or prepared stored procedure
+	qc, tokens := proc.TokenizeWithCharacteristics(rawQuery)
+	if CanCompileToVDBE(rawQuery, qc, s.catalog) {
+		var cache *runtime.PlanCache
+		if s.executor != nil {
+			cache = s.executor.Cache()
+		}
+		translated := sqlutil.TranslatePgParamsToAtParams(rawQuery)
+		var prog *proc.Program
+		var err error
+		if cache != nil {
+			if translated == rawQuery {
+				prog, err = cache.GetOrCompileWithTokens(translated, tokens)
+			} else {
+				prog, err = cache.GetOrCompile(translated)
+			}
+		} else {
+			if translated == rawQuery {
+				prog, err = proc.CompileFromTokens(translated, tokens)
+			} else {
+				prog, err = proc.Compile(translated)
+			}
+		}
+		if err == nil && prog != nil {
+			plan.Program = prog
+			if plan.Tier == PlanTierFallback {
+				plan.Tier = PlanTierVDBE
+			}
+		}
+	}
+	proc.PutTokenBuffer(tokens)
+
+	if plan.Program == nil && s.catalog != nil {
+		var cache *runtime.PlanCache
+		if s.executor != nil {
+			cache = s.executor.Cache()
+		}
+		if procInfo := ResolvePreparedProcedure(rawQuery, s.catalog, cache); procInfo != nil && procInfo.Program != nil {
+			plan.Program = procInfo.Program
+			plan.ProcParamNames = procInfo.ParamNames
+			plan.ProcParamTypes = procInfo.ParamTypes
+			if plan.Tier == PlanTierFallback {
+				plan.Tier = PlanTierVDBE
+			}
+		}
+	}
+
+	// 3. SelectPlan / DMLPlan fast-paths
+	if plan.PointLookup == nil && plan.Program == nil {
+		if selPlan, err := s.PrepareSelectPlan(rawQuery); err == nil && selPlan != nil {
+			plan.SelectPlan = selPlan
+			plan.Tier = PlanTierSelect
+		} else if dmlPlan, err := s.PrepareDMLPlan(rawQuery); err == nil && dmlPlan != nil {
+			plan.DMLPlan = dmlPlan
+			plan.Tier = PlanTierDML
+		}
+	}
+
+	return plan
+}
+
+// ExecutePreparedNonVDBEPlan executes PointLookup, SelectPlan, or DMLPlan tiers of a
+// PreparedPlan. It returns (res, true, err) when handled, or (nil, false, nil) for VDBE
+// or Fallback plans.
+func (s *Coordinator) ExecutePreparedNonVDBEPlan(
+	sessID string,
+	plan *PreparedPlan,
+	paramNames []string,
+	paramVals []storage.Value,
+	paramStrs []string,
+) (*QueryResult, bool, error) {
+	if s == nil || plan == nil {
+		return nil, false, nil
+	}
+
+	switch plan.Tier {
+	case PlanTierPointLookup:
+		pl := plan.PointLookup
+		if pl == nil || pl.Schema == nil {
+			return nil, false, nil
+		}
+		idx := pl.ParamIndex
+		if pl.ParamName != "" {
+			for i, name := range paramNames {
+				if strings.EqualFold(strings.TrimSpace(name), pl.ParamName) {
+					idx = i
+					break
+				}
+			}
+		}
+		pkCol, _ := pl.Schema.PrimaryKeyColumn()
+		var pkVal storage.Value
+		if idx >= 0 && idx < len(paramVals) && paramVals[idx].Type != storage.TypeUnknown {
+			pkVal = paramVals[idx]
+			if pkCol != nil && pkVal.Type != pkCol.Type {
+				if pkCol.Type == storage.TypeInt {
+					switch pkVal.Type {
+					case storage.TypeVarChar:
+						if iv, err := strconv.ParseInt(pkVal.SVal, 10, 64); err == nil {
+							pkVal = storage.IntValue(iv)
+						}
+					}
+				} else if pkCol.Type == storage.TypeVarChar && pkVal.Type != storage.TypeVarChar {
+					pkVal = storage.StringValue(fmt.Sprintf("%v", formatStorageValue(pkVal)))
+				}
+			}
+		} else if idx >= 0 && idx < len(paramStrs) {
+			if pkCol != nil && pkCol.Type == storage.TypeInt {
+				if iv, err := strconv.ParseInt(paramStrs[idx], 10, 64); err == nil {
+					pkVal = storage.IntValue(iv)
+				}
+			}
+			if pkVal.Type == storage.TypeUnknown && pkCol != nil {
+				pkVal = planner.ParseValueToType(paramStrs[idx], pkCol.Type)
+			}
+			if pkVal.Type == storage.TypeUnknown {
+				pkVal = storage.StringValue(paramStrs[idx])
+			}
+		} else {
+			return nil, false, nil
+		}
+		res, err := s.ExecutePointLookup(sessID, pl.TableName, pkVal, pl.Projections)
+		return res, true, err
+
+	case PlanTierSelect:
+		if plan.SelectPlan == nil {
+			return nil, false, nil
+		}
+		res, err := s.ExecutePreparedSelectPlan(sessID, plan.SelectPlan, paramNames, paramVals, paramStrs)
+		return res, true, err
+
+	case PlanTierDML:
+		if plan.DMLPlan == nil {
+			return nil, false, nil
+		}
+		res, err := s.ExecutePreparedDMLPlan(sessID, plan.DMLPlan, paramVals, paramStrs)
+		return res, true, err
+
+	default:
+		return nil, false, nil
+	}
+}

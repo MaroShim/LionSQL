@@ -424,27 +424,17 @@ func (s *Server) acceptLoop() {
 	}
 }
 
-type PointLookupPlan struct {
-	TableName   string
-	Schema      *storage.TableSchema
-	PKColumn    string
-	ParamIndex  int
-	Projections []string
-}
-
 type PreparedStatement struct {
-	Name            string
-	Query           string
-	ParamTypes      []int32
-	Program         *proc.Program
-	ProcParamNames  []string
-	PointLookupPlan *PointLookupPlan
-	SelectPlan      *engine.PreparedSelectPlan
-	DMLPlan         *engine.PreparedDMLPlan
-	ColumnNames     []string
-	ColumnOIDs      []int32
-	NoData          bool
-	SchemaVersion   uint64
+	Name           string
+	Query          string
+	ParamTypes     []int32
+	Program        *proc.Program
+	ProcParamNames []string
+	Plan           *engine.PreparedPlan
+	ColumnNames    []string
+	ColumnOIDs     []int32
+	NoData         bool
+	SchemaVersion  uint64
 }
 
 type Portal struct {
@@ -1099,62 +1089,27 @@ func (s *Server) handleParse(conn net.Conn, payload []byte, statements *Prepared
 		SchemaVersion: s.SchemaVersion(),
 	}
 
-	// Fast-path Point Lookup pre-binding for single-table PK lookups
-	if s.engine != nil {
-		if cand := engine.ParsePointLookupCandidate(queryStr); cand != nil && cand.ParamMarker != "" {
-			if sch, err := s.engine.GetTable(cand.TableName); err == nil && sch != nil && sch.HasPrimaryKey() && !sch.IsCompositePK() {
-				if pkCol, _ := sch.PrimaryKeyColumn(); pkCol != nil && strings.EqualFold(pkCol.Name, cand.PKColumn) {
-					paramIdx := 0
-					if strings.HasPrefix(cand.ParamMarker, "$") {
-						if pNum, err := strconv.Atoi(cand.ParamMarker[1:]); err == nil && pNum >= 1 {
-							paramIdx = pNum - 1
-						}
-					}
-					prep.PointLookupPlan = &PointLookupPlan{
-						TableName:   sch.Name,
-						Schema:      sch,
-						PKColumn:    pkCol.Name,
-						ParamIndex:  paramIdx,
-						Projections: cand.Projections,
-					}
-					if paramIdx < len(prep.ParamTypes) && prep.ParamTypes[paramIdx] == 0 {
-						prep.ParamTypes[paramIdx] = columnToPgOID(*pkCol)
-					}
+	if s.coordinator != nil {
+		prep.Plan = s.coordinator.PrepareQueryPlan(queryStr)
+		if prep.Plan != nil {
+			prep.Program = prep.Plan.Program
+			prep.ProcParamNames = prep.Plan.ProcParamNames
+			prep.SchemaVersion = prep.Plan.SchemaVersion
+			if pl := prep.Plan.PointLookup; pl != nil && pl.Schema != nil {
+				if pkCol, _ := pl.Schema.PrimaryKeyColumn(); pkCol != nil && pl.ParamIndex < len(prep.ParamTypes) && prep.ParamTypes[pl.ParamIndex] == 0 {
+					prep.ParamTypes[pl.ParamIndex] = columnToPgOID(*pkCol)
 				}
 			}
-		}
-	}
-
-	qc, tokens := proc.TokenizeWithCharacteristics(queryStr)
-	defer proc.PutTokenBuffer(tokens)
-	if engine.CanCompileToVDBE(queryStr, qc, s.catalog) {
-		if prog, err := s.compileQueryToProgramFromTokens(queryStr, tokens); err == nil && prog != nil {
-			prep.Program = prog
-		}
-	}
-
-	if prep.Program == nil && s.catalog != nil {
-		if procInfo := engine.ResolvePreparedProcedure(queryStr, s.catalog, s.BytecodePlanCache()); procInfo != nil && procInfo.Program != nil {
-			prep.Program = procInfo.Program
-			prep.ProcParamNames = procInfo.ParamNames
-			if len(procInfo.ParamTypes) > len(prep.ParamTypes) {
-				expanded := make([]int32, len(procInfo.ParamTypes))
+			if len(prep.Plan.ProcParamTypes) > len(prep.ParamTypes) {
+				expanded := make([]int32, len(prep.Plan.ProcParamTypes))
 				copy(expanded, prep.ParamTypes)
 				prep.ParamTypes = expanded
 			}
-			for i, dt := range procInfo.ParamTypes {
+			for i, dt := range prep.Plan.ProcParamTypes {
 				if i < len(prep.ParamTypes) && prep.ParamTypes[i] == 0 {
 					prep.ParamTypes[i] = typeToPgOID(dt)
 				}
 			}
-		}
-	}
-
-	if prep.PointLookupPlan == nil && prep.Program == nil && s.coordinator != nil {
-		if selPlan, err := s.coordinator.PrepareSelectPlan(queryStr); err == nil && selPlan != nil {
-			prep.SelectPlan = selPlan
-		} else if dmlPlan, err := s.coordinator.PrepareDMLPlan(queryStr); err == nil && dmlPlan != nil {
-			prep.DMLPlan = dmlPlan
 		}
 	}
 
@@ -1524,8 +1479,8 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 		return
 	}
 
-	if stmt != nil && stmt.PointLookupPlan != nil {
-		plan := stmt.PointLookupPlan
+	if stmt != nil && stmt.Plan != nil && stmt.Plan.PointLookup != nil {
+		plan := stmt.Plan.PointLookup
 		tbl := plan.Schema
 		var cols []ColumnMeta
 		isWildcard := len(plan.Projections) == 0 || (len(plan.Projections) == 1 && strings.TrimSpace(plan.Projections[0]) == "*")
@@ -2011,53 +1966,29 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 					return
 				}
 			}
-			portal.Statement.PointLookupPlan = nil
-			portal.Statement.SelectPlan = nil
-			portal.Statement.DMLPlan = nil
+			portal.Statement.Plan = nil
 			portal.Statement.Program = nil
-			qc, tokens := proc.TokenizeWithCharacteristics(portal.Statement.Query)
-			if engine.CanCompileToVDBE(portal.Statement.Query, qc, s.catalog) {
-				if prog, err := s.compileQueryToProgramFromTokens(portal.Statement.Query, tokens); err == nil && prog != nil {
-					portal.Statement.Program = prog
+			if s.coordinator != nil {
+				portal.Statement.Plan = s.coordinator.PrepareQueryPlan(portal.Statement.Query)
+				if portal.Statement.Plan != nil {
+					portal.Statement.Program = portal.Statement.Plan.Program
+					portal.Statement.ProcParamNames = portal.Statement.Plan.ProcParamNames
+					portal.Statement.SchemaVersion = portal.Statement.Plan.SchemaVersion
 				}
 			}
-			proc.PutTokenBuffer(tokens)
-			if portal.Statement.Program == nil && s.coordinator != nil {
-				if selPlan, err := s.coordinator.PrepareSelectPlan(portal.Statement.Query); err == nil && selPlan != nil {
-					portal.Statement.SelectPlan = selPlan
-				} else if dmlPlan, err := s.coordinator.PrepareDMLPlan(portal.Statement.Query); err == nil && dmlPlan != nil {
-					portal.Statement.DMLPlan = dmlPlan
-				}
-			}
-			portal.Statement.SchemaVersion = s.SchemaVersion()
 		}
 
 		// Fast-Path: Point Lookup directly to storage engine bypassing VDBE VM and Volcano CBO
-		if portal.Statement != nil && portal.Statement.PointLookupPlan != nil {
-			plan := portal.Statement.PointLookupPlan
-			var pkVal storage.Value
-			if plan.ParamIndex < len(portal.ParamValues) && portal.ParamValues[plan.ParamIndex].Type != storage.TypeUnknown {
-				pkVal = portal.ParamValues[plan.ParamIndex]
-			} else if plan.ParamIndex < len(portal.Params) {
-				paramStr := portal.Params[plan.ParamIndex]
-				pkCol, _ := plan.Schema.PrimaryKeyColumn()
-				if pkCol != nil && pkCol.Type == storage.TypeInt {
-					if iv, err := strconv.ParseInt(paramStr, 10, 64); err == nil {
-						pkVal = storage.IntValue(iv)
-					}
+		if portal.Statement != nil && portal.Statement.Plan != nil && portal.Statement.Plan.Tier == engine.PlanTierPointLookup && s.coordinator != nil {
+			if res, handled, err := s.coordinator.ExecutePreparedNonVDBEPlan(sessID, portal.Statement.Plan, nil, portal.ParamValues, portal.Params); handled {
+				if err != nil {
+					_ = WriteError(conn, err.Error())
+					return
 				}
-				if pkVal.Type == storage.TypeUnknown {
-					pkVal = storage.StringValue(paramStr)
-				}
+				portal.Result = res
+				portal.Pos = 0
+				portal.Executed = true
 			}
-			res, err := s.coordinator.ExecutePointLookup(sessID, plan.TableName, pkVal, plan.Projections)
-			if err != nil {
-				_ = WriteError(conn, err.Error())
-				return
-			}
-			portal.Result = res
-			portal.Pos = 0
-			portal.Executed = true
 		}
 
 		// Fast-Path: Execute via precompiled VDBE bytecode Program if available.
@@ -2161,28 +2092,17 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			portal.Executed = true
 		}
 
-		// Fast-Path: Execute via pre-planned Volcano SelectPlan (reusing AST & PlanNode)
-		if !portal.Executed && portal.Statement != nil && portal.Statement.SelectPlan != nil && s.coordinator != nil {
-			res, err := s.coordinator.ExecutePreparedSelectPlan(sessID, portal.Statement.SelectPlan, nil, portal.ParamValues, portal.Params)
-			if err != nil {
-				_ = WriteError(conn, err.Error())
-				return
+		// Fast-Path: Execute via unified PreparedPlan (SelectPlan or DMLPlan)
+		if !portal.Executed && portal.Statement != nil && portal.Statement.Plan != nil && s.coordinator != nil {
+			if res, handled, err := s.coordinator.ExecutePreparedNonVDBEPlan(sessID, portal.Statement.Plan, nil, portal.ParamValues, portal.Params); handled {
+				if err != nil {
+					_ = WriteError(conn, err.Error())
+					return
+				}
+				portal.Result = res
+				portal.Pos = 0
+				portal.Executed = true
 			}
-			portal.Result = res
-			portal.Pos = 0
-			portal.Executed = true
-		}
-
-		// Fast-Path: Execute via pre-parsed PreparedDMLPlan (reusing ASTs & PK slot)
-		if !portal.Executed && portal.Statement != nil && portal.Statement.DMLPlan != nil && s.coordinator != nil {
-			res, err := s.coordinator.ExecutePreparedDMLPlan(sessID, portal.Statement.DMLPlan, portal.ParamValues, portal.Params)
-			if err != nil {
-				_ = WriteError(conn, err.Error())
-				return
-			}
-			portal.Result = res
-			portal.Pos = 0
-			portal.Executed = true
 		}
 	}
 

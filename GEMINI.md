@@ -237,6 +237,14 @@ Prioritizes vertical single-node hardware saturation (20,000+ TPS) over distribu
 4. **Multi-Layer Defensive Lockdown**:
    - Layer 1 (Architecture Contract): Codified in `GEMINI.md`, `doc/ADR.md` (ADR-032), and `notes/plans/POINT_LOOKUP_FASTPATH_PLAN.ko.md`.
 
+### Invariant 19: Protocol Thinness & Prepared Plan Parity (`[RULE:ModularAbstraction]`)
+1. **Single Canonical `pkg/engine.PreparedPlan` Pipeline**:
+   - All prepared-statement fast-path classification and execution (`PointLookup`, `VDBE Program`, `PreparedSelectPlan`, `PreparedDMLPlan`) must live exclusively in `pkg/engine` (`Coordinator.PrepareQueryPlan` / `Coordinator.ExecutePreparedNonVDBEPlan`).
+   - Protocol servers (`pkg/wire` PGWire and `pkg/wire/tds` TDS) must remain thin wire adapters responsible only for framing, parameter decoding, and result encoding. Protocol-specific fast-path wiring or duplicate plan-tier switches inside `pkg/wire` or `pkg/wire/tds` are strictly prohibited.
+2. **Protocol Parity Verification & Dual-Protocol Performance Discipline**:
+   - Any new prepared fast-path or DML optimization must automatically apply to both PGWire and TDS through `engine.PreparedPlan`, and must be guarded by `TestPreparedPlan_ProtocolTierParity` (`pkg/engine`) and `TestWire_PreparedPlanParity` (`test/e2e`).
+   - Performance (`perf`) changes affecting query execution must be benchmarked across both PGWire and TDS to prevent one-sided protocol regressions.
+
 ---
 
 ## 3. Explicit Spec-Out Decisions (Engine Simplicity & KISS)

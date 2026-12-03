@@ -480,6 +480,16 @@ func (s *Server) ExecutePreparedDMLPlan(sessID string, plan *engine.PreparedDMLP
 	return s.coordinator.ExecutePreparedDMLPlan(sessID, plan, paramVals, paramStrs)
 }
 
+// PrepareQueryPlan classifies and prepares a query across all canonical fast-path tiers.
+func (s *Server) PrepareQueryPlan(rawQuery string) *engine.PreparedPlan {
+	return s.coordinator.PrepareQueryPlan(rawQuery)
+}
+
+// ExecutePreparedNonVDBEPlan executes PointLookup, SelectPlan, or DMLPlan tiers of a PreparedPlan.
+func (s *Server) ExecutePreparedNonVDBEPlan(sessID string, plan *engine.PreparedPlan, paramNames []string, paramVals []storage.Value, paramStrs []string) (*QueryResult, bool, error) {
+	return s.coordinator.ExecutePreparedNonVDBEPlan(sessID, plan, paramNames, paramVals, paramStrs)
+}
+
 // BeginSessionTx starts an interactive transaction on the specified session directly without query parsing overhead.
 func (s *Server) BeginSessionTx(sessionID string, opts storage.TxOptions) error {
 	return s.coordinator.BeginSessionTx(sessionID, opts)

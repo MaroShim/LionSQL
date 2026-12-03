@@ -104,6 +104,12 @@ type SQLCoordinator interface {
 	// ExecutePreparedDMLPlan executes a pre-planned DML statement using bound parameter values.
 	ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPlan, paramVals []storage.Value, paramStrs []string) (*QueryResult, error)
 
+	// PrepareQueryPlan classifies and prepares a query across all canonical fast-path tiers.
+	PrepareQueryPlan(rawQuery string) *PreparedPlan
+
+	// ExecutePreparedNonVDBEPlan executes PointLookup, SelectPlan, or DMLPlan tiers of a PreparedPlan.
+	ExecutePreparedNonVDBEPlan(sessID string, plan *PreparedPlan, paramNames []string, paramVals []storage.Value, paramStrs []string) (*QueryResult, bool, error)
+
 	// BeginSessionTx starts an interactive transaction on the specified session directly without query parsing overhead.
 	BeginSessionTx(sessionID string, opts storage.TxOptions) error
 

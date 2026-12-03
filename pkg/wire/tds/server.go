@@ -15,7 +15,6 @@ import (
 	"net"
 	stdlibRuntime "runtime"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -380,26 +379,13 @@ func (s *Server) acceptLoop() {
 	}
 }
 
-// TdsPointLookupPlan stores pre-bound metadata for single-table PK lookups via TDS RPC.
-type TdsPointLookupPlan struct {
-	TableName   string
-	Schema      *storage.TableSchema
-	PKColumn    string
-	ParamIndex  int
-	ParamName   string
-	Projections []string
-}
-
 // TdsPreparedStatement stores metadata for a prepared TDS statement.
 type TdsPreparedStatement struct {
-	Handle          int32
-	Params          string
-	Query           string
-	Program         *proc.Program
-	ProcParamNames  []string
-	PointLookupPlan *TdsPointLookupPlan
-	SelectPlan      *engine.PreparedSelectPlan
-	SchemaVersion   uint64
+	Handle        int32
+	Params        string
+	Query         string
+	Plan          *engine.PreparedPlan
+	SchemaVersion uint64
 }
 
 // DefaultMaxPreparedPerSession is the maximum number of prepared statements retained per connection session.
@@ -1369,62 +1355,56 @@ func (s *Server) handleRPC(conn net.Conn, pkt *Packet, sess *ConnectionSession, 
 }
 
 func (s *Server) populateTdsPreparedPlans(prep *TdsPreparedStatement) {
-	if prep == nil || prep.Query == "" {
+	if prep == nil || prep.Query == "" || s.coordinator == nil {
 		return
 	}
-	stmt := prep.Query
-	if s.engine != nil {
-		if cand := engine.ParsePointLookupCandidate(stmt); cand != nil && cand.ParamMarker != "" {
-			if sch, err := s.engine.GetTable(cand.TableName); err == nil && sch != nil && sch.HasPrimaryKey() && !sch.IsCompositePK() {
-				if pkCol, _ := sch.PrimaryKeyColumn(); pkCol != nil && strings.EqualFold(pkCol.Name, cand.PKColumn) {
-					paramIdx := 0
-					paramName := ""
-					marker := strings.TrimSpace(cand.ParamMarker)
-					if strings.HasPrefix(marker, "@") {
-						paramName = marker
-						lower := strings.ToLower(strings.TrimPrefix(marker, "@"))
-						if strings.HasPrefix(lower, "p") {
-							if pNum, err := strconv.Atoi(lower[1:]); err == nil && pNum >= 1 {
-								paramIdx = pNum - 1
-							}
-						}
-					} else if strings.HasPrefix(marker, "$") {
-						if pNum, err := strconv.Atoi(marker[1:]); err == nil && pNum >= 1 {
-							paramIdx = pNum - 1
-						}
-					}
-					prep.PointLookupPlan = &TdsPointLookupPlan{
-						TableName:   sch.Name,
-						Schema:      sch,
-						PKColumn:    pkCol.Name,
-						ParamIndex:  paramIdx,
-						ParamName:   paramName,
-						Projections: cand.Projections,
-					}
-				}
-			}
+	normalized := replaceQuestionPlaceholders(strings.TrimSpace(prep.Query))
+	prep.Plan = s.coordinator.PrepareQueryPlan(normalized)
+	if prep.Plan != nil {
+		prep.SchemaVersion = prep.Plan.SchemaVersion
+	}
+}
+
+func rpcParamsToStorageArgs(boundParams []RPCParam) ([]string, []storage.Value, []string) {
+	paramNames := make([]string, len(boundParams))
+	paramVals := make([]storage.Value, len(boundParams))
+	paramStrs := make([]string, len(boundParams))
+	for i, bp := range boundParams {
+		paramNames[i] = strings.TrimSpace(bp.Name)
+		if bp.Value == nil {
+			paramVals[i] = storage.NullValue(storage.TypeUnknown)
+			paramStrs[i] = "NULL"
+			continue
+		}
+		switch v := bp.Value.(type) {
+		case int64:
+			paramVals[i] = storage.IntValue(v)
+		case int32:
+			paramVals[i] = storage.IntValue(int64(v))
+		case int16:
+			paramVals[i] = storage.IntValue(int64(v))
+		case int8:
+			paramVals[i] = storage.IntValue(int64(v))
+		case uint8:
+			paramVals[i] = storage.IntValue(int64(v))
+		case int:
+			paramVals[i] = storage.IntValue(int64(v))
+		case float64:
+			paramVals[i] = storage.FloatValue(v)
+		case float32:
+			paramVals[i] = storage.FloatValue(float64(v))
+		case bool:
+			paramVals[i] = storage.BoolValue(v)
+		case time.Time:
+			paramVals[i] = storage.DateTimeValue(v)
+		case string:
+			paramVals[i] = storage.StringValue(v)
+			paramStrs[i] = v
+		default:
+			paramStrs[i] = fmt.Sprintf("%v", v)
 		}
 	}
-	if engine.CanCompileToVDBEQuery(stmt, s.catalog) {
-		if cache := s.BytecodePlanCache(); cache != nil {
-			if prog, err := cache.GetOrCompile(stmt); err == nil && prog != nil {
-				prep.Program = prog
-			}
-		} else if prog, err := proc.Compile(stmt); err == nil && prog != nil {
-			prep.Program = prog
-		}
-	}
-	if prep.Program == nil && s.catalog != nil {
-		if procInfo := engine.ResolvePreparedProcedure(stmt, s.catalog, s.BytecodePlanCache()); procInfo != nil && procInfo.Program != nil {
-			prep.Program = procInfo.Program
-			prep.ProcParamNames = procInfo.ParamNames
-		}
-	}
-	if prep.PointLookupPlan == nil && prep.Program == nil && s.coordinator != nil {
-		if selPlan, err := s.coordinator.PrepareSelectPlan(stmt); err == nil && selPlan != nil {
-			prep.SelectPlan = selPlan
-		}
-	}
+	return paramNames, paramVals, paramStrs
 }
 
 func (s *Server) executeTdsPreparedFastPath(
@@ -1435,116 +1415,23 @@ func (s *Server) executeTdsPreparedFastPath(
 	sess *ConnectionSession,
 	extraTokens func(buf *bytes.Buffer),
 ) bool {
-	if prep == nil {
+	if prep == nil || prep.Plan == nil || s.coordinator == nil {
 		return false
 	}
-	if prep.PointLookupPlan != nil && s.coordinator != nil {
-		plan := prep.PointLookupPlan
-		var rawParam any
-		foundParam := false
-		if plan.ParamName != "" {
-			for _, bp := range boundParams {
-				if strings.EqualFold(strings.TrimSpace(bp.Name), plan.ParamName) {
-					rawParam = bp.Value
-					foundParam = true
-					break
-				}
-			}
-		}
-		if !foundParam && plan.ParamIndex >= 0 && plan.ParamIndex < len(boundParams) {
-			rawParam = boundParams[plan.ParamIndex].Value
-			foundParam = true
-		}
-		if foundParam && rawParam != nil {
-			var pkVal storage.Value
-			pkCol, _ := plan.Schema.PrimaryKeyColumn()
-			switch v := rawParam.(type) {
-			case int64:
-				pkVal = storage.IntValue(v)
-			case int32:
-				pkVal = storage.IntValue(int64(v))
-			case int16:
-				pkVal = storage.IntValue(int64(v))
-			case int8:
-				pkVal = storage.IntValue(int64(v))
-			case uint8:
-				pkVal = storage.IntValue(int64(v))
-			case int:
-				pkVal = storage.IntValue(int64(v))
-			case string:
-				if pkCol != nil && pkCol.Type == storage.TypeInt {
-					if iv, err := strconv.ParseInt(v, 10, 64); err == nil {
-						pkVal = storage.IntValue(iv)
-					}
-				}
-				if pkVal.Type == storage.TypeUnknown {
-					pkVal = storage.StringValue(v)
-				}
-			}
-			if pkVal.Type != storage.TypeUnknown {
-				res, err := s.coordinator.ExecutePointLookup(sess.SessionID, plan.TableName, pkVal, plan.Projections)
-				if err != nil {
-					s.respondRPCError(conn, sess, err)
-					return true
-				}
-				s.respondRPCQueryResult(conn, res, sess, extraTokens)
-				return true
-			}
-		}
+	if prep.Plan.Tier == engine.PlanTierVDBE && prep.Plan.Program != nil {
+		return s.executeVDBEPreparedFastPath(ctx, conn, prep.Plan.Program, boundParams, sess, extraTokens, prep.Plan.ProcParamNames)
 	}
-	if prep.Program != nil {
-		if s.executeVDBEPreparedFastPath(ctx, conn, prep.Program, boundParams, sess, extraTokens, prep.ProcParamNames) {
-			return true
-		}
+	paramNames, paramVals, paramStrs := rpcParamsToStorageArgs(boundParams)
+	res, handled, err := s.coordinator.ExecutePreparedNonVDBEPlan(sess.SessionID, prep.Plan, paramNames, paramVals, paramStrs)
+	if !handled {
+		return false
 	}
-	if prep.SelectPlan != nil && s.coordinator != nil {
-		paramNames := make([]string, len(boundParams))
-		paramVals := make([]storage.Value, len(boundParams))
-		paramStrs := make([]string, len(boundParams))
-		for i, bp := range boundParams {
-			paramNames[i] = strings.TrimSpace(bp.Name)
-			if bp.Value == nil {
-				paramVals[i] = storage.NullValue(storage.TypeUnknown)
-				paramStrs[i] = "NULL"
-				continue
-			}
-			switch v := bp.Value.(type) {
-			case int64:
-				paramVals[i] = storage.IntValue(v)
-			case int32:
-				paramVals[i] = storage.IntValue(int64(v))
-			case int16:
-				paramVals[i] = storage.IntValue(int64(v))
-			case int8:
-				paramVals[i] = storage.IntValue(int64(v))
-			case uint8:
-				paramVals[i] = storage.IntValue(int64(v))
-			case int:
-				paramVals[i] = storage.IntValue(int64(v))
-			case float64:
-				paramVals[i] = storage.FloatValue(v)
-			case float32:
-				paramVals[i] = storage.FloatValue(float64(v))
-			case bool:
-				paramVals[i] = storage.BoolValue(v)
-			case time.Time:
-				paramVals[i] = storage.DateTimeValue(v)
-			case string:
-				paramVals[i] = storage.StringValue(v)
-				paramStrs[i] = v
-			default:
-				paramStrs[i] = fmt.Sprintf("%v", v)
-			}
-		}
-		res, err := s.coordinator.ExecutePreparedSelectPlan(sess.SessionID, prep.SelectPlan, paramNames, paramVals, paramStrs)
-		if err != nil {
-			s.respondRPCError(conn, sess, err)
-			return true
-		}
-		s.respondRPCQueryResult(conn, res, sess, extraTokens)
+	if err != nil {
+		s.respondRPCError(conn, sess, err)
 		return true
 	}
-	return false
+	s.respondRPCQueryResult(conn, res, sess, extraTokens)
+	return true
 }
 
 func (s *Server) handleRPCPrepare(conn net.Conn, rpc *parsedRPC, sess *ConnectionSession) {
@@ -1636,31 +1523,12 @@ func (s *Server) handleRPCExecute(conn net.Conn, rpc *parsedRPC, sess *Connectio
 				return
 			}
 		}
-		var newProg *proc.Program
-		if engine.CanCompileToVDBEQuery(prep.Query, s.catalog) {
-			var err error
-			if cache := s.BytecodePlanCache(); cache != nil {
-				newProg, err = cache.GetOrCompile(prep.Query)
-			} else {
-				newProg, err = proc.Compile(prep.Query)
-			}
-			if err != nil {
-				var buf bytes.Buffer
-				buf.Write(BuildError(207, 1, 16, fmt.Sprintf("Invalid column name or schema mismatch: %v", err), "LionSQL", "", 1))
-				buf.Write(BuildReturnStatus(-1))
-				buf.Write(BuildDoneProc(DoneFinal|DoneError, 0, 0))
-				_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
-				return
-			}
-		}
-		prep.Program = newProg
-		prep.PointLookupPlan = nil
-		prep.SelectPlan = nil
+		prep.Plan = nil
 		s.populateTdsPreparedPlans(prep)
 		prep.SchemaVersion = currSchemaVer
 	}
 
-	// Fast-path: Execute via PointLookupPlan, VDBE Program, or pre-planned SelectPlan
+	// Fast-path: Execute via unified engine.PreparedPlan (PointLookup, VDBE, SelectPlan, DMLPlan)
 	if s.executeTdsPreparedFastPath(ctx, conn, prep, boundParams, sess, nil) {
 		return
 	}
