@@ -75,8 +75,12 @@
 ### 4.2 검토 및 적용 전략
 1. **Critical Section(트랜잭션 체류 시간) 단축 (최우선)**
    - Phase 1의 Index Seek과 Phase 2의 Prepared DML 캐싱으로 트랜잭션 체류 시간을 `3.5ms` -> `~0.5ms`로 줄이면, 동일 동시 워커 수에서 동시 중첩 확률 자체가 약 7분의 1로 감소합니다.
-2. **적응형 Hot-Key Micro-Queue (옵트인 / 충돌 감지 기반)**
-   - 비경합 키에는 락 오버헤드 0을 유지하되, 동일 `(tableName, pkHash)`에서 최근 짧은 윈도우 내 `ErrWriteConflict`가 임계치 이상 발생한 **핫 키에 한해** 샤딩된 경량 공정 뮤텍스(key-striped mutex + context timeout)로 진입을 직렬화하는 옵션을 검토합니다.
-   - 주의: 명시적 다중 문장 트랜잭션(`BEGIN ... COMMIT`) 내부에서 임의 순서로 여러 키를 잠그면 데드락 위험이 있으므로, 단일 문장(autocommit) 또는 명시적 timeout/cancel(`ctx.Done()`) 가드를 반드시 결합해야 합니다.
-3. **단일 문장 자동 재시도(Autocommit) vs 명시적 트랜잭션(`BEGIN ... COMMIT`) 구분**
-   - 명시적 `BEGIN ... COMMIT` 블록 내부 충돌은 Snapshot Isolation 정합성(Lost Update 방지)상 반드시 클라이언트로 `40001`/`1205`를 전파해야 하며, 대신 **트랜잭션 내 `UPDATE ... RETURNING` 체류 시간 최소화**가 가장 안전하고 표준적인 해법입니다.
+2. **기존 Passive FIFO Row Lock Queue(`[ARCH-SAME-ROW-LOCK-QUEUE-1]`)의 명시적 트랜잭션 확장**
+   - 현재 `pkg/engine/sqlexec.go`의 `s.rowLockQueue` (`AcquireIfContended` / `Acquire` / `Release`)는 단독 Autocommit DML(`cs.Tx() == nil`)에서만 동작하고, 문장 종료 즉시 `Release`합니다.
+   - 이를 `ReserveInventory` 같은 `BEGIN; UPDATE ... WHERE pk = ... RETURNING *; ...; COMMIT;` 패턴에도 활용할 수 있도록 다음 규칙으로 확장을 설계합니다:
+     - **락 수명 연장**: `cs.Tx() != nil`인 경우 획득한 `storage.RowLockToken` 목록을 `ClientSession`(`cs`)에 보관하고, `COMMIT` 또는 `ROLLBACK`(및 세션 종료) 시점에 일괄 `Release`합니다.
+     - **대기 후 최신 스냅샷 보장**: `BEGIN` 직후 첫 번째 단일 행 PK DML이 `AcquireIfContended`에서 대기한 경우(또는 첫 문장 충돌 시 롤백 후 `Acquire` 획득), 앞 트랜잭션 커밋 이후의 최신 스냅샷으로 트랜잭션을 시작해 `40001`/`1205` 충돌 없이 순차 소화합니다.
+     - **안전 가드 및 적용 경계**:
+       - `BEGIN` 이후 이미 앞선 쿼리(`SELECT` 등)가 실행되어 스냅샷이 고정되고 결과가 클라이언트에 반환된 경우에는 Snapshot Isolation 정합성(Lost Update 방지)상 서버가 임의로 재시작하지 않고 기존대로 `40001`/`1205`를 반환합니다.
+       - 다중 키 락 순서 역전에 의한 데드락은 기존 `storage.DefaultRowLockTimeout` 및 `queryCtx.Done()` 타임아웃 가드로 차단합니다.
+       - 비경합 키에 대해서는 `HasActiveLocks()` 및 첫 충돌 기반 passive 진입을 유지하여 무경합 오버헤드를 `0`에 가깝게 유지합니다.
