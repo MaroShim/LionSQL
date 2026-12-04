@@ -102,7 +102,7 @@ To maintain engineering discipline, every wire protocol implementation in LionSQ
 ### 4.2. Pragmatic Superset Dialect & Semantic Switching (`SET DIALECT`)
 Rather than rigid port-based silos (Babelfish model) or silent dialect mixing, LionSQL adopts the **Pragmatic Superset Architecture**:
 1. **Unified AST Parsing**: All syntax variants (`TOP` and `LIMIT`, `#temp` and `CREATE TEMP TABLE`, `OUTPUT` and `RETURNING`) parse cleanly into a single unified AST without wire-dependent syntax blocking.
-2. **Default Dialect**: All sessions default strictly to **T-SQL** (`DialectTSQL`, default db `master`).
+2. **Default Dialect & Listener Binding**: The engine default is **T-SQL** (`DialectTSQL`, `DialectPreference: "sqlserver"`, default db `master`), configurable via `-dialect-preference` / `-dialect` CLI flags, `LIONSQL_DIALECT_PREFERENCE`, or server config. PG Wire (`:5433`) connections automatically bind `DialectPostgres` on handshake (`pkg/wire/server.go`), while TDS (`:1433`), Web Studio (`:8090`), and embedded sessions inherit the engine default (`DialectTSQL`).
 3. **Session-Level Disambiguation**: When operators have irreconcilable semantic conflicts, execution branches on the session's active dialect (`SHOW dialect;`, `SET DIALECT = 'postgres' | 'tsql'`):
    - **`+` Operator**:
      - `DialectTSQL` (Default): `'A' + 'B'` evaluates to `'AB'` (string concat).
@@ -110,6 +110,9 @@ Rather than rigid port-based silos (Babelfish model) or silent dialect mixing, L
    - **`LIKE` Operator**:
      - `DialectTSQL` (Default): Case-Insensitive (CI).
      - `DialectPostgres`: Case-Sensitive (CS), with `ILIKE` for Case-Insensitive (CI).
+   - **`^` Operator**:
+     - `DialectTSQL` (Default): Bitwise XOR on integers.
+     - `DialectPostgres`: Numeric exponentiation (`math.Pow`, returning `float64`).
 4. **Dual-Path Parity**: Injected consistently into both VDBE bytecode frames (`VMFrame.isPostgres`) and AST interpreter (`varRow["__postgres_compat__"]`), ensuring execution engine symmetry.
 
 ### 4.3. Implementation Stopping Criteria
@@ -125,8 +128,7 @@ To preserve architectural purity, PostgreSQL support shall halt after implementi
    - Normalize `col::text`, `col::int4`, `col::bigint` in the expression parser to standard `CAST(col AS type)`.
 3. **Explicitly Spec-Out / Deferred (Do Not Implement)**:
    - PL/pgSQL procedural grammar and language extensions.
-   - Postgres JSONB indexing operators (`->`, `->>`, `#>`, `?|`, `?&`).
-   - Complex geometric, network (`cidr`, `inet`), and multidimensional array slicing operators (`@>`, `<@`, `&&`).
+   - Complex geometric, network (`cidr`, `inet`), and multidimensional array slicing operators (`&&`).
    - Large Objects API (`lo_create`, `lo_open`).
 
 ---

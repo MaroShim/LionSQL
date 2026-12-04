@@ -196,7 +196,7 @@ Prioritizes vertical single-node hardware saturation (20,000+ TPS) over distribu
    - The engine core acts as a single, ultra-fast database kernel combining the best ergonomics of Microsoft SQL Server T-SQL and PostgreSQL (`TOP` and `LIMIT/OFFSET`, `#temp` and `CREATE TEMP TABLE`, `OUTPUT` and `RETURNING`, `IDENTITY` and `SERIAL`).
 2. **Pragmatic Superset Architecture & Runtime Dialect Switching (`SET DIALECT`)**:
    - LionSQL rejects artificial syntax rejection and protocol-based hard partitioning (e.g. Babelfish-style port-bound rigid silos). All queries are parsed into a unified AST via the fast Pratt / ANTLR4 parsers.
-   - **Default Dialect**: The default session dialect is strictly **T-SQL** (`DialectTSQL`, default db `master`), regardless of the client connection protocol or port.
+   - **Default Dialect & Listener Binding**: The engine default dialect is **T-SQL** (`DialectTSQL`, `DialectPreference: "sqlserver"`, default db `master`), configurable globally via `-dialect-preference` / `-dialect` CLI flags, `LIONSQL_DIALECT_PREFERENCE` environment variable, or server config (`cmd/lionsql/server.go`). Wire listeners bind their native protocol default at handshake: PG Wire (`:5433`) automatically initializes sessions to `DialectPostgres` (`pkg/wire/server.go`), while TDS (`:1433`), Web Studio (`:8090`), and embedded sessions inherit the engine default (`DialectTSQL`).
    - **Session-Scoped Dialect Control**: Clients query and modify dialect dynamically per-session via `SHOW dialect;` and `SET DIALECT = 'postgres' | 'tsql' | 'mysql' | 'sqlite'`. Dialect changes are strictly isolated to the calling session (`ClientSession.Dialect`) with zero global interference.
    - **Semantic Disambiguation on True Dialect Conflicts**: When grammar overlaps but runtime semantics are fundamentally irreconcilable, behavior cleanly branches at execution based on the active session dialect:
      - **String Concatenation (`+`)**:
@@ -205,6 +205,9 @@ Prioritizes vertical single-node hardware saturation (20,000+ TPS) over distribu
      - **Pattern Matching (`LIKE` Case-Sensitivity)**:
        - `DialectTSQL` (Default): `LIKE` defaults to Case-Insensitive (CI) matching.
        - `DialectPostgres`: `LIKE` defaults to Case-Sensitive (CS) matching, while `ILIKE` performs Case-Insensitive (CI) matching.
+     - **Caret Operator (`^`)**:
+       - `DialectTSQL` (Default): `a ^ b` performs bitwise XOR on integers.
+       - `DialectPostgres`: `a ^ b` performs numeric exponentiation (`math.Pow`, returning `float64`).
    - **Dual-Path Execution Parity (VDBE VM & AST Evaluator)**: Dialect flags (`__postgres_compat__`) are consistently injected into both VDBE bytecode execution frames (`VMFrame.isPostgres`) and AST interpreter variable scopes (`varRow`), guaranteeing 100% semantic parity across all execution paths.
 3. **Strict Prohibition of `IsPostgres()` / `IsTDS()` Conditional Grammar Forking (`[RULE:ZeroProtocolBranch]`)**:
    - The tokenizer, lexer, AST parser, and CBO planner must **NEVER** inspect connection protocol flags (`cs.IsPostgres()`, `cs.IsTDS()`) to conditionally alter core SQL grammar parsing or clause availability.
