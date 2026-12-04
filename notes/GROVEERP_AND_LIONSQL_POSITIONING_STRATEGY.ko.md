@@ -63,8 +63,8 @@ PostgreSQL을 기본 DB로 채택할 경우 가장 경계해야 할 리스크는
    - *대안*: 일반 B-Tree 인덱스 + 정규화 테이블 구조(예: Closure Table) 사용
 2. **`PL/pgSQL` 저장 함수 및 트리거**: `DO $$ ... $$`, `LANGUAGE plpgsql`, `RETURNS TABLE` 등
    - *대안*: 비즈니스 로직은 Go 애플리케이션 계층에 집중 (LionSQL의 프로시저 VM은 T-SQL 레거시 호환에 집중)
-3. **고급 `JSONB` 연산자 및 JSONPath 엔진**: `@>`, `?`, `?|`, `?#`, `jsonb_path_query`, JSONB 경로 기반 GIN 인덱스
-   - *대안*: 핵심 트랜잭션 스키마는 관계형 컬럼으로 정규화하고, 부가 메타데이터는 직렬화 텍스트로 보관
+3. **JSONB용 GIN 인덱스 및 `jsonb_path_query` (SQL/JSON Path 엔진)**: 기본 JSON/JSONB 연산자(`->`, `->>`, `@>`, `<@`, `?`, `?|`, `?&`)는 이미 지원하지만, `CREATE INDEX ... USING gin (col jsonb_path_ops)` 같은 역색인 엔진이나 `jsonb_path_query` / `jsonb_path_match` 전체 스펙까지 확장하는 것은 제외
+   - *대안*: 핵심 트랜잭션 스키마는 관계형 컬럼으로 정규화하고, 부가 속성은 기본 JSONB 연산자(`->`, `->>`, `@>`, `?`, `?|`, `?&`) 범위 내에서 사용
 4. **PG 전용 자료형·제약·세션 기능**:
    - 배열 타입(`INT[]`, `TEXT[]`) 및 `UNNEST` / 배열 연산자
    - Range 타입(`daterange`, `tsrange`) + `EXCLUDE USING gist`
