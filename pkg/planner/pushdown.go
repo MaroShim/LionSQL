@@ -273,7 +273,11 @@ func PushDownPredicates(q *QueryInfo, schema *storage.TableSchema, rightSchemas 
 		refs := ExtractColumnRefs(cond)
 		if len(refs) == 0 {
 			// Constant or literal predicate like "1=1" or "3 > 2"
-			res.PrimaryConds = append(res.PrimaryConds, cond)
+			if isNullableSideOfLaterOuterJoin(0, joinList) {
+				res.RemainingConds = append(res.RemainingConds, cond)
+			} else {
+				res.PrimaryConds = append(res.PrimaryConds, cond)
+			}
 			continue
 		}
 
@@ -300,13 +304,18 @@ func PushDownPredicates(q *QueryInfo, schema *storage.TableSchema, rightSchemas 
 		}
 
 		if firstTbl == 0 {
-			// Primary table predicate
-			res.PrimaryConds = append(res.PrimaryConds, cond)
+			if isNullableSideOfLaterOuterJoin(0, joinList) {
+				// RIGHT/FULL OUTER JOIN: primary table is nullable; keep WHERE predicate above joins
+				res.RemainingConds = append(res.RemainingConds, cond)
+			} else {
+				res.PrimaryConds = append(res.PrimaryConds, cond)
+			}
 		} else {
 			joinIdx := firstTbl - 1
 			j := joinList[joinIdx]
-			// Push down to inner, semi, anti, or cross join
-			if strings.EqualFold(j.Type, "INNER") || strings.EqualFold(j.Type, "SEMI") || strings.HasPrefix(strings.ToUpper(j.Type), "ANTI") || strings.EqualFold(j.Type, "CROSS") || j.Type == "" {
+			// Push down only if this table is not on the nullable side of its own join or any later RIGHT/FULL join.
+			if (strings.EqualFold(j.Type, "INNER") || strings.EqualFold(j.Type, "SEMI") || strings.HasPrefix(strings.ToUpper(j.Type), "ANTI") || strings.EqualFold(j.Type, "CROSS") || j.Type == "") &&
+				!isNullableSideOfLaterOuterJoin(firstTbl, joinList) {
 				res.JoinConds[joinIdx] = append(res.JoinConds[joinIdx], cond)
 			} else {
 				// LEFT/RIGHT/FULL OUTER JOIN: WHERE predicates on nullable side can null-reject or alter outer join semantics
@@ -615,12 +624,18 @@ func InferTransitivePredicates(res *PushDownResult, ctx *PushdownContext) {
 					continue
 				}
 
+				if isNullableSideOfLaterOuterJoin(member.tableIdx, ctx.Joins) {
+					continue
+				}
 				newCond := fmt.Sprintf("%s%s %s %s", getTablePrefix(member.tableIdx), member.colName, p.op, p.val)
 				if member.tableIdx == 0 {
 					res.PrimaryConds = append(res.PrimaryConds, newCond)
 				} else {
 					joinIdx := member.tableIdx - 1
-					res.JoinConds[joinIdx] = append(res.JoinConds[joinIdx], newCond)
+					jType := strings.ToUpper(strings.TrimSpace(ctx.Joins[joinIdx].Type))
+					if jType == "INNER" || jType == "SEMI" || strings.HasPrefix(jType, "ANTI") || jType == "CROSS" || jType == "" {
+						res.JoinConds[joinIdx] = append(res.JoinConds[joinIdx], newCond)
+					}
 				}
 			}
 		}
@@ -751,4 +766,24 @@ func CollectReferencedColumns(schema *storage.TableSchema, tblName string, alias
 	}
 	sort.Ints(result)
 	return result
+}
+
+func isRightOrFullJoinType(jType string) bool {
+	u := strings.ToUpper(strings.TrimSpace(jType))
+	return u == "RIGHT" || u == "RIGHT OUTER" || strings.HasPrefix(u, "RIGHT ") ||
+		u == "FULL" || u == "FULL OUTER" || strings.HasPrefix(u, "FULL ")
+}
+
+// isNullableSideOfLaterOuterJoin reports whether table tblIdx (0 = primary, 1..N = joinList[i-1])
+// can be NULL-padded by a subsequent RIGHT or FULL outer join.
+func isNullableSideOfLaterOuterJoin(tblIdx int, joinList []*JoinInfo) bool {
+	if tblIdx < 0 {
+		return false
+	}
+	for k := tblIdx; k < len(joinList); k++ {
+		if joinList[k] != nil && isRightOrFullJoinType(joinList[k].Type) {
+			return true
+		}
+	}
+	return false
 }

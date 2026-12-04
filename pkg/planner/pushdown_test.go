@@ -417,3 +417,39 @@ func TestPushdown_CollectReferencedColumns(t *testing.T) {
 		t.Errorf("expected [0] for COUNT(*), got %v", cols3)
 	}
 }
+
+func TestPushDownPredicates_RightAndFullOuterJoin_NoLeftPushdown(t *testing.T) {
+	p := planner.NewPlanner()
+	schemaA := &storage.TableSchema{
+		Name: "t_a",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "b", Type: storage.TypeInt, Nullable: true},
+		},
+	}
+	schemaB := &storage.TableSchema{
+		Name: "t_b",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "b", Type: storage.TypeInt, Nullable: true},
+		},
+	}
+	rightSchemas := map[string]*storage.TableSchema{"t_b": schemaB, "y": schemaB}
+
+	for _, sql := range []string{
+		"SELECT x.id, y.id FROM t_a x RIGHT JOIN t_b y ON x.id = y.id WHERE x.id BETWEEN 4 AND 7",
+		"SELECT x.id, y.id FROM t_a x FULL OUTER JOIN t_b y ON x.id = y.id WHERE x.b IS NULL",
+	} {
+		q, err := p.ParseSelect(sql)
+		if err != nil {
+			t.Fatalf("ParseSelect failed (%s): %v", sql, err)
+		}
+		res := planner.PushDownPredicates(q, schemaA, rightSchemas)
+		if len(res.PrimaryConds) != 0 {
+			t.Errorf("expected no PrimaryConds for %q, got %v", sql, res.PrimaryConds)
+		}
+		if len(res.RemainingConds) != 1 {
+			t.Errorf("expected 1 RemainingCond for %q, got %v", sql, res.RemainingConds)
+		}
+	}
+}
