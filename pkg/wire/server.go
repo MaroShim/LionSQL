@@ -1749,7 +1749,9 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 		}
 	}
 
-	if sqlutil.HasPrefixKeyword(query, "SELECT") || sqlutil.HasPrefixKeyword(query, "WITH") {
+	trimmedPrefix := strings.TrimLeft(trimmedQ, "( \t\n\r")
+	if sqlutil.HasPrefixKeyword(query, "SELECT") || sqlutil.HasPrefixKeyword(query, "WITH") ||
+		sqlutil.HasPrefixKeyword(trimmedPrefix, "SELECT") || sqlutil.HasPrefixKeyword(trimmedPrefix, "WITH") {
 		if isStandaloneVersionQuery(query) {
 			cols := []ColumnMeta{{Name: "version", DataType: 25}}
 			recordCols(cols)
@@ -3432,6 +3434,19 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	}
 	if strings.EqualFold(trimmed, "true") || strings.EqualFold(trimmed, "false") {
 		return 16
+	}
+	if pExpr := proc.NewParser(proc.NewLexer(trimmed)); pExpr != nil {
+		if parsed := pExpr.ParseExpr(); parsed != nil && len(pExpr.Errors()) == 0 {
+			if bin, isBin := parsed.(*proc.BinaryExpr); isBin {
+				switch bin.Op {
+				case proc.TokenJSONContains, proc.TokenJSONContained,
+					proc.TokenJSONKeyExists, proc.TokenJSONKeyExistsAny, proc.TokenJSONKeyExistsAll,
+					proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte,
+					proc.TokenAnd, proc.TokenOr:
+					return 16
+				}
+			}
+		}
 	}
 	return 25
 }
