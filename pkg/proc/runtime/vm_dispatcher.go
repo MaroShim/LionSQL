@@ -226,7 +226,24 @@ func (f *VMFrame) handleCatch(err error, pc *int) error {
 	if err == nil {
 		return nil
 	}
-	f.lastError = 50000
+	errNum := 50000
+	var procErr *proc.ProcError
+	if errors.As(err, &procErr) && procErr.Number != 0 {
+		errNum = int(procErr.Number)
+	} else {
+		msgLower := strings.ToLower(err.Error())
+		switch {
+		case errors.Is(err, storage.ErrDivisionByZero) || strings.Contains(msgLower, "division by zero") || strings.Contains(msgLower, "divide by zero"):
+			errNum = 8134
+		case strings.Contains(msgLower, "overflow"):
+			errNum = 8115
+		case strings.Contains(msgLower, "duplicate key") || strings.Contains(msgLower, "unique constraint"):
+			errNum = 2627
+		case strings.Contains(msgLower, "check constraint") || strings.Contains(msgLower, "foreign key"):
+			errNum = 547
+		}
+	}
+	f.lastError = errNum
 	f.lastErrorMsg = err.Error()
 	if pc != nil {
 		f.lastErrorLine = *pc

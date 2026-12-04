@@ -354,21 +354,9 @@ func (s *Coordinator) runVolcanoPlan(ctx context.Context, plan *planner.PlanNode
 		}
 	}
 
-	rowCount := max(len(rows), len(values))
-	if qInfo.IsTopPercent && qInfo.LimitCount >= 0 {
-		effectiveLimit := int64(math.Ceil(float64(rowCount) * float64(qInfo.LimitCount) / 100.0))
-		if effectiveLimit < int64(rowCount) {
-			if len(rows) >= int(effectiveLimit) {
-				rows = rows[:effectiveLimit]
-			}
-			if len(values) >= int(effectiveLimit) {
-				values = values[:effectiveLimit]
-			}
-			rowCount = max(len(rows), len(values))
-		}
-	}
-
 	cols := exec.Schema()
+	rows, values = execution.ApplyTopLimit(rows, values, cols, qInfo.LimitCount, qInfo.IsTopPercent, qInfo.IsTopWithTies, qInfo.OrderByClause)
+	rowCount := max(len(rows), len(values))
 	if len(cols) == 0 && len(rows) > 0 {
 		for k := range rows[0] {
 			cols = append(cols, k)
@@ -2140,11 +2128,12 @@ func (s *Coordinator) execVDBESelect(cleaned string, start time.Time, cs *Client
 	ctx := context.Background()
 	var params map[string]any
 	if cs != nil {
+		tc := cs.TranCount()
 		cs.Mu.Lock()
 		if cs.QueryCtx != nil {
 			ctx = cs.QueryCtx
 		}
-		params = make(map[string]any, len(cs.Vars)+4)
+		params = make(map[string]any, len(cs.Vars)+10)
 		for k, v := range cs.Vars {
 			params[k] = v
 		}
@@ -2155,12 +2144,20 @@ func (s *Coordinator) execVDBESelect(cleaned string, start time.Time, cs *Client
 		if cs.IsPostgres() {
 			params["__postgres_compat__"] = true
 		}
+		params["identity"] = cs.sysRegs.LastIdentity
+		params["scope_identity"] = cs.sysRegs.ScopeIdentity
+		params["rowcount"] = cs.sysRegs.RowsAffected
+		params["__trancount__"] = tc
 		cs.Mu.Unlock()
 	}
 
 	execRes, err := s.executor.ExecuteInTxContext(ctx, prog, params, tx, nil)
 	if err != nil {
 		return nil, err
+	}
+	rc := int64(max(len(execRes.Rows), len(execRes.Values)))
+	if cs != nil {
+		cs.SetRowsAffected(rc)
 	}
 
 	return &QueryResult{
@@ -2169,7 +2166,7 @@ func (s *Coordinator) execVDBESelect(cleaned string, start time.Time, cs *Client
 		Columns:      execRes.Columns,
 		Rows:         execRes.Rows,
 		Values:       execRes.Values,
-		RowsAffected: int64(max(len(execRes.Rows), len(execRes.Values))),
+		RowsAffected: rc,
 		DurationUS:   time.Since(start).Microseconds(),
 		Messages:     execRes.Logs,
 	}, nil

@@ -1935,7 +1935,7 @@ func (s *Server) executeRPCAndRespond(conn net.Conn, query string, sess *Connect
 	if s.DevMode() {
 		log.Printf("[DEV][TDS][Success] query=%s cols=%v rows=%d duration=%dµs", trimmed, res.Columns, len(res.Rows), res.DurationUS)
 	}
-	s.respondRPCQueryResult(conn, res, sess, extraTokens)
+	s.respondRPCQueryResult(conn, res, sess, extraTokens, trimmed)
 }
 
 func (s *Server) respondRPCError(conn net.Conn, sess *ConnectionSession, err error) {
@@ -1947,7 +1947,11 @@ func (s *Server) respondRPCError(conn net.Conn, sess *ConnectionSession, err err
 	_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
 }
 
-func (s *Server) respondRPCQueryResult(conn net.Conn, res *engine.QueryResult, sess *ConnectionSession, extraTokens func(buf *bytes.Buffer)) {
+func (s *Server) respondRPCQueryResult(conn net.Conn, res *engine.QueryResult, sess *ConnectionSession, extraTokens func(buf *bytes.Buffer), queryOpt ...string) {
+	queryStr := ""
+	if len(queryOpt) > 0 {
+		queryStr = queryOpt[0]
+	}
 	stream := sess.newStreamWriter(conn, PacketTabular)
 	defer func() { _ = stream.Close() }()
 	buf := stream.Buffer()
@@ -1990,7 +1994,7 @@ func (s *Server) respondRPCQueryResult(conn net.Conn, res *engine.QueryResult, s
 
 	for cur := res; cur != nil; cur = cur.Next {
 		if len(cur.Columns) > 0 {
-			cols := s.inferColumnInfos(cur)
+			cols := s.inferColumnInfosWithQuery(cur, queryStr)
 			buf.Write(BuildColMetaData(cols))
 
 			if streamErr := s.streamQueryRows(stream, sess, cols, cur.Rows, cur.Values); streamErr != nil {
@@ -3211,7 +3215,7 @@ func (s *Server) executeQueryAndRespond(conn net.Conn, query string, sess *Conne
 		}
 
 		if len(cur.Columns) > 0 {
-			cols := s.inferColumnInfos(cur)
+			cols := s.inferColumnInfosWithQuery(cur, trimmed)
 			buf.Write(BuildColMetaData(cols))
 
 			if streamErr := s.streamQueryRows(stream, sess, cols, cur.Rows, cur.Values); streamErr != nil {
@@ -3245,7 +3249,59 @@ func (s *Server) executeQueryAndRespond(conn net.Conn, query string, sess *Conne
 }
 
 func (s *Server) inferColumnInfos(res *engine.QueryResult) []ColumnInfo {
+	return s.inferColumnInfosWithQuery(res, "")
+}
+
+func extractForceStringProjections(query string, numCols int) []bool {
+	if query == "" || numCols <= 0 || !sqlutil.HasPrefixKeyword(query, "SELECT") {
+		return nil
+	}
+	selIdx := sqlutil.FindTopLevelKeyword(query, "SELECT")
+	if selIdx == -1 {
+		return nil
+	}
+	rest := strings.TrimSpace(query[selIdx+len("SELECT"):])
+	if fromIdx := sqlutil.FindTopLevelKeyword(rest, "FROM"); fromIdx != -1 {
+		rest = rest[:fromIdx]
+	}
+	parts := sqlutil.SplitTopLevel(rest, ',')
+	if len(parts) != numCols {
+		return nil
+	}
+	flags := make([]bool, numCols)
+	for i, p := range parts {
+		exprPart := strings.TrimSpace(p)
+		if expr, _, hasAlias := sqlutil.SplitProjectionAlias(exprPart); hasAlias {
+			exprPart = strings.TrimSpace(expr)
+		}
+		parser := proc.NewParser(proc.NewLexer(exprPart))
+		ast := parser.ParseExpr()
+		if ast == nil || len(parser.Errors()) > 0 {
+			continue
+		}
+		switch e := ast.(type) {
+		case *proc.CastExpr:
+			if e.TargetType == storage.TypeVarChar {
+				flags[i] = true
+			}
+		case *proc.FunctionCallExpr:
+			fn := strings.ToUpper(e.Name)
+			switch fn {
+			case "UPPER", "LOWER", "LTRIM", "RTRIM", "TRIM", "CONCAT", "CONCAT_WS", "FORMAT", "STR", "QUOTENAME":
+				flags[i] = true
+			case "CONVERT":
+				if len(e.Args) >= 1 && sqlutil.ContainsKeyword(e.Args[0].String(), "CHAR", true) {
+					flags[i] = true
+				}
+			}
+		}
+	}
+	return flags
+}
+
+func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string) []ColumnInfo {
 	cols := make([]ColumnInfo, len(res.Columns))
+	forceString := extractForceStringProjections(query, len(res.Columns))
 
 	for i, colName := range res.Columns {
 		colType := TypeNVarChar
@@ -3353,7 +3409,13 @@ func (s *Server) inferColumnInfos(res *engine.QueryResult) []ColumnInfo {
 						colSize = 8
 					}
 				case string:
-					if isUUIDString(val) && lowerCol != "id" {
+					if i < len(forceString) && forceString[i] {
+						colType = TypeNVarChar
+						colSize = 4000
+						if len(val) > colSize {
+							colSize = len(val)
+						}
+					} else if isUUIDString(val) && lowerCol != "id" {
 						colType = TypeGuid
 						colSize = 16
 					} else if lowerCol == "create_date" || lowerCol == "modify_date" || lowerCol == "createdate" || lowerCol == "modifydate" {

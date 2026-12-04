@@ -302,12 +302,12 @@ func (s *Coordinator) routeOutputRowDirect(tx storage.Transaction, outInfo outpu
 			return fmt.Errorf("target table %q in OUTPUT INTO not found: %w", outInfo.IntoTable, err)
 		}
 
-		rec, cols := evaluateOutputRecord(outInfo.Projs, oldRec, newRec, schema)
+		posVals, _ := evaluateOutputRecordPositional(outInfo.Projs, oldRec, newRec, schema)
 		targetRec := make(storage.Record)
 		if len(outInfo.IntoCols) > 0 {
 			for i, colName := range outInfo.IntoCols {
-				if i < len(cols) {
-					targetRec[colName] = rec[cols[i]]
+				if i < len(posVals) {
+					targetRec[colName] = posVals[i]
 				}
 			}
 		} else {
@@ -318,8 +318,8 @@ func (s *Coordinator) routeOutputRowDirect(tx storage.Transaction, outInfo outpu
 				}
 			}
 			for i, col := range targetCols {
-				if i < len(cols) {
-					targetRec[col.Name] = rec[cols[i]]
+				if i < len(posVals) {
+					targetRec[col.Name] = posVals[i]
 				}
 			}
 		}
@@ -440,10 +440,11 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 		return s.execInsertSelect(dml.Table, dml.Columns, dml.Output, dml.Select, start, cs)
 	}
 
-	// Primary Fast-Path: Unified VDBE Virtual Machine execution (bypass if OUTPUT/RETURNING clause or ON CONFLICT/UPSERT present)
+	// Primary Fast-Path: Unified VDBE Virtual Machine execution (bypass if OUTPUT/RETURNING clause, ON CONFLICT/UPSERT, or DEFAULT VALUES present)
 	hasOutput := (dml != nil && dml.Output != "") || sqlutil.ContainsKeyword(cleaned, "OUTPUT", false) || sqlutil.ContainsKeyword(cleaned, "RETURNING", false)
 	hasConflict := sqlutil.ContainsKeyword(cleaned, "ON CONFLICT", false) || isUpsert
-	if !hasOutput && !hasConflict {
+	isDefaultValues := dml != nil && strings.EqualFold(strings.TrimSpace(dml.Values), "DEFAULT VALUES")
+	if !hasOutput && !hasConflict && !isDefaultValues {
 		if res, err := s.execVBDEDML("INSERT", cleaned, start, cs); err == nil {
 			return res, nil
 		} else if isRuntimeDMLError(err) || strings.Contains(err.Error(), "IDENTITY_INSERT") || (dml != nil && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(dml.Values)), "EXEC")) {
@@ -536,9 +537,16 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 		}
 	}
 
-	tupleStrings := sqlutil.ExtractTopLevelTuples(valuesPart)
-	if len(tupleStrings) == 0 {
-		return nil, fmt.Errorf("no values supplied in INSERT statement")
+	var tupleStrings []string
+	if strings.EqualFold(strings.TrimSpace(valuesPart), "DEFAULT VALUES") {
+		tupleStrings = []string{""}
+		targetCols = nil
+		hasIdentityInTarget = false
+	} else {
+		tupleStrings = sqlutil.ExtractTopLevelTuples(valuesPart)
+		if len(tupleStrings) == 0 {
+			return nil, fmt.Errorf("no values supplied in INSERT statement")
+		}
 	}
 
 	if hasIdentityInTarget && identityColIdx >= 0 {
@@ -631,12 +639,15 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 		return s.evalDMLValueExpr(sVal, targetType, cs)
 	}
 	for _, tupleStr := range tupleStrings {
-		vals := splitValues(tupleStr)
-		if len(vals) != len(targetCols) {
-			if isEphemeral {
-				_ = tx.Rollback()
+		var vals []string
+		if len(targetCols) > 0 {
+			vals = splitValues(tupleStr)
+			if len(vals) != len(targetCols) {
+				if isEphemeral {
+					_ = tx.Rollback()
+				}
+				return nil, fmt.Errorf("column count mismatch: expected %d values, got %d in tuple (%s)", len(targetCols), len(vals), tupleStr)
 			}
-			return nil, fmt.Errorf("column count mismatch: expected %d values, got %d in tuple (%s)", len(targetCols), len(vals), tupleStr)
 		}
 
 		rec := make(storage.Record)

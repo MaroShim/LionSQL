@@ -2056,6 +2056,20 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 		return nil, nil
 	}
 
+	if uName == "SCOPE_IDENTITY" {
+		if row != nil {
+			if v, ok := row["scope_identity"]; ok && v != nil {
+				if id, okInt := v.(int64); okInt && id > 0 {
+					return id, nil
+				}
+				if id, okInt := v.(int); okInt && id > 0 {
+					return int64(id), nil
+				}
+			}
+		}
+		return nil, nil
+	}
+
 	if uName == "AT_TIME_ZONE" || uName == "AT TIME ZONE" {
 		if len(args) != 2 {
 			return nil, fmt.Errorf("AT TIME ZONE requires 2 arguments")
@@ -2594,12 +2608,18 @@ func EvalCast(v storage.Value, targetType storage.DataType, prec, scale, style i
 	case storage.TypeVarChar:
 		var str string
 		switch v.Type {
-		case storage.TypeDateTime, storage.TypeDate, storage.TypeTime:
+		case storage.TypeDateTime, storage.TypeDate:
 			formatted, err := formatDateTimeByStyleChecked(v.TVal, style)
 			if err != nil {
 				return fail(err)
 			}
 			str = formatted
+		case storage.TypeTime:
+			if v.SVal != "" {
+				str = v.SVal
+			} else {
+				str = v.TVal.Format("15:04:05")
+			}
 		case storage.TypeBinary:
 			if style == 1 {
 				str = "0x" + hex.EncodeToString(v.Bytes())

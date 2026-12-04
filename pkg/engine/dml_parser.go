@@ -342,6 +342,18 @@ func parseInsertBody(st *DMLStatement, sc *dmlScanner) error {
 	}
 
 	rs := &dmlScanner{s: rest}
+	if rs.keyword("DEFAULT") {
+		rs.skipSpace()
+		if rs.keyword("VALUES") {
+			rs.skipSpace()
+			rem := rs.s[rs.pos:]
+			if retIdx := sqlutil.FindTopLevelKeyword(rem, "RETURNING"); retIdx != -1 {
+				st.Output = strings.TrimSpace(rem[:retIdx])
+			}
+			st.Values = "DEFAULT VALUES"
+			return nil
+		}
+	}
 	if rs.keyword("VALUES") {
 		rs.skipSpace()
 		valPart := rs.s[rs.pos:]

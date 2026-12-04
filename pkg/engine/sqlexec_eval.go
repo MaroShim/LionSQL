@@ -1590,9 +1590,9 @@ func parseOutputClause(raw string) []outputProj {
 	return projs
 }
 
-func evaluateOutputRecord(projs []outputProj, oldRec, newRec storage.Record, schema *storage.TableSchema) (map[string]storage.Value, []string) {
-	row := make(map[string]storage.Value, len(projs))
-	var cols []string
+func evaluateOutputRecordPositional(projs []outputProj, oldRec, newRec storage.Record, schema *storage.TableSchema) ([]storage.Value, []string) {
+	vals := make([]storage.Value, 0, len(projs))
+	cols := make([]string, 0, len(projs))
 
 	for _, p := range projs {
 		if p.column == "*" {
@@ -1603,15 +1603,13 @@ func evaluateOutputRecord(projs []outputProj, oldRec, newRec storage.Record, sch
 			if schema != nil {
 				for _, c := range schema.Columns {
 					cols = append(cols, c.Name)
+					sv := storage.NullValue(c.Type)
 					if targetRec != nil {
 						if v, ok := targetRec.Get(c.Name); ok {
-							row[c.Name] = v
-						} else {
-							row[c.Name] = storage.NullValue(c.Type)
+							sv = v
 						}
-					} else {
-						row[c.Name] = storage.NullValue(c.Type)
 					}
+					vals = append(vals, sv)
 				}
 			}
 			continue
@@ -1669,17 +1667,26 @@ func evaluateOutputRecord(projs []outputProj, oldRec, newRec storage.Record, sch
 				}
 			}
 		}
-		row[p.alias] = sv
+		vals = append(vals, sv)
 		cols = append(cols, p.alias)
+	}
+	return vals, cols
+}
+
+func evaluateOutputRecord(projs []outputProj, oldRec, newRec storage.Record, schema *storage.TableSchema) (map[string]storage.Value, []string) {
+	posVals, cols := evaluateOutputRecordPositional(projs, oldRec, newRec, schema)
+	row := make(map[string]storage.Value, len(cols))
+	for i, c := range cols {
+		row[c] = posVals[i]
 	}
 	return row, cols
 }
 
 func evaluateOutputRow(projs []outputProj, oldRec, newRec storage.Record, schema *storage.TableSchema) (map[string]any, []string) {
-	rec, cols := evaluateOutputRecord(projs, oldRec, newRec, schema)
+	posVals, cols := evaluateOutputRecordPositional(projs, oldRec, newRec, schema)
 	row := make(map[string]any, len(cols))
-	for _, c := range cols {
-		row[c] = formatStorageValue(rec[c])
+	for i, c := range cols {
+		row[c] = formatStorageValue(posVals[i])
 	}
 	return row, cols
 }
@@ -1688,12 +1695,15 @@ func appendOutputRow(projs []outputProj, oldRec, newRec storage.Record, schema *
 	if len(projs) == 0 {
 		return
 	}
-	outRow, cols := evaluateOutputRow(projs, oldRec, newRec, schema)
-	*outputRows = append(*outputRows, outRow)
+	posVals, cols := evaluateOutputRecordPositional(projs, oldRec, newRec, schema)
+	outRow := make(map[string]any, len(cols))
 	vals := make([]any, len(cols))
 	for i, c := range cols {
-		vals[i] = outRow[c]
+		v := formatStorageValue(posVals[i])
+		vals[i] = v
+		outRow[c] = v
 	}
+	*outputRows = append(*outputRows, outRow)
 	*outputVals = append(*outputVals, vals)
 }
 

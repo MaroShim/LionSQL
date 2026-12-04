@@ -778,6 +778,11 @@ func (f *VMFrame) bindParams(params map[string]any) {
 			f.scopeIdentity = scopeVal.IVal
 		}
 	}
+	if rcAny, ok := params["rowcount"]; ok {
+		if rcVal := toStorageValue(rcAny); rcVal.Type == storage.TypeInt {
+			f.rowCount = rcVal.IVal
+		}
+	}
 	if tcAny, ok := params["__trancount__"]; ok {
 		if tcVal := toStorageValue(tcAny); tcVal.Type == storage.TypeInt {
 			f.tranCount = int(tcVal.IVal)
@@ -1870,20 +1875,8 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 		rows, values = sqlutil.DeduplicateRowsAndValues(rows, values)
 	}
 
-	if qInfo.IsTopPercent && qInfo.LimitCount >= 0 {
-		totalCnt := max(len(rows), len(values))
-		effectiveLimit := int64(math.Ceil(float64(totalCnt) * float64(qInfo.LimitCount) / 100.0))
-		if effectiveLimit < int64(totalCnt) {
-			if len(rows) >= int(effectiveLimit) {
-				rows = rows[:effectiveLimit]
-			}
-			if len(values) >= int(effectiveLimit) {
-				values = values[:effectiveLimit]
-			}
-		}
-	}
-
 	cols := exec.Schema()
+	rows, values = execution.ApplyTopLimit(rows, values, cols, qInfo.LimitCount, qInfo.IsTopPercent, qInfo.IsTopWithTies, qInfo.OrderByClause)
 	if len(cols) == 0 && len(rows) > 0 {
 		for k := range rows[0] {
 			cols = append(cols, k)

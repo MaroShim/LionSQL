@@ -208,6 +208,7 @@ type QueryInfo struct {
 	OrderByClause string
 	LimitCount    int64
 	IsTopPercent  bool
+	IsTopWithTies bool
 	OffsetCount   int64
 	HasAggregates bool
 	Distinct      bool
@@ -585,6 +586,7 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 		OrderByClause: orderByClause,
 		LimitCount:    stmt.Limit,
 		IsTopPercent:  stmt.TopPercent,
+		IsTopWithTies: stmt.TopWithTies,
 		OffsetCount:   stmt.Offset,
 		HasAggregates: hasAgg,
 		Distinct:      stmt.Distinct,
@@ -2209,9 +2211,9 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 	}
 
 	// Limit Node
-	if (!q.IsTopPercent && q.LimitCount >= 0) || q.OffsetCount > 0 {
+	if (!q.IsTopPercent && !q.IsTopWithTies && q.LimitCount >= 0) || q.OffsetCount > 0 {
 		limitEstRows := currentNode.EstimatedRows
-		if !q.IsTopPercent && q.LimitCount >= 0 && q.LimitCount < limitEstRows {
+		if !q.IsTopPercent && !q.IsTopWithTies && q.LimitCount >= 0 && q.LimitCount < limitEstRows {
 			limitEstRows = q.LimitCount
 		}
 
@@ -2222,7 +2224,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 		limitCost := currentNode.StartupCost + (currentNode.TotalCost-currentNode.StartupCost)*ratio
 
 		limitCnt := q.LimitCount
-		if q.IsTopPercent {
+		if q.IsTopPercent || q.IsTopWithTies {
 			limitCnt = -1
 		}
 		limitNode := &PlanNode{
@@ -3410,10 +3412,7 @@ func hasTopLevelAggregateExpr(expr proc.Expr) bool {
 	case *proc.WithinGroupExpr:
 		return true
 	case *proc.FunctionCallExpr:
-		fn := strings.ToUpper(e.Name)
-		switch fn {
-		case "COUNT", "SUM", "TOTAL", "AVG", "MIN", "MAX", "GROUP_CONCAT", "STRING_AGG", "GROUPING",
-			"PERCENTILE_CONT", "PERCENTILE_DISC", "APPROX_PERCENTILE", "MEDIAN":
+		if proc.IsAggregateFunctionName(e.Name) {
 			return true
 		}
 		for _, arg := range e.Args {

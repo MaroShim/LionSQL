@@ -1306,7 +1306,7 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 	}
 
 	prevAllowStar := p.allowStar
-	if strings.EqualFold(name, "COUNT") {
+	if strings.EqualFold(name, "COUNT") || strings.EqualFold(name, "COUNT_BIG") {
 		p.allowStar = true
 	}
 	for !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenEOF) {

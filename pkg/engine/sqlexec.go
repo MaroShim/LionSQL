@@ -952,6 +952,16 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 			cs.Mu.Unlock()
 		}
 		if res != nil {
+			if cs != nil {
+				switch strings.ToUpper(res.Command) {
+				case "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "EXEC", "CALL", "EXECUTE":
+					rc := res.RowsAffected
+					if strings.EqualFold(res.Command, "SELECT") {
+						rc = int64(res.RowCount())
+					}
+					cs.SetRowsAffected(rc)
+				}
+			}
 			if len(res.Messages) > 0 {
 				accumulatedMessages = append(accumulatedMessages, res.Messages...)
 			}

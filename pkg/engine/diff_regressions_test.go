@@ -537,6 +537,67 @@ func TestRegression_FullFuzzFixes(t *testing.T) {
 	}
 }
 
+func TestRegression_MSSQLDiffFixes(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE TABLE ms_fix_p (id INT PRIMARY KEY, grp INT, val INT);
+		CREATE TABLE ms_fix_id (id INT IDENTITY(1,1) PRIMARY KEY, label VARCHAR(20) DEFAULT 'def');
+		INSERT INTO ms_fix_p VALUES (1, 1, 20), (2, 1, 30), (3, 2, 10), (4, 2, NULL), (5, 3, 50);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// 1. INSERT DEFAULT VALUES + SCOPE_IDENTITY()
+	resID, err := coord.ExecuteSessionSQL("s_ms", `INSERT INTO ms_fix_id DEFAULT VALUES; SELECT CAST(SCOPE_IDENTITY() AS INT) AS sid;`)
+	if err != nil || len(resID.Rows) != 1 || resID.Rows[0]["sid"] != int64(1) {
+		t.Fatalf("DEFAULT VALUES / SCOPE_IDENTITY failed: %+v err=%v", resID, err)
+	}
+
+	// 2. UPDATE ... OUTPUT DELETED.val, INSERTED.val
+	resOut, err := coord.ExecuteSQL(`UPDATE ms_fix_p SET val = val + 5 OUTPUT DELETED.id, DELETED.val, INSERTED.val WHERE id = 1`)
+	if err != nil || len(resOut.Values) != 1 || resOut.Values[0][1] != int64(20) || resOut.Values[0][2] != int64(25) {
+		t.Fatalf("UPDATE OUTPUT DELETED/INSERTED failed: %+v err=%v", resOut, err)
+	}
+
+	// 3. COUNT_BIG / STDEV / VAR
+	resStats, err := coord.ExecuteSQL(`SELECT COUNT_BIG(*) AS cb, ROUND(COALESCE(STDEV(val), 0), 2) AS sd, ROUND(COALESCE(VAR(val), 0), 2) AS vr FROM ms_fix_p`)
+	if err != nil || len(resStats.Rows) != 1 || resStats.Rows[0]["cb"] != int64(5) {
+		t.Fatalf("COUNT_BIG/STDEV/VAR failed: %+v err=%v", resStats, err)
+	}
+
+	// 4. @@ROWCOUNT after SELECT
+	resRC, err := coord.ExecuteSessionSQL("s_ms", `SELECT id FROM ms_fix_p WHERE grp = 1; SELECT @@ROWCOUNT AS rc;`)
+	if err != nil || resRC.Next == nil || len(resRC.Next.Rows) != 1 || resRC.Next.Rows[0]["rc"] != int64(2) {
+		t.Fatalf("@@ROWCOUNT after SELECT failed: %+v err=%v", resRC, err)
+	}
+
+	// 5. TOP (1) WITH TIES
+	resTies, err := coord.ExecuteSQL(`SELECT TOP (1) WITH TIES grp, id FROM ms_fix_p ORDER BY grp ASC`)
+	if err != nil || len(resTies.Rows) != 2 {
+		t.Fatalf("TOP (1) WITH TIES failed: expected 2 rows, got %+v err=%v", resTies, err)
+	}
+
+	// 6. TRY...CATCH ERROR_NUMBER() = 8134 on divide by zero
+	resTry, err := coord.ExecuteSQL(`BEGIN TRY SELECT 1 / 0 AS x; END TRY BEGIN CATCH SELECT ERROR_NUMBER() AS err_num; END CATCH`)
+	if err != nil || len(resTry.Rows) != 1 || resTry.Rows[0]["err_num"] != int64(8134) {
+		t.Fatalf("TRY...CATCH ERROR_NUMBER() failed: %+v err=%v", resTry, err)
+	}
+
+	// 7. CAST(UNIQUEIDENTIFIER AS VARCHAR(36)) and CAST(TIME AS VARCHAR(8))
+	if _, err := coord.ExecuteSQL(`CREATE TABLE ms_fix_types (id INT PRIMARY KEY, uid UNIQUEIDENTIFIER, tm TIME(0)); INSERT INTO ms_fix_types VALUES (1, '6F9619FF-8B86-D011-B42D-00C04FC964FF', '12:34:56');`); err != nil {
+		t.Fatalf("types setup failed: %v", err)
+	}
+	resTypes, err := coord.ExecuteSQL(`SELECT UPPER(CAST(uid AS VARCHAR(36))) AS uid_s, CAST(tm AS VARCHAR(8)) AS tms FROM ms_fix_types WHERE id = 1`)
+	if err != nil || len(resTypes.Rows) != 1 || resTypes.Rows[0]["uid_s"] != "6F9619FF-8B86-D011-B42D-00C04FC964FF" || resTypes.Rows[0]["tms"] != "12:34:56" {
+		t.Fatalf("UNIQUEIDENTIFIER/TIME CAST failed: %+v err=%v", resTypes, err)
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"
