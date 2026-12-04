@@ -137,6 +137,15 @@ To preserve architectural purity, PostgreSQL support shall halt after implementi
    - Complex geometric, network (`cidr`, `inet`), and multidimensional array slicing operators (`&&`).
    - Large Objects API (`lo_create`, `lo_open`).
 
+### 4.4. Engine-Level Storage & Encoding Boundaries (T-SQL / MSSQL)
+Differential fuzzing against Azure SQL Edge / SQL Server (`105` categories, `50,000` ops) confirmed the following intentional platform-level storage boundaries:
+
+1. **UTF-8 Native String Storage vs. SQL Server UTF-16 (`DATALENGTH`)**:
+   - LionSQL stores all character columns (`VARCHAR`, `NVARCHAR`, `CHAR`, `NCHAR`, `TEXT`, `NTEXT`, `SYSNAME`) as UTF-8 under `storage.TypeVarChar` rather than maintaining separate single-byte code-page and UTF-16 encodings.
+   - `LEN()` returns character count matching SQL Server, while `DATALENGTH()` returns the UTF-8 byte length (e.g., `5` for `N'Hello'`, `15` for `N'한글테스트'`, matching the `test/slt_proc/babelfish_oracle/1415_babel_datalength.slt` oracle baseline) rather than UTF-16 2-byte-per-unit counts.
+2. **`DATETIMEOFFSET` UTC Normalization**:
+   - `DATETIMEOFFSET` values are normalized and persisted as 8-byte UTC nanoseconds (`storage.TypeDateTime`) without storing a separate per-row timezone offset; consequently `DATEPART(tzoffset, ...)` evaluates against UTC (`0`).
+
 ---
 
 ## 5. Summary: Architectural Checklist for Future Protocol Extensions
