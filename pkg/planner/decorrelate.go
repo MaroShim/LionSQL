@@ -130,7 +130,11 @@ func (p *Planner) decorrelateExists(q *QueryInfo, tableExists func(string) bool)
 
 		var qualifiedConds []string
 		for _, c := range remainingConds {
-			qualifiedConds = append(qualifiedConds, qualifyUnqualifiedCols(c, subAlias))
+			qc := qualifyUnqualifiedCols(c, subAlias)
+			if len(remainingConds) > 1 {
+				qc = "(" + qc + ")"
+			}
+			qualifiedConds = append(qualifiedConds, qc)
 		}
 
 		join := &JoinInfo{
