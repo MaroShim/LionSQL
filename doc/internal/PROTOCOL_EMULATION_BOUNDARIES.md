@@ -113,6 +113,12 @@ Rather than rigid port-based silos (Babelfish model) or silent dialect mixing, L
    - **`^` Operator**:
      - `DialectTSQL` (Default): Bitwise XOR on integers.
      - `DialectPostgres`: Numeric exponentiation (`math.Pow`, returning `float64`).
+   - **32-bit `INT` Arithmetic Overflow**:
+     - `DialectTSQL` (Default): Raises `Msg 8115` on `int32` overflow.
+     - `DialectPostgres`: Evaluates in 64-bit integer space without `int32` overflow errors.
+   - **Transaction Error Semantics**:
+     - `DialectTSQL` (Default, `XACT_ABORT OFF`): Statement-level error recovery inside active transactions.
+     - `DialectPostgres`: Immediate transaction abort on error until `ROLLBACK`.
 4. **Dual-Path Parity**: Injected consistently into both VDBE bytecode frames (`VMFrame.isPostgres`) and AST interpreter (`varRow["__postgres_compat__"]`), ensuring execution engine symmetry.
 
 ### 4.3. Implementation Stopping Criteria

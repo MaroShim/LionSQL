@@ -208,6 +208,12 @@ Prioritizes vertical single-node hardware saturation (20,000+ TPS) over distribu
      - **Caret Operator (`^`)**:
        - `DialectTSQL` (Default): `a ^ b` performs bitwise XOR on integers.
        - `DialectPostgres`: `a ^ b` performs numeric exponentiation (`math.Pow`, returning `float64`).
+     - **32-bit Integer (`INT`) Arithmetic Overflow**:
+       - `DialectTSQL` (Default): 32-bit `INT` arithmetic overflowing `int32` bounds raises `Msg 8115 Arithmetic overflow error`.
+       - `DialectPostgres`: 32-bit `INT` arithmetic widens/executes in 64-bit integer space without `int32` overflow errors.
+     - **Transaction Error Handling**:
+       - `DialectTSQL` (Default, `XACT_ABORT OFF`): Statement errors roll back only the failing statement while keeping the explicit transaction active (unless `XACT_ABORT ON` or conflict/timeout).
+       - `DialectPostgres`: Any error inside an active transaction immediately transitions the transaction to aborted state until `ROLLBACK`.
    - **Dual-Path Execution Parity (VDBE VM & AST Evaluator)**: Dialect flags (`__postgres_compat__`) are consistently injected into both VDBE bytecode execution frames (`VMFrame.isPostgres`) and AST interpreter variable scopes (`varRow`), guaranteeing 100% semantic parity across all execution paths.
 3. **Strict Prohibition of `IsPostgres()` / `IsTDS()` Conditional Grammar Forking (`[RULE:ZeroProtocolBranch]`)**:
    - The tokenizer, lexer, AST parser, and CBO planner must **NEVER** inspect connection protocol flags (`cs.IsPostgres()`, `cs.IsTDS()`) to conditionally alter core SQL grammar parsing or clause availability.
