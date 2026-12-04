@@ -50,6 +50,7 @@ const (
 	TokenBitwiseOr = ast.TokenBitwiseOr
 	TokenBitwiseAnd = ast.TokenBitwiseAnd
 	TokenBitwiseXor = ast.TokenBitwiseXor
+	TokenPgXor = ast.TokenPgXor
 	TokenBitwiseNot = ast.TokenBitwiseNot
 	TokenRegexMatch = ast.TokenRegexMatch
 	TokenRegexMatchCI = ast.TokenRegexMatchCI

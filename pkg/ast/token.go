@@ -47,6 +47,7 @@ const (
 	TokenBitwiseOr       // |
 	TokenBitwiseAnd      // &
 	TokenBitwiseXor      // ^
+	TokenPgXor           // # (PostgreSQL bitwise XOR)
 	TokenBitwiseNot      // ~
 	TokenRegexMatch      // ~ (infix regex match)
 	TokenRegexMatchCI    // ~* (case-insensitive regex match)
@@ -411,6 +412,8 @@ func (t TokenType) String() string {
 		return "&"
 	case TokenBitwiseXor:
 		return "^"
+	case TokenPgXor:
+		return "#"
 	case TokenBitwiseNot, TokenRegexMatch:
 		return "~"
 	case TokenRegexMatchCI:

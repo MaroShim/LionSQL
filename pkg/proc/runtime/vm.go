@@ -4246,6 +4246,12 @@ func storageAdd(a, b storage.Value) storage.Value {
 	if a.IsNull || b.IsNull {
 		return storage.NullValue(storage.TypeUnknown)
 	}
+	if (a.Type == storage.TypeDate || a.Type == storage.TypeDateTime) && b.Type == storage.TypeInt {
+		return storage.Value{Type: a.Type, TVal: a.TVal.AddDate(0, 0, int(b.IVal))}
+	}
+	if (b.Type == storage.TypeDate || b.Type == storage.TypeDateTime) && a.Type == storage.TypeInt {
+		return storage.Value{Type: b.Type, TVal: b.TVal.AddDate(0, 0, int(a.IVal))}
+	}
 	if (a.Type == storage.TypeDecimal || b.Type == storage.TypeDecimal) && a.Type != storage.TypeFloat && b.Type != storage.TypeFloat && a.Type != storage.TypeReal && b.Type != storage.TypeReal {
 		da := a.Decimal()
 		db := b.Decimal()
@@ -4266,6 +4272,14 @@ func storageAdd(a, b storage.Value) storage.Value {
 func storageSub(a, b storage.Value) storage.Value {
 	if a.IsNull || b.IsNull {
 		return storage.NullValue(storage.TypeUnknown)
+	}
+	if (a.Type == storage.TypeDate || a.Type == storage.TypeDateTime) && (b.Type == storage.TypeDate || b.Type == storage.TypeDateTime) {
+		d1 := time.Date(a.TVal.Year(), a.TVal.Month(), a.TVal.Day(), 0, 0, 0, 0, time.UTC)
+		d2 := time.Date(b.TVal.Year(), b.TVal.Month(), b.TVal.Day(), 0, 0, 0, 0, time.UTC)
+		return storage.IntValue(int64(d1.Sub(d2) / (24 * time.Hour)))
+	}
+	if (a.Type == storage.TypeDate || a.Type == storage.TypeDateTime) && b.Type == storage.TypeInt {
+		return storage.Value{Type: a.Type, TVal: a.TVal.AddDate(0, 0, -int(b.IVal))}
 	}
 	if (a.Type == storage.TypeDecimal || b.Type == storage.TypeDecimal) && a.Type != storage.TypeFloat && b.Type != storage.TypeFloat && a.Type != storage.TypeReal && b.Type != storage.TypeReal {
 		da := a.Decimal()
@@ -4538,6 +4552,8 @@ func valToString(v storage.Value) string {
 		return strconv.FormatFloat(v.FVal, 'f', -1, 64)
 	case storage.TypeBool:
 		return strconv.FormatBool(v.BVal)
+	case storage.TypeDate:
+		return v.TVal.Format("2006-01-02")
 	case storage.TypeDateTime:
 		return v.TVal.Format("2006-01-02 15:04:05")
 	default:
@@ -4556,7 +4572,7 @@ func valToAny(v storage.Value) any {
 		return v.FVal
 	case storage.TypeBool:
 		return v.BVal
-	case storage.TypeDateTime:
+	case storage.TypeDate, storage.TypeDateTime:
 		return v.TVal
 	case storage.TypeBinary:
 		return v.Interface()

@@ -3194,11 +3194,85 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 		return []byte(uuidStr)
 	case 1700: // NUMERIC / DECIMAL
 		return encodePgBinaryNumeric(val)
+	case 1009, 1015, 1002, 1028, 1007, 1005, 1016, 1022, 1000: // PG arrays
+		return encodePgBinaryArray(val, oid)
 	case 25, 1043: // TEXT, VARCHAR
 		return []byte(fmt.Sprintf("%v", val))
 	default:
 		return []byte(fmt.Sprintf("%v", val))
 	}
+}
+
+func encodePgBinaryArray(val any, arrayOID int32) []byte {
+	var elemOID int32 = 25
+	switch arrayOID {
+	case 1007:
+		elemOID = 23 // _int4 -> int4
+	case 1016:
+		elemOID = 20 // _int8 -> int8
+	case 1005:
+		elemOID = 21 // _int2 -> int2
+	case 1022:
+		elemOID = 701 // _float8 -> float8
+	case 1000:
+		elemOID = 16 // _bool -> bool
+	case 1028:
+		elemOID = 26 // _oid -> oid
+	}
+	s := strings.TrimSpace(fmt.Sprintf("%v", val))
+	if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
+		s = s[1 : len(s)-1]
+	}
+	var elems []string
+	if s != "" {
+		elems = sqlutil.SplitTopLevel(s, ',')
+	}
+	var buf bytes.Buffer
+	ndim := int32(1)
+	if len(elems) == 0 {
+		ndim = 0
+	}
+	hasNull := int32(0)
+	for _, el := range elems {
+		if strings.EqualFold(strings.TrimSpace(el), "NULL") {
+			hasNull = 1
+			break
+		}
+	}
+	_ = binary.Write(&buf, binary.BigEndian, ndim)
+	_ = binary.Write(&buf, binary.BigEndian, hasNull)
+	_ = binary.Write(&buf, binary.BigEndian, elemOID)
+	if ndim > 0 {
+		_ = binary.Write(&buf, binary.BigEndian, int32(len(elems)))
+		_ = binary.Write(&buf, binary.BigEndian, int32(1)) // lower bound
+		for _, rawEl := range elems {
+			el := strings.TrimSpace(rawEl)
+			if strings.EqualFold(el, "NULL") {
+				_ = binary.Write(&buf, binary.BigEndian, int32(-1))
+				continue
+			}
+			if len(el) >= 2 && el[0] == '"' && el[len(el)-1] == '"' {
+				el = strings.ReplaceAll(el[1:len(el)-1], `\"`, `"`)
+			}
+			var typed any = el
+			switch elemOID {
+			case 20, 23, 21, 26:
+				if iv, err := strconv.ParseInt(el, 10, 64); err == nil {
+					typed = iv
+				}
+			case 701:
+				if fv, err := strconv.ParseFloat(el, 64); err == nil {
+					typed = fv
+				}
+			case 16:
+				typed = el == "t" || strings.EqualFold(el, "true")
+			}
+			eb := formatColumnValue(typed, elemOID, true)
+			_ = binary.Write(&buf, binary.BigEndian, int32(len(eb)))
+			_, _ = buf.Write(eb)
+		}
+	}
+	return buf.Bytes()
 }
 
 func isPureIntegerString(s string) bool {
@@ -3429,6 +3503,32 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	}
 	if strings.HasPrefix(upperRaw, "BOOL_AND(") || strings.HasPrefix(upperRaw, "BOOL_OR(") || strings.HasPrefix(upperRaw, "EVERY(") {
 		return 16
+	}
+	if strings.HasPrefix(upperRaw, "JSONB_AGG(") {
+		return 3802
+	}
+	if strings.HasPrefix(upperRaw, "JSON_AGG(") {
+		return 114
+	}
+	if strings.HasPrefix(upperRaw, "ARRAY_AGG(") && strings.HasSuffix(upperRaw, ")") {
+		inner := strings.TrimSpace(trimmed[10 : len(trimmed)-1])
+		if orderIdx := sqlutil.FindTopLevelKeyword(inner, "ORDER"); orderIdx > 0 {
+			inner = strings.TrimSpace(inner[:orderIdx])
+		}
+		switch inferExprPgOID(inner, cleanColumnIdentifier(inner), tbl, extraTables, depth+1) {
+		case 20:
+			return 1016 // _int8
+		case 23:
+			return 1007 // _int4
+		case 21:
+			return 1005 // _int2
+		case 700, 701:
+			return 1022 // _float8
+		case 16:
+			return 1000 // _bool
+		default:
+			return 1009 // _text
+		}
 	}
 	if strings.HasPrefix(upperRaw, "SUM(") && strings.HasSuffix(upperRaw, ")") {
 		inner := trimmed[4 : len(trimmed)-1]

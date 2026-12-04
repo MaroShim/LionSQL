@@ -604,6 +604,44 @@ func TestRegression_MSSQLDiffFixes(t *testing.T) {
 	}
 }
 
+func TestRegression_PG105DiffFixes(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSessionSQL("pg_s", `
+		CREATE TABLE pg_fix_p (id INT PRIMARY KEY, grp INT, val INT, name VARCHAR(30));
+		CREATE TABLE pg_fix_id (id SERIAL PRIMARY KEY, label VARCHAR(20) DEFAULT 'def');
+		INSERT INTO pg_fix_p VALUES (1, 1, 20, 'alpha'), (2, 1, 30, 'beta'), (3, 2, 10, 'gamma');
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// 1. DEFAULT VALUES RETURNING
+	resDef, err := coord.ExecuteSessionSQL("pg_s", `INSERT INTO pg_fix_id DEFAULT VALUES RETURNING label`)
+	if err != nil || len(resDef.Rows) != 1 || resDef.Rows[0]["label"] != "def" {
+		t.Fatalf("DEFAULT VALUES RETURNING failed: %+v err=%v", resDef, err)
+	}
+
+	// 2. TO_CHAR YYYY-MM-DD, DATE +/-, DIV, ENCODE, # XOR
+	resScalar, err := coord.ExecuteSessionSQL("pg_s", `SELECT TO_CHAR(CAST('2024-03-15' AS DATE), 'YYYY-MM-DD') AS tc, (CAST('2024-02-28' AS DATE) + 1) AS d_add, (CAST('2024-03-15' AS DATE) - CAST('2024-03-01' AS DATE)) AS d_diff, DIV(17, 5) AS idiv, ENCODE(0x0102, 'hex') AS ehex, (5 # 3) AS pxor`)
+	if err != nil || len(resScalar.Rows) != 1 || resScalar.Rows[0]["tc"] != "2024-03-15" || resScalar.Rows[0]["d_diff"] != int64(14) || resScalar.Rows[0]["idiv"] != int64(3) || resScalar.Rows[0]["ehex"] != "0102" || resScalar.Rows[0]["pxor"] != int64(6) {
+		t.Fatalf("PG scalar fixes failed: %+v err=%v", resScalar, err)
+	}
+
+	// 3. STDDEV::numeric + ARRAY_AGG(ORDER BY) + JSONB_AGG(ORDER BY)
+	resAgg, err := coord.ExecuteSessionSQL("pg_s", `SELECT grp, ARRAY_AGG(id ORDER BY id) AS aa, jsonb_agg(name ORDER BY id) AS ja FROM pg_fix_p GROUP BY grp ORDER BY grp`)
+	if err != nil || len(resAgg.Rows) != 2 || resAgg.Rows[0]["aa"] != "{1,2}" || resAgg.Rows[0]["ja"] != `["alpha","beta"]` {
+		t.Fatalf("ARRAY_AGG/JSONB_AGG ORDER BY failed: %+v err=%v", resAgg, err)
+	}
+	resStd, err := coord.ExecuteSessionSQL("pg_s", `SELECT COUNT(*) AS cnt, ROUND(COALESCE(STDDEV(val), 0)::numeric, 2) AS sd FROM pg_fix_p`)
+	if err != nil || len(resStd.Rows) != 1 || resStd.Rows[0]["cnt"] != int64(3) {
+		t.Fatalf("STDDEV::numeric failed: %+v err=%v", resStd, err)
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

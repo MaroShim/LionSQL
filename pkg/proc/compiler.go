@@ -1427,7 +1427,7 @@ func (c *Compiler) isIntegerExpr(e Expr) bool {
 		return ok && t == storage.TypeInt
 	case *BinaryExpr:
 		switch expr.Op {
-		case TokenPlus, TokenMinus, TokenAsterisk, TokenBitwiseOr, TokenBitwiseAnd, TokenBitwiseXor:
+		case TokenPlus, TokenMinus, TokenAsterisk, TokenBitwiseOr, TokenBitwiseAnd, TokenBitwiseXor, TokenPgXor:
 			return c.isIntegerExpr(expr.Left) && c.isIntegerExpr(expr.Right)
 		}
 	case *UnaryExpr:
@@ -1585,6 +1585,8 @@ func (c *Compiler) compileExpr(expr Expr) (int32, error) {
 			c.emit(OpBitAnd, leftReg, leftReg, rightReg, nil)
 		case TokenBitwiseXor:
 			c.emit(OpBitXor, leftReg, leftReg, rightReg, nil)
+		case TokenPgXor:
+			c.emitWithFlags(OpBitXor, 1, leftReg, leftReg, rightReg, nil)
 		case TokenBitwiseNot, TokenRegexMatch:
 			c.emitWithFlags(OpLike, 8, leftReg, leftReg, rightReg, nil)
 		case TokenRegexMatchCI:

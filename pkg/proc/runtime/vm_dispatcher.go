@@ -835,7 +835,7 @@ vmLoop:
 
 	case proc.OpBitXor:
 		vb, vc := f.regs[inst.B], f.regs[inst.C]
-		if f.isPostgres {
+		if f.isPostgres && inst.Flags == 0 {
 			if !vb.IsNull && !vc.IsNull {
 				toF := func(v storage.Value) (float64, bool) {
 					switch v.Type {

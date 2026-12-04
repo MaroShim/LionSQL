@@ -52,6 +52,7 @@ const (
 	aggStdevp
 	aggVar
 	aggVarp
+	aggArrayAgg
 )
 
 func resolveStdAggFuncType(fnName string) (aggFuncType, bool) {
@@ -72,6 +73,8 @@ func resolveStdAggFuncType(fnName string) (aggFuncType, bool) {
 		return aggGroupConcat, true
 	case "JSONB_AGG", "JSON_AGG", "JSON_ARRAYAGG":
 		return aggJsonArrayAgg, true
+	case "ARRAY_AGG":
+		return aggArrayAgg, true
 	case "BOOL_AND", "EVERY":
 		return aggBoolAnd, true
 	case "BOOL_OR":
@@ -188,7 +191,7 @@ func (a *AggregateIterator) initAccumulatorNeeds() {
 		case aggMax:
 			a.needCounts = true
 			a.needMaxs = true
-		case aggGroupConcat, aggJsonArrayAgg:
+		case aggGroupConcat, aggJsonArrayAgg, aggArrayAgg:
 			a.needCounts = true
 			a.needStrLists = true
 			if f.orderByExpr != nil {
@@ -724,11 +727,18 @@ func (a *AggregateIterator) parseFields() {
 						a.initErr = err
 					}
 				}
-				if (fnName == "STRING_AGG" || fnName == "GROUP_CONCAT") && len(wg.Function.Args) >= 1 {
+				if (fnName == "STRING_AGG" || fnName == "GROUP_CONCAT" || fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" || fnName == "ARRAY_AGG") && len(wg.Function.Args) >= 1 {
 					parsedArg := wg.Function.Args[0]
 					arg := strings.Trim(strings.TrimSpace(parsedArg.String()), "\"`[]")
 					sep := ","
-					if len(wg.Function.Args) > 1 {
+					fnType := aggGroupConcat
+					switch fnName {
+					case "JSONB_AGG", "JSON_AGG", "JSON_ARRAYAGG":
+						fnType = aggJsonArrayAgg
+					case "ARRAY_AGG":
+						fnType = aggArrayAgg
+					}
+					if fnType == aggGroupConcat && len(wg.Function.Args) > 1 {
 						if lit, ok := wg.Function.Args[1].(*proc.LiteralExpr); (ok && lit.Val.IsNull) || strings.EqualFold(strings.Trim(wg.Function.Args[1].String(), "'\""), "NULL") {
 							if a.initErr == nil {
 								a.initErr = fmt.Errorf("Msg 8711, Level 16, State 1: The separator expression for STRING_AGG cannot be NULL")
@@ -741,7 +751,7 @@ func (a *AggregateIterator) parseFields() {
 						alias = strings.ToLower(fnName)
 					}
 					a.fields = append(a.fields, aggField{
-						fnType:      aggGroupConcat,
+						fnType:      fnType,
 						argCol:      arg,
 						separator:   sep,
 						alias:       alias,
@@ -1916,6 +1926,21 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				}
 			case aggJsonArrayAgg:
 				list := acc.strLists[fIdx]
+				if f.orderByExpr != nil && len(acc.strOrders) > fIdx && len(acc.strOrders[fIdx]) > 0 {
+					items := acc.strOrders[fIdx]
+					desc := f.orderByDesc
+					sort.SliceStable(items, func(i, j int) bool {
+						cmp := CompareValues(items[i].key, items[j].key)
+						if desc {
+							return cmp > 0
+						}
+						return cmp < 0
+					})
+					list = make([]string, len(items))
+					for i, it := range items {
+						list[i] = it.str
+					}
+				}
 				if len(list) == 0 {
 					val = nil
 				} else {
@@ -1937,6 +1962,28 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 					}
 					sb.WriteString("]")
 					val = sb.String()
+				}
+			case aggArrayAgg:
+				list := acc.strLists[fIdx]
+				if f.orderByExpr != nil && len(acc.strOrders) > fIdx && len(acc.strOrders[fIdx]) > 0 {
+					items := acc.strOrders[fIdx]
+					desc := f.orderByDesc
+					sort.SliceStable(items, func(i, j int) bool {
+						cmp := CompareValues(items[i].key, items[j].key)
+						if desc {
+							return cmp > 0
+						}
+						return cmp < 0
+					})
+					list = make([]string, len(items))
+					for i, it := range items {
+						list[i] = it.str
+					}
+				}
+				if len(list) == 0 {
+					val = nil
+				} else {
+					val = "{" + strings.Join(list, ",") + "}"
 				}
 			case aggBoolAnd, aggBoolOr:
 				if acc.counts[fIdx] == 0 {
@@ -2789,7 +2836,7 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 					acc.maxs[fIdx] = val
 				}
 			}
-		case aggGroupConcat, aggJsonArrayAgg:
+		case aggGroupConcat, aggJsonArrayAgg, aggArrayAgg:
 			if val != nil {
 				strVal := fmt.Sprintf("%v", val)
 				acc.strLists[fIdx] = append(acc.strLists[fIdx], strVal)
@@ -3086,11 +3133,7 @@ func validateHavingClause(expr proc.Expr, groupKeys []string, fields []aggField,
 				}
 				return nil
 			}
-			if fnName == "COUNT" || fnName == "COUNT_BIG" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" ||
-				fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" ||
-				fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" ||
-				fnName == "BOOL_AND" || fnName == "BOOL_OR" || fnName == "EVERY" ||
-				fnName == "STDEV" || fnName == "STDEVP" || fnName == "VAR" || fnName == "VARP" {
+			if proc.IsAggregateFunctionName(fnName) {
 				for _, arg := range node.Args {
 					if err := check(arg, true); err != nil {
 						return err

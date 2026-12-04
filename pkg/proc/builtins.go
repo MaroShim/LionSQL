@@ -76,8 +76,8 @@ func ValidateBuiltinArity(name string, argc int) error {
 		}
 
 	// 2 arguments
-	case "POWER", "POW", "ATN2", "ATAN2", "MOD", "LEFT_SHIFT", "RIGHT_SHIFT", "GET_BIT",
-		"LEFT", "RIGHT", "REPLICATE", "REPEAT", "DIFFERENCE", "PARSENAME", "PATINDEX", "STRPOS", "INSTR", "TO_CHAR",
+	case "POWER", "POW", "ATN2", "ATAN2", "MOD", "DIV", "LEFT_SHIFT", "RIGHT_SHIFT", "GET_BIT",
+		"LEFT", "RIGHT", "REPLICATE", "REPEAT", "DIFFERENCE", "PARSENAME", "PATINDEX", "STRPOS", "INSTR", "TO_CHAR", "ENCODE",
 		"GREP", "REGEXP_LIKE",
 		"NULLIF", "ISNULL", "NVL", "IFNULL",
 		"DATEPART", "DATE_PART", "EXTRACT", "DATENAME", "DATETRUNC",

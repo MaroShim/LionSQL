@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"crypto/md5"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -255,7 +256,7 @@ func isStringBuiltin(name string) bool {
 		"LEFT", "RIGHT", "SUBSTRING", "SUBSTR", "REPLACE", "REVERSE", "CHARINDEX", "SPACE", "REPLICATE", "REPEAT", "STUFF",
 		"PARSENAME", "STRING_ESCAPE", "FORMATMESSAGE", "STR",
 		"PATINDEX", "UNICODE", "NCHAR", "SOUNDEX", "DIFFERENCE", "TRANSLATE", "FORMAT",
-		"STRPOS", "INSTR", "MD5", "SHA256", "HEX", "UNHEX", "LPAD", "RPAD", "OCTET_LENGTH", "BIT_LENGTH", "INITCAP", "TO_CHAR",
+		"STRPOS", "INSTR", "MD5", "SHA256", "HEX", "UNHEX", "ENCODE", "LPAD", "RPAD", "OCTET_LENGTH", "BIT_LENGTH", "INITCAP", "TO_CHAR",
 		"GREP", "REGEXP_LIKE", "AWK", "SPLIT_PART",
 		"COMPRESS", "DECOMPRESS":
 		return true
@@ -898,6 +899,26 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		h := sha256.Sum256(data)
 		return storage.StringValue(hex.EncodeToString(h[:]))
 
+	case "ENCODE":
+		if len(args) < 2 || args[0].IsNull || args[1].IsNull {
+			return storage.NullValue(storage.TypeVarChar)
+		}
+		var data []byte
+		if args[0].Type == storage.TypeBinary {
+			data = args[0].Bytes()
+		} else {
+			data = []byte(valToString(args[0]))
+		}
+		fmtType := strings.ToLower(strings.TrimSpace(valToString(args[1])))
+		switch fmtType {
+		case "hex":
+			return storage.StringValue(hex.EncodeToString(data))
+		case "base64":
+			return storage.StringValue(base64.StdEncoding.EncodeToString(data))
+		default:
+			return storage.StringValue(string(data))
+		}
+
 	case "HEX":
 		if len(args) == 0 || args[0].IsNull {
 			return storage.NullValue(storage.TypeVarChar)
@@ -987,11 +1008,17 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		if len(args) == 0 || args[0].IsNull {
 			return storage.NullValue(storage.TypeInt)
 		}
+		if args[0].Type == storage.TypeBinary {
+			return storage.IntValue(int64(len(args[0].Bytes())))
+		}
 		return storage.IntValue(int64(len([]byte(valToString(args[0])))))
 
 	case "BIT_LENGTH":
 		if len(args) == 0 || args[0].IsNull {
 			return storage.NullValue(storage.TypeInt)
+		}
+		if args[0].Type == storage.TypeBinary {
+			return storage.IntValue(int64(len(args[0].Bytes()) * 8))
 		}
 		return storage.IntValue(int64(len([]byte(valToString(args[0]))) * 8))
 
@@ -1021,7 +1048,18 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		if len(args) < 2 || args[0].IsNull || args[1].IsNull {
 			return storage.NullValue(storage.TypeVarChar)
 		}
-		return EvalBuiltin("FORMAT", args)
+		fmtStr := valToString(args[1])
+		// Normalize PostgreSQL TO_CHAR date/time format tokens to T-SQL/Go FORMAT tokens
+		fmtNorm := strings.NewReplacer(
+			"YYYY", "yyyy",
+			"YY", "yy",
+			"DD", "dd",
+			"HH24", "HH",
+			"HH12", "hh",
+			"MI", "mm",
+			"SS", "ss",
+		).Replace(fmtStr)
+		return EvalBuiltin("FORMAT", []storage.Value{args[0], storage.StringValue(fmtNorm)})
 
 	case "PARSENAME":
 		if len(args) < 2 || args[0].IsNull || args[1].IsNull {

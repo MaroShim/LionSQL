@@ -332,6 +332,10 @@ func (l *Lexer) scanToken(tokLine, tokCol int) Token {
 			l.readChar() // skip 'E' or 'e'
 			return Token{Type: TokenString, Literal: l.readEscapeString(), Line: tokLine, Col: tokCol}
 		}
+		if l.ch == '#' && !isLetter(l.peekChar()) && !isDigit(l.peekChar()) {
+			l.readChar()
+			return Token{Type: TokenPgXor, Literal: "#", Line: tokLine, Col: tokCol}
+		}
 		if isLetter(l.ch) {
 			ident := l.readIdentifier()
 			if kwType, upper, ok := lookupKeyword(ident); ok {

@@ -13,7 +13,7 @@ import (
 func isMathBuiltin(name string) bool {
 	switch name {
 	case "ABS", "ROUND", "CEILING", "CEIL", "FLOOR", "POWER", "POW", "SQRT", "CBRT", "SQUARE", "SIGN", "PI",
-		"MOD", "TRUNC", "TRUNCATE",
+		"MOD", "DIV", "TRUNC", "TRUNCATE",
 		"EXP", "LOG", "LN", "LOG10", "SIN", "COS", "TAN", "COT", "ASIN", "ACOS", "ATAN", "ATN2", "ATAN2", "DEGREES", "RADIANS", "RAND", "RANDOM",
 		"BIT_COUNT", "GET_BIT", "SET_BIT", "LEFT_SHIFT", "RIGHT_SHIFT":
 		return true
@@ -47,7 +47,7 @@ func evalMathBuiltinWithErr(upper string, args []storage.Value) (storage.Value, 
 				return storage.NullValue(storage.TypeFloat), fmt.Errorf("Msg 3623, Level 16, State 1: An invalid floating point operation occurred.")
 			}
 		}
-	case "MOD":
+	case "MOD", "DIV":
 		if len(args) >= 2 && !args[1].IsNull {
 			if n, ok := toFloatNum(args[1]); ok && n == 0 {
 				return storage.NullValue(storage.TypeInt), fmt.Errorf("division by zero: divide by zero error encountered (%w)", storage.ErrDivisionByZero)
@@ -73,6 +73,23 @@ func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.FloatValue(absVal)
 		}
 		return storage.NullValue(storage.TypeFloat)
+
+	case "DIV":
+		if len(args) < 2 || args[0].IsNull || args[1].IsNull {
+			return storage.NullValue(storage.TypeInt)
+		}
+		if args[0].Type == storage.TypeInt && args[1].Type == storage.TypeInt {
+			if args[1].IVal == 0 {
+				return storage.NullValue(storage.TypeInt)
+			}
+			return storage.IntValue(args[0].IVal / args[1].IVal)
+		}
+		n1, ok1 := toFloatNum(args[0])
+		n2, ok2 := toFloatNum(args[1])
+		if ok1 && ok2 && n2 != 0 {
+			return storage.IntValue(int64(n1 / n2))
+		}
+		return storage.NullValue(storage.TypeInt)
 
 	case "MOD":
 		if len(args) < 2 || args[0].IsNull || args[1].IsNull {

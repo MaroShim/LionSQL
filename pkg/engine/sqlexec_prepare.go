@@ -633,7 +633,7 @@ func (s *Coordinator) ValidatePreparedStatementSchema(query string) error {
 
 	if s.isVirtualCatalogTable(qInfo.TableName) || strings.HasPrefix(qInfo.TableName, "#") ||
 		len(qInfo.CTEs) > 0 || len(qInfo.Joins) > 0 || qInfo.Join != nil || hasApply(query) ||
-		strings.Contains(qInfo.TableName, "(") {
+		strings.Contains(qInfo.TableName, "(") || hasDerivedTables(query) {
 		return nil
 	}
 

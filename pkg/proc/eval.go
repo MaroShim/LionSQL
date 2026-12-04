@@ -1538,6 +1538,12 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		if res, ok := ApplyIntervalArithmetic(left, right, TokenPlus); ok {
 			return res, nil
 		}
+		if res, ok := addDaysIfDate(left, right, 1); ok {
+			return res, nil
+		}
+		if res, ok := addDaysIfDate(right, left, 1); ok {
+			return res, nil
+		}
 		if isPG {
 			_, isStr1 := isStringType(left)
 			_, isStr2 := isStringType(right)
@@ -1582,6 +1588,12 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 			return nil, nil
 		}
 		if res, ok := ApplyIntervalArithmetic(left, right, TokenMinus); ok {
+			return res, nil
+		}
+		if res, ok := diffDaysIfDates(left, right); ok {
+			return res, nil
+		}
+		if res, ok := addDaysIfDate(left, right, -1); ok {
 			return res, nil
 		}
 		if i1, isInt1 := isInteger(left); isInt1 {
@@ -1825,7 +1837,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		}
 		return fmt.Sprintf("%v%v", left, right), nil
 
-	case TokenBitwiseOr, TokenBitwiseAnd, TokenBitwiseXor:
+	case TokenBitwiseOr, TokenBitwiseAnd, TokenBitwiseXor, TokenPgXor:
 		if isNullVal(left) || isNullVal(right) {
 			return nil, nil
 		}
@@ -1845,7 +1857,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 				return i1 | i2, nil
 			case TokenBitwiseAnd:
 				return i1 & i2, nil
-			case TokenBitwiseXor:
+			case TokenBitwiseXor, TokenPgXor:
 				return i1 ^ i2, nil
 			}
 		}
@@ -1963,6 +1975,41 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 	}
 
 	return nil, fmt.Errorf("unsupported binary operator %v", op)
+}
+
+func asDateTimeVal(v any) (time.Time, bool) {
+	switch x := v.(type) {
+	case time.Time:
+		return x, true
+	case storage.Value:
+		if !x.IsNull && (x.Type == storage.TypeDate || x.Type == storage.TypeDateTime) {
+			return x.TVal, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func addDaysIfDate(dateVal, intVal any, sign int) (any, bool) {
+	t, ok := asDateTimeVal(dateVal)
+	if !ok {
+		return nil, false
+	}
+	days, okInt := isInteger(intVal)
+	if !okInt {
+		return nil, false
+	}
+	return t.AddDate(0, 0, sign*int(days)), true
+}
+
+func diffDaysIfDates(a, b any) (any, bool) {
+	t1, ok1 := asDateTimeVal(a)
+	t2, ok2 := asDateTimeVal(b)
+	if !ok1 || !ok2 {
+		return nil, false
+	}
+	d1 := time.Date(t1.Year(), t1.Month(), t1.Day(), 0, 0, 0, 0, time.UTC)
+	d2 := time.Date(t2.Year(), t2.Month(), t2.Day(), 0, 0, 0, 0, time.UTC)
+	return int64(d1.Sub(d2) / (24 * time.Hour)), true
 }
 
 // IsAggregateFunctionName reports whether a function name is an aggregate function.

@@ -303,14 +303,14 @@ func (s *Coordinator) ExecutePreparedNonVDBEPlan(
 		return res, true, err
 
 	case PlanTierSelect:
-		if plan.SelectPlan == nil {
+		if plan.SelectPlan == nil || s.SchemaVersion() != plan.SelectPlan.SchemaVersion {
 			return nil, false, nil
 		}
 		res, err := s.ExecutePreparedSelectPlan(sessID, plan.SelectPlan, paramNames, paramVals, paramStrs)
 		return res, true, err
 
 	case PlanTierDML:
-		if plan.DMLPlan == nil {
+		if plan.DMLPlan == nil || s.SchemaVersion() != plan.DMLPlan.SchemaVersion {
 			return nil, false, nil
 		}
 		res, err := s.ExecutePreparedDMLPlan(sessID, plan.DMLPlan, paramVals, paramStrs)

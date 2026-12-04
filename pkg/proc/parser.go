@@ -34,6 +34,7 @@ var precedences = map[TokenType]int{
 	TokenAnd:             precAnd,
 	TokenBitwiseOr:       precBitwiseOr,
 	TokenBitwiseXor:      precBitwiseOr,
+	TokenPgXor:           precBitwiseOr,
 	TokenBitwiseAnd:      precBitwiseAnd,
 	TokenNot:             precEquals,
 	TokenIn:              precEquals,
