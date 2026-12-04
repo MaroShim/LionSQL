@@ -291,18 +291,18 @@ func evalSinglePredicate(t Tuple, cond string) bool {
 	// IN / NOT IN
 	if pred, ok := sqlutil.ParseInPredicate(cond); ok {
 		val, ok := lookupVal(t, pred.Column)
-		if !ok || val == nil {
-			return false
-		}
 		// Fast-Path: Materialized In-Memory Subquery HashSet ($O(1)$)
 		if len(pred.Items) == 1 {
 			trimmedItem := strings.TrimSpace(pred.Items[0])
 			if strings.HasPrefix(trimmedItem, "__subq_hashset_") && strings.HasSuffix(trimmedItem, "__") {
 				if set, found := proc.LookupSubqueryHashSet(trimmedItem); found {
 					normKey, isNull := proc.NormalizeSubqueryKey(val)
-					return set.Evaluate(normKey, isNull, pred.IsNot)
+					return set.Evaluate(normKey, !ok || isNull, pred.IsNot)
 				}
 			}
+		}
+		if !ok || val == nil {
+			return false
 		}
 		strVal := fmt.Sprintf("%v", val)
 		found := false

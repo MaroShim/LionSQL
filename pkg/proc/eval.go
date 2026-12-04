@@ -469,14 +469,18 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 		if err != nil {
 			return nil, err
 		}
-		if isNullVal(val) {
-			return nil, nil
-		}
+		lhsIsNull := isNullVal(val)
 
 		// Fast-Path: Materialized In-Memory Subquery HashSet ($O(1)$)
 		if len(e.List) == 1 {
 			if colRef, ok := e.List[0].(*ColumnRefExpr); ok && sqlutil.IsSubqueryHashSetToken(colRef.Name) {
 				if set, found := LookupSubqueryHashSet(colRef.Name); found {
+					if set.Count == 0 {
+						return e.Not, nil
+					}
+					if lhsIsNull {
+						return nil, nil
+					}
 					normKey, isNull := NormalizeSubqueryKey(val)
 					res := set.Evaluate(normKey, isNull, e.Not)
 					return res, nil
@@ -492,6 +496,12 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 			subRows, cols, err := execSubquery(e.Query.String())
 			if err != nil {
 				return nil, err
+			}
+			if len(subRows) == 0 {
+				return e.Not, nil
+			}
+			if lhsIsNull {
+				return nil, nil
 			}
 			if valSlice, isTuple := val.([]any); isTuple {
 				if len(cols) != len(valSlice) {
@@ -552,6 +562,9 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 				}
 			}
 		} else {
+			if lhsIsNull {
+				return nil, nil
+			}
 			for _, item := range e.List {
 				itemVal, err := EvalRowExpr(item, row, execSubquery)
 				if err != nil {
@@ -866,8 +879,12 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 		if execSubquery == nil {
 			return nil, nil
 		}
-		sql := e.String()
-		sql = strings.Trim(sql, "()")
+		var sql string
+		if e.Query != nil {
+			sql = e.Query.String()
+		} else {
+			sql = sqlutil.UnwrapOuterParens(e.String())
+		}
 		rows, cols, err := execSubquery(sql)
 		if err != nil {
 			return nil, err

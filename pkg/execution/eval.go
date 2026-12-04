@@ -435,17 +435,23 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		if err, isErr := val.(error); isErr {
 			return err, true
 		}
-		if !ok || val == nil {
-			return nil, true
-		}
-		if sv, ok := val.(storage.Value); ok && sv.IsNull {
-			return nil, true
+		lhsIsNull := !ok || val == nil
+		if !lhsIsNull {
+			if sv, ok := val.(storage.Value); ok && sv.IsNull {
+				lhsIsNull = true
+			}
 		}
 
 		// Fast-Path: Materialized In-Memory Subquery HashSet ($O(1)$)
 		if len(e.List) == 1 {
 			if colRef, ok := e.List[0].(*proc.ColumnRefExpr); ok && sqlutil.IsSubqueryHashSetToken(colRef.Name) {
 				if set, found := proc.LookupSubqueryHashSet(colRef.Name); found {
+					if set.Count == 0 {
+						return e.Not, true
+					}
+					if lhsIsNull {
+						return nil, true
+					}
 					normKey, isNull := proc.NormalizeSubqueryKey(val)
 					res := set.Evaluate(normKey, isNull, e.Not)
 					return res, true
@@ -462,6 +468,12 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 			subRows, cols, err := execSubquery(e.Query.String())
 			if err != nil {
 				return err, true
+			}
+			if len(subRows) == 0 {
+				return e.Not, true
+			}
+			if lhsIsNull {
+				return nil, true
 			}
 			if valSlice, isTuple := val.([]any); isTuple {
 				if len(cols) != len(valSlice) {
@@ -529,6 +541,9 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 				}
 			}
 		} else {
+			if lhsIsNull {
+				return nil, true
+			}
 			for _, item := range e.List {
 				itemVal, okItem := EvalTupleExprWithContext(t, item, execSubquery, sessionVars)
 				if !okItem || itemVal == nil {

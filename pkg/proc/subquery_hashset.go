@@ -56,8 +56,12 @@ func (s *SubqueryHashSet) Add(rawVal any) bool {
 // Evaluate evaluates whether target value satisfies [NOT] IN condition against the hashset
 // complying with SQL-92 Three-Valued Logic (3VL) rules for NULLs.
 func (s *SubqueryHashSet) Evaluate(normKey any, isNull bool, isNot bool) bool {
+	if s.Count == 0 {
+		// Empty set: x IN () is FALSE and x NOT IN () is TRUE, even when x is NULL.
+		return isNot
+	}
 	if isNull {
-		// In SQL, NULL IN (...) is UNKNOWN, and NULL NOT IN (...) is UNKNOWN.
+		// In SQL, NULL IN (<non-empty>) is UNKNOWN, and NULL NOT IN (<non-empty>) is UNKNOWN.
 		// In WHERE clauses, UNKNOWN evaluates to false.
 		return false
 	}

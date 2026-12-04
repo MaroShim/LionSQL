@@ -582,6 +582,9 @@ func (a *AggregateIterator) parseFields() {
 						}
 					}
 					rawCall := fmt.Sprintf("%s(%s)", fnName, arg)
+					if isDistinct {
+						rawCall = fmt.Sprintf("%s(DISTINCT %s)", fnName, arg)
+					}
 
 					a.fields = append(a.fields, aggField{
 						fnType:     fnType,

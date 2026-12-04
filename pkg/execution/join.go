@@ -87,6 +87,7 @@ type HashJoinIterator struct {
 	matchedRight     []bool
 	unmatchedIdx     int
 	rightHasNullKey  bool
+	rightRowCount    int
 	currentProbe     Tuple
 	currentMatches   []hashMatch
 	matchIdx         int
@@ -312,6 +313,7 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 	h.unmatchedIdx = 0
 	h.buildMemory = 0
 	h.rightHasNullKey = false
+	h.rightRowCount = 0
 	h.inChunk.Reset()
 	h.inIdx = 0
 	h.outChunk.Reset()
@@ -347,6 +349,7 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 		}
 
 		for _, tuple := range inChunk.Tuples {
+			h.rightRowCount++
 			// Estimate tuple payload size plus entry overhead for map bucket and slice header (~48 bytes)
 			const hashMatchEntryOverhead = 48
 			tSize := EstimateTupleSize(tuple) + hashMatchEntryOverhead
@@ -923,6 +926,10 @@ func (h *HashJoinIterator) nextTuple(ctx context.Context) (Tuple, error) {
 		}
 
 		if h.joinType == "ANTI_NULL_AWARE" {
+			if h.rightRowCount == 0 {
+				h.currentProbe = Tuple{}
+				return probeTuple, nil
+			}
 			if h.rightHasNullKey || !found {
 				h.currentProbe = Tuple{}
 				continue
