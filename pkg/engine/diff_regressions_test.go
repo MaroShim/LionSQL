@@ -207,6 +207,210 @@ func TestRegression_PreparedDMLPlan_AutocommitVsExplicitTx(t *testing.T) {
 	}
 }
 
+func TestRegression_LeftRightAndLimitZero(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_lr (id INT PRIMARY KEY, s VARCHAR(50))`); err != nil {
+		t.Fatalf("DDL failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_lr VALUES (1, 'abcdef'), (2, 'xyz'), (3, NULL)`); err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+
+	res, err := coord.ExecuteSQL(`SELECT id, LEFT(s, 3) AS l3, RIGHT(s, 2) AS r2 FROM t_lr ORDER BY id`)
+	if err != nil {
+		t.Fatalf("LEFT/RIGHT query failed: %v", err)
+	}
+	if len(res.Rows) != 3 {
+		t.Fatalf("expected 3 rows, got %d", len(res.Rows))
+	}
+	if res.Rows[0]["l3"] != "abc" || res.Rows[0]["r2"] != "ef" {
+		t.Fatalf("unexpected row 0: %+v", res.Rows[0])
+	}
+
+	res0, err := coord.ExecuteSQL(`SELECT id, s FROM t_lr WHERE id = 1 ORDER BY id LIMIT 0`)
+	if err != nil {
+		t.Fatalf("LIMIT 0 query failed: %v", err)
+	}
+	if len(res0.Rows) != 0 {
+		t.Fatalf("expected 0 rows for LIMIT 0, got %d (%+v)", len(res0.Rows), res0.Rows)
+	}
+}
+
+func TestRegression_DerivedTableCorrelatedScalarSubquery(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_dt_subq (id INT PRIMARY KEY, c2 INT)`); err != nil {
+		t.Fatalf("DDL failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_dt_subq VALUES (1, 10), (2, 20), (3, 30), (4, 40)`); err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+
+	qA := `SELECT id, MAX(CASE WHEN id % 2 = 0 THEN c2 ELSE NULL END) AS even_val, MAX(CASE WHEN id % 2 != 0 THEN c2 ELSE NULL END) AS odd_val FROM t_dt_subq GROUP BY id ORDER BY id ASC;`
+	qB := `SELECT t1.id, (SELECT MAX(t2.c2) FROM t_dt_subq t2 WHERE t2.id = t1.id AND t2.id % 2 = 0) AS even_val, (SELECT MAX(t3.c2) FROM t_dt_subq t3 WHERE t3.id = t1.id AND t3.id % 2 != 0) AS odd_val FROM (SELECT DISTINCT id FROM t_dt_subq) AS t1 ORDER BY t1.id ASC;`
+
+	resA, err := coord.ExecuteSessionSQL("s1", qA)
+	if err != nil {
+		t.Fatalf("QueryA failed: %v", err)
+	}
+	resB, err := coord.ExecuteSessionSQL("s1", qB)
+	if err != nil {
+		t.Fatalf("QueryB failed: %v", err)
+	}
+	if len(resA.Rows) != len(resB.Rows) {
+		t.Fatalf("row count mismatch: %d vs %d", len(resA.Rows), len(resB.Rows))
+	}
+}
+
+func TestRegression_TrimAndAggFilter(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_tf (id INT PRIMARY KEY, grp VARCHAR(10), b INT, flag BOOLEAN, s VARCHAR(20))`); err != nil {
+		t.Fatalf("DDL failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_tf VALUES (1, 'A', 10, true, 'xxabc12'), (2, 'A', 20, false, 'x'), (3, 'B', 30, NULL, '12')`); err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+
+	resTrim, err := coord.ExecuteSQL(`SELECT id, LTRIM(COALESCE(s, ''), 'x') AS lt, RTRIM(COALESCE(s, ''), '12') AS rt FROM t_tf ORDER BY id`)
+	if err != nil {
+		t.Fatalf("TRIM query failed: %v", err)
+	}
+	if resTrim.Rows[0]["lt"] != "abc12" || resTrim.Rows[0]["rt"] != "xxabc" {
+		t.Fatalf("unexpected trim row 0: %+v", resTrim.Rows[0])
+	}
+	if resTrim.Rows[1]["lt"] != "" || resTrim.Rows[2]["rt"] != "" {
+		t.Fatalf("expected empty strings for trimmed rows, got row1=%+v row2=%+v", resTrim.Rows[1], resTrim.Rows[2])
+	}
+
+	resFilt, err := coord.ExecuteSQL(`SELECT grp, COALESCE(SUM(b) FILTER (WHERE flag = true), 0) AS s_true FROM t_tf GROUP BY grp ORDER BY grp`)
+	if err != nil {
+		t.Fatalf("FILTER query failed: %v", err)
+	}
+	if len(resFilt.Rows) != 2 {
+		t.Fatalf("expected 2 rows, got %d", len(resFilt.Rows))
+	}
+	if resFilt.Rows[0]["s_true"] != int64(10) || resFilt.Rows[1]["s_true"] != int64(0) {
+		t.Fatalf("unexpected FILTER sums: %+v", resFilt.Rows)
+	}
+}
+
+func TestRegression_JoinCoalesce_ScalarSubq_RollupEmpty(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_ja (id INT PRIMARY KEY, grp VARCHAR(10), a INT, b INT)`); err != nil {
+		t.Fatalf("DDL a failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_jb (id INT PRIMARY KEY, grp VARCHAR(10), a INT, b INT)`); err != nil {
+		t.Fatalf("DDL b failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_ja VALUES (1, 'A', NULL, 10), (2, 'A', 1, 20), (3, 'B', 2, 30)`); err != nil {
+		t.Fatalf("INSERT a failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_jb VALUES (1, 'A', 0, 100), (2, 'B', 2, 200), (3, 'B', 3, 300)`); err != nil {
+		t.Fatalf("INSERT b failed: %v", err)
+	}
+
+	// 1. JOIN ON COALESCE(...)
+	resJoin, err := coord.ExecuteSQL(`SELECT x.id, y.id AS yid FROM t_ja x INNER JOIN t_jb y ON COALESCE(x.a, 0) = COALESCE(y.a, 0) ORDER BY x.id, y.id`)
+	if err != nil {
+		t.Fatalf("JOIN ON COALESCE failed: %v", err)
+	}
+	if len(resJoin.Rows) != 2 {
+		t.Fatalf("expected 2 matched rows, got %d (%+v)", len(resJoin.Rows), resJoin.Rows)
+	}
+
+	// 2. Scalar subquery in HAVING
+	resHav, err := coord.ExecuteSQL(`SELECT grp, COUNT(*) AS cnt FROM t_ja GROUP BY grp HAVING COUNT(*) >= (SELECT COUNT(*) FROM t_jb WHERE id <= 2) ORDER BY grp`)
+	if err != nil {
+		t.Fatalf("HAVING scalar subq failed: %v", err)
+	}
+	if len(resHav.Rows) != 1 || resHav.Rows[0]["grp"] != "A" {
+		t.Fatalf("expected [grp:A], got %+v", resHav.Rows)
+	}
+
+	// 3. Scalar subquery in ORDER BY
+	resOrd, err := coord.ExecuteSQL(`SELECT x.id FROM t_ja x ORDER BY (SELECT MAX(y.b) FROM t_jb y WHERE y.grp = x.grp) DESC NULLS LAST, x.id ASC`)
+	if err != nil {
+		t.Fatalf("ORDER BY scalar subq failed: %v", err)
+	}
+	if len(resOrd.Rows) != 3 || resOrd.Rows[0]["id"] != int64(3) {
+		t.Fatalf("expected id=3 first (grp B max=300), got %+v", resOrd.Rows)
+	}
+
+	// 4. Empty input ROLLUP / CUBE grand-total row
+	resRoll, err := coord.ExecuteSQL(`SELECT grp, COUNT(*) AS cnt FROM t_ja WHERE id < 0 GROUP BY ROLLUP(grp)`)
+	if err != nil {
+		t.Fatalf("empty ROLLUP failed: %v", err)
+	}
+	if len(resRoll.Rows) != 1 || resRoll.Rows[0]["cnt"] != int64(0) || resRoll.Rows[0]["grp"] != nil {
+		t.Fatalf("expected 1 grand-total row (NULL, 0), got %+v", resRoll.Rows)
+	}
+}
+
+func TestRegression_GroupingSets_StringAggDistinct_NthValue(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_gb (id INT PRIMARY KEY, grp VARCHAR(10), flag BOOLEAN, a INT, s VARCHAR(20))`); err != nil {
+		t.Fatalf("DDL failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_gb VALUES (1, 'A', true, 10, 'x'), (2, 'A', true, 20, 'x'), (3, 'A', false, 30, 'y'), (4, 'B', true, 40, 'z')`); err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+
+	// 1. GROUPING SETS
+	resGS, err := coord.ExecuteSQL(`SELECT grp, flag, COUNT(*) AS cnt FROM t_gb GROUP BY GROUPING SETS ((grp), (flag), ()) ORDER BY grp NULLS LAST, flag NULLS LAST`)
+	if err != nil {
+		t.Fatalf("GROUPING SETS failed: %v", err)
+	}
+	// (A, NULL), (B, NULL), (NULL, false), (NULL, true), (NULL, NULL) = 5 rows
+	if len(resGS.Rows) != 5 {
+		t.Fatalf("expected 5 GROUPING SETS rows, got %d (%+v)", len(resGS.Rows), resGS.Rows)
+	}
+
+	// 2. STRING_AGG(DISTINCT s, '|')
+	resSA, err := coord.ExecuteSQL(`SELECT grp, STRING_AGG(DISTINCT s, '|') AS agg FROM t_gb GROUP BY grp ORDER BY grp`)
+	if err != nil {
+		t.Fatalf("STRING_AGG DISTINCT failed: %v", err)
+	}
+	if len(resSA.Rows) != 2 {
+		t.Fatalf("expected 2 rows, got %d", len(resSA.Rows))
+	}
+	if resSA.Rows[0]["agg"] != "x|y" && resSA.Rows[0]["agg"] != "y|x" {
+		t.Fatalf("expected 'x|y' or 'y|x' for grp A, got %v", resSA.Rows[0]["agg"])
+	}
+
+	// 3. NTH_VALUE(a, 2) OVER (...)
+	resNV, err := coord.ExecuteSQL(`SELECT id, NTH_VALUE(a, 2) OVER (PARTITION BY grp ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS nv FROM t_gb ORDER BY id`)
+	if err != nil {
+		t.Fatalf("NTH_VALUE failed: %v", err)
+	}
+	if len(resNV.Rows) != 4 || resNV.Rows[0]["nv"] != int64(20) || resNV.Rows[3]["nv"] != nil {
+		t.Fatalf("unexpected NTH_VALUE rows: %+v", resNV.Rows)
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

@@ -251,6 +251,9 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 		if opts.TempDir != "" {
 			sIter.SetTempDir(opts.TempDir)
 		}
+		if opts.SubqueryExecutor != nil {
+			sIter.SetSubqueryExecutor(opts.SubqueryExecutor)
+		}
 		if opts.Arena != nil {
 			sIter.SetArena(opts.Arena)
 		}
@@ -265,8 +268,14 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 			return nil, cErr
 		}
 		aIter := NewAggregateIteratorWithModifier(child, plan.GroupKeys, plan.GroupByModifier, plan.Projections, plan.HavingCond)
+		if len(plan.GroupingSets) > 0 {
+			aIter.SetGroupingSets(plan.GroupingSets)
+		}
 		if opts.Arena != nil {
 			aIter.SetArena(opts.Arena)
+		}
+		if opts.SubqueryExecutor != nil {
+			aIter.SetSubqueryExecutor(opts.SubqueryExecutor)
 		}
 		op = aIter
 

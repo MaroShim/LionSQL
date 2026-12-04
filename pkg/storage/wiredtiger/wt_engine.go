@@ -3127,7 +3127,11 @@ func (tx *WTTx) clearUndoLogLocked() {
 
 func (tx *WTTx) ensureTempTxLocked() (storage.Transaction, error) {
 	if tx.tempTx != nil {
-		return tx.tempTx, nil
+		if checker, ok := tx.tempTx.(interface{ IsClosed() bool }); ok && checker.IsClosed() {
+			tx.tempTx = nil
+		} else {
+			return tx.tempTx, nil
+		}
 	}
 	ts, err := tx.sess.getTempSession()
 	if err != nil {

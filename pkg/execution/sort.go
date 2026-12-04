@@ -141,6 +141,7 @@ type SortIterator struct {
 	singleIntDesc  bool
 	singleIntNulls *bool
 	childIndexMap  *ColumnIndexMap
+	subqueryExec   proc.SubqueryExecutor
 	closeOnce      sync.Once
 	closeErr       error
 }
@@ -205,6 +206,11 @@ func (s *SortIterator) SetTempDir(dir string) {
 	if dir != "" {
 		s.tempDir = dir
 	}
+}
+
+// SetSubqueryExecutor sets an optional subquery executor for evaluating scalar subqueries in ORDER BY.
+func (s *SortIterator) SetSubqueryExecutor(exec func(sql string) ([]map[string]any, []string, error)) {
+	s.subqueryExec = exec
 }
 
 // SetLimit configures the maximum number of sorted tuples required (enabling Top-N heapsort).
@@ -379,8 +385,8 @@ func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 				vB = tB.Values[item.posIdx]
 			}
 		} else if item.parsed != nil {
-			vA, _ = EvalTupleExpr(tA, item.parsed)
-			vB, _ = EvalTupleExpr(tB, item.parsed)
+			vA, _ = EvalTupleExprWithSubquery(tA, item.parsed, s.subExecForTuple(tA))
+			vB, _ = EvalTupleExprWithSubquery(tB, item.parsed, s.subExecForTuple(tB))
 		} else {
 			vA, _ = lookupVal(tA, item.key)
 			vB, _ = lookupVal(tB, item.key)
@@ -473,12 +479,26 @@ func (s *SortIterator) sortSlice(tuples []Tuple) {
 	})
 }
 
+func (s *SortIterator) subExecForTuple(t Tuple) proc.SubqueryExecutor {
+	if s.subqueryExec == nil {
+		return nil
+	}
+	var evalMap map[string]any
+	return func(rawSubSQL string) ([]map[string]any, []string, error) {
+		if evalMap == nil {
+			evalMap = t.ToEvalMap()
+		}
+		return s.subqueryExec(sqlutil.ParameterizeSubquery(rawSubSQL, evalMap))
+	}
+}
+
 func (s *SortIterator) evalSortKeys(t Tuple) ([]any, error) {
 	keys := make([]any, len(s.items))
+	subExec := s.subExecForTuple(t)
 	for i := range s.items {
 		item := &s.items[i]
 		if item.parsed != nil {
-			val, ok := EvalTupleExpr(t, item.parsed)
+			val, ok := EvalTupleExprWithSubquery(t, item.parsed, subExec)
 			if !ok {
 				keys[i] = nil
 				continue
@@ -1035,6 +1055,9 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 				continue
 			}
 			if item.parsed != nil {
+				if sqlutil.ContainsKeyword(item.key, "SELECT", true) {
+					continue
+				}
 				refs := planner.ExtractColumnRefs(item.key)
 				for _, ref := range refs {
 					col := ref.Column

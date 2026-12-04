@@ -211,6 +211,11 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 
 	ctx := cs.GetQueryContext()
 
+	opts.SubqueryExecutor = s.buildSubqueryExecutor(ctx, cs)
+	return s.runVolcanoPlan(ctx, plan, tx, cs, qInfo, opts, start)
+}
+
+func (s *Coordinator) buildSubqueryExecutor(ctx context.Context, cs *ClientSession) func(sql string) ([]map[string]any, []string, error) {
 	type subqueryMemoEntry struct {
 		rows []map[string]any
 		cols []string
@@ -221,7 +226,7 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 	var memoMu sync.RWMutex
 	subMemo := make(map[string]subqueryMemoEntry, 64)
 
-	opts.SubqueryExecutor = func(sql string) ([]map[string]any, []string, error) {
+	return func(sql string) ([]map[string]any, []string, error) {
 		sessID := "default"
 		if cs != nil {
 			sessID = cs.ID
@@ -255,8 +260,6 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 		}
 		return rows, cols, err
 	}
-
-	return s.runVolcanoPlan(ctx, plan, tx, cs, qInfo, opts, start)
 }
 
 func (s *Coordinator) runVolcanoPlan(ctx context.Context, plan *planner.PlanNode, tx storage.Transaction, cs *ClientSession, qInfo *planner.QueryInfo, opts execution.ExecutorOptions, start time.Time) (*QueryResult, error) {
@@ -2675,6 +2678,9 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 				hasComplexInProj = true
 				break
 			}
+		}
+		if !hasComplexInProj && (sqlutil.ContainsKeyword(qInfo.HavingClause, "SELECT", true) || sqlutil.ContainsKeyword(qInfo.HavingClause, "EXISTS", true) || sqlutil.ContainsKeyword(qInfo.OrderByClause, "SELECT", true) || sqlutil.ContainsKeyword(qInfo.OrderByClause, "EXISTS", true)) {
+			hasComplexInProj = true
 		}
 		if cs != nil && cs.ID != "internal-vm-subquery" && !hasComplexInProj && len(qInfo.WindowDefs) == 0 && !sqlutil.ContainsKeyword(cleaned, "OVER", true) && !(qInfo.Distinct && (qInfo.LimitCount >= 0 || qInfo.OffsetCount > 0)) {
 			if res, err := s.execVDBESelect(cleaned, start, cs); err == nil {

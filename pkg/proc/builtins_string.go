@@ -487,7 +487,7 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		if len(args) == 1 {
 			return storage.StringValue(strings.TrimLeft(valToString(args[0]), " \t\r\n"))
 		}
-		return storage.StringValue(strings.TrimLeft(valToString(args[1]), valToString(args[0])))
+		return storage.StringValue(strings.TrimLeft(valToString(args[0]), valToString(args[1])))
 
 	case "RTRIM":
 		if len(args) == 0 || args[0].IsNull || (len(args) >= 2 && args[1].IsNull) {
@@ -496,7 +496,7 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		if len(args) == 1 {
 			return storage.StringValue(strings.TrimRight(valToString(args[0]), " \t\r\n"))
 		}
-		return storage.StringValue(strings.TrimRight(valToString(args[1]), valToString(args[0])))
+		return storage.StringValue(strings.TrimRight(valToString(args[0]), valToString(args[1])))
 
 	case "LEFT":
 		if len(args) < 2 || args[0].IsNull || args[1].IsNull {

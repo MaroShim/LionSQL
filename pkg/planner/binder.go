@@ -1003,7 +1003,7 @@ func inferFunctionReturnType(name string, args []BoundExpr) (storage.DataType, e
 		return storage.TypeUnknown, nil
 	case "ROW_NUMBER", "RANK", "DENSE_RANK", "NTILE":
 		return storage.TypeInt, nil
-	case "LAG", "LEAD", "FIRST_VALUE", "LAST_VALUE":
+	case "LAG", "LEAD", "FIRST_VALUE", "LAST_VALUE", "NTH_VALUE":
 		if len(args) > 0 && args[0] != nil {
 			return args[0].BoundType(), nil
 		}

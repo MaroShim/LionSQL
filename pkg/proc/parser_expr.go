@@ -1060,6 +1060,12 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 			if cutset == nil {
 				cutset = &LiteralExpr{Val: storage.StringValue(" \t\r\n")}
 			}
+			if fnName == "LTRIM" || fnName == "RTRIM" {
+				return &FunctionCallExpr{
+					Name: fnName,
+					Args: []Expr{source, cutset},
+				}
+			}
 			return &FunctionCallExpr{
 				Name: fnName,
 				Args: []Expr{cutset, source},
@@ -1377,8 +1383,11 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 	}
 
 	if isDistinct && len(args) > 1 {
-		p.addError("DISTINCT aggregate function takes at most 1 argument")
-		return nil
+		uFn := strings.ToUpper(name)
+		if (uFn != "STRING_AGG" && uFn != "GROUP_CONCAT") || len(args) > 2 {
+			p.addError("DISTINCT aggregate function takes at most 1 argument")
+			return nil
+		}
 	}
 
 	fn := &FunctionCallExpr{

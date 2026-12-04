@@ -1309,7 +1309,7 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 		}
 
 		// 2. Single-table Point Query (WHERE col = val without joins/groups/aggregates/distinct)
-		if s.From.Name != "" && len(s.CTEs) == 0 && len(s.Joins) == 0 && len(s.SetOps) == 0 && len(s.GroupBy) == 0 && s.Having == nil && s.LimitExpr == nil && s.OffsetExpr == nil && s.Offset == 0 && !hasAggregates(s.Projections) && !hasWindowFunctions(s.Projections) && s.Where != nil && !s.Distinct && !s.IsExplain {
+		if s.From.Name != "" && len(s.CTEs) == 0 && len(s.Joins) == 0 && len(s.SetOps) == 0 && len(s.GroupBy) == 0 && s.Having == nil && s.Limit != 0 && s.LimitExpr == nil && s.OffsetExpr == nil && s.Offset == 0 && !hasAggregates(s.Projections) && !hasWindowFunctions(s.Projections) && s.Where != nil && !s.Distinct && !s.IsExplain {
 			if whereCol, whereVal, ok := ExtractSimpleEq(s.Where); ok {
 				c.emit(OpPointSelect, 0, 0, 0, &PointSelectData{
 					Table:       s.From.Name,

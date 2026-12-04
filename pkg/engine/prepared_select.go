@@ -303,6 +303,7 @@ func (s *Coordinator) ExecutePreparedSelectPlan(sessID string, prep *PreparedSel
 	opts.SessionVars = vars
 
 	ctx := cs.GetQueryContext()
+	opts.SubqueryExecutor = s.buildSubqueryExecutor(ctx, cs)
 	plan := prep.Plan.Clone()
 	res, err := s.runVolcanoPlan(ctx, plan, tx, cs, prep.QueryInfo, opts, start)
 

@@ -1979,20 +1979,24 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 		}
 		rawArgs := strings.Join(argStrs, ", ")
 		var candidates []string
-		if fn != nil && fn.Distinct {
-			candidates = append(candidates, fmt.Sprintf("%s(DISTINCT %s)", uName, rawArgs))
-		}
-		if isWindowFn {
+		if fn != nil && fn.Filter != nil {
+			candidates = append(candidates, fn.String())
+		} else {
+			if fn != nil && fn.Distinct {
+				candidates = append(candidates, fmt.Sprintf("%s(DISTINCT %s)", uName, rawArgs))
+			}
+			if isWindowFn {
+				candidates = append(candidates,
+					fn.String(),
+					fmt.Sprintf("%s(%s) OVER (%s)", uName, rawArgs, fn.OverClause),
+				)
+			}
 			candidates = append(candidates,
-				fn.String(),
-				fmt.Sprintf("%s(%s) OVER (%s)", uName, rawArgs, fn.OverClause),
+				fmt.Sprintf("%s(%s)", uName, rawArgs),
+				fmt.Sprintf("%s(DISTINCT %s)", uName, rawArgs),
+				fmt.Sprintf("%s(ALL %s)", uName, rawArgs),
 			)
 		}
-		candidates = append(candidates,
-			fmt.Sprintf("%s(%s)", uName, rawArgs),
-			fmt.Sprintf("%s(DISTINCT %s)", uName, rawArgs),
-			fmt.Sprintf("%s(ALL %s)", uName, rawArgs),
-		)
 		for _, cand := range candidates {
 			if v, ok := row[cand]; ok && (v != nil || isAggFn || isWindowFn) {
 				return v, nil

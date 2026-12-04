@@ -1493,7 +1493,7 @@ func (s *Coordinator) execIndexSelect(qInfo *planner.QueryInfo, tableName string
 	}
 
 	// Apply LIMIT if present.
-	if qInfo.LimitCount > 0 && int(qInfo.LimitCount) < len(rows) {
+	if qInfo.LimitCount >= 0 && int(qInfo.LimitCount) < len(rows) {
 		rows = rows[:qInfo.LimitCount]
 	}
 

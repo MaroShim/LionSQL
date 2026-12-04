@@ -126,6 +126,7 @@ type PlanNode struct {
 	DistinctOn       []string    `json:"distinct_on,omitempty"`
 	GroupKeys        []string             `json:"group_keys,omitempty"`
 	GroupByModifier  proc.GroupByModifier `json:"group_by_modifier,omitempty"`
+	GroupingSets     [][]string           `json:"grouping_sets,omitempty"`
 	HavingCond       string               `json:"having_cond,omitempty"`
 	WindowDefs       []WindowDef          `json:"window_defs,omitempty"`
 	JoinType         string               `json:"join_type,omitempty"`
@@ -202,6 +203,7 @@ type QueryInfo struct {
 	WhereClause   string
 	GroupByCols   []string
 	GroupByMod    proc.GroupByModifier
+	GroupingSets  [][]string
 	HavingClause  string
 	OrderByClause string
 	LimitCount    int64
@@ -394,12 +396,16 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 		if j.On != nil {
 			onParts := splitASTAndExpr(j.On)
 			for _, part := range onParts {
-				if bin, ok := part.(*proc.BinaryExpr); ok && bin.Op == proc.TokenEq && leftKey == "" && hasColumnRef(bin.Left) && hasColumnRef(bin.Right) {
-					leftKey = bin.Left.String()
-					rightKey = bin.Right.String()
-				} else {
-					onFilters = append(onFilters, part.String())
+				if bin, ok := part.(*proc.BinaryExpr); ok && bin.Op == proc.TokenEq && leftKey == "" {
+					if _, lIsCol := bin.Left.(*proc.ColumnRefExpr); lIsCol {
+						if _, rIsCol := bin.Right.(*proc.ColumnRefExpr); rIsCol {
+							leftKey = bin.Left.String()
+							rightKey = bin.Right.String()
+							continue
+						}
+					}
 				}
+				onFilters = append(onFilters, part.String())
 			}
 		}
 		rTable := cleanIdent(j.Table.Name)
@@ -574,6 +580,7 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 		WhereClause:   whereClause,
 		GroupByCols:   groupByCols,
 		GroupByMod:    stmt.GroupByMod,
+		GroupingSets:  stmt.GroupingSets,
 		HavingClause:  havingClause,
 		OrderByClause: orderByClause,
 		LimitCount:    stmt.Limit,
@@ -2039,6 +2046,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 			Type:            NodeAggregate,
 			GroupKeys:       q.GroupByCols,
 			GroupByModifier: q.GroupByMod,
+			GroupingSets:    q.GroupingSets,
 			Projections:     q.Projections,
 			HavingCond:      q.HavingClause,
 			StartupCost:     currentNode.TotalCost,
@@ -2297,6 +2305,8 @@ func formatNodeText(node *PlanNode, prefix string, isRoot bool, analyze bool, li
 				sb.WriteString(fmt.Sprintf(" (Group By: ROLLUP(%s))", strings.Join(node.GroupKeys, ", ")))
 			case proc.GroupByCube:
 				sb.WriteString(fmt.Sprintf(" (Group By: CUBE(%s))", strings.Join(node.GroupKeys, ", ")))
+			case proc.GroupByGroupingSets:
+				sb.WriteString(fmt.Sprintf(" (Group By: GROUPING SETS(%s))", strings.Join(node.GroupKeys, ", ")))
 			default:
 				sb.WriteString(fmt.Sprintf(" (Group By: %s)", strings.Join(node.GroupKeys, ", ")))
 			}

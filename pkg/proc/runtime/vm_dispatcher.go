@@ -2288,9 +2288,11 @@ vmLoop:
 		}
 
 		var rowMap map[string]any
-		rec, err := f.tx.Get(tableName, pkVal)
-		if err == nil && rec != nil {
-			rowMap = recordToMap(rec)
+		if data.Limit != 0 {
+			rec, err := f.tx.Get(tableName, pkVal)
+			if err == nil && rec != nil {
+				rowMap = recordToMap(rec)
+			}
 		}
 
 		var rows []map[string]any

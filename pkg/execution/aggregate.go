@@ -98,6 +98,7 @@ type AggregateIterator struct {
 	groupKeys     []string
 	groupKeyIsCS  []bool
 	groupByMod    proc.GroupByModifier
+	groupingSets  [][]string
 	projections   []string
 	havingCond    string
 	parsedHaving  proc.Expr
@@ -108,6 +109,7 @@ type AggregateIterator struct {
 	schema        []string
 	colIndexMap   *ColumnIndexMap
 	arena         *storage.Arena
+	subqueryExec  proc.SubqueryExecutor
 	groupKeyIdx   []int
 	needCounts    bool
 	needSums      bool
@@ -207,6 +209,16 @@ func (a *AggregateIterator) newGroupAccumulator(tuple Tuple, mask uint64) *group
 // SetArena configures an optional memory arena for aggregate result tuples.
 func (a *AggregateIterator) SetArena(ar *storage.Arena) {
 	a.arena = ar
+}
+
+// SetGroupingSets configures explicit grouping sets for GROUP BY GROUPING SETS.
+func (a *AggregateIterator) SetGroupingSets(sets [][]string) {
+	a.groupingSets = sets
+}
+
+// SetSubqueryExecutor sets an optional subquery executor for evaluating scalar subqueries in HAVING or projections.
+func (a *AggregateIterator) SetSubqueryExecutor(exec func(sql string) ([]map[string]any, []string, error)) {
+	a.subqueryExec = exec
 }
 
 // NewAggregateIterator creates a new Aggregate operator.
@@ -1446,6 +1458,20 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 			for m := 0; m < totalComb; m++ {
 				masks[m] = uint64(m)
 			}
+		case proc.GroupByGroupingSets:
+			masks = make([]uint64, 0, len(a.groupingSets))
+			for _, setCols := range a.groupingSets {
+				var mask uint64
+				for _, sc := range setCols {
+					for kIdx, gk := range a.groupKeys {
+						if matchColName(gk, sc) {
+							mask |= uint64(1) << kIdx
+							break
+						}
+					}
+				}
+				masks = append(masks, mask)
+			}
 		default:
 			if nKeys == 64 {
 				masks = []uint64{^uint64(0)}
@@ -1661,6 +1687,19 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 		}
 	}
 
+	// ROLLUP / CUBE / GROUPING SETS with 0 input rows still produces grand-total rows for any empty grouping set (mask == 0).
+	if !hasRows && len(a.groupKeys) > 0 {
+		if a.groupByMod == proc.GroupByRollup || a.groupByMod == proc.GroupByCube {
+			orderedAccs = append(orderedAccs, a.newGroupAccumulator(Tuple{}, 0))
+		} else if a.groupByMod == proc.GroupByGroupingSets {
+			for _, m := range masks {
+				if m == 0 {
+					orderedAccs = append(orderedAccs, a.newGroupAccumulator(Tuple{}, 0))
+				}
+			}
+		}
+	}
+
 	// If no rows returned and no GROUP BY (global aggregation: e.g. SELECT COUNT(*) FROM empty)
 	if !hasRows && len(a.groupKeys) == 0 {
 		var vals []any
@@ -1693,7 +1732,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				continue
 			}
 			if f.parsed != nil {
-				res, err := proc.EvalRowExpr(f.parsed, evalMap, nil)
+				res, err := proc.EvalRowExpr(f.parsed, evalMap, a.subqueryExec)
 				if err != nil {
 					if strings.Contains(err.Error(), "division by zero") || strings.Contains(err.Error(), "divide by zero") {
 						vals[fIdx] = nil
@@ -1708,7 +1747,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 			}
 		}
 		emptyTuple := Tuple{Values: vals, Index: a.colIndexMap}
-		if a.havingCond == "" || EvalConditionTuple(emptyTuple, a.havingCond) {
+		if a.havingCond == "" || EvalConditionTupleWithSubquery(emptyTuple, a.havingCond, a.subqueryExec) {
 			if len(vals) > len(a.schema) {
 				emptyTuple.Values = vals[:len(a.schema)]
 			}
@@ -1964,10 +2003,10 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 			}
 			havingPass := true
 			if a.parsedHaving != nil {
-				havingPass = proc.EvalBoolExpr(a.parsedHaving, hEvalMap, nil)
+				havingPass = proc.EvalBoolExpr(a.parsedHaving, hEvalMap, a.subqueryExec)
 			} else {
 				row := Tuple{Values: vals, Index: a.colIndexMap}
-				havingPass = EvalConditionTuple(row, a.havingCond)
+				havingPass = EvalConditionTupleWithSubquery(row, a.havingCond, a.subqueryExec)
 			}
 			if !havingPass {
 				continue
@@ -2019,7 +2058,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 						}
 					}
 				}
-				res, err := proc.EvalRowExpr(f.parsed, evalMap, nil)
+				res, err := proc.EvalRowExpr(f.parsed, evalMap, a.subqueryExec)
 				if err == nil {
 					vals[fIdx] = res
 				} else {
@@ -2065,10 +2104,10 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 			}
 
 			if a.parsedHaving != nil {
-				havingPass = proc.EvalBoolExpr(a.parsedHaving, evalMap, nil)
+				havingPass = proc.EvalBoolExpr(a.parsedHaving, evalMap, a.subqueryExec)
 			} else {
 				row := Tuple{Values: vals, Index: a.colIndexMap}
-				havingPass = EvalConditionTuple(row, a.havingCond)
+				havingPass = EvalConditionTupleWithSubquery(row, a.havingCond, a.subqueryExec)
 			}
 		}
 

@@ -658,7 +658,16 @@ func (p *Parser) parseGeneralSelect() (*GeneralSelectStmt, error) {
 	}
 
 	// 1. Projections
-	for !p.curTokenIs(TokenFrom) && !p.curTokenIs(TokenInto) && !p.curTokenIs(TokenWhere) && !p.curTokenIs(TokenGroup) && !p.curTokenIs(TokenHaving) && !p.curTokenIs(TokenOrder) && !p.curTokenIs(TokenLimit) && !p.curTokenIs(TokenOffset) && !p.curTokenIs(TokenFetch) && !p.curTokenIs(TokenEOF) && !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenRParen) && !isReservedAfterProjection(p.curToken.Type) {
+	isProjTerm := func() bool {
+		if !isReservedAfterProjection(p.curToken.Type) {
+			return false
+		}
+		if (p.curTokenIs(TokenLeft) || p.curTokenIs(TokenRight)) && p.peekTokenIs(TokenLParen) {
+			return false
+		}
+		return true
+	}
+	for !p.curTokenIs(TokenFrom) && !p.curTokenIs(TokenInto) && !p.curTokenIs(TokenWhere) && !p.curTokenIs(TokenGroup) && !p.curTokenIs(TokenHaving) && !p.curTokenIs(TokenOrder) && !p.curTokenIs(TokenLimit) && !p.curTokenIs(TokenOffset) && !p.curTokenIs(TokenFetch) && !p.curTokenIs(TokenEOF) && !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenRParen) && !isProjTerm() {
 		if p.curTokenIs(TokenVariable) && p.peekTokenIs(TokenEq) {
 			varName := p.curToken.Literal
 			p.nextToken() // eat @var
@@ -670,7 +679,7 @@ func (p *Parser) parseGeneralSelect() (*GeneralSelectStmt, error) {
 			stmt.Projections = append(stmt.Projections, Projection{Expr: expr, Alias: varName, IsAssign: true})
 			if p.curTokenIs(TokenComma) {
 				p.nextToken()
-				if isReservedAfterProjection(p.curToken.Type) || p.curTokenIs(TokenInto) || isSetOpIdent(p.curToken) {
+				if isProjTerm() || p.curTokenIs(TokenInto) || isSetOpIdent(p.curToken) {
 					return nil, fmt.Errorf("syntax error: unexpected token %q after comma in SELECT list", p.curToken.Literal)
 				}
 				continue
@@ -703,7 +712,7 @@ func (p *Parser) parseGeneralSelect() (*GeneralSelectStmt, error) {
 
 		if p.curTokenIs(TokenComma) {
 			p.nextToken()
-			if isReservedAfterProjection(p.curToken.Type) || p.curTokenIs(TokenInto) || isSetOpIdent(p.curToken) {
+			if isProjTerm() || p.curTokenIs(TokenInto) || isSetOpIdent(p.curToken) {
 				return nil, fmt.Errorf("syntax error: unexpected token %q after comma in SELECT list", p.curToken.Literal)
 			}
 		} else {
@@ -1257,6 +1266,75 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 					return nil, fmt.Errorf("expected ) closing CUBE in GROUP BY")
 				}
 			}
+		} else if p.curTokenIs(TokenGroupingSets) || (p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "GROUPING") && p.peekTokenIs(TokenIdent) && strings.EqualFold(p.peekToken.Literal, "SETS")) {
+			stmt.GroupByMod = GroupByGroupingSets
+			if p.curTokenIs(TokenGroupingSets) {
+				p.nextToken()
+			} else {
+				p.nextToken() // eat GROUPING
+				p.nextToken() // eat SETS
+			}
+			if !p.curTokenIs(TokenLParen) {
+				return nil, fmt.Errorf("expected ( after GROUPING SETS, got %s", p.curToken.Literal)
+			}
+			p.nextToken() // eat (
+			seenGroupCol := make(map[string]bool)
+			for {
+				var setCols []string
+				if p.curTokenIs(TokenLParen) {
+					p.nextToken() // eat (
+					if !p.curTokenIs(TokenRParen) {
+						for {
+							gExpr := p.parseExpression(precLowest)
+							if len(p.errors) > 0 {
+								return nil, fmt.Errorf("syntax error in GROUPING SETS clause: %s", strings.Join(p.errors, "; "))
+							}
+							if gExpr == nil {
+								return nil, fmt.Errorf("syntax error: empty or invalid expression in GROUPING SETS clause")
+							}
+							colKey := gExpr.String()
+							setCols = append(setCols, colKey)
+							if !seenGroupCol[strings.ToLower(colKey)] {
+								seenGroupCol[strings.ToLower(colKey)] = true
+								stmt.GroupBy = append(stmt.GroupBy, gExpr)
+							}
+							if p.curTokenIs(TokenComma) {
+								p.nextToken()
+							} else {
+								break
+							}
+						}
+					}
+					if !p.curTokenIs(TokenRParen) {
+						return nil, fmt.Errorf("expected ) closing grouping set, got %s", p.curToken.Literal)
+					}
+					p.nextToken() // eat )
+				} else {
+					gExpr := p.parseExpression(precLowest)
+					if len(p.errors) > 0 {
+						return nil, fmt.Errorf("syntax error in GROUPING SETS clause: %s", strings.Join(p.errors, "; "))
+					}
+					if gExpr == nil {
+						return nil, fmt.Errorf("syntax error: empty or invalid expression in GROUPING SETS clause")
+					}
+					colKey := gExpr.String()
+					setCols = append(setCols, colKey)
+					if !seenGroupCol[strings.ToLower(colKey)] {
+						seenGroupCol[strings.ToLower(colKey)] = true
+						stmt.GroupBy = append(stmt.GroupBy, gExpr)
+					}
+				}
+				stmt.GroupingSets = append(stmt.GroupingSets, setCols)
+				if p.curTokenIs(TokenComma) {
+					p.nextToken()
+				} else {
+					break
+				}
+			}
+			if !p.curTokenIs(TokenRParen) {
+				return nil, fmt.Errorf("expected ) closing GROUPING SETS in GROUP BY")
+			}
+			p.nextToken() // eat )
 		} else {
 			for {
 				gExpr := p.parseExpression(precLowest)
@@ -1284,7 +1362,7 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				}
 			}
 		}
-		if len(stmt.GroupBy) == 0 {
+		if len(stmt.GroupBy) == 0 && (stmt.GroupByMod != GroupByGroupingSets || len(stmt.GroupingSets) == 0) {
 			return nil, fmt.Errorf("syntax error: empty or invalid expression in GROUP BY clause")
 		}
 	}

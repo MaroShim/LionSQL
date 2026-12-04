@@ -293,7 +293,7 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 	// Check if window function is recognized
 	switch fn {
 	case "ROW_NUMBER", "RANK", "DENSE_RANK", "NTILE", "LAG", "LEAD", "PERCENT_RANK", "CUME_DIST",
-		"SUM", "COUNT", "AVG", "MIN", "MAX", "FIRST_VALUE", "LAST_VALUE",
+		"SUM", "COUNT", "AVG", "MIN", "MAX", "FIRST_VALUE", "LAST_VALUE", "NTH_VALUE",
 		"PERCENTILE_CONT", "PERCENTILE_DISC", "APPROX_PERCENTILE", "MEDIAN":
 		// supported
 	default:
@@ -303,6 +303,11 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 	// Validate function arity
 	if err := proc.ValidateBuiltinArity(fn, len(winDef.Args)); err != nil {
 		return err
+	}
+	if fn == "NTH_VALUE" && len(winDef.Args) >= 2 {
+		if n, err := strconv.Atoi(strings.TrimSpace(winDef.Args[1])); err == nil && n <= 0 {
+			return fmt.Errorf("argument of nth_value must be greater than zero")
+		}
 	}
 	// T-SQL requires ORDER BY in OVER clause for ranking, offset and distribution window functions
 	switch fn {
@@ -602,7 +607,7 @@ func (w *WindowIterator) computeWindowFunction(winDef planner.WindowDef, indices
 			}
 		}
 
-	case "SUM", "COUNT", "AVG", "MIN", "MAX", "FIRST_VALUE", "LAST_VALUE":
+	case "SUM", "COUNT", "AVG", "MIN", "MAX", "FIRST_VALUE", "LAST_VALUE", "NTH_VALUE":
 		w.computeWindowAggregate(winDef, indices, winValues)
 
 	case "PERCENTILE_CONT", "PERCENTILE_DISC", "APPROX_PERCENTILE", "MEDIAN":
@@ -778,6 +783,16 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			for _, rowIdx := range indices {
 				winValues[rowIdx] = lastVal
 			}
+		case "NTH_VALUE":
+			var nthVal any
+			if len(winDef.Args) >= 2 {
+				if n, err := strconv.Atoi(strings.TrimSpace(winDef.Args[1])); err == nil && n >= 1 && n <= len(indices) {
+					nthVal = getValFromRow(w.rows[indices[n-1]], targetCol, parsedExpr)
+				}
+			}
+			for _, rowIdx := range indices {
+				winValues[rowIdx] = nthVal
+			}
 		}
 		return
 	}
@@ -907,6 +922,25 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			} else {
 				winValues[rowIdx] = nil
 			}
+
+		case "NTH_VALUE":
+			var nthVal any
+			if len(winDef.Args) >= 2 {
+				if n, err := strconv.Atoi(strings.TrimSpace(winDef.Args[1])); err == nil && n >= 1 {
+					seen := 0
+					for k := startK; k <= endK; k++ {
+						if isExcluded(k) {
+							continue
+						}
+						seen++
+						if seen == n {
+							nthVal = getValFromRow(w.rows[indices[k]], targetCol, parsedExpr)
+							break
+						}
+					}
+				}
+			}
+			winValues[rowIdx] = nthVal
 		}
 	}
 }

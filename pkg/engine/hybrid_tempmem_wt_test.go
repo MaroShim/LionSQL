@@ -103,3 +103,49 @@ func TestCoordinator_WiredTiger_TempTableAndTableVarBypass(t *testing.T) {
 		}
 	}
 }
+
+func TestCoordinator_WiredTiger_DerivedTableCorrelatedScalarSubquery(t *testing.T) {
+	wtDir := filepath.Join(t.TempDir(), "wtdata_dt")
+	eng := wiredtiger.New()
+	if err := eng.Open(wtDir); err != nil {
+		t.Fatalf("wiredtiger.Open failed: %v", err)
+	}
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
+	defer coord.Close()
+
+	sid := "wtdtsess1"
+	if res, err := coord.ExecuteSessionSQL(sid, `
+		CREATE TABLE fuzz_w2_test (id INT PRIMARY KEY, c2 INT);
+		INSERT INTO fuzz_w2_test VALUES (1, 10), (2, 20), (3, 30), (4, 40);
+	`); err != nil || !res.Success {
+		t.Fatalf("setup failed: res=%+v err=%v", res, err)
+	}
+
+	qA := `SELECT id, MAX(CASE WHEN id % 2 = 0 THEN c2 ELSE NULL END) AS even_val, MAX(CASE WHEN id % 2 != 0 THEN c2 ELSE NULL END) AS odd_val FROM fuzz_w2_test GROUP BY id ORDER BY id ASC;`
+	qB := `SELECT t1.id, (SELECT MAX(t2.c2) FROM fuzz_w2_test t2 WHERE t2.id = t1.id AND t2.id % 2 = 0) AS even_val, (SELECT MAX(t3.c2) FROM fuzz_w2_test t3 WHERE t3.id = t1.id AND t3.id % 2 != 0) AS odd_val FROM (SELECT DISTINCT id FROM fuzz_w2_test) AS t1 ORDER BY t1.id ASC;`
+
+	// 1. Autocommit
+	resA, err := coord.ExecuteSessionSQL(sid, qA)
+	if err != nil || !resA.Success {
+		t.Fatalf("autocommit qA failed: res=%+v err=%v", resA, err)
+	}
+	resB, err := coord.ExecuteSessionSQL(sid, qB)
+	if err != nil || !resB.Success {
+		t.Fatalf("autocommit qB failed: res=%+v err=%v", resB, err)
+	}
+
+	// 2. Inside explicit BEGIN TRANSACTION
+	if _, err := coord.ExecuteSessionSQL(sid, "BEGIN TRANSACTION;"); err != nil {
+		t.Fatalf("BEGIN failed: %v", err)
+	}
+	resB2, err := coord.ExecuteSessionSQL(sid, qB)
+	if err != nil || !resB2.Success {
+		t.Fatalf("explicit tx qB failed: res=%+v err=%v", resB2, err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sid, "COMMIT;"); err != nil {
+		t.Fatalf("COMMIT failed: %v", err)
+	}
+}
