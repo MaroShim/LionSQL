@@ -596,6 +596,12 @@ func TestRegression_MSSQLDiffFixes(t *testing.T) {
 	if err != nil || len(resTypes.Rows) != 1 || resTypes.Rows[0]["uid_s"] != "6F9619FF-8B86-D011-B42D-00C04FC964FF" || resTypes.Rows[0]["tms"] != "12:34:56" {
 		t.Fatalf("UNIQUEIDENTIFIER/TIME CAST failed: %+v err=%v", resTypes, err)
 	}
+
+	// 8. MinInt64 (-9223372036854775808) & SUBSTRING(VARBINARY)
+	resMinI64, err := coord.ExecuteSQL(`SELECT CAST(-9223372036854775808 AS BIGINT) AS bmin, DATALENGTH(SUBSTRING(0x01020304, 1, 2)) AS sublen`)
+	if err != nil || len(resMinI64.Rows) != 1 || resMinI64.Rows[0]["bmin"] != int64(-9223372036854775808) || resMinI64.Rows[0]["sublen"] != int64(2) {
+		t.Fatalf("MinInt64/SUBSTRING(VARBINARY) failed: %+v err=%v", resMinI64, err)
+	}
 }
 
 func itoa(n int) string {

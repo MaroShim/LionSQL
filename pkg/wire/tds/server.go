@@ -3287,7 +3287,8 @@ func extractForceStringProjections(query string, numCols int) []bool {
 		case *proc.FunctionCallExpr:
 			fn := strings.ToUpper(e.Name)
 			switch fn {
-			case "UPPER", "LOWER", "LTRIM", "RTRIM", "TRIM", "CONCAT", "CONCAT_WS", "FORMAT", "STR", "QUOTENAME":
+			case "UPPER", "LOWER", "LTRIM", "RTRIM", "TRIM", "CONCAT", "CONCAT_WS", "FORMAT", "STR", "QUOTENAME",
+				"LEFT", "RIGHT", "SUBSTRING", "SUBSTR", "REPLACE", "STUFF", "REVERSE", "REPLICATE", "SPACE", "TRANSLATE":
 				flags[i] = true
 			case "CONVERT":
 				if len(e.Args) >= 1 && sqlutil.ContainsKeyword(e.Args[0].String(), "CHAR", true) {

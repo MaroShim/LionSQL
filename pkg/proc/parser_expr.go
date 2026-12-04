@@ -440,7 +440,12 @@ func (p *Parser) curPrecedence() int {
 func (p *Parser) parsePrefix() Expr {
 	switch p.curToken.Type {
 	case TokenInt:
-		val, _ := strconv.ParseInt(p.curToken.Literal, 10, 64)
+		val, err := strconv.ParseInt(p.curToken.Literal, 10, 64)
+		if err != nil {
+			expr := &LiteralExpr{Val: storage.DecimalValue(p.curToken.Literal)}
+			p.nextToken()
+			return expr
+		}
 		prec := 4
 		if val < math.MinInt32 || val > math.MaxInt32 {
 			prec = 8
@@ -623,6 +628,10 @@ func (p *Parser) parsePrefix() Expr {
 		return &UnaryExpr{Op: TokenPlus, Expr: right}
 	case TokenMinus:
 		p.nextToken()
+		if p.curTokenIs(TokenInt) && p.curToken.Literal == "9223372036854775808" {
+			p.nextToken()
+			return &LiteralExpr{Val: storage.Value{Type: storage.TypeInt, IVal: math.MinInt64, Precision: 8}}
+		}
 		right := p.parseExpression(precPrefix)
 		if right == nil {
 			p.addError("expected expression after -")

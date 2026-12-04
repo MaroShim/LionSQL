@@ -533,8 +533,45 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		if len(args) >= 3 && args[2].IsNull {
 			return storage.NullValue(storage.TypeVarChar)
 		}
-		runes := []rune(valToString(args[0]))
+		isBin := args[0].Type == storage.TypeBinary
 		rawStart := int(args[1].IVal) // 1-indexed
+		if isBin {
+			b := args[0].Bytes()
+			if len(args) == 2 {
+				if rawStart < 1 {
+					cp := append([]byte(nil), b...)
+					return storage.BinaryValue(cp)
+				}
+				start := rawStart - 1
+				if start >= len(b) {
+					return storage.BinaryValue(nil)
+				}
+				cp := append([]byte(nil), b[start:]...)
+				return storage.BinaryValue(cp)
+			}
+			length := int(args[2].IVal)
+			if length <= 0 || rawStart+length-1 < 1 {
+				return storage.BinaryValue(nil)
+			}
+			start := 0
+			count := length
+			if rawStart < 1 {
+				start = 0
+				count = rawStart + length - 1
+			} else {
+				start = rawStart - 1
+			}
+			if start >= len(b) {
+				return storage.BinaryValue(nil)
+			}
+			end := start + count
+			if end > len(b) {
+				end = len(b)
+			}
+			cp := append([]byte(nil), b[start:end]...)
+			return storage.BinaryValue(cp)
+		}
+		runes := []rune(valToString(args[0]))
 		if len(args) == 2 {
 			if rawStart < 1 {
 				return storage.StringValue(string(runes))
