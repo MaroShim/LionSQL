@@ -818,7 +818,28 @@ vmLoop:
 
 	case proc.OpBitXor:
 		vb, vc := f.regs[inst.B], f.regs[inst.C]
-		if vb.Type == storage.TypeInt && vc.Type == storage.TypeInt && !vb.IsNull && !vc.IsNull {
+		if f.isPostgres {
+			if !vb.IsNull && !vc.IsNull {
+				toF := func(v storage.Value) (float64, bool) {
+					switch v.Type {
+					case storage.TypeInt:
+						return float64(v.IVal), true
+					case storage.TypeFloat:
+						return v.FVal, true
+					case storage.TypeDecimal:
+						return v.DVal.Float64(), true
+					}
+					return 0, false
+				}
+				if lf, okL := toF(vb); okL {
+					if rf, okR := toF(vc); okR {
+						f.regs[inst.A] = storage.FloatValue(math.Pow(lf, rf))
+						continue vmLoop
+					}
+				}
+			}
+			f.regs[inst.A] = storage.NullValue(storage.TypeFloat)
+		} else if vb.Type == storage.TypeInt && vc.Type == storage.TypeInt && !vb.IsNull && !vc.IsNull {
 			f.regs[inst.A] = storage.IntValue(vb.IVal ^ vc.IVal)
 		} else {
 			f.regs[inst.A] = storage.NullValue(storage.TypeInt)

@@ -411,6 +411,82 @@ func TestRegression_GroupingSets_StringAggDistinct_NthValue(t *testing.T) {
 	}
 }
 
+func TestRegression_200PatternFixes(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_p200a (id INT PRIMARY KEY, grp INT, flag BOOLEAN)`); err != nil {
+		t.Fatalf("DDL a failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_p200b (id INT PRIMARY KEY, grp INT)`); err != nil {
+		t.Fatalf("DDL b failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_p200a VALUES (1, 1, true), (2, 1, false), (3, 1, NULL), (4, 2, true)`); err != nil {
+		t.Fatalf("INSERT a failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_p200b VALUES (1, 1), (2, 1), (3, 2), (4, 2)`); err != nil {
+		t.Fatalf("INSERT b failed: %v", err)
+	}
+
+	// 1. Correlated HAVING subquery
+	resHav, err := coord.ExecuteSQL(`SELECT grp, COUNT(*) AS cnt FROM t_p200a GROUP BY grp HAVING COUNT(*) >= (SELECT COUNT(*) FROM t_p200b y WHERE y.grp = t_p200a.grp) ORDER BY grp`)
+	if err != nil {
+		t.Fatalf("correlated HAVING subq failed: %v", err)
+	}
+	if len(resHav.Rows) != 1 || resHav.Rows[0]["grp"] != int64(1) {
+		t.Fatalf("expected [grp:1], got %+v", resHav.Rows)
+	}
+
+	// 2. IS UNKNOWN / IS NOT UNKNOWN
+	resUnk, err := coord.ExecuteSQL(`SELECT id, (flag IS UNKNOWN) AS isu, (flag IS NOT UNKNOWN) AS isnu FROM t_p200a ORDER BY id`)
+	if err != nil {
+		t.Fatalf("IS UNKNOWN failed: %v", err)
+	}
+	if len(resUnk.Rows) != 4 || resUnk.Rows[2]["isu"] != true || resUnk.Rows[0]["isu"] != false || resUnk.Rows[2]["isnu"] != false {
+		t.Fatalf("unexpected IS UNKNOWN rows: %+v", resUnk.Rows)
+	}
+
+	// 3. JSONB_TYPEOF
+	resJ, err := coord.ExecuteSQL(`SELECT JSONB_TYPEOF(CAST('[1,2,3]' AS JSONB)) AS jt, JSONB_TYPEOF(CAST('{"a":1}' AS JSONB)) AS jo`)
+	if err != nil {
+		t.Fatalf("JSONB_TYPEOF failed: %v", err)
+	}
+	if resJ.Rows[0]["jt"] != "array" || resJ.Rows[0]["jo"] != "object" {
+		t.Fatalf("unexpected JSONB_TYPEOF: %+v", resJ.Rows)
+	}
+
+	// 4. Window function with GROUP BY (ordered by COUNT(*) DESC: grp=1 has 3 rows -> rk 1, grp=2 has 1 row -> rk 2; also test ASC: grp=2 -> rk 1, grp=1 -> rk 2)
+	resWG, err := coord.ExecuteSQL(`SELECT grp, COUNT(*) AS cnt, RANK() OVER (ORDER BY COUNT(*) DESC, grp ASC) AS rk, RANK() OVER (ORDER BY COUNT(*) ASC, grp ASC) AS rk_asc FROM t_p200a GROUP BY grp ORDER BY grp`)
+	if err != nil {
+		t.Fatalf("window with GROUP BY failed: %v", err)
+	}
+	if len(resWG.Rows) != 2 || resWG.Rows[0]["rk"] != int64(1) || resWG.Rows[1]["rk"] != int64(2) || resWG.Rows[0]["rk_asc"] != int64(2) || resWG.Rows[1]["rk_asc"] != int64(1) {
+		t.Fatalf("unexpected window+groupby rows: %+v", resWG.Rows)
+	}
+
+	// 5. Caret (^) dialect parity: default SQL Server (XOR) vs DialectPostgres (exponentiation)
+	resXor, err := coord.ExecuteSessionSQL("tsql_caret", `SELECT (9 ^ 7) AS v`)
+	if err != nil || resXor.Rows[0]["v"] != int64(14) {
+		t.Fatalf("expected T-SQL default 9^7 = 14 (XOR), got %+v err=%v", resXor, err)
+	}
+	coord.SetSessionDialect("pg_caret", DialectPostgres)
+	resPow, err := coord.ExecuteSessionSQL("pg_caret", `SELECT (9 ^ 7) AS v`)
+	if err != nil || resPow.Rows[0]["v"] != float64(4782969) {
+		t.Fatalf("expected DialectPostgres 9^7 = 4782969 (Pow), got %+v err=%v", resPow, err)
+	}
+	resPowTbl, err := coord.ExecuteSessionSQL("pg_caret", `SELECT id, (COALESCE(grp, 0) ^ 2) AS p FROM t_p200a WHERE id = 1`)
+	if err != nil || resPowTbl.Rows[0]["p"] != float64(1) {
+		t.Fatalf("expected DialectPostgres table 1^2 = 1 (Pow), got %+v err=%v", resPowTbl, err)
+	}
+	resPowTbl2, err := coord.ExecuteSessionSQL("pg_caret", `SELECT id, (COALESCE(grp, 0) ^ 2) AS p FROM t_p200a WHERE id >= 4 ORDER BY id`)
+	if err != nil || resPowTbl2.Rows[0]["p"] != float64(4) {
+		t.Fatalf("expected DialectPostgres table 2^2 = 4 (Pow), got %+v err=%v", resPowTbl2, err)
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

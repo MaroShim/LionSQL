@@ -240,7 +240,7 @@ func encodeJSONElement(sb *strings.Builder, v storage.Value) {
 func isJSONBuiltin(name string) bool {
 	switch strings.ToUpper(name) {
 	case "ISJSON", "JSON_VALUE", "JSON_QUERY", "JSON_MODIFY", "JSON_OBJECT", "JSON_ARRAY", "JSON_PATH_EXISTS", "JSON_OBJECTAGG", "JSON_ARRAYAGG",
-		"JSON_BUILD_OBJECT", "JSONB_BUILD_OBJECT", "JSON_ARRAY_LENGTH", "JSONB_ARRAY_LENGTH", "JSON_SET", "JSONB_SET":
+		"JSON_BUILD_OBJECT", "JSONB_BUILD_OBJECT", "JSON_ARRAY_LENGTH", "JSONB_ARRAY_LENGTH", "JSON_TYPEOF", "JSONB_TYPEOF", "JSON_SET", "JSONB_SET":
 		return true
 	default:
 		return false
@@ -445,6 +445,32 @@ func evalJSONBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeInt)
 		}
 		return storage.IntValue(int64(len(arr)))
+
+	case "JSON_TYPEOF", "JSONB_TYPEOF":
+		if len(args) == 0 || args[0].IsNull {
+			return storage.NullValue(storage.TypeVarChar)
+		}
+		doc := strings.TrimSpace(valToString(args[0]))
+		var v any
+		if err := json.Unmarshal([]byte(doc), &v); err != nil {
+			return storage.NullValue(storage.TypeVarChar)
+		}
+		switch v.(type) {
+		case nil:
+			return storage.StringValue("null")
+		case bool:
+			return storage.StringValue("boolean")
+		case float64:
+			return storage.StringValue("number")
+		case string:
+			return storage.StringValue("string")
+		case []any:
+			return storage.StringValue("array")
+		case map[string]any:
+			return storage.StringValue("object")
+		default:
+			return storage.NullValue(storage.TypeVarChar)
+		}
 
 	case "JSON_SET", "JSONB_SET":
 		if len(args) < 3 || args[0].IsNull || args[1].IsNull {

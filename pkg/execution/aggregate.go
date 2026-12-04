@@ -221,6 +221,55 @@ func (a *AggregateIterator) SetSubqueryExecutor(exec func(sql string) ([]map[str
 	a.subqueryExec = exec
 }
 
+func (a *AggregateIterator) subExecForMap(evalMap map[string]any) proc.SubqueryExecutor {
+	if a.subqueryExec == nil {
+		return nil
+	}
+	return func(rawSubSQL string) ([]map[string]any, []string, error) {
+		return a.subqueryExec(sqlutil.ParameterizeSubquery(rawSubSQL, evalMap))
+	}
+}
+
+func exprHasWindow(expr proc.Expr) bool {
+	if expr == nil {
+		return false
+	}
+	switch e := expr.(type) {
+	case *proc.FunctionCallExpr:
+		if e.HasOver {
+			return true
+		}
+		for _, a := range e.Args {
+			if exprHasWindow(a) {
+				return true
+			}
+		}
+	case *proc.WithinGroupExpr:
+		if e.HasOver {
+			return true
+		}
+		if e.Function != nil && exprHasWindow(e.Function) {
+			return true
+		}
+	case *proc.UnaryExpr:
+		return exprHasWindow(e.Expr)
+	case *proc.BinaryExpr:
+		return exprHasWindow(e.Left) || exprHasWindow(e.Right)
+	case *proc.CastExpr:
+		return exprHasWindow(e.Expr)
+	case *proc.CaseExpr:
+		if exprHasWindow(e.Operand) || exprHasWindow(e.Else) {
+			return true
+		}
+		for _, w := range e.Whens {
+			if exprHasWindow(w.Condition) || exprHasWindow(w.Result) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // NewAggregateIterator creates a new Aggregate operator.
 func NewAggregateIterator(child Iterator, groupKeys, projections []string, havingCond string) *AggregateIterator {
 	return NewAggregateIteratorWithModifier(child, groupKeys, proc.GroupByNormal, projections, havingCond)
@@ -1732,7 +1781,11 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				continue
 			}
 			if f.parsed != nil {
-				res, err := proc.EvalRowExpr(f.parsed, evalMap, a.subqueryExec)
+				if exprHasWindow(f.parsed) {
+					vals[fIdx] = nil
+					continue
+				}
+				res, err := proc.EvalRowExpr(f.parsed, evalMap, a.subExecForMap(evalMap))
 				if err != nil {
 					if strings.Contains(err.Error(), "division by zero") || strings.Contains(err.Error(), "divide by zero") {
 						vals[fIdx] = nil
@@ -2003,10 +2056,10 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 			}
 			havingPass := true
 			if a.parsedHaving != nil {
-				havingPass = proc.EvalBoolExpr(a.parsedHaving, hEvalMap, a.subqueryExec)
+				havingPass = proc.EvalBoolExpr(a.parsedHaving, hEvalMap, a.subExecForMap(hEvalMap))
 			} else {
 				row := Tuple{Values: vals, Index: a.colIndexMap}
-				havingPass = EvalConditionTupleWithSubquery(row, a.havingCond, a.subqueryExec)
+				havingPass = EvalConditionTupleWithSubquery(row, a.havingCond, a.subExecForMap(hEvalMap))
 			}
 			if !havingPass {
 				continue
@@ -2058,7 +2111,11 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 						}
 					}
 				}
-				res, err := proc.EvalRowExpr(f.parsed, evalMap, a.subqueryExec)
+				if exprHasWindow(f.parsed) {
+					vals[fIdx] = nil
+					continue
+				}
+				res, err := proc.EvalRowExpr(f.parsed, evalMap, a.subExecForMap(evalMap))
 				if err == nil {
 					vals[fIdx] = res
 				} else {
@@ -2104,10 +2161,10 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 			}
 
 			if a.parsedHaving != nil {
-				havingPass = proc.EvalBoolExpr(a.parsedHaving, evalMap, a.subqueryExec)
+				havingPass = proc.EvalBoolExpr(a.parsedHaving, evalMap, a.subExecForMap(evalMap))
 			} else {
 				row := Tuple{Values: vals, Index: a.colIndexMap}
-				havingPass = EvalConditionTupleWithSubquery(row, a.havingCond, a.subqueryExec)
+				havingPass = EvalConditionTupleWithSubquery(row, a.havingCond, a.subExecForMap(evalMap))
 			}
 		}
 

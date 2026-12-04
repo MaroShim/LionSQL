@@ -1986,6 +1986,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		// eliminating parameter string substitution and SQL re-parsing overhead (PERF-PGWIRE-PREP-TX).
 		if portal.Statement != nil && portal.Statement.Program != nil {
 			paramMap := getParamMap()
+			paramMap["__postgres_compat__"] = true
 			for i, paramVal := range portal.Params {
 				pIdx := i + 1
 				pName, atName, dollarName := getParamNames(pIdx)
@@ -3447,7 +3448,13 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 					proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte,
 					proc.TokenAnd, proc.TokenOr:
 					return 16
+				case proc.TokenBitwiseXor:
+					return 701
 				}
+			}
+			switch parsed.(type) {
+			case *proc.IsNullExpr, *proc.IsDistinctExpr, *proc.InExpr, *proc.BetweenExpr, *proc.LikeExpr, *proc.ExistsExpr:
+				return 16
 			}
 		}
 	}

@@ -104,4 +104,20 @@ func TestPGWire_DifferentialRegressions(t *testing.T) {
 			t.Fatalf("unexpected JSONB values: id=%d kv=%q hasK=%v keyEx=%v", id, kv, hasK, keyEx)
 		}
 	})
+
+	// 4. Caret (^) in PGWire must evaluate exponentiation (not bitwise XOR)
+	t.Run("CaretExponentiation", func(t *testing.T) {
+		var id int64
+		var p float64
+		err := conn.QueryRow(ctx,
+			`SELECT id, ((COALESCE(grp, 0) + 1) ^ 7) AS bxor FROM w_items WHERE id >= 1 ORDER BY id LIMIT 1`,
+		).Scan(&id, &p)
+		if err != nil {
+			t.Fatalf("Caret QueryRow failed: %v", err)
+		}
+		// w_items id=1 has grp=1 -> (1+1)^7 = 2^7 = 128 (vs XOR 2^7 = 5)
+		if p != 128 {
+			t.Fatalf("expected 2^7 = 128 in PGWire, got %v", p)
+		}
+	})
 }

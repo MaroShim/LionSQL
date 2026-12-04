@@ -755,6 +755,12 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		return nil, true
 
 	case *proc.FunctionCallExpr:
+		if t.Index != nil && (e.HasOver || proc.IsAggregateFunctionName(e.Name)) {
+			if idx, ok := t.Index.Index(e.String()); ok {
+				val, _ := t.GetIdx(idx)
+				return val, true
+			}
+		}
 		if e.HasOver && t.Index != nil {
 			if idx, ok := t.Index.Index(e.String()); ok {
 				val, _ := t.GetIdx(idx)
@@ -1030,6 +1036,14 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 	// 1. Arithmetic Operators (+, -, *, /, DIV, %) and Bitwise Operators (|, &, ^)
 	switch e.Op {
 	case proc.TokenBitwiseOr, proc.TokenBitwiseAnd, proc.TokenBitwiseXor:
+		if e.Op == proc.TokenBitwiseXor && proc.IsPostgresCompat(sessionVars) {
+			lf, okL := toFloat64(left)
+			rf, okR := toFloat64(right)
+			if okL && okR {
+				return math.Pow(lf, rf), true
+			}
+			return nil, false
+		}
 		lInt, lOk := toInt64(left)
 		rInt, rOk := toInt64(right)
 		if lOk && rOk {

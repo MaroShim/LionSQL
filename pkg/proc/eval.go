@@ -1236,6 +1236,11 @@ func typeOfVal(v any) string {
 	}
 }
 
+// IsPostgresCompat reports whether the evaluation context has PostgreSQL compatibility enabled.
+func IsPostgresCompat(row map[string]any) bool {
+	return isPostgresCompat(row)
+}
+
 func isPostgresCompat(row map[string]any) bool {
 	if row == nil {
 		return false
@@ -1823,6 +1828,14 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 	case TokenBitwiseOr, TokenBitwiseAnd, TokenBitwiseXor:
 		if isNullVal(left) || isNullVal(right) {
 			return nil, nil
+		}
+		if op == TokenBitwiseXor && isPG {
+			lf, okL := toFloat(left)
+			rf, okR := toFloat(right)
+			if okL && okR {
+				return math.Pow(lf, rf), nil
+			}
+			return nil, fmt.Errorf("exponentiation operands must be numeric")
 		}
 		i1, ok1 := isInteger(left)
 		i2, ok2 := isInteger(right)

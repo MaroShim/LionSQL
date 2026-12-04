@@ -150,6 +150,7 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 		}
 
 		ordColIdxs := make([]int, len(winDef.OrderByKeys))
+		ordParsed := make([]proc.Expr, len(winDef.OrderByKeys))
 		for k, ord := range winDef.OrderByKeys {
 			ordColIdxs[k] = -1
 			cleanOrd := strings.TrimSpace(cleanIdentifierParts(ord.Column))
@@ -163,6 +164,9 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 				if idx2, ok2 := currIndexMap.Index(bare); ok2 {
 					ordColIdxs[k] = idx2
 				}
+			}
+			if ordColIdxs[k] < 0 {
+				ordParsed[k] = parseWindowExpr(ord.Column)
 			}
 		}
 
@@ -220,6 +224,9 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 						if ordIdx := ordColIdxs[k]; ordIdx >= 0 {
 							vi, _ = ti.GetIdx(ordIdx)
 							vj, _ = tj.GetIdx(ordIdx)
+						} else if ordParsed[k] != nil {
+							vi = getValFromRow(ti, ord.Column, ordParsed[k])
+							vj = getValFromRow(tj, ord.Column, ordParsed[k])
 						} else {
 							vi = ti.Get(ord.Column)
 							vj = tj.Get(ord.Column)
@@ -1020,6 +1027,9 @@ func sameSortKeys(t1, t2 Tuple, orderKeys []planner.SortKeyDef) bool {
 			if idx, ok := t1.Index.Index(ord.Column); ok && idx >= 0 {
 				v1, _ = t1.GetIdx(idx)
 				v2, _ = t2.GetIdx(idx)
+			} else if pe := parseWindowExpr(ord.Column); pe != nil {
+				v1 = getValFromRow(t1, ord.Column, pe)
+				v2 = getValFromRow(t2, ord.Column, pe)
 			} else {
 				v1 = t1.Get(ord.Column)
 				v2 = t2.Get(ord.Column)

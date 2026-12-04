@@ -296,10 +296,10 @@ func (p *Parser) parseExpression(precedence int) Expr {
 				}
 				break
 			}
-			if !p.curTokenIs(TokenNull) {
+			if !p.curTokenIs(TokenNull) && !strings.EqualFold(p.curToken.Literal, "UNKNOWN") {
 				return nil
 			}
-			p.nextToken() // eat NULL
+			p.nextToken() // eat NULL or UNKNOWN
 			leftExp = &IsNullExpr{Expr: leftExp, Not: isNot}
 
 		case TokenDoubleColon:

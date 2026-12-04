@@ -1813,6 +1813,15 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 	}
 
 	opts := execution.DefaultExecutorOptions()
+	if f.isPostgres || f.arithAbortOff {
+		opts.SessionVars = make(map[string]any, 2)
+		if f.isPostgres {
+			opts.SessionVars["__postgres_compat__"] = true
+		}
+		if f.arithAbortOff {
+			opts.SessionVars["arithabort"] = false
+		}
+	}
 	exec, err := execution.BuildExecutorWithOptions(plan, f.tx, getTable, opts)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("failed to build volcano executor: %w", err)
@@ -3667,6 +3676,9 @@ func (f *VMFrame) syncEvalCtx() {
 		f.evalCtx = make(map[string]any, 32)
 	} else {
 		clear(f.evalCtx)
+	}
+	if f.isPostgres {
+		f.evalCtx["__postgres_compat__"] = true
 	}
 	// 1. Populate from slots
 	if f.prog != nil && len(f.prog.VarNames) > 0 {
