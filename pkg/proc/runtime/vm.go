@@ -1822,6 +1822,14 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 			opts.SessionVars["arithabort"] = false
 		}
 	}
+	if f.executor != nil {
+		if qe := f.executor.getQueryExecutor(); qe != nil {
+			opts.SubqueryExecutor = func(subSQL string) ([]map[string]any, []string, error) {
+				rows, cols, err := qe(f.ctx, subSQL, f.tx, f.getStorageVarsMap())
+				return rows, cols, err
+			}
+		}
+	}
 	exec, err := execution.BuildExecutorWithOptions(plan, f.tx, getTable, opts)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("failed to build volcano executor: %w", err)

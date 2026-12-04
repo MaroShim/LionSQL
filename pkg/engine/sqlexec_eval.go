@@ -1633,6 +1633,39 @@ func evaluateOutputRecord(projs []outputProj, oldRec, newRec storage.Record, sch
 					if v, ok := targetRec.Get(colSchema.Name); ok {
 						sv = v
 					}
+				} else if pExpr := proc.NewParser(proc.NewLexer(p.column)); pExpr != nil {
+					if parsed := pExpr.ParseExpr(); parsed != nil && len(pExpr.Errors()) == 0 {
+						evalMap := make(map[string]any, len(targetRec)*2)
+						for k, rv := range targetRec {
+							fv := formatStorageValue(rv)
+							evalMap[k] = fv
+							evalMap[strings.ToLower(k)] = fv
+							if schema.Name != "" {
+								evalMap[schema.Name+"."+k] = fv
+								evalMap[strings.ToLower(schema.Name)+"."+strings.ToLower(k)] = fv
+							}
+						}
+						if res, err := proc.EvalRowExpr(parsed, evalMap, nil); err == nil {
+							if res == nil {
+								sv = storage.NullValue(storage.TypeVarChar)
+							} else if sVal, isSV := res.(storage.Value); isSV {
+								sv = sVal
+							} else {
+								switch val := res.(type) {
+								case int64:
+									sv = storage.IntValue(val)
+								case int:
+									sv = storage.IntValue(int64(val))
+								case float64:
+									sv = storage.FloatValue(val)
+								case bool:
+									sv = storage.BoolValue(val)
+								default:
+									sv = storage.StringValue(fmt.Sprintf("%v", val))
+								}
+							}
+						}
+					}
 				}
 			}
 		}

@@ -94,6 +94,7 @@ func (s *Coordinator) execApplySelect(query string, start time.Time, cs *ClientS
 				return nil, fmt.Errorf("error executing APPLY subquery (%s): %w", innerSQL, err)
 			}
 
+			matchedAny := false
 			if len(innerRes.Rows) > 0 {
 				for _, inRow := range innerRes.Rows {
 					combined := make(map[string]any, len(row)+len(inRow)*2)
@@ -111,9 +112,20 @@ func (s *Coordinator) execApplySelect(query string, start time.Time, cs *ClientS
 							combined[rightAlias+"."+k] = v
 						}
 					}
+					if join.On != nil {
+						match, err := evalApplyWhere(join.On, combined)
+						if err != nil {
+							return nil, err
+						}
+						if !match {
+							continue
+						}
+					}
+					matchedAny = true
 					nextRows = append(nextRows, combined)
 				}
-			} else if isOuter {
+			}
+			if !matchedAny && isOuter {
 				// OUTER APPLY preserves the left row with NULLs for right side
 				combined := make(map[string]any, len(row)+len(innerRes.Columns)*2)
 				for k, v := range row {

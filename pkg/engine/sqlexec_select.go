@@ -236,7 +236,20 @@ func (s *Coordinator) buildSubqueryExecutor(ctx context.Context, cs *ClientSessi
 			if err != nil {
 				return nil, nil, err
 			}
-			return res.Rows, res.Columns, nil
+			rows := res.Rows
+			if len(rows) == 0 && len(res.Values) > 0 {
+				rows = make([]map[string]any, len(res.Values))
+				for ri, rv := range res.Values {
+					m := make(map[string]any, len(res.Columns))
+					for ci, col := range res.Columns {
+						if ci < len(rv) {
+							m[col] = rv[ci]
+						}
+					}
+					rows[ri] = m
+				}
+			}
+			return rows, res.Columns, nil
 		}
 
 		if sqlutil.IsVolatileSubquery(sql) {

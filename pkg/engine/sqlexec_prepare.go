@@ -631,12 +631,19 @@ func (s *Coordinator) ValidatePreparedStatementSchema(query string) error {
 		return nil // Non-SELECT statements or complex queries defer to execution-time validation
 	}
 
-	if s.isVirtualCatalogTable(qInfo.TableName) || strings.HasPrefix(qInfo.TableName, "#") {
+	if s.isVirtualCatalogTable(qInfo.TableName) || strings.HasPrefix(qInfo.TableName, "#") ||
+		len(qInfo.CTEs) > 0 || len(qInfo.Joins) > 0 || qInfo.Join != nil || hasApply(query) ||
+		strings.Contains(qInfo.TableName, "(") {
 		return nil
 	}
 
 	sch, err := s.engine.GetTable(qInfo.TableName)
 	if err != nil || sch == nil {
+		if s.catalog != nil {
+			if vw, _ := s.catalog.GetView(qInfo.TableName); vw != nil {
+				return nil
+			}
+		}
 		return fmt.Errorf("ERROR 42P01: relation %q does not exist", qInfo.TableName)
 	}
 

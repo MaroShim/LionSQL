@@ -77,6 +77,14 @@ func (s *Coordinator) execCreateSequence(query string, start time.Time, cs *Clie
 				idx += 3
 				continue
 			}
+			if idx+1 < len(toks) {
+				if val, err := strconv.ParseInt(toks[idx+1], 10, 64); err == nil {
+					seq.StartWith = val
+					hasStartWith = true
+					idx += 2
+					continue
+				}
+			}
 			return nil, fmt.Errorf("syntax error near START in CREATE SEQUENCE")
 		case "INCREMENT":
 			if idx+2 < len(toks) && strings.EqualFold(toks[idx+1], "BY") {

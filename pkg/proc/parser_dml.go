@@ -1053,7 +1053,7 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 			jHints := p.parseTableHints()
 
 			var onExpr Expr
-			if !isApply && joinType != "CROSS" {
+			if (!isApply && joinType != "CROSS") || (isApply && p.curTokenIs(TokenOn)) {
 				if !p.curTokenIs(TokenOn) {
 					return nil, fmt.Errorf("expected ON after JOIN table, got %s", p.curToken.Literal)
 				}
@@ -1142,7 +1142,7 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 			}
 
 			var onExpr Expr
-			if !isApply && joinType != "CROSS" {
+			if (!isApply && joinType != "CROSS") || (isApply && p.curTokenIs(TokenOn)) {
 				if !p.curTokenIs(TokenOn) {
 					return nil, fmt.Errorf("expected ON after JOIN table, got %s", p.curToken.Literal)
 				}

@@ -2435,6 +2435,15 @@ func (s *Coordinator) execDeleteFromJoin(dml *DMLStatement, start time.Time, cs 
 		isEphemeral = true
 	}
 
+	var outInfo outputClauseInfo
+	var outputCols []string
+	var outputRows []map[string]any
+	var outputVals [][]any
+	if dml.Output != "" {
+		outInfo = parseOutputClauseInfo(dml.Output)
+		_, outputCols = evaluateOutputRow(outInfo.Projs, nil, nil, schema)
+	}
+
 	deletedCount := int64(0)
 	for _, row := range selectRes.Rows {
 		var pkParts []string
@@ -2459,11 +2468,23 @@ func (s *Coordinator) execDeleteFromJoin(dml *DMLStatement, start time.Time, cs 
 		} else {
 			pkVal = singleVal
 		}
+		var oldRec storage.Record
+		if dml.Output != "" {
+			oldRec, _ = tx.Get(targetTable, pkVal)
+		}
 		if err := tx.Delete(targetTable, pkVal); err != nil {
 			if isEphemeral {
 				_ = tx.Rollback()
 			}
 			return nil, err
+		}
+		if dml.Output != "" {
+			if err := s.routeOutputRowDirect(tx, outInfo, oldRec, nil, schema, cs, &outputRows, &outputVals); err != nil {
+				if isEphemeral {
+					_ = tx.Rollback()
+				}
+				return nil, err
+			}
 		}
 		deletedCount++
 	}
@@ -2477,13 +2498,19 @@ func (s *Coordinator) execDeleteFromJoin(dml *DMLStatement, start time.Time, cs 
 		s.releaseStmtSavepoint(cs, hasStmtSP)
 	}
 
-	return &QueryResult{
+	res := &QueryResult{
 		Success:      true,
 		Command:      "DELETE",
 		RowsAffected: deletedCount,
 		DurationUS:   time.Since(start).Microseconds(),
 		Messages:     []string{fmt.Sprintf("%d rows deleted from %q", deletedCount, targetTable)},
-	}, nil
+	}
+	if dml.Output != "" && outInfo.IntoTable == "" {
+		res.Columns = outputCols
+		res.Rows = outputRows
+		res.Values = outputVals
+	}
+	return res, nil
 }
 
 func (s *Coordinator) execUpdateFromJoin(dml *DMLStatement, start time.Time, cs *ClientSession) (*QueryResult, error) {

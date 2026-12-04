@@ -223,6 +223,22 @@ func ValidateOutputClause(rawOutput string, schema *storage.TableSchema) error {
 			continue
 		}
 		if _, _, ok := schema.FindColumn(p.column); !ok {
+			if pExpr := proc.NewParser(proc.NewLexer(p.column)); pExpr != nil {
+				if parsed := pExpr.ParseExpr(); parsed != nil && len(pExpr.Errors()) == 0 {
+					if _, isBareCol := parsed.(*proc.ColumnRefExpr); !isBareCol {
+						refs := planner.ExtractColumnRefs(p.column)
+						for _, ref := range refs {
+							if ref.Column == "*" {
+								continue
+							}
+							if _, _, found := schema.FindColumn(ref.Column); !found {
+								return fmt.Errorf("column %q does not exist", ref.Column)
+							}
+						}
+						continue
+					}
+				}
+			}
 			return fmt.Errorf("column %q does not exist", p.column)
 		}
 	}

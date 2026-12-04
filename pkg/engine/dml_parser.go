@@ -392,7 +392,18 @@ func parseDeleteBody(st *DMLStatement, sc *dmlScanner) error {
 		isHint := (strings.HasPrefix(upperHead, "(") && strings.HasSuffix(upperHead, ")")) ||
 			(strings.HasPrefix(upperHead, "WITH") && strings.HasSuffix(upperHead, ")"))
 		if !isHint {
-			return fmt.Errorf("invalid DELETE syntax")
+			// Allow target table alias before USING/FROM: e.g. DELETE FROM t_child c USING t_parent p ...
+			aliasCand := strings.TrimSpace(head)
+			if strings.HasPrefix(strings.ToUpper(aliasCand), "AS ") {
+				aliasCand = strings.TrimSpace(aliasCand[3:])
+			}
+			if from != "" && sqlutil.IsColumnIdent(aliasCand) {
+				if st.TableAlias == "" {
+					st.TableAlias = cleanIdentifier(aliasCand)
+				}
+			} else {
+				return fmt.Errorf("invalid DELETE syntax")
+			}
 		}
 	}
 	st.Output, st.From, st.Where = out, from, where

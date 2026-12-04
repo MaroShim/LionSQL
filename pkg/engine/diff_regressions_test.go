@@ -487,6 +487,56 @@ func TestRegression_200PatternFixes(t *testing.T) {
 	}
 }
 
+func TestRegression_FullFuzzFixes(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE SEQUENCE seq_ff START 500;
+		CREATE TABLE t_ff_p (id INT PRIMARY KEY, grp INT, val INT, flag BOOLEAN);
+		CREATE TABLE t_ff_c (id INT PRIMARY KEY, pid INT, qty INT);
+		CREATE TABLE t_ff_u (id INT PRIMARY KEY, doc JSONB);
+		INSERT INTO t_ff_p VALUES (1, 1, 20, true), (2, 1, 30, false), (3, 2, 10, true);
+		INSERT INTO t_ff_c VALUES (10, 1, 5), (11, 2, 7), (12, 3, 3);
+		INSERT INTO t_ff_u VALUES (1, '{"a":1}');
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// 1. CREATE SEQUENCE START 500 (without WITH)
+	resSeq, err := coord.ExecuteSQL(`SELECT nextval('seq_ff') AS nv`)
+	if err != nil || resSeq.Rows[0]["nv"] != int64(500) {
+		t.Fatalf("expected nextval=500, got %+v err=%v", resSeq, err)
+	}
+
+	// 2. LEFT JOIN LATERAL ... ON true
+	resLat, err := coord.ExecuteSQL(`SELECT p.id, c.qty FROM t_ff_p p LEFT JOIN LATERAL (SELECT qty FROM t_ff_c c WHERE c.pid = p.id ORDER BY qty DESC LIMIT 1) c ON true ORDER BY p.id`)
+	if err != nil || len(resLat.Rows) != 3 || resLat.Rows[0]["qty"] != int64(5) || resLat.Rows[1]["qty"] != int64(7) || resLat.Rows[2]["qty"] != int64(3) {
+		t.Fatalf("LEFT JOIN LATERAL failed: %+v err=%v", resLat, err)
+	}
+
+	// 3. DELETE ... USING ... RETURNING
+	resDel, err := coord.ExecuteSQL(`DELETE FROM t_ff_c c USING t_ff_p p WHERE c.pid = p.id AND p.grp = 2 AND c.qty < 5 RETURNING c.id`)
+	if err != nil || len(resDel.Rows) != 1 || resDel.Rows[0]["id"] != int64(12) {
+		t.Fatalf("DELETE USING failed: %+v err=%v", resDel, err)
+	}
+
+	// 4. UPDATE ... RETURNING expression (doc ->> 'a')
+	resUpd, err := coord.ExecuteSQL(`UPDATE t_ff_u SET doc = jsonb_set(doc, '{a}', '99') WHERE id = 1 RETURNING id, doc ->> 'a' AS da`)
+	if err != nil || len(resUpd.Rows) != 1 || resUpd.Rows[0]["da"] != "99" {
+		t.Fatalf("UPDATE RETURNING expr failed: %+v err=%v", resUpd, err)
+	}
+
+	// 5. Aggregate + FILTER + correlated scalar subquery in SELECT
+	resAggSubq, err := coord.ExecuteSQL(`SELECT p.grp, COALESCE(SUM(p.val) FILTER (WHERE p.flag = true), 0) AS sv, (SELECT COUNT(*) FROM t_ff_c c JOIN t_ff_p p2 ON c.pid = p2.id WHERE p2.grp = p.grp) AS ccnt FROM t_ff_p p GROUP BY p.grp ORDER BY p.grp`)
+	if err != nil || len(resAggSubq.Rows) != 2 || resAggSubq.Rows[0]["ccnt"] != int64(2) || resAggSubq.Rows[1]["ccnt"] != int64(0) {
+		t.Fatalf("Aggregate + correlated subq failed: %+v err=%v", resAggSubq, err)
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

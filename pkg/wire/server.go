@@ -1773,29 +1773,35 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 			_ = WriteRowDescription(conn, cols)
 			return
 		}
+		hasSideEffect := sqlutil.ContainsKeyword(query, "NEXTVAL", false) ||
+			sqlutil.ContainsKeyword(query, "SETVAL", false) ||
+			sqlutil.ContainsKeyword(query, "SET_CONFIG", false) ||
+			sqlutil.ContainsKeyword(query, "PG_ADVISORY", false)
 		previewSQL := buildPreviewSQL(query, paramTypes)
 		targetSess := sessID
 		if targetSess == "" {
 			targetSess = "default"
 		}
-		if res, err := s.coordinator.ExecuteSessionSQL(targetSess, previewSQL); err == nil && len(res.Columns) > 0 {
-			var sampleRow map[string]any
-			if len(res.Rows) > 0 {
-				sampleRow = res.Rows[0]
-			}
-			colOIDs := s.resolveColumnOIDs(previewSQL, res.Columns, sampleRow)
-			cols := make([]ColumnMeta, len(res.Columns))
-			for i, c := range res.Columns {
-				var oid int32 = 25
-				if i < len(colOIDs) {
-					oid = colOIDs[i]
+		if !hasSideEffect {
+			if res, err := s.coordinator.ExecuteSessionSQL(targetSess, previewSQL); err == nil && len(res.Columns) > 0 {
+				var sampleRow map[string]any
+				if len(res.Rows) > 0 {
+					sampleRow = res.Rows[0]
 				}
-				cols[i] = ColumnMeta{Name: c, DataType: oid}
+				colOIDs := s.resolveColumnOIDs(previewSQL, res.Columns, sampleRow)
+				cols := make([]ColumnMeta, len(res.Columns))
+				for i, c := range res.Columns {
+					var oid int32 = 25
+					if i < len(colOIDs) {
+						oid = colOIDs[i]
+					}
+					cols[i] = ColumnMeta{Name: c, DataType: oid}
+				}
+				recordCols(cols)
+				applyFormats(cols)
+				_ = WriteRowDescription(conn, cols)
+				return
 			}
-			recordCols(cols)
-			applyFormats(cols)
-			_ = WriteRowDescription(conn, cols)
-			return
 		}
 		if sqlutil.HasPrefixKeyword(query, "WITH") {
 			if cols, hasResult := s.describeWithQueryColumns(query); hasResult && len(cols) > 0 {
@@ -1814,7 +1820,11 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 			}
 		}
 		if sqlutil.HasPrefixKeyword(analysisSQL, "SELECT") {
-			if fIdx := sqlutil.FindTopLevelKeyword(analysisSQL, "FROM"); fIdx != -1 {
+			fIdx := sqlutil.FindTopLevelKeyword(analysisSQL, "FROM")
+			if fIdx == -1 {
+				fIdx = len(analysisSQL)
+			}
+			if fIdx > 6 {
 				sPart := strings.TrimSpace(analysisSQL[:fIdx])
 				if sqlutil.HasPrefixKeyword(sPart, "SELECT") {
 					sPart = strings.TrimSpace(sPart[6:])
@@ -1829,15 +1839,18 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 					if rawCol == "" {
 						continue
 					}
+					exprPart := rawCol
 					var outColName string
-					if _, alias, hasAs := sqlutil.SplitAsAlias(rawCol); hasAs {
+					if e, alias, hasAs := sqlutil.SplitAsAlias(rawCol); hasAs {
+						exprPart = strings.TrimSpace(e)
 						outColName = cleanColumnIdentifier(alias)
 					} else {
 						outColName = cleanColumnIdentifier(rawCol)
 					}
+					oid := inferExprPgOID(exprPart, outColName, nil, nil, 0)
 					cols = append(cols, ColumnMeta{
 						Name:     outColName,
-						DataType: 25,
+						DataType: oid,
 					})
 				}
 				if len(cols) > 0 {
@@ -3409,7 +3422,9 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 		}
 	}
 
-	if strings.HasPrefix(upperLookup, "COUNT") || strings.HasPrefix(upperRaw, "COUNT(") {
+	if strings.HasPrefix(upperLookup, "COUNT") || strings.HasPrefix(upperRaw, "COUNT(") ||
+		strings.HasPrefix(upperRaw, "NEXTVAL(") || strings.HasPrefix(upperRaw, "CURRVAL(") ||
+		strings.HasPrefix(upperRaw, "LASTVAL(") || strings.HasPrefix(upperRaw, "SETVAL(") {
 		return 20
 	}
 	if strings.HasPrefix(upperRaw, "BOOL_AND(") || strings.HasPrefix(upperRaw, "BOOL_OR(") || strings.HasPrefix(upperRaw, "EVERY(") {

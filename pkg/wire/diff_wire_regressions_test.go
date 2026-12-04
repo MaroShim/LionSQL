@@ -120,4 +120,52 @@ func TestPGWire_DifferentialRegressions(t *testing.T) {
 			t.Fatalf("expected 2^7 = 128 in PGWire, got %v", p)
 		}
 	})
+
+	// 5. Sequence nextval in PGWire Describe must NOT consume a sequence value
+	t.Run("SequenceNextvalNoDoubleAdvance", func(t *testing.T) {
+		if _, err := conn.Exec(ctx, `CREATE SEQUENCE w_seq_test START WITH 1000`); err != nil {
+			t.Fatalf("CREATE SEQUENCE failed: %v", err)
+		}
+		var nv int64
+		if err := conn.QueryRow(ctx, `SELECT nextval('w_seq_test') AS nv`).Scan(&nv); err != nil {
+			t.Fatalf("nextval QueryRow failed: %v", err)
+		}
+		if nv != 1000 {
+			t.Fatalf("expected first nextval=1000 (Describe must not advance sequence), got %d", nv)
+		}
+	})
+
+	// 6. Aggregate + FILTER + correlated scalar subquery in SELECT & ORDER BY over PGWire
+	t.Run("AggregateFilterAndCorrelatedSubquery", func(t *testing.T) {
+		if _, err := conn.Exec(ctx, `
+			CREATE TABLE w_p (id INT PRIMARY KEY, grp INT, val INT, flag BOOLEAN);
+			CREATE TABLE w_c (id INT PRIMARY KEY, pid INT, qty INT);
+			INSERT INTO w_p VALUES (1, 1, 20, true), (2, 1, 30, false), (3, 2, 10, true);
+			INSERT INTO w_c VALUES (10, 1, 5), (11, 2, 7), (12, 3, 2);
+		`); err != nil {
+			t.Fatalf("setup failed: %v", err)
+		}
+		var grp, sv, ccnt any
+		err := conn.QueryRow(ctx,
+			`SELECT p.grp, COALESCE(SUM(p.val) FILTER (WHERE p.flag = true), 0) AS sv, (SELECT COUNT(*) FROM w_c c JOIN w_p p2 ON c.pid = p2.id WHERE p2.grp = p.grp) AS ccnt FROM w_p p GROUP BY p.grp ORDER BY p.grp LIMIT 1`,
+		).Scan(&grp, &sv, &ccnt)
+		if err != nil {
+			t.Fatalf("adv_filter_subq QueryRow failed: %v", err)
+		}
+		if fmt.Sprintf("%v|%v|%v", grp, sv, ccnt) != "1|20|2" {
+			t.Fatalf("expected (1|20|2), got (%v|%v|%v)", grp, sv, ccnt)
+		}
+
+		// ORDER BY correlated subquery on GROUP BY (grp=1 has MAX(qty)=7, grp=2 has MAX(qty)=2 -> grp=1 first)
+		var g2, cnt2 any
+		err = conn.QueryRow(ctx,
+			`SELECT p.grp, COUNT(*) AS cnt FROM w_p p GROUP BY p.grp ORDER BY (SELECT COALESCE(MAX(c.qty), 0) FROM w_c c JOIN w_p p2 ON c.pid = p2.id WHERE p2.grp = p.grp) DESC, p.grp ASC LIMIT 1`,
+		).Scan(&g2, &cnt2)
+		if err != nil {
+			t.Fatalf("adv_corr_having_orderby QueryRow failed: %v", err)
+		}
+		if fmt.Sprintf("%v|%v", g2, cnt2) != "1|2" {
+			t.Fatalf("expected (1|2), got (%v|%v)", g2, cnt2)
+		}
+	})
 }
