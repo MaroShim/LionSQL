@@ -597,10 +597,10 @@ func TestRegression_MSSQLDiffFixes(t *testing.T) {
 		t.Fatalf("UNIQUEIDENTIFIER/TIME CAST failed: %+v err=%v", resTypes, err)
 	}
 
-	// 8. MinInt64 (-9223372036854775808) & SUBSTRING(VARBINARY)
-	resMinI64, err := coord.ExecuteSQL(`SELECT CAST(-9223372036854775808 AS BIGINT) AS bmin, DATALENGTH(SUBSTRING(0x01020304, 1, 2)) AS sublen`)
-	if err != nil || len(resMinI64.Rows) != 1 || resMinI64.Rows[0]["bmin"] != int64(-9223372036854775808) || resMinI64.Rows[0]["sublen"] != int64(2) {
-		t.Fatalf("MinInt64/SUBSTRING(VARBINARY) failed: %+v err=%v", resMinI64, err)
+	// 8. MinInt64 (-9223372036854775808) & SUBSTRING(VARBINARY) & BINARY/CHAR padding & CONVERT hex
+	resMinI64, err := coord.ExecuteSQL(`SELECT CAST(-9223372036854775808 AS BIGINT) AS bmin, DATALENGTH(SUBSTRING(0x01020304, 1, 2)) AS sublen, DATALENGTH(CAST(0x0102 AS BINARY(6))) AS b6, DATALENGTH(CAST('ab' AS CHAR(5))) AS ch5, CONVERT(VARCHAR(20), SUBSTRING(0x01020304, 1, 2), 2) AS hex2`)
+	if err != nil || len(resMinI64.Rows) != 1 || resMinI64.Rows[0]["bmin"] != int64(-9223372036854775808) || resMinI64.Rows[0]["sublen"] != int64(2) || resMinI64.Rows[0]["b6"] != int64(6) || resMinI64.Rows[0]["ch5"] != int64(5) || resMinI64.Rows[0]["hex2"] != "0102" {
+		t.Fatalf("MinInt64/SUBSTRING/padding/CONVERT failed: %+v err=%v", resMinI64, err)
 	}
 }
 

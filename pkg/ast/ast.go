@@ -203,15 +203,38 @@ type CastExpr struct {
 
 func (e *CastExpr) exprNode() {}
 func (e *CastExpr) String() string {
-	fn := "CAST"
-	if e.Try {
-		fn = "TRY_CAST"
-	}
 	exprStr := ""
 	if e.Expr != nil {
 		exprStr = e.Expr.String()
 	}
-	return fmt.Sprintf("%s(%s AS %v)", fn, exprStr, e.TargetType)
+	typeStr := fmt.Sprintf("%v", e.TargetType)
+	if e.IsFixed {
+		switch e.TargetType {
+		case storage.TypeVarChar:
+			typeStr = "CHAR"
+		case storage.TypeBinary:
+			typeStr = "BINARY"
+		}
+	}
+	if e.Precision > 0 {
+		if e.Scale > 0 {
+			typeStr = fmt.Sprintf("%s(%d, %d)", typeStr, e.Precision, e.Scale)
+		} else if e.TargetType != storage.TypeInt && e.TargetType != storage.TypeFloat && e.TargetType != storage.TypeReal {
+			typeStr = fmt.Sprintf("%s(%d)", typeStr, e.Precision)
+		}
+	}
+	if e.Style > 0 {
+		fn := "CONVERT"
+		if e.Try {
+			fn = "TRY_CONVERT"
+		}
+		return fmt.Sprintf("%s(%s, %s, %d)", fn, typeStr, exprStr, e.Style)
+	}
+	fn := "CAST"
+	if e.Try {
+		fn = "TRY_CAST"
+	}
+	return fmt.Sprintf("%s(%s AS %s)", fn, exprStr, typeStr)
 }
 
 // CreateProcStmt represents CREATE PROCEDURE ... AS BEGIN ... END

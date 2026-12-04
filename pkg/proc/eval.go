@@ -2622,9 +2622,9 @@ func EvalCast(v storage.Value, targetType storage.DataType, prec, scale, style i
 			}
 		case storage.TypeBinary:
 			if style == 1 {
-				str = "0x" + hex.EncodeToString(v.Bytes())
+				str = "0x" + strings.ToUpper(hex.EncodeToString(v.Bytes()))
 			} else if style == 2 {
-				str = hex.EncodeToString(v.Bytes())
+				str = strings.ToUpper(hex.EncodeToString(v.Bytes()))
 			} else {
 				str = string(v.Bytes())
 			}
@@ -2655,8 +2655,13 @@ func EvalCast(v storage.Value, targetType storage.DataType, prec, scale, style i
 				str = v.String()
 			}
 		}
-		if prec > 0 && len(str) > prec {
-			str = str[:prec]
+		if prec > 0 {
+			runes := []rune(str)
+			if len(runes) > prec {
+				str = string(runes[:prec])
+			} else if len(isFixed) > 0 && isFixed[0] && len(runes) < prec {
+				str = str + strings.Repeat(" ", prec-len(runes))
+			}
 		}
 		return storage.StringValue(str), nil
 
@@ -2759,7 +2764,7 @@ func EvalCast(v storage.Value, targetType storage.DataType, prec, scale, style i
 		fixed := len(isFixed) > 0 && isFixed[0]
 		if prec > 0 {
 			raw := bv.Bytes()
-			if len(raw) < prec && fixed && v.Type != storage.TypeBinary {
+			if len(raw) < prec && fixed {
 				padded := make([]byte, prec)
 				copy(padded, raw)
 				return storage.BinaryValue(padded), nil

@@ -1694,6 +1694,8 @@ func toStorageValFromAny(v any) storage.Value {
 		return storage.DecimalValueFromDecimal(val)
 	case string:
 		return storage.StringValue(val)
+	case []byte:
+		return storage.BinaryValue(val)
 	case bool:
 		return storage.BoolValue(val)
 	default:
