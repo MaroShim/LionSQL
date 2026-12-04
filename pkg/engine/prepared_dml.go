@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -221,6 +223,8 @@ func resolveDMLParamStorageValue(paramVals []storage.Value, paramStrs []string, 
 
 // ExecutePreparedDMLPlan executes a pre-validated, pre-parsed PreparedDMLPlan with bound
 // parameters, bypassing SQL string substitution, re-parsing, and schema scope allocation.
+// Top-level autocommit executions use RowLockQueue + spin/yield conflict retry; explicit
+// transactions fail fast without auto-retrying.
 func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPlan, paramVals []storage.Value, paramStrs []string) (*QueryResult, error) {
 	if s == nil || plan == nil || plan.Schema == nil {
 		return nil, fmt.Errorf("invalid prepared DML plan")
@@ -239,6 +243,90 @@ func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPla
 	if err := s.checkTableAccess(cs, plan.TableName, auth.PrivUpdate); err != nil {
 		return nil, err
 	}
+
+	// Explicit transaction: execute once without auto-retry.
+	if cs != nil && cs.Tx() != nil {
+		return s.execPreparedDMLPlanOnce(cs, plan, paramVals, paramStrs)
+	}
+
+	// Top-level autocommit transaction: bounded conflict retry with RowLockQueue hotspot serialization.
+	maxRetries := 0
+	if budget := int(s.maxConflictSpinRetries.Load()); budget > 0 {
+		maxRetries = budget
+	}
+
+	var lockPKBytes []byte
+	hasLockKey := false
+	if maxRetries > 0 && s.rowLockQueue != nil {
+		if plan.PKParamIdx >= 0 && (plan.PKParamIdx < len(paramVals) || plan.PKParamIdx < len(paramStrs)) {
+			pkVal := resolveDMLParamStorageValue(paramVals, paramStrs, plan.PKParamIdx, plan.PKColType)
+			if !pkVal.IsNull {
+				lockPKBytes = []byte(pkVal.String())
+				hasLockKey = true
+			}
+		} else if plan.HasStaticPK && !plan.StaticPKVal.IsNull {
+			lockPKBytes = []byte(plan.StaticPKVal.String())
+			hasLockKey = true
+		}
+	}
+
+	var heldLock storage.RowLockToken
+	defer func() {
+		if s.rowLockQueue != nil {
+			s.rowLockQueue.Release(heldLock)
+		}
+	}()
+
+	effectiveMaxRetries := maxRetries
+	var commitsAtStart int64
+	if m := s.Metrics(); m != nil {
+		commitsAtStart = m.TransactionsCommit()
+	}
+
+	var res *QueryResult
+	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
+		if attempt == 0 && hasLockKey && s.rowLockQueue.HasActiveLocks() {
+			tok, lockErr := s.rowLockQueue.AcquireIfContended(context.Background(), plan.TableName, lockPKBytes, storage.DefaultRowLockTimeout)
+			if lockErr != nil {
+				return nil, lockErr
+			}
+			heldLock = tok
+		}
+		if attempt > 0 {
+			if s.Metrics() != nil {
+				s.Metrics().RecordConflictRetry()
+			}
+			runtime.Gosched()
+		}
+
+		res, err = s.execPreparedDMLPlanOnce(cs, plan, paramVals, paramStrs)
+		if err == nil {
+			if attempt > 0 && s.Metrics() != nil {
+				s.Metrics().RecordConflictRetryRecovered()
+			}
+			return res, nil
+		}
+		if !storage.IsWriteConflict(err) {
+			return nil, err
+		}
+		if attempt == 0 && !heldLock.Acquired() && hasLockKey {
+			tok, lockErr := s.rowLockQueue.Acquire(context.Background(), plan.TableName, lockPKBytes, storage.DefaultRowLockTimeout)
+			if lockErr != nil {
+				return nil, lockErr
+			}
+			heldLock = tok
+		}
+		if heldLock.Acquired() && (heldLock.Waited() || (s.rowLockQueue != nil && s.rowLockQueue.HasWaiters()) || (s.Metrics() != nil && s.Metrics().TransactionsCommit() > commitsAtStart)) && effectiveMaxRetries == maxRetries {
+			effectiveMaxRetries = maxRetries + 12
+		}
+		if attempt == effectiveMaxRetries && maxRetries > 0 && s.Metrics() != nil {
+			s.Metrics().RecordConflictRetryExhausted()
+		}
+	}
+	return nil, err
+}
+
+func (s *Coordinator) execPreparedDMLPlanOnce(cs *ClientSession, plan *PreparedDMLPlan, paramVals []storage.Value, paramStrs []string) (*QueryResult, error) {
 
 	var tx storage.Transaction
 	var closeFn func()

@@ -1704,31 +1704,19 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 						}
 					}
 					if !found {
-						oid = 25
-						upperLookup := strings.ToUpper(lookupName)
-						upperRaw := strings.ToUpper(rawExpr)
-						if strings.HasPrefix(upperLookup, "COUNT") || strings.HasPrefix(upperRaw, "COUNT(") ||
-							strings.HasPrefix(upperRaw, "SUM(") || strings.HasSuffix(upperRaw, "::BIGINT") || strings.HasSuffix(upperRaw, "::INT8") {
-							oid = 20 // int8
-							if strings.HasPrefix(upperRaw, "SUM(") && strings.HasSuffix(upperRaw, ")") {
-								innerCol := cleanColumnIdentifier(rawExpr[4 : len(rawExpr)-1])
-								for _, c := range tbl.Columns {
-									if strings.EqualFold(c.Name, innerCol) {
-										switch c.Type {
-										case storage.TypeFloat, storage.TypeReal:
-											oid = 701
-										case storage.TypeDecimal:
-											oid = 1700
-										}
+						var joinTables []*storage.TableSchema
+						if qc.HasJoin {
+							tables, _ := s.engine.ListTables()
+							for _, jt := range tables {
+								for _, target := range qc.TargetTables {
+									if strings.EqualFold(jt.Name, cleanColumnIdentifier(target)) {
+										joinTables = append(joinTables, jt)
 										break
 									}
 								}
 							}
-						} else if strings.HasPrefix(upperRaw, "AVG(") {
-							oid = 701 // float8
-						} else if _, errInt := strconv.ParseInt(rawExpr, 10, 64); errInt == nil {
-							oid = 23 // int4
 						}
+						oid = inferExprPgOID(rawExpr, lookupName, tbl, joinTables, 0)
 					} else if strings.EqualFold(rawExpr, "true") || strings.EqualFold(rawExpr, "false") {
 						oid = 16 // bool
 					}
@@ -3355,6 +3343,97 @@ func substituteParams(sql string, params []string, paramTypes []int32, paramValu
 		}
 		return fmt.Sprintf("$%d", idx)
 	})
+}
+
+func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraTables []*storage.TableSchema, depth int) int32 {
+	if depth > 8 {
+		return 25
+	}
+	trimmed := strings.TrimSpace(rawExpr)
+	upperRaw := strings.ToUpper(trimmed)
+	upperLookup := strings.ToUpper(strings.TrimSpace(lookupName))
+
+	lookupColOID := func(colRef string) (int32, bool) {
+		clean := cleanColumnIdentifier(colRef)
+		if tbl != nil {
+			for _, c := range tbl.Columns {
+				if strings.EqualFold(c.Name, clean) {
+					return columnToPgOID(c), true
+				}
+			}
+		}
+		for _, jt := range extraTables {
+			if jt == nil {
+				continue
+			}
+			for _, c := range jt.Columns {
+				if strings.EqualFold(c.Name, clean) {
+					return columnToPgOID(c), true
+				}
+			}
+		}
+		return 25, false
+	}
+
+	if oid, ok := lookupColOID(trimmed); ok {
+		return oid
+	}
+
+	if strings.HasSuffix(upperRaw, "::BIGINT") || strings.HasSuffix(upperRaw, "::INT8") {
+		return 20
+	}
+	if strings.HasSuffix(upperRaw, "::INT") || strings.HasSuffix(upperRaw, "::INT4") || strings.HasSuffix(upperRaw, "::INTEGER") {
+		return 23
+	}
+	if strings.HasSuffix(upperRaw, "::DOUBLE PRECISION") || strings.HasSuffix(upperRaw, "::FLOAT8") || strings.HasSuffix(upperRaw, "::FLOAT") {
+		return 701
+	}
+	if strings.HasSuffix(upperRaw, "::BOOLEAN") || strings.HasSuffix(upperRaw, "::BOOL") {
+		return 16
+	}
+
+	for _, fnPrefix := range []string{"COALESCE(", "IFNULL(", "ISNULL(", "NULLIF("} {
+		if strings.HasPrefix(upperRaw, fnPrefix) && strings.HasSuffix(upperRaw, ")") {
+			inner := trimmed[len(fnPrefix) : len(trimmed)-1]
+			args := sqlutil.SplitTopLevel(inner, ',')
+			for _, arg := range args {
+				a := strings.TrimSpace(arg)
+				if a == "" || strings.EqualFold(a, "NULL") {
+					continue
+				}
+				return inferExprPgOID(a, cleanColumnIdentifier(a), tbl, extraTables, depth+1)
+			}
+		}
+	}
+
+	if strings.HasPrefix(upperLookup, "COUNT") || strings.HasPrefix(upperRaw, "COUNT(") {
+		return 20
+	}
+	if strings.HasPrefix(upperRaw, "SUM(") && strings.HasSuffix(upperRaw, ")") {
+		inner := trimmed[4 : len(trimmed)-1]
+		if innerOID, ok := lookupColOID(inner); ok {
+			if innerOID == 700 || innerOID == 701 || innerOID == 1700 {
+				return innerOID
+			}
+		}
+		return 20
+	}
+	if strings.HasPrefix(upperRaw, "AVG(") {
+		return 701
+	}
+	if (strings.HasPrefix(upperRaw, "MIN(") || strings.HasPrefix(upperRaw, "MAX(")) && strings.HasSuffix(upperRaw, ")") {
+		inner := trimmed[4 : len(trimmed)-1]
+		if innerOID, ok := lookupColOID(inner); ok {
+			return innerOID
+		}
+	}
+	if _, errInt := strconv.ParseInt(trimmed, 10, 64); errInt == nil {
+		return 23
+	}
+	if strings.EqualFold(trimmed, "true") || strings.EqualFold(trimmed, "false") {
+		return 16
+	}
+	return 25
 }
 
 func columnToPgOID(c storage.Column) int32 {

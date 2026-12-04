@@ -272,6 +272,7 @@ type Executor struct {
 	prepStmts              map[string]*prepStmtEntry
 	nextPrepID             atomic.Int64
 	maxConflictSpinRetries atomic.Int32
+	commitSeq              atomic.Int64
 	rowLockQueue           *storage.RowLockQueue
 	retryHook              atomic.Pointer[ConflictRetryHook]
 }
@@ -1033,6 +1034,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 	}()
 
 	effectiveMaxRetries := maxRetries
+	commitsAtStart := e.commitSeq.Load()
 	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
 		if attempt == 0 && maxRetries > 0 && e.rowLockQueue != nil && e.rowLockQueue.HasActiveLocks() {
 			if tbl, pkBytes, ok := e.extractAmbientDMLKey(prog, params); ok {
@@ -1069,7 +1071,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			}
 			heldLock = tok
 		}
-		if heldLock.Acquired() && (heldLock.Waited() || (e.rowLockQueue != nil && e.rowLockQueue.HasWaiters())) && effectiveMaxRetries == maxRetries {
+		if heldLock.Acquired() && (heldLock.Waited() || (e.rowLockQueue != nil && e.rowLockQueue.HasWaiters()) || e.commitSeq.Load() > commitsAtStart) && effectiveMaxRetries == maxRetries {
 			effectiveMaxRetries = maxRetries + 12
 		}
 		if attempt == effectiveMaxRetries {
@@ -1133,6 +1135,7 @@ func (e *Executor) runAmbientOnce(ctx context.Context, prog *proc.Program, param
 			}
 			return nil, frame.lastWriteTable, pkCopy, fmt.Errorf("failed to commit ambient transaction: %w", err)
 		}
+		e.commitSeq.Add(1)
 		_ = frame.tx.Rollback()
 	}
 
