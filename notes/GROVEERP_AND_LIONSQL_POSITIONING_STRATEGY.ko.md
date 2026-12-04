@@ -1,5 +1,6 @@
 # GroveERP & LionSQL 장기 포지셔닝 및 역할 분담 전략
 
+> **작성일**: 2026-12-04  
 > **문서 목적**: 5~10년 장기 관점에서 GroveERP와 LionSQL의 사업적·기술적 무게중심을 정의하고, PostgreSQL을 기본 DB로 채택할 때 LionSQL이 가져가야 할 명확한 역할과 호환성 경계선(Scope Boundary)을 명문화한다.
 
 ---
