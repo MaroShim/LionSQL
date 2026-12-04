@@ -269,6 +269,14 @@ func (p *ProjectionIterator) Open(ctx context.Context) error {
 					if idx, ok := childMap.Index(p.fields[i].expr); ok && idx >= 0 {
 						p.fields[i].srcIdx = idx
 					}
+				} else if exprHasAgg(p.fields[i].parsed) {
+					if idx, ok := childMap.Index(p.fields[i].expr); ok && idx >= 0 {
+						p.fields[i].srcIdx = idx
+					} else if p.fields[i].alias != "" {
+						if idx, ok := childMap.Index(p.fields[i].alias); ok && idx >= 0 {
+							p.fields[i].srcIdx = idx
+						}
+					}
 				}
 			}
 		}
