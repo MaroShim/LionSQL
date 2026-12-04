@@ -1,0 +1,107 @@
+package wire
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"lionsql/pkg/catalog"
+	"lionsql/pkg/storage/memengine"
+)
+
+func TestPGWire_DifferentialRegressions(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("eng.Open failed: %v", err)
+	}
+	defer func() { _ = eng.Close() }()
+	cat := catalog.New(eng)
+
+	srv := NewServer("127.0.0.1:0", cat, eng)
+	if err := srv.Start(); err != nil {
+		t.Fatalf("srv.Start failed: %v", err)
+	}
+	defer func() { _ = srv.Close() }()
+
+	tcpAddr := srv.Addr().(*net.TCPAddr)
+	dsn := fmt.Sprintf("postgres://postgres:secret@127.0.0.1:%d/master?sslmode=disable", tcpAddr.Port)
+
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("pgx.Connect failed: %v", err)
+	}
+	defer conn.Close(ctx)
+
+	for _, q := range []string{
+		`CREATE TABLE w_items (id INT PRIMARY KEY, grp INT, a INT, b INT)`,
+		`CREATE TABLE w_orders (id INT PRIMARY KEY, item_id INT, b INT)`,
+		`INSERT INTO w_items VALUES (1, 1, 10, 100), (2, 1, 20, 200)`,
+		`INSERT INTO w_orders VALUES (1, 1, 15), (2, 2, 25)`,
+	} {
+		if _, err := conn.Exec(ctx, q); err != nil {
+			t.Fatalf("setup (%s) failed: %v", q, err)
+		}
+	}
+
+	// 1. COALESCE(SUM(y.b), 0) in JOIN + GROUP BY must infer INT8 OID (20) so pgx scans into *int64
+	t.Run("CoalesceSumInt8OID", func(t *testing.T) {
+		var rgrp, cnt, sumB int64
+		err := conn.QueryRow(ctx,
+			`SELECT x.grp, COUNT(*), COALESCE(SUM(y.b), 0) FROM w_items x JOIN w_orders y ON x.id = y.item_id WHERE x.grp = $1 GROUP BY x.grp`,
+			1,
+		).Scan(&rgrp, &cnt, &sumB)
+		if err != nil {
+			t.Fatalf("Scan into *int64 failed: %v", err)
+		}
+		if rgrp != 1 || cnt != 2 || sumB != 40 {
+			t.Fatalf("unexpected result: grp=%d cnt=%d sumB=%d", rgrp, cnt, sumB)
+		}
+	})
+
+	// 2. Parenthesized set operation with trailing ORDER BY + LIMIT must not return NoData (0 rows)
+	t.Run("ParenthesizedUnionOrderByLimit", func(t *testing.T) {
+		rows, err := conn.Query(ctx,
+			`(SELECT a, b FROM w_items WHERE id >= $1) UNION (SELECT item_id, b FROM w_orders WHERE id >= $2) ORDER BY a NULLS LAST, b NULLS LAST LIMIT 10`,
+			1, 1,
+		)
+		if err != nil {
+			t.Fatalf("Query failed: %v", err)
+		}
+		defer rows.Close()
+		var count int
+		for rows.Next() {
+			var a, b int64
+			if err := rows.Scan(&a, &b); err != nil {
+				t.Fatalf("Scan failed: %v", err)
+			}
+			count++
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatalf("rows.Err: %v", err)
+		}
+		if count != 4 {
+			t.Fatalf("expected 4 rows from parenthesized UNION, got %d", count)
+		}
+	})
+
+	// 3. JSONB @> and ? operators must infer BOOL OID (16) so pgx scans into *bool
+	t.Run("JSONBBoolOID", func(t *testing.T) {
+		var id int64
+		var kv string
+		var hasK, keyEx bool
+		err := conn.QueryRow(ctx,
+			`SELECT id, CAST('{"k":1}' AS JSONB) ->> 'k' AS kv, (CAST('{"k":1}' AS JSONB) @> CAST('{"k":1}' AS JSONB)) AS has_k, (CAST('{"k":1}' AS JSONB) ? 'k') AS key_ex FROM w_items WHERE id >= $1 ORDER BY id LIMIT 1`,
+			1,
+		).Scan(&id, &kv, &hasK, &keyEx)
+		if err != nil {
+			t.Fatalf("JSONB Scan failed: %v", err)
+		}
+		if id != 1 || kv != "1" || !hasK || !keyEx {
+			t.Fatalf("unexpected JSONB values: id=%d kv=%q hasK=%v keyEx=%v", id, kv, hasK, keyEx)
+		}
+	})
+}

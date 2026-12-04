@@ -174,7 +174,14 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 			}
 		}
 	}
-	plan := p.BuildMultiJoinPlanWithStats(qInfo, leftSchema, leftStats, rightSchemas, rightStats)
+	planQInfo := qInfo
+	if qInfo.Distinct && !qInfo.IsTopPercent && (qInfo.LimitCount >= 0 || qInfo.OffsetCount > 0) {
+		qCopy := *qInfo
+		qCopy.LimitCount = -1
+		qCopy.OffsetCount = 0
+		planQInfo = &qCopy
+	}
+	plan := p.BuildMultiJoinPlanWithStats(planQInfo, leftSchema, leftStats, rightSchemas, rightStats)
 
 	opts := execution.DefaultExecutorOptions()
 	arena := storage.GetArena()
@@ -304,6 +311,31 @@ func (s *Coordinator) runVolcanoPlan(ctx context.Context, plan *planner.PlanNode
 
 	if qInfo.Distinct {
 		rows, values = deduplicateRowsAndValues(rows, values)
+		if !qInfo.IsTopPercent && (qInfo.LimitCount >= 0 || qInfo.OffsetCount > 0) {
+			off := int(qInfo.OffsetCount)
+			if off < 0 {
+				off = 0
+			}
+			if off >= len(rows) {
+				rows = nil
+			} else if off > 0 {
+				rows = rows[off:]
+			}
+			if off >= len(values) {
+				values = nil
+			} else if off > 0 {
+				values = values[off:]
+			}
+			if qInfo.LimitCount >= 0 {
+				lim := int(qInfo.LimitCount)
+				if len(rows) > lim {
+					rows = rows[:lim]
+				}
+				if len(values) > lim {
+					values = values[:lim]
+				}
+			}
+		}
 	}
 
 	rowCount := max(len(rows), len(values))
@@ -2625,7 +2657,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		// Composite / single-column index-accelerated SELECT path.
 		// Try this before VDBE so that equality conditions on indexed columns
 		// benefit from prefix scans even for single-column composite indexes.
-		if qInfo.WhereClause != "" && !qInfo.HasAggregates && len(qInfo.GroupByCols) == 0 {
+		if qInfo.WhereClause != "" && !qInfo.HasAggregates && len(qInfo.GroupByCols) == 0 && !(qInfo.Distinct && (qInfo.LimitCount >= 0 || qInfo.OffsetCount > 0)) {
 			if res, ok := s.execIndexSelect(qInfo, tableName, start, cs); ok {
 				if qInfo.Distinct {
 					res.Rows, res.Values = deduplicateRowsAndValues(res.Rows, res.Values)
@@ -2644,7 +2676,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 				break
 			}
 		}
-		if cs != nil && cs.ID != "internal-vm-subquery" && !hasComplexInProj && len(qInfo.WindowDefs) == 0 && !sqlutil.ContainsKeyword(cleaned, "OVER", true) {
+		if cs != nil && cs.ID != "internal-vm-subquery" && !hasComplexInProj && len(qInfo.WindowDefs) == 0 && !sqlutil.ContainsKeyword(cleaned, "OVER", true) && !(qInfo.Distinct && (qInfo.LimitCount >= 0 || qInfo.OffsetCount > 0)) {
 			if res, err := s.execVDBESelect(cleaned, start, cs); err == nil {
 				if qInfo.Distinct {
 					res.Rows, res.Values = deduplicateRowsAndValues(res.Rows, res.Values)

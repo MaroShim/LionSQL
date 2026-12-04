@@ -72,6 +72,9 @@ func (s *Coordinator) PrepareSelectPlan(rawQuery string) (*PreparedSelectPlan, e
 	if tableName == "" || s.isVirtualCatalogTable(tableName) || isScalarFromFunction(tableName) {
 		return nil, nil
 	}
+	if qInfo.Distinct && (qInfo.LimitCount >= 0 || qInfo.OffsetCount > 0 || qInfo.IsTopPercent) {
+		return nil, nil
+	}
 	if sqlutil.ContainsKeyword(qInfo.WhereClause, "EXISTS", true) || sqlutil.ContainsKeyword(qInfo.WhereClause, "SELECT", true) {
 		return nil, nil
 	}

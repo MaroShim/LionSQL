@@ -3411,6 +3411,9 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	if strings.HasPrefix(upperLookup, "COUNT") || strings.HasPrefix(upperRaw, "COUNT(") {
 		return 20
 	}
+	if strings.HasPrefix(upperRaw, "BOOL_AND(") || strings.HasPrefix(upperRaw, "BOOL_OR(") || strings.HasPrefix(upperRaw, "EVERY(") {
+		return 16
+	}
 	if strings.HasPrefix(upperRaw, "SUM(") && strings.HasSuffix(upperRaw, ")") {
 		inner := trimmed[4 : len(trimmed)-1]
 		if innerOID, ok := lookupColOID(inner); ok {

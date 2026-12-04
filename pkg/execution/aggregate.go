@@ -46,6 +46,8 @@ const (
 	aggApproxPercentile
 	aggMedian
 	aggJsonArrayAgg
+	aggBoolAnd
+	aggBoolOr
 )
 
 type aggField struct {
@@ -136,7 +138,7 @@ func (a *AggregateIterator) initAccumulatorNeeds() {
 		switch f.fnType {
 		case aggCount:
 			a.needCounts = true
-		case aggSum, aggTotal, aggAvg:
+		case aggSum, aggTotal, aggAvg, aggBoolAnd, aggBoolOr:
 			a.needCounts = true
 			a.needSums = true
 		case aggMin:
@@ -284,7 +286,7 @@ func (a *AggregateIterator) parseFields() {
 			if err := proc.ValidateBuiltinArity(fnName, len(e.Args)); err != nil && a.initErr == nil {
 				a.initErr = err
 			}
-			if fnName == "COUNT" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" || fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" || fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" {
+			if fnName == "COUNT" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" || fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" || fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" || fnName == "BOOL_AND" || fnName == "BOOL_OR" || fnName == "EVERY" {
 				var fnType aggFuncType
 				switch fnName {
 				case "COUNT":
@@ -303,6 +305,10 @@ func (a *AggregateIterator) parseFields() {
 					fnType = aggGroupConcat
 				case "JSONB_AGG", "JSON_AGG", "JSON_ARRAYAGG":
 					fnType = aggJsonArrayAgg
+				case "BOOL_AND", "EVERY":
+					fnType = aggBoolAnd
+				case "BOOL_OR":
+					fnType = aggBoolOr
 				}
 				isDist := e.Distinct
 				isStar := false
@@ -540,7 +546,7 @@ func (a *AggregateIterator) parseFields() {
 					}
 				}
 
-				if fnName == "COUNT" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" || fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" || fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" {
+				if fnName == "COUNT" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" || fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" || fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" || fnName == "BOOL_AND" || fnName == "BOOL_OR" || fnName == "EVERY" {
 					var fnType aggFuncType
 					switch fnName {
 					case "COUNT":
@@ -559,6 +565,10 @@ func (a *AggregateIterator) parseFields() {
 						fnType = aggGroupConcat
 					case "JSONB_AGG", "JSON_AGG", "JSON_ARRAYAGG":
 						fnType = aggJsonArrayAgg
+					case "BOOL_AND", "EVERY":
+						fnType = aggBoolAnd
+					case "BOOL_OR":
+						fnType = aggBoolOr
 					}
 
 					alias := extractedAlias
@@ -832,6 +842,40 @@ func (a *AggregateIterator) accumulateFused(acc *groupAccumulator, probeTuple, b
 				acc.sums[fIdx] += fv
 				acc.counts[fIdx]++
 			}
+		case aggBoolAnd, aggBoolOr:
+			bVal := false
+			switch v := val.(type) {
+			case bool:
+				bVal = v
+			case storage.Value:
+				if v.Type == storage.TypeBool {
+					bVal = v.BVal
+				} else if v.Type == storage.TypeInt {
+					bVal = v.IVal != 0
+				} else if v.Type == storage.TypeVarChar {
+					bVal = strings.EqualFold(v.SVal, "true") || v.SVal == "t" || v.SVal == "1"
+				}
+			case int64:
+				bVal = v != 0
+			case int:
+				bVal = v != 0
+			case string:
+				bVal = strings.EqualFold(v, "true") || v == "t" || v == "1"
+			}
+			if b.fnType == aggBoolAnd {
+				if acc.counts[fIdx] == 0 {
+					if bVal {
+						acc.intSums[fIdx] = 1
+					} else {
+						acc.intSums[fIdx] = 0
+					}
+				} else if !bVal {
+					acc.intSums[fIdx] = 0
+				}
+			} else if bVal {
+				acc.intSums[fIdx] = 1
+			}
+			acc.counts[fIdx]++
 		case aggAvg:
 			if iv, isInt := toInt64Fast(val); isInt && !acc.isDecimal[fIdx] {
 				acc.intSums[fIdx] += iv
@@ -1135,7 +1179,10 @@ func (a *AggregateIterator) tryJoinAggregateFusion(ctx context.Context, orderedA
 		}
 	} else if len(h.intHashTable) > 0 {
 		for key, matches := range h.intHashTable {
-			if len(matches) > 0 {
+			if len(matches) > 1 {
+				return false, nil
+			}
+			if len(matches) == 1 {
 				acc := a.newGroupAccumulator(matches[0].tuple, 1)
 				item := &fusedAccItem{acc: acc, build: matches[0].tuple}
 				keyAccMap[key] = item
@@ -1806,6 +1853,12 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 					sb.WriteString("]")
 					val = sb.String()
 				}
+			case aggBoolAnd, aggBoolOr:
+				if acc.counts[fIdx] == 0 {
+					val = nil
+				} else {
+					val = acc.intSums[fIdx] != 0
+				}
 			case aggAvg:
 				if acc.counts[fIdx] == 0 {
 					val = nil
@@ -2443,6 +2496,40 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 				}
 			}
 			acc.counts[fIdx]++
+		case aggBoolAnd, aggBoolOr:
+			bVal := false
+			switch v := val.(type) {
+			case bool:
+				bVal = v
+			case storage.Value:
+				if v.Type == storage.TypeBool {
+					bVal = v.BVal
+				} else if v.Type == storage.TypeInt {
+					bVal = v.IVal != 0
+				} else if v.Type == storage.TypeVarChar {
+					bVal = strings.EqualFold(v.SVal, "true") || v.SVal == "t" || v.SVal == "1"
+				}
+			case int64:
+				bVal = v != 0
+			case int:
+				bVal = v != 0
+			case string:
+				bVal = strings.EqualFold(v, "true") || v == "t" || v == "1"
+			}
+			if f.fnType == aggBoolAnd {
+				if acc.counts[fIdx] == 0 {
+					if bVal {
+						acc.intSums[fIdx] = 1
+					} else {
+						acc.intSums[fIdx] = 0
+					}
+				} else if !bVal {
+					acc.intSums[fIdx] = 0
+				}
+			} else if bVal {
+				acc.intSums[fIdx] = 1
+			}
+			acc.counts[fIdx]++
 		case aggAvg:
 			switch v := val.(type) {
 			case int64:
@@ -2696,6 +2783,7 @@ func exprHasAgg(expr proc.Expr) bool {
 			if fnName == "COUNT" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" ||
 				fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" ||
 				fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" ||
+				fnName == "BOOL_AND" || fnName == "BOOL_OR" || fnName == "EVERY" ||
 				fnName == "STDEV" || fnName == "STDEVP" || fnName == "VAR" || fnName == "VARP" ||
 				fnName == "MEDIAN" || fnName == "PERCENTILE_CONT" || fnName == "PERCENTILE_DISC" || fnName == "APPROX_PERCENTILE" {
 				hasAgg = true
@@ -2884,6 +2972,7 @@ func validateHavingClause(expr proc.Expr, groupKeys []string, fields []aggField,
 			if fnName == "COUNT" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" ||
 				fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" ||
 				fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" ||
+				fnName == "BOOL_AND" || fnName == "BOOL_OR" || fnName == "EVERY" ||
 				fnName == "STDEV" || fnName == "STDEVP" || fnName == "VAR" || fnName == "VARP" {
 				for _, arg := range node.Args {
 					if err := check(arg, true); err != nil {

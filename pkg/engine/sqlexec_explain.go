@@ -1053,6 +1053,14 @@ func (s *Coordinator) resolveSubqueriesWithSession(whereClause string, cs *Clien
 				lhs = strings.TrimSpace(lhs[:len(lhs)-3])
 			}
 		}
+		trimmedLHS := strings.TrimSpace(lhs)
+		if strings.HasPrefix(trimmedLHS, "(") && strings.HasSuffix(trimmedLHS, ")") {
+			if len(sqlutil.SplitTopLevel(trimmedLHS[1:len(trimmedLHS)-1], ',')) > 1 {
+				// Multi-column tuple IN (SELECT ...): preserve AST for Volcano tuple evaluation
+				offset = mEnd
+				continue
+			}
+		}
 		innerRes, err := execSubquery(innerSQL)
 		if err != nil {
 			if isFatalSubqueryError(err) {
@@ -1167,6 +1175,14 @@ func (s *Coordinator) resolveSubqueriesWithSession(whereClause string, cs *Clien
 		}
 		lhs := strings.TrimSpace(beforeKw[:len(beforeKw)-len(matchedOp)])
 
+		trimmedLHS := strings.TrimSpace(lhs)
+		if strings.HasPrefix(trimmedLHS, "(") && strings.HasSuffix(trimmedLHS, ")") {
+			if len(sqlutil.SplitTopLevel(trimmedLHS[1:len(trimmedLHS)-1], ',')) > 1 {
+				// Multi-column tuple IN (SELECT ...): preserve AST for Volcano tuple evaluation
+				offset = mEnd
+				continue
+			}
+		}
 		innerRes, err := execSubquery(innerSQL)
 		if err != nil {
 			if isFatalSubqueryError(err) {

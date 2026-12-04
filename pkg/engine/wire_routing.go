@@ -49,6 +49,10 @@ func CanCompileToVDBE(query string, qc proc.QueryCharacteristics, cat *catalog.C
 	if qc.HasJoin || qc.HasSubquery || qc.HasDerivedTable {
 		return false
 	}
+	if sqlutil.ContainsKeyword(query, "DISTINCT", true) &&
+		(sqlutil.ContainsKeyword(query, "LIMIT", true) || sqlutil.ContainsKeyword(query, "OFFSET", true) || sqlutil.ContainsKeyword(query, "TOP", true)) {
+		return false
+	}
 	return true
 }
 

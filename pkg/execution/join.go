@@ -1000,26 +1000,28 @@ func (h *HashJoinIterator) CanFuseWithAggregate(groupKeys []string, groupByMod p
 	if !h.isFlatIntTable && len(h.intHashTable) == 0 {
 		return false
 	}
-	gk := strings.TrimSpace(groupKeys[0])
-	if dot := strings.Index(gk, "."); dot != -1 {
-		gk = gk[dot+1:]
-	}
-	cleanGk := strings.ToLower(cleanIdentifierParts(gk))
-	bMap := h.right.ColIndexMap()
-	if h.buildSide == "LEFT" {
-		bMap = h.left.ColIndexMap()
-	}
-	if bMap != nil {
-		if _, ok := bMap.Index(cleanGk); ok {
-			return true
+	if !h.isFlatIntTable {
+		for _, matches := range h.intHashTable {
+			if len(matches) > 1 {
+				return false
+			}
 		}
 	}
-	cleanLeftKey := strings.ToLower(cleanIdentifierParts(h.leftKey))
-	cleanRightKey := strings.ToLower(cleanIdentifierParts(h.rightKey))
-	if cleanGk == cleanLeftKey || cleanGk == cleanRightKey {
-		return true
+	rawGk := strings.TrimSpace(groupKeys[0])
+	cleanFullGk := strings.ToLower(cleanIdentifierParts(rawGk))
+	buildKey := h.rightKey
+	if h.buildSide == "LEFT" {
+		buildKey = h.leftKey
 	}
-	return false
+	cleanGk := cleanFullGk
+	if dot := strings.Index(cleanGk, "."); dot != -1 {
+		cleanGk = cleanGk[dot+1:]
+	}
+	cleanBuildKey := strings.ToLower(cleanIdentifierParts(buildKey))
+	if dot := strings.Index(cleanBuildKey, "."); dot != -1 {
+		cleanBuildKey = cleanBuildKey[dot+1:]
+	}
+	return cleanGk == cleanBuildKey && cleanBuildKey != ""
 }
 
 // DisableParallelJoinProbe disables parallel join probe pushdown in the child GatherIterator.
