@@ -97,6 +97,11 @@ func (m *MetricsCollector) ConflictRetriesExhausted() int64 {
 	return m.conflictRetriesExhausted.Load()
 }
 
+// TransactionsCommit returns the total number of committed transactions.
+func (m *MetricsCollector) TransactionsCommit() int64 {
+	return m.transactionsCommit.Load()
+}
+
 // RecordPKBypassHit increments the fast-path PK point lookup bypass counter.
 func (m *MetricsCollector) RecordPKBypassHit() {
 	m.pkBypassHits.Add(1)
