@@ -1352,14 +1352,38 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 }
 
 // ExtractSimpleEq extracts a single column equality predicate (e.g. col = val or val = col).
+func exprHasColumnRef(expr Expr) bool {
+	switch e := expr.(type) {
+	case nil:
+		return false
+	case *ColumnRefExpr:
+		return true
+	case *BinaryExpr:
+		return exprHasColumnRef(e.Left) || exprHasColumnRef(e.Right)
+	case *UnaryExpr:
+		return exprHasColumnRef(e.Expr)
+	case *FunctionCallExpr:
+		for _, a := range e.Args {
+			if exprHasColumnRef(a) {
+				return true
+			}
+		}
+		return false
+	case *CastExpr:
+		return exprHasColumnRef(e.Expr)
+	default:
+		return false
+	}
+}
+
 func ExtractSimpleEq(expr Expr) (string, Expr, bool) {
 	if expr == nil {
 		return "", nil, false
 	}
 	if bin, ok := expr.(*BinaryExpr); ok && bin.Op == TokenEq {
-		if colRef, ok := bin.Left.(*ColumnRefExpr); ok {
+		if colRef, ok := bin.Left.(*ColumnRefExpr); ok && !exprHasColumnRef(bin.Right) {
 			return cleanVarName(colRef.Name), bin.Right, true
-		} else if colRef, ok := bin.Right.(*ColumnRefExpr); ok {
+		} else if colRef, ok := bin.Right.(*ColumnRefExpr); ok && !exprHasColumnRef(bin.Left) {
 			return cleanVarName(colRef.Name), bin.Left, true
 		}
 	}

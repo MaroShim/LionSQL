@@ -1736,6 +1736,29 @@ func TestRegression_SpecKit_TSQL_NullifDatetimeInt(t *testing.T) {
 	}
 }
 
+func TestRegression_SpecKit_PKColumnEqualsOtherColumn(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE TABLE t_pk_col (id INT PRIMARY KEY, t1_id INT, c2 INT);
+		INSERT INTO t_pk_col VALUES (1, 1, 10), (2, 5, 20), (3, 3, 30), (4, NULL, 40);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	res, err := coord.ExecuteSQL(`SELECT id, t1_id FROM t_pk_col WHERE (id = t1_id) ORDER BY id;`)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(res.Rows) != 2 {
+		t.Fatalf("expected 2 rows for WHERE (id = t1_id), got %d (%+v)", len(res.Rows), res.Rows)
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"
