@@ -665,3 +665,19 @@ func TestCleanTDSColumnName_ComplexExpressions(t *testing.T) {
 		}
 	}
 }
+
+func TestTDS_CoalesceMixedTypeConversions(t *testing.T) {
+	if got := toInt64(true); got != 1 {
+		t.Fatalf("expected toInt64(true) = 1, got %d", got)
+	}
+	if got := toInt64(false); got != 0 {
+		t.Fatalf("expected toInt64(false) = 0, got %d", got)
+	}
+	if got := toFloat64(true); got != 1 {
+		t.Fatalf("expected toFloat64(true) = 1, got %v", got)
+	}
+	wantDt := time.Date(1897, 4, 7, 0, 0, 0, 0, time.UTC)
+	if got := toTime(int64(-999)); !got.Equal(wantDt) {
+		t.Fatalf("expected toTime(-999) = %v, got %v", wantDt, got)
+	}
+}

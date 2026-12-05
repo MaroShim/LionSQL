@@ -3362,6 +3362,9 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 				}
 				switch val := v.(type) {
 				case int, int64, int32, int16, int8:
+					if colType == TypeDateTimeN || colType == TypeDateTime2N || colType == TypeDateTimeOffsetN || colType == TypeDateN {
+						break
+					}
 					colType = TypeIntN
 					intVal := toInt64(val)
 					// In SQL Server & ADO.NET (Microsoft.Data.SqlClient), standard integer is 4-byte INT (SqlDbType.Int / System.Int32).
@@ -3385,6 +3388,9 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 					colType = TypeFltN
 					colSize = 8
 				case bool:
+					if colType == TypeIntN || colType == TypeFltN || colType == TypeDecimalN || colType == TypeDateTimeN || colType == TypeDateTime2N || colType == TypeDateN {
+						break
+					}
 					colType = TypeBitN
 					colSize = 1
 				case time.Time:

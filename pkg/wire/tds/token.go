@@ -1004,6 +1004,17 @@ func toInt64(v any) int64 {
 		return n
 	case int32:
 		return int64(n)
+	case int16:
+		return int64(n)
+	case int8:
+		return int64(n)
+	case uint8:
+		return int64(n)
+	case bool:
+		if n {
+			return 1
+		}
+		return 0
 	case float64:
 		return int64(n)
 	case string:
@@ -1024,6 +1035,17 @@ func toFloat64(v any) float64 {
 		return float64(n)
 	case int64:
 		return float64(n)
+	case int32:
+		return float64(n)
+	case int16:
+		return float64(n)
+	case int8:
+		return float64(n)
+	case bool:
+		if n {
+			return 1
+		}
+		return 0
 	case string:
 		f, _ := strconv.ParseFloat(n, 64)
 		return f
@@ -1049,6 +1071,12 @@ func toTime(v any) time.Time {
 	switch t := v.(type) {
 	case time.Time:
 		return t
+	case int:
+		return time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, t)
+	case int64:
+		return time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(t))
+	case int32:
+		return time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(t))
 	case string:
 		parsed, err := time.Parse(time.RFC3339Nano, t)
 		if err == nil {
