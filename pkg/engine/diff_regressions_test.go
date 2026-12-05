@@ -642,6 +642,48 @@ func TestRegression_PG105DiffFixes(t *testing.T) {
 	}
 }
 
+func TestRegression_1000DiffBugFixes(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSessionSQL("diff_s", `
+		CREATE TABLE diff1k_t (id INT PRIMARY KEY, grp INT);
+		INSERT INTO diff1k_t VALUES (1, 1), (2, 1), (3, 2), (4, 2), (5, 3);
+		CREATE TABLE diff1k_e (id INT PRIMARY KEY, grp INT);
+		CREATE TABLE diff1k_id (id INT IDENTITY(1,1) PRIMARY KEY, label VARCHAR(20) DEFAULT 'def');
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// 1. T-SQL INSERT ... OUTPUT ... DEFAULT VALUES
+	resOut, err := coord.ExecuteSessionSQL("diff_s", `INSERT INTO diff1k_id OUTPUT inserted.label DEFAULT VALUES`)
+	if err != nil || len(resOut.Rows) != 1 || resOut.Rows[0]["label"] != "def" {
+		t.Fatalf("OUTPUT DEFAULT VALUES failed: res=%+v err=%v", resOut, err)
+	}
+
+	// 2. CHECKSUM_AGG(grp): 1^1^2^2^3 = 3, empty = NULL
+	resChk, err := coord.ExecuteSessionSQL("diff_s", `SELECT CHECKSUM_AGG(grp) AS c FROM diff1k_t`)
+	if err != nil || len(resChk.Rows) != 1 || resChk.Rows[0]["c"] != int64(3) {
+		t.Fatalf("CHECKSUM_AGG failed: res=%+v err=%v", resChk, err)
+	}
+	resChkEmpty, err := coord.ExecuteSessionSQL("diff_s", `SELECT CHECKSUM_AGG(grp) AS c FROM diff1k_e`)
+	if err != nil || len(resChkEmpty.Rows) != 1 || resChkEmpty.Rows[0]["c"] != nil {
+		t.Fatalf("CHECKSUM_AGG empty failed: res=%+v err=%v", resChkEmpty, err)
+	}
+
+	// 3. PrepareQueryPlan must not bypass missing-column validation via VDBE precompile
+	plan := coord.PrepareQueryPlan(`SELECT missing_col FROM diff1k_t`)
+	if plan != nil && plan.Program != nil {
+		t.Fatalf("expected PrepareQueryPlan not to precompile invalid column SELECT to VDBE")
+	}
+	if _, err := coord.ExecuteSessionSQL("diff_s", `SELECT missing_col FROM diff1k_t`); err == nil {
+		t.Fatalf("expected error on missing_col")
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

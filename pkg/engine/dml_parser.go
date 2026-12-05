@@ -324,7 +324,7 @@ func parseInsertBody(st *DMLStatement, sc *dmlScanner) error {
 	if len(rest) >= 6 && strings.EqualFold(rest[:6], "OUTPUT") && (len(rest) == 6 || isDMLSpace(rest[6])) {
 		body := rest[6:]
 		cut := len(body)
-		for _, kw := range []string{"VALUES", "SELECT", "EXEC"} {
+		for _, kw := range []string{"DEFAULT", "VALUES", "SELECT", "EXEC"} {
 			if i := sqlutil.FindTopLevelKeyword(body, kw); i != -1 && i < cut {
 				cut = i
 			}

@@ -115,6 +115,9 @@ func appendColumnValueFast(dst []byte, val any, oid int32, isBinary bool) ([]byt
 			}
 			return append(dst, 'f'), true, false
 		case time.Time:
+			if oid == 1082 {
+				return v.AppendFormat(dst, "2006-01-02"), true, false
+			}
 			if oid == 1184 { // TIMESTAMPTZ
 				return v.AppendFormat(dst, "2006-01-02 15:04:05.999999-07"), true, false
 			}
@@ -122,6 +125,9 @@ func appendColumnValueFast(dst []byte, val any, oid int32, isBinary bool) ([]byt
 		case *time.Time:
 			if v == nil {
 				return dst, true, true
+			}
+			if oid == 1082 {
+				return v.AppendFormat(dst, "2006-01-02"), true, false
 			}
 			if oid == 1184 {
 				return v.AppendFormat(dst, "2006-01-02 15:04:05.999999-07"), true, false

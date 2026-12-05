@@ -2745,6 +2745,27 @@ func (s *Server) resolveColumnOIDsWithVals(query string, colNames []string, samp
 		}
 	}
 
+	var rawProjExprs []string
+	if trimmedQ := strings.TrimSpace(query); sqlutil.HasPrefixKeyword(trimmedQ, "SELECT") {
+		fIdx := sqlutil.FindTopLevelKeyword(trimmedQ, "FROM")
+		if fIdx == -1 {
+			fIdx = len(trimmedQ)
+		}
+		if fIdx > 6 {
+			sPart := strings.TrimSpace(trimmedQ[6:fIdx])
+			if sqlutil.HasPrefixKeyword(sPart, "DISTINCT") {
+				sPart = strings.TrimSpace(sPart[8:])
+			}
+			for _, rc := range sqlutil.SplitTopLevel(sPart, ',') {
+				rc = strings.TrimSpace(rc)
+				if e, _, hasAs := sqlutil.SplitAsAlias(rc); hasAs {
+					rc = strings.TrimSpace(e)
+				}
+				rawProjExprs = append(rawProjExprs, rc)
+			}
+		}
+	}
+
 	for i, colName := range colNames {
 		var oid int32 = 0
 		cleanCol := cleanColumnIdentifier(colName)
@@ -2779,6 +2800,11 @@ func (s *Server) resolveColumnOIDsWithVals(query string, colNames []string, samp
 				oid = 23
 			case "to_regclass", "regclass":
 				oid = 2205 // regclass
+			}
+		}
+		if oid == 0 && i < len(rawProjExprs) {
+			if exprOID := inferExprPgOID(rawProjExprs[i], cleanCol, nil, tables, 0); exprOID != 25 {
+				oid = exprOID
 			}
 		}
 		if oid == 0 {
@@ -2903,6 +2929,9 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 			}
 			return []byte("f")
 		case time.Time:
+			if oid == 1082 {
+				return []byte(v.Format("2006-01-02"))
+			}
 			if oid == 1184 { // TIMESTAMPTZ
 				return []byte(v.Format("2006-01-02 15:04:05.999999-07"))
 			}
@@ -2911,6 +2940,9 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 			if v == nil {
 				return nil
 			}
+			if oid == 1082 {
+				return []byte(v.Format("2006-01-02"))
+			}
 			if oid == 1184 {
 				return []byte(v.Format("2006-01-02 15:04:05.999999-07"))
 			}
@@ -2918,6 +2950,9 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 		case storage.Value:
 			if v.IsNull {
 				return nil
+			}
+			if v.Type == storage.TypeDate || oid == 1082 {
+				return []byte(v.TVal.Format("2006-01-02"))
 			}
 			if v.Type == storage.TypeDateTime {
 				if oid == 1184 {
@@ -3554,7 +3589,14 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	if strings.EqualFold(trimmed, "true") || strings.EqualFold(trimmed, "false") {
 		return 16
 	}
-	if pExpr := proc.NewParser(proc.NewLexer(trimmed)); pExpr != nil {
+	unwrappedExpr := sqlutil.UnwrapOuterParens(trimmed)
+	upperUnwrapped := strings.ToUpper(unwrappedExpr)
+	if strings.Contains(upperUnwrapped, "DATE '") && !strings.Contains(upperUnwrapped, "INTERVAL '") && !strings.Contains(upperUnwrapped, "TIMESTAMP '") {
+		if strings.Count(upperUnwrapped, "DATE '") == 1 && (sqlutil.FindTopLevelChar(unwrappedExpr, '+') != -1 || sqlutil.FindTopLevelChar(unwrappedExpr, '-') != -1) {
+			return 1082
+		}
+	}
+	if pExpr := proc.NewParser(proc.NewLexer(unwrappedExpr)); pExpr != nil {
 		if parsed := pExpr.ParseExpr(); parsed != nil && len(pExpr.Errors()) == 0 {
 			if bin, isBin := parsed.(*proc.BinaryExpr); isBin {
 				switch bin.Op {
@@ -3565,7 +3607,23 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 					return 16
 				case proc.TokenBitwiseXor:
 					return 701
+				case proc.TokenPlus:
+					if isDateExpr(bin.Left) || isDateExpr(bin.Right) {
+						return 1082
+					}
+				case proc.TokenMinus:
+					lDate := isDateExpr(bin.Left)
+					rDate := isDateExpr(bin.Right)
+					if lDate && rDate {
+						return 20
+					}
+					if lDate {
+						return 1082
+					}
 				}
+			}
+			if ce, isCast := parsed.(*proc.CastExpr); isCast && ce.TargetType == storage.TypeDate {
+				return 1082
 			}
 			switch parsed.(type) {
 			case *proc.IsNullExpr, *proc.IsDistinctExpr, *proc.InExpr, *proc.BetweenExpr, *proc.LikeExpr, *proc.ExistsExpr:
@@ -3574,6 +3632,16 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 		}
 	}
 	return 25
+}
+
+func isDateExpr(e proc.Expr) bool {
+	if e == nil {
+		return false
+	}
+	if ce, ok := e.(*proc.CastExpr); ok {
+		return ce.TargetType == storage.TypeDate
+	}
+	return false
 }
 
 func columnToPgOID(c storage.Column) int32 {

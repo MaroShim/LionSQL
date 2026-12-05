@@ -53,6 +53,7 @@ const (
 	aggVar
 	aggVarp
 	aggArrayAgg
+	aggChecksumAgg
 )
 
 func resolveStdAggFuncType(fnName string) (aggFuncType, bool) {
@@ -87,6 +88,8 @@ func resolveStdAggFuncType(fnName string) (aggFuncType, bool) {
 		return aggVar, true
 	case "VARP", "VAR_POP":
 		return aggVarp, true
+	case "CHECKSUM_AGG":
+		return aggChecksumAgg, true
 	default:
 		return 0, false
 	}
@@ -182,7 +185,7 @@ func (a *AggregateIterator) initAccumulatorNeeds() {
 		switch f.fnType {
 		case aggCount:
 			a.needCounts = true
-		case aggSum, aggTotal, aggAvg, aggBoolAnd, aggBoolOr:
+		case aggSum, aggTotal, aggAvg, aggBoolAnd, aggBoolOr, aggChecksumAgg:
 			a.needCounts = true
 			a.needSums = true
 		case aggMin:
@@ -939,6 +942,34 @@ func (a *AggregateIterator) accumulateFused(acc *groupAccumulator, probeTuple, b
 			} else if bVal {
 				acc.intSums[fIdx] = 1
 			}
+			acc.counts[fIdx]++
+		case aggChecksumAgg:
+			if val == nil {
+				continue
+			}
+			var iv int32
+			switch v := val.(type) {
+			case int64:
+				iv = int32(v)
+			case int32:
+				iv = v
+			case int:
+				iv = int32(v)
+			case storage.Value:
+				if v.IsNull {
+					continue
+				}
+				if v.Type == storage.TypeInt {
+					iv = int32(v.IVal)
+				} else if f, ok := toFloat64(val); ok {
+					iv = int32(f)
+				}
+			default:
+				if f, ok := toFloat64(val); ok {
+					iv = int32(f)
+				}
+			}
+			acc.intSums[fIdx] = int64(int32(acc.intSums[fIdx]) ^ iv)
 			acc.counts[fIdx]++
 		case aggAvg:
 			if iv, isInt := toInt64Fast(val); isInt && !acc.isDecimal[fIdx] {
@@ -2019,6 +2050,12 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				val = acc.mins[fIdx]
 			case aggMax:
 				val = acc.maxs[fIdx]
+			case aggChecksumAgg:
+				if acc.counts[fIdx] == 0 {
+					val = nil
+				} else {
+					val = int64(int32(acc.intSums[fIdx]))
+				}
 			case aggStdev, aggStdevp, aggVar, aggVarp:
 				vs := acc.values[fIdx]
 				n := len(vs)
@@ -2693,6 +2730,34 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 			} else if bVal {
 				acc.intSums[fIdx] = 1
 			}
+			acc.counts[fIdx]++
+		case aggChecksumAgg:
+			if val == nil {
+				continue
+			}
+			var iv int32
+			switch v := val.(type) {
+			case int64:
+				iv = int32(v)
+			case int32:
+				iv = v
+			case int:
+				iv = int32(v)
+			case storage.Value:
+				if v.IsNull {
+					continue
+				}
+				if v.Type == storage.TypeInt {
+					iv = int32(v.IVal)
+				} else if f, ok := toFloat64(val); ok {
+					iv = int32(f)
+				}
+			default:
+				if f, ok := toFloat64(val); ok {
+					iv = int32(f)
+				}
+			}
+			acc.intSums[fIdx] = int64(int32(acc.intSums[fIdx]) ^ iv)
 			acc.counts[fIdx]++
 		case aggAvg:
 			switch v := val.(type) {

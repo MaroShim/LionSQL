@@ -177,7 +177,13 @@ func (s *Coordinator) PrepareQueryPlan(rawQuery string) *PreparedPlan {
 
 	// 2. VDBE bytecode fast-path or prepared stored procedure
 	qc, tokens := proc.TokenizeWithCharacteristics(rawQuery)
-	if CanCompileToVDBE(rawQuery, qc, s.catalog) {
+	canVDBE := CanCompileToVDBE(rawQuery, qc, s.catalog)
+	if canVDBE && sqlutil.HasPrefixKeyword(strings.TrimSpace(rawQuery), "SELECT") {
+		if err := s.ValidatePreparedStatementSchema(rawQuery); err != nil {
+			canVDBE = false
+		}
+	}
+	if canVDBE {
 		var cache *runtime.PlanCache
 		if s.executor != nil {
 			cache = s.executor.Cache()
