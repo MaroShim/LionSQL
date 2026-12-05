@@ -1239,8 +1239,94 @@ func TestRegression_SpecKit_PG_GroupByCaseSensitive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("T-SQL GROUP BY failed: %v", err)
 	}
-	if len(resTSQL.Rows) != 3 {
-		t.Fatalf("expected T-SQL GROUP BY to merge 'A'/'a' into 3 groups, got %d: %+v", len(resTSQL.Rows), resTSQL.Rows)
+	if len(resTSQL.Rows) != 2 {
+		t.Fatalf("expected T-SQL GROUP BY to merge 'A'/'a' and ' '/'' into 2 groups, got %d: %+v", len(resTSQL.Rows), resTSQL.Rows)
+	}
+}
+
+func TestRegression_SpecKit_TSQL_GroupByTrailingSpace(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE TABLE gb_space (id INT PRIMARY KEY, c1 VARCHAR(20), c3 INT);
+		INSERT INTO gb_space VALUES (1, '', 1), (2, ' ', 0), (3, 'A ', 10), (4, 'a', 20);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	res, err := coord.ExecuteSQL(`SELECT c1, COUNT(*) AS cnt, SUM(c3) AS s FROM gb_space GROUP BY c1;`)
+	if err != nil {
+		t.Fatalf("T-SQL GROUP BY failed: %v", err)
+	}
+	if len(res.Rows) != 2 {
+		t.Fatalf("expected T-SQL GROUP BY to treat ''==' ' and 'A '=='a' (2 groups), got %d: %+v", len(res.Rows), res.Rows)
+	}
+}
+
+func TestRegression_SpecKit_PG_SubqueryInOrderByAmbiguity(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-subq-ord"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE sq_p (id INT PRIMARY KEY);
+		CREATE TABLE sq_s (id INT PRIMARY KEY, t1_id INT);
+		INSERT INTO sq_p VALUES (4), (6);
+		INSERT INTO sq_s VALUES (1, 4), (2, 6);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	q := `SELECT id, id FROM sq_p WHERE id IN (SELECT t1_id FROM sq_s WHERE t1_id IS NOT NULL) ORDER BY id`
+	if res, err := coord.ExecuteSessionSQL(pgSess, q); err != nil || len(res.Rows) != 2 {
+		t.Fatalf("expected PG IN-subquery SELECT id, id ORDER BY id to succeed with 2 rows, got res=%+v err=%v", res, err)
+	}
+	plan := coord.PrepareQueryPlanForDialect(q, DialectPostgres)
+	if plan != nil && plan.SelectPlan != nil {
+		if res, handled, err := coord.ExecutePreparedNonVDBEPlan(pgSess, plan, nil, nil, nil); handled && err != nil {
+			t.Fatalf("expected prepared PG IN-subquery to succeed, got err=%v res=%+v", err, res)
+		}
+	}
+}
+
+func TestRegression_SpecKit_PG_Int32ArithmeticOverflow(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-int32-ovf"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE i32_tbl (id INT PRIMARY KEY, c2 INT);
+		INSERT INTO i32_tbl VALUES (1, 2147483647), (2, -2147483648);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	for _, q := range []string{
+		`SELECT c2 + 1 FROM i32_tbl WHERE id = 1;`,
+		`SELECT c2 - 1 FROM i32_tbl WHERE id = 2;`,
+		`SELECT c2 * 2 FROM i32_tbl WHERE id = 1;`,
+	} {
+		if res, err := coord.ExecuteSessionSQL(pgSess, q); err == nil {
+			t.Fatalf("expected PG INT32 overflow error for %q, got %+v", q, res)
+		}
 	}
 }
 

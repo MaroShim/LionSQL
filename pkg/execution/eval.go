@@ -1130,7 +1130,11 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		lInt, lOk := toInt64(left)
 		rInt, rOk := toInt64(right)
 		if lOk && rOk {
-			if !isPostgresCompat(sessionVars) && isInt32Val(left) && isInt32Val(right) {
+			if isInt32Val(left) && isInt32Val(right) {
+				errMsg := "Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."
+				if isPostgresCompat(sessionVars) {
+					errMsg = "ERROR 22003: integer out of range"
+				}
 				switch e.Op {
 				case proc.TokenPlus:
 					res := lInt + rInt
@@ -1138,7 +1142,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 						if isArithAbortOff(sessionVars) {
 							return nil, true
 						}
-						return fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."), true
+						return fmt.Errorf("%s", errMsg), true
 					}
 					return res, true
 				case proc.TokenMinus:
@@ -1147,7 +1151,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 						if isArithAbortOff(sessionVars) {
 							return nil, true
 						}
-						return fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."), true
+						return fmt.Errorf("%s", errMsg), true
 					}
 					return res, true
 				case proc.TokenAsterisk:
@@ -1156,7 +1160,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 						if isArithAbortOff(sessionVars) {
 							return nil, true
 						}
-						return fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."), true
+						return fmt.Errorf("%s", errMsg), true
 					}
 					return res, true
 				}

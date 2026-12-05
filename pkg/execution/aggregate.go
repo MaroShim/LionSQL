@@ -2340,6 +2340,9 @@ func hashUint64(h, val uint64) uint64 {
 }
 
 func hashStringVal(h uint64, s string, isCS bool) uint64 {
+	if !isCS {
+		s = strings.TrimRight(s, " ")
+	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if !isCS && c >= 'A' && c <= 'Z' {
@@ -2504,7 +2507,7 @@ func equalGroupVal(v1, v2 any, isCS bool) bool {
 				return false
 			}
 			if sv1.Type == storage.TypeVarChar && sv2.Type == storage.TypeVarChar && !isCS {
-				return strings.EqualFold(sv1.SVal, sv2.SVal)
+				return strings.EqualFold(strings.TrimRight(sv1.SVal, " "), strings.TrimRight(sv2.SVal, " "))
 			}
 			return sv1.Compare(sv2) == 0
 		}
@@ -2529,7 +2532,7 @@ func equalGroupVal(v1, v2 any, isCS bool) bool {
 			if isCS {
 				return a == b
 			}
-			return strings.EqualFold(a, b)
+			return strings.EqualFold(strings.TrimRight(a, " "), strings.TrimRight(b, " "))
 		}
 	case float64:
 		if b, ok := v2.(float64); ok {

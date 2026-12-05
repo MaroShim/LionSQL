@@ -635,8 +635,7 @@ vmLoop:
 	case proc.OpAdd, proc.OpAddInt:
 		vb, vc := f.regs[inst.B], f.regs[inst.C]
 		if vb.Type == storage.TypeInt && vc.Type == storage.TypeInt && !vb.IsNull && !vc.IsNull {
-			if !f.isPostgres &&
-				(vb.Precision == 4 || (vb.Precision == 0 && vb.IVal >= math.MinInt32 && vb.IVal <= math.MaxInt32)) &&
+			if (vb.Precision == 4 || (vb.Precision == 0 && vb.IVal >= math.MinInt32 && vb.IVal <= math.MaxInt32)) &&
 				(vc.Precision == 4 || (vc.Precision == 0 && vc.IVal >= math.MinInt32 && vc.IVal <= math.MaxInt32)) {
 				res := vb.IVal + vc.IVal
 				if res < math.MinInt32 || res > math.MaxInt32 {
@@ -644,7 +643,11 @@ vmLoop:
 						f.regs[inst.A] = storage.NullValue(storage.TypeInt)
 						continue vmLoop
 					}
-					if catchErr := f.handleCatch(fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."), &pc); catchErr != nil {
+					errMsg := "Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."
+					if f.isPostgres {
+						errMsg = "ERROR 22003: integer out of range"
+					}
+					if catchErr := f.handleCatch(fmt.Errorf("%s", errMsg), &pc); catchErr != nil {
 						return nil, catchErr
 					}
 					continue vmLoop
@@ -676,8 +679,7 @@ vmLoop:
 	case proc.OpSub, proc.OpSubInt:
 		vb, vc := f.regs[inst.B], f.regs[inst.C]
 		if vb.Type == storage.TypeInt && vc.Type == storage.TypeInt && !vb.IsNull && !vc.IsNull {
-			if !f.isPostgres &&
-				(vb.Precision == 4 || (vb.Precision == 0 && vb.IVal >= math.MinInt32 && vb.IVal <= math.MaxInt32)) &&
+			if (vb.Precision == 4 || (vb.Precision == 0 && vb.IVal >= math.MinInt32 && vb.IVal <= math.MaxInt32)) &&
 				(vc.Precision == 4 || (vc.Precision == 0 && vc.IVal >= math.MinInt32 && vc.IVal <= math.MaxInt32)) {
 				res := vb.IVal - vc.IVal
 				if res < math.MinInt32 || res > math.MaxInt32 {
@@ -685,7 +687,11 @@ vmLoop:
 						f.regs[inst.A] = storage.NullValue(storage.TypeInt)
 						continue vmLoop
 					}
-					if catchErr := f.handleCatch(fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."), &pc); catchErr != nil {
+					errMsg := "Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."
+					if f.isPostgres {
+						errMsg = "ERROR 22003: integer out of range"
+					}
+					if catchErr := f.handleCatch(fmt.Errorf("%s", errMsg), &pc); catchErr != nil {
 						return nil, catchErr
 					}
 					continue vmLoop
@@ -711,8 +717,7 @@ vmLoop:
 	case proc.OpMul, proc.OpMulInt:
 		vb, vc := f.regs[inst.B], f.regs[inst.C]
 		if vb.Type == storage.TypeInt && vc.Type == storage.TypeInt && !vb.IsNull && !vc.IsNull {
-			if !f.isPostgres &&
-				(vb.Precision == 4 || (vb.Precision == 0 && vb.IVal >= math.MinInt32 && vb.IVal <= math.MaxInt32)) &&
+			if (vb.Precision == 4 || (vb.Precision == 0 && vb.IVal >= math.MinInt32 && vb.IVal <= math.MaxInt32)) &&
 				(vc.Precision == 4 || (vc.Precision == 0 && vc.IVal >= math.MinInt32 && vc.IVal <= math.MaxInt32)) {
 				res := vb.IVal * vc.IVal
 				if vb.IVal != 0 && res/vb.IVal != vc.IVal || res < math.MinInt32 || res > math.MaxInt32 {
@@ -720,7 +725,11 @@ vmLoop:
 						f.regs[inst.A] = storage.NullValue(storage.TypeInt)
 						continue vmLoop
 					}
-					if catchErr := f.handleCatch(fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."), &pc); catchErr != nil {
+					errMsg := "Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int."
+					if f.isPostgres {
+						errMsg = "ERROR 22003: integer out of range"
+					}
+					if catchErr := f.handleCatch(fmt.Errorf("%s", errMsg), &pc); catchErr != nil {
 						return nil, catchErr
 					}
 					continue vmLoop

@@ -1553,11 +1553,14 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		}
 		if i1, isInt1 := isInteger(left); isInt1 {
 			if i2, isInt2 := isInteger(right); isInt2 {
-				if !isPG && isInt32Val(left) && isInt32Val(right) {
+				if isInt32Val(left) && isInt32Val(right) {
 					res := i1 + i2
 					if res < math.MinInt32 || res > math.MaxInt32 {
 						if arithAbortOff {
 							return nil, nil
+						}
+						if isPG {
+							return nil, fmt.Errorf("ERROR 22003: integer out of range")
 						}
 						return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
 					}
@@ -1598,11 +1601,14 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		}
 		if i1, isInt1 := isInteger(left); isInt1 {
 			if i2, isInt2 := isInteger(right); isInt2 {
-				if !isPG && isInt32Val(left) && isInt32Val(right) {
+				if isInt32Val(left) && isInt32Val(right) {
 					res := i1 - i2
 					if res < math.MinInt32 || res > math.MaxInt32 {
 						if arithAbortOff {
 							return nil, nil
+						}
+						if isPG {
+							return nil, fmt.Errorf("ERROR 22003: integer out of range")
 						}
 						return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
 					}
@@ -1655,11 +1661,14 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		}
 		if i1, isInt1 := isInteger(left); isInt1 {
 			if i2, isInt2 := isInteger(right); isInt2 {
-				if !isPG && isInt32Val(left) && isInt32Val(right) {
+				if isInt32Val(left) && isInt32Val(right) {
 					res := i1 * i2
 					if i1 != 0 && res/i1 != i2 || res < math.MinInt32 || res > math.MaxInt32 {
 						if arithAbortOff {
 							return nil, nil
+						}
+						if isPG {
+							return nil, fmt.Errorf("ERROR 22003: integer out of range")
 						}
 						return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
 					}
