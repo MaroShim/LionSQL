@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-03
+> - **Last Synced**: 2026-12-05
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -520,6 +520,7 @@
 | `DONE` | **`GA-REGEX-FINAL-2`** |  | Engine | P2 | CBO Planner 및 VDBE 잔여 정규식 100% 완전 제거 | [`notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md`](notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md) |  |
 | `DONE` | **`GA-REGEX-FINAL-3`** |  | Engine | P2 | 쿼리 실행 런타임 LIKE 정규식 100% 완전 제거 | [`notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md`](notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md) |  |
 | `PENDING` | **`GA-RELEASE-AUDIT-1`** | `1.0-GA` | Durability | P2 | 1.0 GA 직전 릴리스 게이트 (Dual-AI Audit Diff 점검, Version SSOT 동기화, release.sh 태깅) | [`doc/RELEASE_AUDIT_PROTOCOL.ko.md`](doc/RELEASE_AUDIT_PROTOCOL.ko.md) |  |
+| `DONE` | **`GA-SPECKIT-ORACLE-GATE-1`** |  | Durability | P2 | 릴리즈 Gate 6: PG16·MSSQL 1분 SpecKit 차분 검증 (>=98%) | [`notes/RELEASE_GATE6_SPECKIT_ORACLE_PLAN.ko.md`](notes/RELEASE_GATE6_SPECKIT_ORACLE_PLAN.ko.md) |  |
 | `PENDING` | **`GA-VALID-3`** | `1.0-GA` | Ecosystem | P2 | 연동 앱 섀도 모드 실운영 도그푸딩 (Vaultwarden, Umami, Answer 등) |  |  |
 | `DONE` | **`GATE-PROTOCOL-SYMMETRY-1`** | `1.0-GA` | Wire | P1 | Dual-Path Protocol Symmetry Universal Gate Test Suite (TDS Batch/RPC & PGWire Simple/Extended) | [`notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md`](notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md) |  |
 | `DONE` | **`GATE5-TSQL-1000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 1,000개 스위트 확장 (7,312 쿼리, 21,248 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
@@ -5076,6 +5077,12 @@ MemoryCompact 기본값 전환(af21018)에 따른 2단계 Audit 결함 수정 (�
 
 **Details & Resolution**:
 v1.0.0 정식 릴리즈 직전 필수 관문. 근거: doc/RELEASE_AUDIT_PROTOCOL.ko.md 및 GEMINI.md 릴리즈 게이트 절차.
+
+---
+
+### [DONE] 릴리즈 Gate 6: PG16·MSSQL 1분 SpecKit 차분 검증 (>=98%) `GA-SPECKIT-ORACLE-GATE-1`
+- **Domain**: Durability | **Priority**: P2 | **Updated**: 2026-12-05 14:33:10
+- **Plan Doc**: [`notes/RELEASE_GATE6_SPECKIT_ORACLE_PLAN.ko.md`](notes/RELEASE_GATE6_SPECKIT_ORACLE_PLAN.ko.md)
 
 ---
 

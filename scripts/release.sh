@@ -24,10 +24,11 @@
 #   ./scripts/release.sh v0.90.0 --push-only
 #
 # Flags:
-#   --dry-run      Preview actions and changelog output without modifying files
-#   --skip-tests   Bypass 'go test' verification step (fast path)
-#   --skip-audit   Bypass Gate 0 Dual-AI pre-release audit check (emergency hotfixes only)
-#   --no-push      Commit and tag locally without pushing to remote origin
+#   --dry-run          Preview actions and changelog output without modifying files
+#   --skip-tests       Bypass 'go test' verification step (fast path)
+#   --skip-audit       Bypass Gate 0 Dual-AI pre-release audit check (emergency hotfixes only)
+#   --skip-oracle-gate Bypass Gate 6 external PG16/MSSQL SpecKit oracle gate (offline environments only)
+#   --no-push          Commit and tag locally without pushing to remote origin
 #   --push-only    Push an existing local release commit/tag and create GitHub release
 # ==============================================================================
 
@@ -57,6 +58,7 @@ TODO_FILE="${ROOT_DIR}/TODO.md"
 DRY_RUN=false
 SKIP_TESTS=false
 SKIP_AUDIT=false
+SKIP_ORACLE_GATE=false
 NO_PUSH=false
 PUSH_ONLY=false
 SKIP_GH_RELEASE=false
@@ -74,6 +76,9 @@ for arg in "$@"; do
         --skip-audit)
             SKIP_AUDIT=true
             ;;
+        --skip-oracle-gate)
+            SKIP_ORACLE_GATE=true
+            ;;
         --no-push)
             NO_PUSH=true
             ;;
@@ -89,6 +94,7 @@ for arg in "$@"; do
             echo "Options:"
             echo "  --dry-run              Preview changelog and version updates without applying"
             echo "  --skip-tests           Skip build and test verification pipeline"
+            echo "  --skip-oracle-gate     Skip Gate 6 external PG16/MSSQL SpecKit oracle gate"
             echo "  --no-push              Create commit and tag locally without pushing to origin"
             echo "  --push-only            Push existing local release commit/tag and publish release"
             echo "  --skip-github-release  Do not create GitHub Release via gh CLI"
@@ -419,10 +425,50 @@ else
     ./bin/soaktest -duration 5s -engine memory -workers 4 -sample 1s
     echo -e "${CLR_GREEN}Gate 4 OK: Zero-loss crash recovery, resource leak-freedom, and race-free chaos verified${CLR_RESET}"
 
-    echo -e "[Gate 5/5] Running TPC-C OLTP Benchmark Verification (Performance)..."
+    echo -e "[Gate 5/6] Running TPC-C OLTP Benchmark Verification (Performance)..."
     ./bin/tpcc-runtime -engine memory -warehouses 2 -workers 10 -duration 5s
     ./bin/tpcc-runtime -engine wiredtiger -warehouses 2 -workers 10 -duration 5s
     echo -e "${CLR_GREEN}Gate 5 OK: High-throughput OLTP verified (>600k tpmC)${CLR_RESET}"
+
+    if [ "${SKIP_ORACLE_GATE}" = true ]; then
+        echo -e "${CLR_YELLOW}[Gate 6/6] SKIPPED (--skip-oracle-gate flag supplied)${CLR_RESET}"
+    else
+        echo -e "[Gate 6/6] Running External Oracle SpecKit Differential Gate (PG16 & MSSQL, 1m, >= 98.0%)..."
+        go build -tags wiredtiger -buildvcs=false -o bin/speckit-oracle ./cmd/speckit_oracle
+        GATE6_DIR="/tmp/lionsql_release_gate6_$$"
+        GATE6_PID=""
+        cleanup_gate6() {
+            if [ -n "${GATE6_PID}" ] && kill -0 "${GATE6_PID}" 2>/dev/null; then
+                kill "${GATE6_PID}" 2>/dev/null || true
+                wait "${GATE6_PID}" 2>/dev/null || true
+            fi
+            rm -rf "${GATE6_DIR}"
+        }
+        trap cleanup_gate6 EXIT
+        rm -rf "${GATE6_DIR}"
+        ./bin/lionsql -auth=false -dir "${GATE6_DIR}" -pg 127.0.0.1:15433 -tds 127.0.0.1:11433 -http 127.0.0.1:18090 >/dev/null 2>&1 &
+        GATE6_PID=$!
+        sleep 2
+        ./bin/speckit-oracle -target pg16 -duration 1m -min-pass 98.0 -max-err-pct 0.5 &
+        PID_PG16=$!
+        ./bin/speckit-oracle -target mssql -duration 1m -min-pass 98.0 -max-err-pct 0.5 &
+        PID_MSSQL=$!
+        GATE6_FAIL=0
+        if ! wait "${PID_PG16}"; then
+            echo -e "${CLR_RED}Gate 6 FAILED: PG16 SpecKit oracle gate failed (< 98.0% or oracle unreachable)${CLR_RESET}" >&2
+            GATE6_FAIL=1
+        fi
+        if ! wait "${PID_MSSQL}"; then
+            echo -e "${CLR_RED}Gate 6 FAILED: MSSQL SpecKit oracle gate failed (< 98.0% or oracle unreachable)${CLR_RESET}" >&2
+            GATE6_FAIL=1
+        fi
+        cleanup_gate6
+        trap - EXIT
+        if [ "${GATE6_FAIL}" -ne 0 ]; then
+            exit 1
+        fi
+        echo -e "${CLR_GREEN}Gate 6 OK: PG16 & MSSQL SpecKit differential gates passed (>= 98.0%)${CLR_RESET}"
+    fi
 fi
 
 # ------------------------------------------------------------------------------
