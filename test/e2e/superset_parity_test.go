@@ -198,8 +198,13 @@ func TestE2E_UnifiedSQLSuperset_DualProtocolParity(t *testing.T) {
 					ids = append(ids, id)
 				}
 			}
-			if len(ids) != 2 {
-				t.Fatalf("[%s] unexpected LIKE ids count: %d (expected 2)", tc.name, len(ids))
+			// Standard LIKE: PostgreSQL is case-sensitive (1 match), T-SQL is case-insensitive (2 matches)
+			expectedLikeCount := 2
+			if len(tc.name) >= 6 && tc.name[:6] == "PGWire" {
+				expectedLikeCount = 1
+			}
+			if len(ids) != expectedLikeCount {
+				t.Fatalf("[%s] unexpected LIKE ids count: %d (expected %d)", tc.name, len(ids), expectedLikeCount)
 			}
 
 			// COLLATE CS LIKE: matches only 'Alice'

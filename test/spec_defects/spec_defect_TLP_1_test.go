@@ -23,7 +23,8 @@ func TestSpecDefect_TLP_1(t *testing.T) {
 	coord := engine.NewCoordinator(cat, eng, engine.Config{})
 
 	sessID := "TestSpecDefect_TLP_1_sess"
-	_, _ = coord.GetOrCreateSession(sessID)
+	cs, _ := coord.GetOrCreateSession(sessID)
+	cs.Dialect = engine.DialectPostgres
 	defer coord.CloseSession(sessID)
 
 	// Setup Schema & Data
