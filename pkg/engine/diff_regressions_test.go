@@ -682,6 +682,15 @@ func TestRegression_1000DiffBugFixes(t *testing.T) {
 	if _, err := coord.ExecuteSessionSQL("diff_s", `SELECT missing_col FROM diff1k_t`); err == nil {
 		t.Fatalf("expected error on missing_col")
 	}
+
+	// 4. POSITION() is case-sensitive (like PG STRPOS), and COALESCE rejects mixed non-numeric string + int
+	resPos, err := coord.ExecuteSessionSQL("diff_s", `SELECT POSITION('e' IN 'UPPER_lower') AS p`)
+	if err != nil || len(resPos.Rows) != 1 || resPos.Rows[0]["p"] != int64(10) {
+		t.Fatalf("POSITION case-sensitivity failed: res=%+v err=%v", resPos, err)
+	}
+	if _, err := coord.ExecuteSessionSQL("diff_s", `SELECT COALESCE('a', 'b', 0) AS c`); err == nil {
+		t.Fatalf("expected COALESCE('a', 'b', 0) type mismatch error, got nil")
+	}
 }
 
 func itoa(n int) string {

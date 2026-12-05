@@ -1170,8 +1170,8 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 				p.nextToken() // eat )
 			}
 			return &FunctionCallExpr{
-				Name: "CHARINDEX",
-				Args: []Expr{substrExpr, strExpr},
+				Name: "STRPOS",
+				Args: []Expr{strExpr, substrExpr},
 			}
 		}
 		var args []Expr

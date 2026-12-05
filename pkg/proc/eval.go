@@ -2023,6 +2023,36 @@ func IsAggregateFunctionName(name string) bool {
 		uName == "ARRAY_AGG" || uName == "JSON_AGG" || uName == "JSONB_AGG" || uName == "GROUPING" || uName == "MEDIAN" || uName == "APPROX_PERCENTILE"
 }
 
+// ValidateCoalesceLiteralTypes rejects COALESCE calls mixing non-numeric string literals with numeric literals,
+// matching PostgreSQL (22P02) and SQL Server (Msg 245) type resolution rules.
+func ValidateCoalesceLiteralTypes(args []Expr) error {
+	var nonNumStr string
+	hasNonNumStr := false
+	hasNumeric := false
+	for _, a := range args {
+		lit, ok := a.(*LiteralExpr)
+		if !ok || lit.Val.IsNull {
+			continue
+		}
+		switch lit.Val.Type {
+		case storage.TypeInt, storage.TypeFloat, storage.TypeReal, storage.TypeDecimal:
+			hasNumeric = true
+		case storage.TypeVarChar:
+			s := strings.TrimSpace(lit.Val.SVal)
+			if _, err := strconv.ParseFloat(s, 64); err != nil {
+				if !hasNonNumStr {
+					nonNumStr = lit.Val.SVal
+					hasNonNumStr = true
+				}
+			}
+		}
+	}
+	if hasNonNumStr && hasNumeric {
+		return fmt.Errorf("invalid input syntax for type integer: %q", nonNumStr)
+	}
+	return nil
+}
+
 func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[string]any, execSubquery SubqueryExecutor) (any, error) {
 	uName := strings.ToUpper(strings.TrimSpace(name))
 	if err := ValidateBuiltinArity(uName, len(args)); err != nil {
@@ -2186,6 +2216,9 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 	}
 
 	if uName == "COALESCE" {
+		if err := ValidateCoalesceLiteralTypes(args); err != nil {
+			return nil, err
+		}
 		for _, a := range args {
 			v, err := EvalRowExpr(a, row, execSubquery)
 			if err != nil {

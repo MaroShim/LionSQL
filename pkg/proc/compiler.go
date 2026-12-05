@@ -1809,6 +1809,11 @@ func (c *Compiler) compileExpr(expr Expr) (int32, error) {
 			})
 		}
 		if (fnName == "COALESCE" || fnName == "IFNULL" || fnName == "NVL") && len(e.Args) > 0 {
+			if fnName == "COALESCE" {
+				if err := ValidateCoalesceLiteralTypes(e.Args); err != nil {
+					return 0, err
+				}
+			}
 			r := c.allocReg()
 			var endJumps []int
 			for i, a := range e.Args {
