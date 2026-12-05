@@ -54,7 +54,9 @@ func (s *Coordinator) recordDDLRestoreDroppedTable(cs *ClientSession, tableName,
 	if txCtx := s.getTxContext(cs); txCtx != nil {
 		if tombstone != "" {
 			txCtx.AddDeferredAction(func() error {
-				_ = s.engine.DropTable(tombstone)
+				if err := s.engine.DropTable(tombstone); err != nil && !errors.Is(err, storage.ErrTableNotFound) {
+					return err
+				}
 				return nil
 			})
 			txCtx.AddRollbackAction(func() error {
@@ -72,7 +74,9 @@ func (s *Coordinator) recordDDLRestoreDroppedTempTable(cs *ClientSession, tableN
 	if txCtx := s.getTxContext(cs); txCtx != nil {
 		if tombstone != "" {
 			txCtx.AddDeferredAction(func() error {
-				_ = s.engine.DropTable(tombstone)
+				if err := s.engine.DropTable(tombstone); err != nil && !errors.Is(err, storage.ErrTableNotFound) {
+					return err
+				}
 				return nil
 			})
 			txCtx.AddRollbackAction(func() error {
@@ -511,8 +515,11 @@ func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt
 		if cs.TxMgr != nil && cs.TxMgr.Current() != nil {
 			txCtx := cs.TxMgr.Current()
 			txCtx.AddDeferredAction(func() error {
-				_ = s.engine.DropTable(canonicalName)
+				err := s.engine.DropTable(canonicalName)
 				s.InvalidatePKBypassCache()
+				if err != nil && !errors.Is(err, storage.ErrTableNotFound) {
+					return err
+				}
 				return nil
 			})
 			txCtx.AddRollbackAction(func() error {

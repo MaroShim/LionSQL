@@ -702,3 +702,111 @@ func TestTxManager_RollbackTo_StorageFailure_PreservesSavepointStack(t *testing.
 		t.Fatalf("expected SavepointCount = 1, got %d", txCtx.Savepoints.Count())
 	}
 }
+
+func TestTxManager_Rollback_CancelledAndNilContextStillCleansUp(t *testing.T) {
+	mgr, _, cleanup := setupTestTxManager(t)
+	defer cleanup()
+
+	// 1. Cancelled context on direct Rollback
+	txCtx, err := mgr.Begin(context.Background(), tx.Options{Isolation: tx.ReadCommitted})
+	if err != nil {
+		t.Fatalf("Begin failed: %v", err)
+	}
+	rollbackRan := false
+	deferredRan := false
+	txCtx.AddRollbackAction(func() error {
+		rollbackRan = true
+		return nil
+	})
+	txCtx.AddDeferredAction(func() error {
+		deferredRan = true
+		return nil
+	})
+
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if err := mgr.Rollback(cancelledCtx); err != nil {
+		t.Fatalf("Rollback with cancelled ctx returned unexpected error: %v", err)
+	}
+	if !rollbackRan {
+		t.Fatalf("expected RollbackActions to execute even when ctx is cancelled")
+	}
+	if deferredRan {
+		t.Fatalf("expected DeferredActions NOT to execute on rollback")
+	}
+	if txCtx.GetState() != tx.StateAborted {
+		t.Fatalf("expected StateAborted, got %v", txCtx.GetState())
+	}
+	if mgr.State() != tx.StateIdle {
+		t.Fatalf("expected StateIdle after rollback, got %v", mgr.State())
+	}
+
+	// 2. Cancelled context on Commit while in StateInError must also roll back cleanly
+	txCtx2, err := mgr.Begin(context.Background(), tx.Options{Isolation: tx.ReadCommitted})
+	if err != nil {
+		t.Fatalf("Begin 2 failed: %v", err)
+	}
+	rb2 := false
+	txCtx2.AddRollbackAction(func() error {
+		rb2 = true
+		return nil
+	})
+	mgr.SetInError(errors.New("boom"))
+	if err := mgr.Commit(cancelledCtx); !errors.Is(err, tx.ErrTxInError) {
+		t.Fatalf("expected ErrTxInError, got %v", err)
+	}
+	if !rb2 || txCtx2.GetState() != tx.StateAborted || mgr.State() != tx.StateIdle {
+		t.Fatalf("expected StateInError Commit with cancelled ctx to clean up completely (rb2=%v state=%v mgrState=%v)", rb2, txCtx2.GetState(), mgr.State())
+	}
+
+	// 3. Nil context on Rollback must not panic and must clean up
+	txCtx3, err := mgr.Begin(context.Background(), tx.Options{Isolation: tx.ReadCommitted})
+	if err != nil {
+		t.Fatalf("Begin 3 failed: %v", err)
+	}
+	rb3 := false
+	txCtx3.AddRollbackAction(func() error {
+		rb3 = true
+		return nil
+	})
+	if err := mgr.Rollback(nil); err != nil {
+		t.Fatalf("Rollback(nil) failed: %v", err)
+	}
+	if !rb3 || txCtx3.GetState() != tx.StateAborted || mgr.State() != tx.StateIdle {
+		t.Fatalf("expected Rollback(nil) to clean up completely (rb3=%v state=%v mgrState=%v)", rb3, txCtx3.GetState(), mgr.State())
+	}
+}
+
+func TestTxManager_Commit_DeferredActionFailureStillCommitsAndReturnsNil(t *testing.T) {
+	mgr, _, cleanup := setupTestTxManager(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	txCtx, err := mgr.Begin(ctx, tx.Options{Isolation: tx.ReadCommitted})
+	if err != nil {
+		t.Fatalf("Begin failed: %v", err)
+	}
+
+	secondRan := false
+	txCtx.AddDeferredAction(func() error {
+		return errors.New("tombstone cleanup failed")
+	})
+	txCtx.AddDeferredAction(func() error {
+		secondRan = true
+		return nil
+	})
+
+	if err := mgr.Commit(ctx); err != nil {
+		t.Fatalf("expected Commit to return nil after physical commit even if deferred cleanup fails, got: %v", err)
+	}
+	if !secondRan {
+		t.Fatalf("expected remaining deferred actions to continue running after an earlier failure")
+	}
+	if txCtx.GetState() != tx.StateCommitted {
+		t.Fatalf("expected StateCommitted, got %v", txCtx.GetState())
+	}
+	if mgr.State() != tx.StateIdle {
+		t.Fatalf("expected StateIdle after commit, got %v", mgr.State())
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sync"
 	"sync/atomic"
 
@@ -310,29 +311,27 @@ func (m *Manager) Commit(ctx context.Context) error {
 		}
 	}
 
-	// 2. Clear rollback actions upon successful commit
+	// 2. Clear rollback actions and finalize committed state immediately after durable storage commit
 	txCtx.ClearRollbackActions()
-
-	// 3. Execute deferred physical actions (e.g. drop tombstones, finalize DDL)
-	if err := txCtx.ExecuteDeferredActions(); err != nil {
-		// Log or return error (commit has already occurred in WAL/storage)
-		txCtx.SetState(StateCommitted)
-		m.current = nil
-		return err
-	}
-
 	txCtx.SetState(StateCommitted)
 	m.current = nil
+
+	// 3. Execute deferred post-commit cleanup (e.g. drop tombstones, finalize DDL).
+	// Physical commit has already succeeded; surface cleanup failures via explicit warning
+	// without returning an error that could trigger duplicate client retries.
+	if err := txCtx.ExecuteDeferredActions(); err != nil {
+		log.Printf("[TX-POST-COMMIT-WARN] session=%s deferred cleanup failed after commit: %v", m.sessID, err)
+	}
+
 	return nil
 }
 
 // Rollback rolls back the current transaction.
-func (m *Manager) Rollback(ctx context.Context) error {
+// Cleanup runs synchronously to completion regardless of whether ctx is already cancelled or nil,
+// preventing orphaned storage transactions or skipped DDL rollback actions.
+func (m *Manager) Rollback(_ context.Context) error {
 	if m.current == nil {
 		return ErrTxIdle
-	}
-	if ctx != nil && ctx.Err() != nil {
-		return ctx.Err()
 	}
 
 	txCtx := m.current
@@ -347,12 +346,8 @@ func (m *Manager) Rollback(ctx context.Context) error {
 	txCtx.ClearDeferredActions()
 
 	// 3. Execute rollback actions in LIFO order (e.g. drop created tables, restore tombstones)
-	if ctx == nil || ctx.Err() == nil {
-		if err := txCtx.ExecuteRollbackActions(); err != nil && rollErr == nil {
-			rollErr = err
-		}
-	} else if rollErr == nil {
-		rollErr = ctx.Err()
+	if err := txCtx.ExecuteRollbackActions(); err != nil {
+		rollErr = errors.Join(rollErr, err)
 	}
 
 	txCtx.SetState(StateAborted)

@@ -197,19 +197,21 @@ func (c *Context) AddDeferredAction(fn func() error) {
 	c.DeferredActions = append(c.DeferredActions, fn)
 }
 
-// ExecuteDeferredActions runs all enqueued deferred actions in order.
+// ExecuteDeferredActions runs all enqueued deferred actions in order,
+// continuing past individual failures so remaining cleanup actions still execute.
 func (c *Context) ExecuteDeferredActions() error {
 	c.mu.Lock()
 	actions := c.DeferredActions
 	c.DeferredActions = nil
 	c.mu.Unlock()
 
+	var errs []error
 	for _, fn := range actions {
 		if err := fn(); err != nil {
-			return fmt.Errorf("deferred action failed: %w", err)
+			errs = append(errs, fmt.Errorf("deferred action failed: %w", err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // ClearDeferredActions discards all deferred actions without executing them.
