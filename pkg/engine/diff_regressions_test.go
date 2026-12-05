@@ -1677,6 +1677,39 @@ func TestRegression_SpecKit_TSQL_Int32ArithmeticOverflow(t *testing.T) {
 	}
 }
 
+func TestRegression_SpecKit_PG_NoPadTrailingSpaces(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-nopad"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE t_pg_nopad (id INT PRIMARY KEY, c1 VARCHAR(20));
+		INSERT INTO t_pg_nopad VALUES (1, ''), (2, ' '), (3, 'a'), (4, NULL);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// 1. PG NO PAD: '' = ' ' is FALSE, so only id=2 (' ') and id=4 (NULL -> ' ') match COALESCE(c1, ' ') = ' '.
+	// Thus NOT (COALESCE(c1, ' ') = ' ') must match id=1 ('') and id=3 ('a') -> 2 rows.
+	resPG, err := coord.ExecuteSessionSQL(pgSess, `SELECT COUNT(*) AS cnt FROM t_pg_nopad WHERE NOT ((COALESCE(c1, ' ') = ' '));`)
+	if err != nil || fmt.Sprintf("%v", resPG.Rows[0]["cnt"]) != "2" {
+		t.Fatalf("expected PG NO PAD count = 2, got res=%+v err=%v", resPG, err)
+	}
+
+	// 2. T-SQL PAD SPACE: '' = ' ' is TRUE, so only id=3 ('a') matches NOT (COALESCE(c1, ' ') = ' ') -> 1 row.
+	resTSQL, err := coord.ExecuteSQL(`SELECT COUNT(*) AS cnt FROM t_pg_nopad WHERE NOT ((COALESCE(c1, ' ') = ' '));`)
+	if err != nil || fmt.Sprintf("%v", resTSQL.Rows[0]["cnt"]) != "1" {
+		t.Fatalf("expected T-SQL PAD SPACE count = 1, got res=%+v err=%v", resTSQL, err)
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

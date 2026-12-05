@@ -900,14 +900,11 @@ func CompareValuesCS(a, b any, cs bool) int {
 	sa, isStrA := toRawString(a)
 	sb, isStrB := toRawString(b)
 	if isStrA && isStrB {
-		var cA, cB string
 		if cs {
-			cA = strings.TrimRight(sa, " ")
-			cB = strings.TrimRight(sb, " ")
-		} else {
-			cA = strings.TrimRight(strings.ToLower(sa), " ")
-			cB = strings.TrimRight(strings.ToLower(sb), " ")
+			return strings.Compare(sa, sb)
 		}
+		cA := strings.TrimRight(strings.ToLower(sa), " ")
+		cB := strings.TrimRight(strings.ToLower(sb), " ")
 		return strings.Compare(cA, cB)
 	}
 
