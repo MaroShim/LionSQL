@@ -204,7 +204,11 @@ func (s *Coordinator) execPreparedStatement(prep *PreparedStatement, rawArgs []s
 	// [ENG-013] If schema version has advanced since PREPARE, recompile query against current schema.
 	// If a column referenced by the query was dropped, compilation must fail with Msg 207.
 	if prep.Query != "" && prep.SchemaVersion != s.schemaVersion.Load() {
-		if err := s.ValidatePreparedStatementSchema(prep.Query); err != nil {
+		dialect := DialectDefault
+		if cs != nil {
+			dialect = cs.Dialect
+		}
+		if err := s.ValidatePreparedStatementSchemaForDialect(prep.Query, dialect); err != nil {
 			return nil, err
 		}
 		var newProg *proc.Program

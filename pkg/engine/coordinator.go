@@ -184,6 +184,9 @@ type SQLCoordinator interface {
 
 	// ValidatePreparedStatementSchema validates that relations and columns in a prepared query still exist in the catalog.
 	ValidatePreparedStatementSchema(query string) error
+
+	// ValidatePreparedStatementSchemaForDialect validates a prepared query under the specified SQL dialect.
+	ValidatePreparedStatementSchemaForDialect(query string, dialect Dialect) error
 }
 
 // SessionResetOptions specifies granular options for resetting client session state.

@@ -664,3 +664,60 @@ func (s *IndexScanIterator) ColIndexMap() *ColumnIndexMap {
 	}
 	return s.colIndexMap
 }
+
+type columnRawTypeProvider interface {
+	ColumnRawType(colName string) string
+}
+
+func lookupColumnRawType(schema *storage.TableSchema, colName string) string {
+	if schema == nil || colName == "" {
+		return ""
+	}
+	clean := strings.TrimSpace(colName)
+	if dot := strings.LastIndex(clean, "."); dot != -1 {
+		clean = clean[dot+1:]
+	}
+	clean = strings.Trim(clean, "[]\"`")
+	if col, _, ok := schema.FindColumn(clean); ok && col != nil {
+		return col.RawType
+	}
+	return ""
+}
+
+func (s *SeqScanIterator) ColumnRawType(colName string) string {
+	return lookupColumnRawType(s.schema, colName)
+}
+
+func (s *IndexScanIterator) ColumnRawType(colName string) string {
+	return lookupColumnRawType(s.schema, colName)
+}
+
+func resolveColumnRawType(iter Iterator, colName string) string {
+	if iter == nil || colName == "" {
+		return ""
+	}
+	if p, ok := iter.(columnRawTypeProvider); ok {
+		return p.ColumnRawType(colName)
+	}
+	return ""
+}
+
+func isTsqlInt32Column(iter Iterator, colName string, sessionVars map[string]any) bool {
+	if isPostgresCompat(sessionVars) {
+		return false
+	}
+	raw := resolveColumnRawType(iter, colName)
+	if raw == "" {
+		return false
+	}
+	upper := strings.ToUpper(strings.TrimSpace(raw))
+	if idx := strings.IndexByte(upper, '('); idx != -1 {
+		upper = strings.TrimSpace(upper[:idx])
+	}
+	switch upper {
+	case "INT", "INTEGER", "INT4", "SMALLINT", "INT2", "TINYINT", "BIT":
+		return true
+	default:
+		return false
+	}
+}

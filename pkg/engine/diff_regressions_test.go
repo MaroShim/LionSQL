@@ -1426,6 +1426,171 @@ func TestRegression_SpecKit_TSQL_BooleanIsNullSyntaxError(t *testing.T) {
 	}
 }
 
+func TestRegression_SpecKit_TSQL_SumIntOverflow(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE TABLE t_sum_int (id INT PRIMARY KEY, grp INT, v INT);
+		INSERT INTO t_sum_int VALUES (1, 1, 2147483647), (2, 1, 1);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// T-SQL: SUM(INT) exceeding int32 max -> Msg 8115
+	if res, err := coord.ExecuteSQL(`SELECT grp, SUM(v) AS s FROM t_sum_int GROUP BY grp;`); err == nil {
+		t.Fatalf("expected T-SQL SUM(INT) overflow Msg 8115, got %+v", res)
+	}
+	if res, err := coord.ExecuteSQL(`SELECT id, SUM(v) OVER (PARTITION BY grp) AS s FROM t_sum_int ORDER BY id;`); err == nil {
+		t.Fatalf("expected T-SQL window SUM(INT) overflow Msg 8115, got %+v", res)
+	}
+
+	// PG: SUM(INT) promotes to bigint/numeric and succeeds
+	pgSess := "pg-sum-int"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+	if res, err := coord.ExecuteSessionSQL(pgSess, `SELECT grp, SUM(v) AS s FROM t_sum_int GROUP BY grp;`); err != nil || len(res.Rows) != 1 || fmt.Sprintf("%v", res.Rows[0]["s"]) != "2147483648" {
+		t.Fatalf("expected PG SUM(INT)=2147483648, got res=%+v err=%v", res, err)
+	}
+}
+
+func TestRegression_SpecKit_PG_WindowSumPartitionBool(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-win-bool"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE t_win_bool (id INT PRIMARY KEY, c2 BOOLEAN, c4 NUMERIC(18,4));
+		INSERT INTO t_win_bool VALUES (10, false, -999.99), (11, true, -994.8484);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	res, err := coord.ExecuteSessionSQL(pgSess, `SELECT id, c2, SUM(c4) OVER (PARTITION BY c2) AS win_sum FROM t_win_bool WHERE c2 IS NOT NULL AND c4 IS NOT NULL ORDER BY id ASC;`)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(res.Rows) != 2 {
+		t.Fatalf("expected 2 rows, got %d", len(res.Rows))
+	}
+	if got := fmt.Sprintf("%v", res.Rows[0]["win_sum"]); got != "-999.99" && got != "-999.9900" {
+		t.Fatalf("expected false partition win_sum=-999.99, got %q (row=%+v)", got, res.Rows[0])
+	}
+}
+
+func TestRegression_SpecKit_PG_SubqueryDuplicateOrderBy(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-in-ord"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE in_p (id INT PRIMARY KEY);
+		CREATE TABLE in_s (id INT PRIMARY KEY, t1_id INT);
+		INSERT INTO in_p VALUES (1), (4);
+		INSERT INTO in_s VALUES (10, 1), (20, 4);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	q := `SELECT id, id FROM in_p WHERE id IN (SELECT t1_id FROM in_s WHERE t1_id IS NOT NULL) ORDER BY id;`
+	if res, err := coord.ExecuteSessionSQL(pgSess, q); err != nil || len(res.Rows) != 2 {
+		t.Fatalf("expected PG IN subquery SELECT id, id ORDER BY id to succeed, got res=%+v err=%v", res, err)
+	}
+}
+
+func TestRegression_SpecKit_PG_LikeAndBooleanIsNull(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-like-3vl"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE t_pg_3vl (id INT PRIMARY KEY, c1 VARCHAR(50), c5 VARCHAR(50), t1_id INT);
+		INSERT INTO t_pg_3vl VALUES (1, 'a', 'NULL', 1), (2, 'A', 'hello', 2), (3, 'null', NULL, 3), (4, NULL, 'world', 4);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// 1. PG LIKE is case-sensitive ('a%' matches only 'a', not 'A')
+	res1, err := coord.ExecuteSessionSQL(pgSess, `SELECT COALESCE(SUM(CASE WHEN (c1 LIKE 'a%') THEN 1 ELSE 0 END), 0) AS total FROM t_pg_3vl;`)
+	if err != nil || fmt.Sprintf("%v", res1.Rows[0]["total"]) != "1" {
+		t.Fatalf("expected PG LIKE 'a%%' = 1, got res=%+v err=%v", res1, err)
+	}
+
+	// 2. CASE WHEN (c1 = 'null') matches only literal 'null', not SQL NULL
+	res2, err := coord.ExecuteSessionSQL(pgSess, `SELECT COUNT(*) AS total FROM t_pg_3vl WHERE ((CASE WHEN (c1 = 'null') THEN 1 ELSE 0 END = 1));`)
+	if err != nil || fmt.Sprintf("%v", res2.Rows[0]["total"]) != "1" {
+		t.Fatalf("expected PG c1 = 'null' count = 1, got res=%+v err=%v", res2, err)
+	}
+
+	// 3. (NULL AND FALSE) IS NULL -> FALSE (0 rows), because CASE WHEN NULL THEN 1 ELSE 0 END = 0 -> 0 = 1 is FALSE
+	res3, err := coord.ExecuteSessionSQL(pgSess, `SELECT COUNT(*) AS total FROM t_pg_3vl WHERE (((c5 LIKE '%NULL%') AND ((CASE WHEN (c5 < 'z') THEN 1 ELSE 0 END = 1) AND (t1_id = id)))) IS NULL;`)
+	if err != nil {
+		t.Fatalf("3VL IS NULL query failed: %v", err)
+	}
+	if fmt.Sprintf("%v", res3.Rows[0]["total"]) != "0" {
+		t.Fatalf("expected 3VL (NULL AND FALSE) IS NULL count = 0, got res=%+v", res3)
+	}
+
+	// 4. (TRUE AND (TRUE AND NULL)) IS NULL -> TRUE
+	if _, err := coord.ExecuteSessionSQL(pgSess, `INSERT INTO t_pg_3vl VALUES (5, 'x', 'NULL', NULL);`); err != nil {
+		t.Fatalf("insert row 5 failed: %v", err)
+	}
+	res4, err := coord.ExecuteSessionSQL(pgSess, `SELECT COUNT(*) AS total FROM t_pg_3vl WHERE (((c5 LIKE '%NULL%') AND ((CASE WHEN (c5 < 'z') THEN 1 ELSE 0 END = 1) AND (t1_id = id)))) IS NULL;`)
+	if err != nil || fmt.Sprintf("%v", res4.Rows[0]["total"]) != "1" {
+		t.Fatalf("expected 3VL (TRUE AND NULL) IS NULL count = 1, got res=%+v err=%v", res4, err)
+	}
+}
+
+func TestRegression_SpecKit_TSQL_BigintArithmeticOverflow(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE TABLE t_bi_ovf (id INT PRIMARY KEY, t1_id BIGINT, c2 BIGINT);
+		INSERT INTO t_bi_ovf VALUES (1, -9223372036854775808, 9223372036854775807);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	for _, q := range []string{
+		`SELECT (t1_id - 2) FROM t_bi_ovf;`,
+		`SELECT (c2 * 10) FROM t_bi_ovf;`,
+		`SELECT COUNT(*) FROM t_bi_ovf WHERE (c2 + 1) > 0;`,
+	} {
+		if res, err := coord.ExecuteSQL(q); err == nil {
+			t.Fatalf("expected T-SQL BIGINT overflow Msg 8115 for %q, got %+v", q, res)
+		}
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

@@ -26,6 +26,10 @@ type FilterIterator struct {
 	outIdx           int
 }
 
+func (f *FilterIterator) ColumnRawType(colName string) string {
+	return resolveColumnRawType(f.child, colName)
+}
+
 // NewFilterIterator creates a new filter operator.
 func NewFilterIterator(child Iterator, condition string) *FilterIterator {
 	f := &FilterIterator{

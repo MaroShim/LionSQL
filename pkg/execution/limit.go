@@ -20,6 +20,10 @@ type LimitIterator struct {
 	outIdx   int
 }
 
+func (l *LimitIterator) ColumnRawType(colName string) string {
+	return resolveColumnRawType(l.child, colName)
+}
+
 // NewLimitIterator creates a new limit and offset operator.
 func NewLimitIterator(child Iterator, limit, offset int64) *LimitIterator {
 	if offset < 0 {

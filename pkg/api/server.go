@@ -618,6 +618,14 @@ func (s *Server) ValidatePreparedStatementSchema(query string) error {
 	return nil
 }
 
+// ValidatePreparedStatementSchemaForDialect validates a prepared query under the specified SQL dialect.
+func (s *Server) ValidatePreparedStatementSchemaForDialect(query string, dialect engine.Dialect) error {
+	if s.coordinator != nil {
+		return s.coordinator.ValidatePreparedStatementSchemaForDialect(query, dialect)
+	}
+	return nil
+}
+
 // SetAppHandler configures a custom HTTP handler for hosting SPA or static assets.
 func (s *Server) SetAppHandler(h http.Handler) {
 	s.appHandler = h

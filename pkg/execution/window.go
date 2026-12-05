@@ -736,7 +736,10 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 				winValues[rowIdx] = cnt
 			}
 		case "SUM":
-			acc := sumAccumulator{isPG: isPostgresCompat(w.sessionVars)}
+			acc := sumAccumulator{
+				isPG:    isPostgresCompat(w.sessionVars),
+				isInt32: isTsqlInt32Column(w.child, targetCol, w.sessionVars),
+			}
 			for _, rowIdx := range indices {
 				if v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr); v != nil {
 					acc.add(v)
@@ -857,7 +860,10 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			winValues[rowIdx] = cnt
 
 		case "SUM":
-			acc := sumAccumulator{isPG: isPostgresCompat(w.sessionVars)}
+			acc := sumAccumulator{
+				isPG:    isPostgresCompat(w.sessionVars),
+				isInt32: isTsqlInt32Column(w.child, targetCol, w.sessionVars),
+			}
 			for k := startK; k <= endK; k++ {
 				if isExcluded(k) {
 					continue
@@ -1176,6 +1182,7 @@ type sumAccumulator struct {
 	hasDec   bool
 	hasVal   bool
 	isPG     bool
+	isInt32  bool
 	err      error
 }
 
@@ -1201,6 +1208,10 @@ func (s *sumAccumulator) addInt(iv int64) {
 		return
 	}
 	s.intSum += iv
+	if s.isInt32 && (s.intSum > math.MaxInt32 || s.intSum < math.MinInt32) {
+		s.err = fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
+		return
+	}
 	s.hasInt = true
 	s.hasVal = true
 }

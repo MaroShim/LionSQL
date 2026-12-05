@@ -112,6 +112,7 @@ type aggField struct {
 	fnExpr        proc.Expr
 	orderByExpr   proc.Expr
 	orderByDesc   bool
+	isInt32Sum    bool
 }
 
 type strOrderItem struct {
@@ -199,6 +200,11 @@ func (a *AggregateIterator) addIntSum(acc *groupAccumulator, fIdx int, iv int64,
 		return fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type bigint.")
 	}
 	acc.intSums[fIdx] += iv
+	if fnType == aggSum && fIdx < len(a.fields) && a.fields[fIdx].isInt32Sum {
+		if acc.intSums[fIdx] > math.MaxInt32 || acc.intSums[fIdx] < math.MinInt32 {
+			return fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
+		}
+	}
 	acc.hasIntSum[fIdx] = true
 	acc.counts[fIdx]++
 	return nil
@@ -1413,6 +1419,11 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 	if err := a.child.Open(ctx); err != nil {
 		return err
 	}
+	for i := range a.fields {
+		if a.fields[i].fnType == aggSum {
+			a.fields[i].isInt32Sum = isTsqlInt32Column(a.child, a.fields[i].argCol, a.sessionVars)
+		}
+	}
 	defer func() {
 		if retErr != nil {
 			_ = a.child.Close()
@@ -2605,7 +2616,7 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 		var val any
 		var ok bool
 		if f.parsed != nil {
-			val, ok = EvalTupleExpr(tuple, f.parsed)
+			val, ok = EvalTupleExprWithContext(tuple, f.parsed, nil, a.sessionVars)
 		} else if tuple.Lazy == nil && f.argColIdx >= 0 && f.argColIdx < len(tuple.Values) {
 			val = tuple.Values[f.argColIdx]
 			ok = (val != nil)
@@ -2949,7 +2960,7 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 					if acc.strOrders == nil {
 						acc.strOrders = make([][]strOrderItem, len(a.fields))
 					}
-					ordVal, ok := EvalTupleExpr(tuple, f.orderByExpr)
+					ordVal, ok := EvalTupleExprWithContext(tuple, f.orderByExpr, nil, a.sessionVars)
 					if err, isErr := ordVal.(error); isErr {
 						return err
 					}

@@ -1973,7 +1973,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		// validate schema and recompile query against current catalog schema.
 		if portal.Statement != nil && portal.Statement.Query != "" && portal.Statement.SchemaVersion != s.SchemaVersion() {
 			if s.coordinator != nil {
-				if err := s.coordinator.ValidatePreparedStatementSchema(portal.Statement.Query); err != nil {
+				if err := s.coordinator.ValidatePreparedStatementSchemaForDialect(portal.Statement.Query, engine.DialectPostgres); err != nil {
 					_ = WriteError(conn, err.Error())
 					return
 				}
