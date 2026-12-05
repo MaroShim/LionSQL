@@ -375,7 +375,7 @@ func evalSinglePredicate(t Tuple, cond string, sessionVars map[string]any) bool 
 			if parsedRight == nil {
 				return false
 			}
-			cmp := CompareValues(val, parsedRight)
+			cmp := CompareValuesCS(val, parsedRight, isPostgresCompat(sessionVars))
 
 			switch op {
 			case "=":

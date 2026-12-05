@@ -556,7 +556,7 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 					hasNull = true
 					continue
 				}
-				if CompareValues(val, itemVal) == 0 {
+				if CompareValuesCS(val, itemVal, isPostgresCompat(sessionVars)) == 0 {
 					found = true
 					break
 				}
@@ -605,7 +605,7 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		} else if lNull || rNull {
 			eq = false
 		} else {
-			eq = CompareValuesCS(left, right, false) == 0
+			eq = CompareValuesCS(left, right, isPostgresCompat(sessionVars)) == 0
 		}
 		if e.Not {
 			return eq, true
@@ -1070,7 +1070,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		return nil, true
 	}
 
-	var isCS bool
+	isCS := isPostgresCompat(sessionVars)
 	if c, ok := e.Left.(*proc.CollateExpr); ok && sqlutil.IsCaseSensitiveCollation(c.Collation) {
 		isCS = true
 	} else if c, ok := e.Right.(*proc.CollateExpr); ok && sqlutil.IsCaseSensitiveCollation(c.Collation) {

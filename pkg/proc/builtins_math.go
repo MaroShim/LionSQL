@@ -65,9 +65,15 @@ func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 		if len(args) == 0 || args[0].IsNull {
 			return storage.NullValue(storage.TypeFloat)
 		}
+		if args[0].Type == storage.TypeInt {
+			if args[0].IVal < 0 {
+				return storage.IntValue(-args[0].IVal)
+			}
+			return storage.IntValue(args[0].IVal)
+		}
 		if n, ok := toFloatNum(args[0]); ok {
 			absVal := math.Abs(n)
-			if absVal == math.Trunc(absVal) {
+			if args[0].Type != storage.TypeFloat && args[0].Type != storage.TypeReal && absVal == math.Trunc(absVal) {
 				return storage.IntValue(int64(absVal))
 			}
 			return storage.FloatValue(absVal)

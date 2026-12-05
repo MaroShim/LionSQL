@@ -3732,9 +3732,12 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	if strings.HasPrefix(upperRaw, "AVG(") {
 		return 701
 	}
-	if (strings.HasPrefix(upperRaw, "MIN(") || strings.HasPrefix(upperRaw, "MAX(")) && strings.HasSuffix(upperRaw, ")") {
+	if (strings.HasPrefix(upperRaw, "MIN(") || strings.HasPrefix(upperRaw, "MAX(") || strings.HasPrefix(upperRaw, "ABS(")) && strings.HasSuffix(upperRaw, ")") {
 		inner := trimmed[4 : len(trimmed)-1]
 		if innerOID, ok := lookupColOID(inner); ok {
+			if strings.HasPrefix(upperRaw, "ABS(") && (innerOID == 700 || innerOID == 701) {
+				return 701
+			}
 			return innerOID
 		}
 	}

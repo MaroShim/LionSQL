@@ -1591,6 +1591,92 @@ func TestRegression_SpecKit_TSQL_BigintArithmeticOverflow(t *testing.T) {
 	}
 }
 
+func TestRegression_SpecKit_PG_CaseSensitiveComparison(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-cs-cmp"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE t_pg_cs (id INT PRIMARY KEY, c2 VARCHAR(50), c5 VARCHAR(50));
+		INSERT INTO t_pg_cs VALUES (1, 'null', 'a'), (2, 'NULL', 'A'), (3, 'hello', NULL);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// 1. WHERE NOT ((c2 = 'NULL')) -> id=1 ('null') and id=3 ('hello') = 2 rows
+	res1, err := coord.ExecuteSessionSQL(pgSess, `SELECT COUNT(*) AS total FROM t_pg_cs WHERE NOT ((c2 = 'NULL'));`)
+	if err != nil || fmt.Sprintf("%v", res1.Rows[0]["total"]) != "2" {
+		t.Fatalf("expected PG NOT (c2 = 'NULL') = 2, got res=%+v err=%v", res1, err)
+	}
+
+	// 2. WHERE COALESCE(c5, 'A') = 'A' -> id=2 ('A') and id=3 (NULL->'A') = 2 rows, NOT id=1 ('a')
+	res2, err := coord.ExecuteSessionSQL(pgSess, `SELECT COUNT(*) AS total FROM t_pg_cs WHERE (COALESCE(c5, 'A') = 'A');`)
+	if err != nil || fmt.Sprintf("%v", res2.Rows[0]["total"]) != "2" {
+		t.Fatalf("expected PG COALESCE(c5, 'A') = 'A' = 2, got res=%+v err=%v", res2, err)
+	}
+}
+
+func TestRegression_SpecKit_PG_AbsFloatPreservesType(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-abs-flt"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE t_abs_f (id INT PRIMARY KEY, c1 DOUBLE PRECISION);
+		INSERT INTO t_abs_f VALUES (1, 0.0), (2, -1e-20);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	res, err := coord.ExecuteSessionSQL(pgSess, `SELECT ABS(c1) AS a FROM t_abs_f ORDER BY id;`)
+	if err != nil || len(res.Rows) != 2 {
+		t.Fatalf("query failed: res=%+v err=%v", res, err)
+	}
+	if _, isFloat := res.Rows[0]["a"].(float64); !isFloat {
+		t.Fatalf("expected ABS(0.0) to be float64, got %T (%v)", res.Rows[0]["a"], res.Rows[0]["a"])
+	}
+}
+
+func TestRegression_SpecKit_TSQL_Int32ArithmeticOverflow(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE TABLE t_i32_tsql (id INT PRIMARY KEY, c1 INT, c2 INT);
+		INSERT INTO t_i32_tsql VALUES (1, 2147483647, -2147483648);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	for _, q := range []string{
+		`SELECT (c1 + 1) FROM t_i32_tsql;`,
+		`SELECT (c2 - 1) FROM t_i32_tsql;`,
+		`SELECT (c1 * 3) FROM t_i32_tsql;`,
+		`SELECT COUNT(*) FROM t_i32_tsql WHERE (c1 * 3) > 255;`,
+	} {
+		if res, err := coord.ExecuteSQL(q); err == nil {
+			t.Fatalf("expected T-SQL INT32 overflow Msg 8115 for %q, got %+v", q, res)
+		}
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"
