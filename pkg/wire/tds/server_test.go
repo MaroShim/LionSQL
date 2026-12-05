@@ -776,6 +776,28 @@ func TestTDS_InferColumnInfos_DateTime(t *testing.T) {
 	}
 }
 
+func TestTDS_InferColumnInfos_OffsetColumnNameWithNonDateString(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	srv := NewServer("127.0.0.1:0", cat, eng)
+
+	mockRes := &engine.QueryResult{
+		Columns: []string{"offset_val"},
+		Rows: []map[string]any{
+			{"offset_val": "-- comment"},
+			{"offset_val": "O'Reilly"},
+		},
+	}
+
+	cols := srv.inferColumnInfos(mockRes)
+	if len(cols) != 1 {
+		t.Fatalf("expected 1 col, got %d", len(cols))
+	}
+	if cols[0].Type == TypeDateTimeOffsetN || cols[0].Type == TypeDateTimeN {
+		t.Fatalf("expected string type for non-date offset_val, got 0x%02X", cols[0].Type)
+	}
+}
+
 func TestTDS_AttentionQueryCancellation(t *testing.T) {
 	srv := setupTestServer(t)
 	conn := connectClient(t, srv)

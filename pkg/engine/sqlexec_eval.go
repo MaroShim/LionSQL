@@ -401,6 +401,7 @@ func BuildTableScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchema) *
 	if qInfo == nil {
 		return scope
 	}
+	scope.SetPostgres(qInfo.IsPostgres)
 	// 1. Primary table
 	if qInfo.TableName != "" {
 		var priSch *storage.TableSchema
@@ -451,11 +452,13 @@ func BuildTableScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchema) *
 	for _, cte := range qInfo.CTEs {
 		scope.Register(cte.Name, "", nil)
 	}
-	// 4. Projection aliases
+	// 4. Projection aliases and output column names
 	for _, proj := range qInfo.Projections {
-		if asIdx := sqlutil.FindTopLevelKeyword(proj, "AS"); asIdx != -1 {
-			alias := strings.TrimSpace(proj[asIdx+2:])
+		exprStr, alias, hasAlias := sqlutil.SplitProjectionAlias(proj)
+		if hasAlias && alias != "" {
 			scope.AddProjectionAlias(alias)
+		} else {
+			scope.AddProjectionOutputName(exprStr)
 		}
 	}
 	return scope

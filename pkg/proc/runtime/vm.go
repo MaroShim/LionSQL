@@ -1358,6 +1358,8 @@ func (e *Executor) newFrame(prog *proc.Program, tx storage.Transaction) *VMFrame
 	f.tx = tx
 	f.prog = prog
 	f.ctx = nil
+	f.isPostgres = false
+	f.arithAbortOff = false
 	f.rows = nil
 	f.columns = nil
 	f.values = nil
@@ -1727,6 +1729,9 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 	}
 
 	p := planner.NewPlanner()
+	if f.isPostgres {
+		p.Dialect = 1
+	}
 	var qInfo *planner.QueryInfo
 	if queryData != nil {
 		if cached, ok := queryData.GetCachedQueryInfo().(*planner.QueryInfo); ok && cached != nil {
@@ -3656,6 +3661,15 @@ func (f *VMFrame) sortCursorRows(rows []storage.Record, orderBy []proc.OrderByIt
 			rawB, _ := proc.EvalRowExpr(ob.Expr, mapB, nil)
 			valA := toStorageValue(rawA)
 			valB := toStorageValue(rawB)
+			if valA.IsNull != valB.IsNull {
+				if ob.NullsFirst != nil {
+					return *ob.NullsFirst == valA.IsNull
+				}
+				if f.isPostgres {
+					// PostgreSQL default: ASC -> NULLS LAST, DESC -> NULLS FIRST
+					return ob.Desc == valA.IsNull
+				}
+			}
 			cmp := valA.Compare(valB)
 			if cmp != 0 {
 				if ob.Desc {

@@ -136,6 +136,9 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 			allVolcanoSchemas = append(allVolcanoSchemas, rSchema)
 		}
 	}
+	if cs != nil && cs.IsPostgres() {
+		qInfo.IsPostgres = true
+	}
 	if err := ValidateSelectScope(qInfo, allVolcanoSchemas, allJoinSchemas); err != nil {
 		return nil, err
 	}
@@ -2635,6 +2638,9 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 			}
 		}
 
+		if cs != nil && cs.IsPostgres() {
+			qInfo.IsPostgres = true
+		}
 		if err := ValidateSelectScope(qInfo, schemas, allJoinSchemas); err != nil {
 			return nil, err
 		}

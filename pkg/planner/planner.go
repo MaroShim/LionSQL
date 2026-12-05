@@ -218,6 +218,7 @@ type QueryInfo struct {
 	AST           *proc.GeneralSelectStmt
 	BoundAST      *BoundSelectStmt
 	ArithAbortOff bool
+	IsPostgres    bool
 }
 
 // Clone creates a shallow copy of QueryInfo so variable substitution can safely modify WhereClause.
@@ -622,6 +623,9 @@ func (p *Planner) ParseSelect(query string) (*QueryInfo, error) {
 	}
 	qInfo.RawQuery = query
 	qInfo.ArithAbortOff = arithOff
+	if p != nil && p.Dialect == 1 {
+		qInfo.IsPostgres = true
+	}
 	return qInfo, nil
 }
 
@@ -2128,7 +2132,15 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 					} else {
 						sortOrder += " NULLS LAST"
 					}
+				} else if p.Dialect == 1 {
+					if orderItems[0].Desc {
+						sortOrder += " NULLS FIRST"
+					} else {
+						sortOrder += " NULLS LAST"
+					}
 				}
+			} else if p.Dialect == 1 && len(orderItems) > 1 {
+				sortKey = formatOrderByWithPGNulls(orderItems)
 			}
 
 			n := float64(currentNode.EstimatedRows)
@@ -2190,7 +2202,15 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 					} else {
 						sortOrder += " NULLS LAST"
 					}
+				} else if p.Dialect == 1 {
+					if orderItems[0].Desc {
+						sortOrder += " NULLS FIRST"
+					} else {
+						sortOrder += " NULLS LAST"
+					}
 				}
+			} else if p.Dialect == 1 && len(orderItems) > 1 {
+				sortKey = formatOrderByWithPGNulls(orderItems)
 			}
 
 			n := float64(currentNode.EstimatedRows)
@@ -2518,6 +2538,26 @@ func buildWindowDefFromOver(fnName string, args []string, rawExpr string, alias 
 }
 
 // windowDefFromASTNode extracts a WindowDef if node is a window FunctionCallExpr or WithinGroupExpr.
+func formatOrderByWithPGNulls(items []sqlutil.OrderByItem) string {
+	parts := make([]string, len(items))
+	for i, it := range items {
+		dir := "ASC"
+		if it.Desc {
+			dir = "DESC"
+		}
+		nulls := "NULLS LAST"
+		if it.NullsFirst != nil {
+			if *it.NullsFirst {
+				nulls = "NULLS FIRST"
+			}
+		} else if it.Desc {
+			nulls = "NULLS FIRST"
+		}
+		parts[i] = it.Column + " " + dir + " " + nulls
+	}
+	return strings.Join(parts, ", ")
+}
+
 func windowDefFromASTNode(node proc.Expr, alias string) (*WindowDef, bool) {
 	switch n := node.(type) {
 	case *proc.FunctionCallExpr:

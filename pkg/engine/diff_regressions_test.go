@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 
 	"lionsql/pkg/catalog"
@@ -690,6 +691,142 @@ func TestRegression_1000DiffBugFixes(t *testing.T) {
 	}
 	if _, err := coord.ExecuteSessionSQL("diff_s", `SELECT COALESCE('a', 'b', 0) AS c`); err == nil {
 		t.Fatalf("expected COALESCE('a', 'b', 0) type mismatch error, got nil")
+	}
+}
+
+func TestRegression_SpecKit_PG_OrderByNullsLast(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-null-ord"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE pg_null_ord (id INT PRIMARY KEY, grp INT);
+		INSERT INTO pg_null_ord VALUES (1, 20), (2, NULL), (3, 10);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// PG ASC default: NULLS LAST -> 10, 20, NULL
+	resAsc, err := coord.ExecuteSessionSQL(pgSess, `SELECT grp FROM pg_null_ord ORDER BY grp ASC;`)
+	if err != nil || len(resAsc.Rows) != 3 {
+		t.Fatalf("PG ORDER BY ASC failed: %+v err=%v", resAsc, err)
+	}
+	if resAsc.Rows[0]["grp"] != int64(10) || resAsc.Rows[1]["grp"] != int64(20) || resAsc.Rows[2]["grp"] != nil {
+		t.Fatalf("expected PG ASC NULLS LAST [10, 20, nil], got: %+v", resAsc.Rows)
+	}
+
+	// PG DESC default: NULLS FIRST -> NULL, 20, 10
+	resDesc, err := coord.ExecuteSessionSQL(pgSess, `SELECT grp FROM pg_null_ord ORDER BY grp DESC;`)
+	if err != nil || len(resDesc.Rows) != 3 {
+		t.Fatalf("PG ORDER BY DESC failed: %+v err=%v", resDesc, err)
+	}
+	if resDesc.Rows[0]["grp"] != nil || resDesc.Rows[1]["grp"] != int64(20) || resDesc.Rows[2]["grp"] != int64(10) {
+		t.Fatalf("expected PG DESC NULLS FIRST [nil, 20, 10], got: %+v", resDesc.Rows)
+	}
+
+	// PG GROUP BY + ORDER BY default: NULLS LAST
+	resGrp, err := coord.ExecuteSessionSQL(pgSess, `SELECT grp, COUNT(*) AS cnt FROM pg_null_ord GROUP BY grp ORDER BY grp;`)
+	if err != nil || len(resGrp.Rows) != 3 {
+		t.Fatalf("PG GROUP BY ORDER BY failed: %+v err=%v", resGrp, err)
+	}
+	if resGrp.Rows[0]["grp"] != int64(10) || resGrp.Rows[1]["grp"] != int64(20) || resGrp.Rows[2]["grp"] != nil {
+		t.Fatalf("expected PG GROUP BY ASC NULLS LAST [10, 20, nil], got: %+v", resGrp.Rows)
+	}
+}
+
+func TestRegression_SpecKit_PG_LikeCaseSensitive(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-like-cs"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	tsqlSess := "tsql-like-ci"
+	csTSQL, _ := coord.GetOrCreateSession(tsqlSess)
+	csTSQL.Dialect = DialectTSQL
+	defer coord.CloseSession(tsqlSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE like_tbl (id INT PRIMARY KEY, name VARCHAR(20));
+		INSERT INTO like_tbl VALUES (1, 'Alpha'), (2, 'alpha');
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// PG LIKE must be case-sensitive: 'a%' matches only 'alpha' (id=2), NOT 'Alpha'
+	resPGLike, err := coord.ExecuteSessionSQL(pgSess, `SELECT COUNT(*) AS cnt FROM like_tbl WHERE name LIKE 'a%';`)
+	if err != nil || len(resPGLike.Rows) != 1 || resPGLike.Rows[0]["cnt"] != int64(1) {
+		t.Fatalf("expected PG LIKE 'a%%' count=1, got %+v err=%v", resPGLike, err)
+	}
+	// PG ILIKE must be case-insensitive: 'a%' matches both (count=2)
+	resPGILike, err := coord.ExecuteSessionSQL(pgSess, `SELECT COUNT(*) AS cnt FROM like_tbl WHERE name ILIKE 'a%';`)
+	if err != nil || len(resPGILike.Rows) != 1 || resPGILike.Rows[0]["cnt"] != int64(2) {
+		t.Fatalf("expected PG ILIKE 'a%%' count=2, got %+v err=%v", resPGILike, err)
+	}
+	// T-SQL LIKE must remain case-insensitive: 'a%' matches both (count=2)
+	resTSQLLike, err := coord.ExecuteSessionSQL(tsqlSess, `SELECT COUNT(*) AS cnt FROM like_tbl WHERE name LIKE 'a%';`)
+	if err != nil || len(resTSQLLike.Rows) != 1 || resTSQLLike.Rows[0]["cnt"] != int64(2) {
+		t.Fatalf("expected T-SQL LIKE 'a%%' count=2, got %+v err=%v", resTSQLLike, err)
+	}
+}
+
+func TestRegression_SpecKit_AmbiguousOrderBy(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE TABLE amb_tbl (id INT PRIMARY KEY, name VARCHAR(20));
+		INSERT INTO amb_tbl VALUES (1, 'a'), (2, 'b');
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// Duplicate unaliased column in SELECT list referenced in ORDER BY -> must error as ambiguous
+	if _, err := coord.ExecuteSQL(`SELECT id, id FROM amb_tbl ORDER BY id;`); err == nil {
+		t.Fatalf("expected ambiguous column error for SELECT id, id FROM amb_tbl ORDER BY id, got nil")
+	} else if !strings.Contains(strings.ToLower(err.Error()), "ambiguous") {
+		t.Fatalf("expected ambiguous error message, got: %v", err)
+	}
+
+	// Distinct aliases in SELECT list -> must succeed
+	if _, err := coord.ExecuteSQL(`SELECT id AS a, id AS b FROM amb_tbl ORDER BY a;`); err != nil {
+		t.Fatalf("expected aliased ORDER BY a to succeed, got: %v", err)
+	}
+
+	// Single unaliased column in SELECT list -> must succeed
+	if _, err := coord.ExecuteSQL(`SELECT id, name FROM amb_tbl ORDER BY id;`); err != nil {
+		t.Fatalf("expected unambiguous ORDER BY id to succeed, got: %v", err)
+	}
+
+	// PostgreSQL dialect: SELECT id, id FROM amb_tbl ORDER BY id resolves to table column amb_tbl.id -> succeeds,
+	// whereas duplicate aliases not matching a table column (SELECT 1 AS a, 2 AS a ... ORDER BY a) -> ambiguous error.
+	pgSess := "pg-amb-order"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `SELECT id, id FROM amb_tbl ORDER BY id;`); err != nil {
+		t.Fatalf("expected PG SELECT id, id FROM amb_tbl ORDER BY id to succeed, got: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(pgSess, `SELECT 1 AS a, 2 AS a FROM amb_tbl ORDER BY a;`); err == nil {
+		t.Fatalf("expected PG duplicate alias ORDER BY a to fail as ambiguous, got nil")
+	} else if !strings.Contains(strings.ToLower(err.Error()), "ambiguous") {
+		t.Fatalf("expected ambiguous error for PG duplicate alias ORDER BY, got: %v", err)
 	}
 }
 

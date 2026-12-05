@@ -906,6 +906,78 @@ func TestDriverIntegration_PLP_LOBStreaming(t *testing.T) {
 	}
 }
 
+func TestDriverIntegration_MixedShortAndLongVarcharMax_NoBadConnection(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+
+	srv := tds.NewServer("127.0.0.1:0", cat, eng)
+	if err := srv.Start(); err != nil {
+		t.Fatalf("Failed to start TDS server: %v", err)
+	}
+	defer srv.Close()
+
+	port := srv.Addr().(*net.TCPAddr).Port
+	connStr := fmt.Sprintf("server=127.0.0.1;port=%d;database=master;user id=sa;password=secret;encrypt=disable;connection timeout=3", port)
+
+	db, err := sql.Open("sqlserver", connStr)
+	if err != nil {
+		t.Fatalf("sql.Open failed: %v", err)
+	}
+	defer db.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatalf("db.Conn failed: %v", err)
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, "CREATE TABLE t_lob_mix (id INT PRIMARY KEY, c1 VARCHAR(MAX));"); err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+	longStr := strings.Repeat("A", 8200)
+	if _, err := conn.ExecContext(ctx, fmt.Sprintf("INSERT INTO t_lob_mix VALUES (1, 'short'), (2, '%s');", longStr)); err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+
+	// Row 1 is short, Row 2 is 8200 bytes: must promote column metadata to PLP (-1) and keep connection alive!
+	rows, err := conn.QueryContext(ctx, "SELECT id, c1 FROM t_lob_mix ORDER BY id;")
+	if err != nil {
+		t.Fatalf("SELECT failed: %v", err)
+	}
+	var count int
+	for rows.Next() {
+		var id int
+		var c1 string
+		if err := rows.Scan(&id, &c1); err != nil {
+			rows.Close()
+			t.Fatalf("Scan failed: %v", err)
+		}
+		if id == 2 && len(c1) != 8200 {
+			rows.Close()
+			t.Fatalf("expected len 8200, got %d", len(c1))
+		}
+		count++
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		t.Fatalf("rows.Err: %v", err)
+	}
+	rows.Close()
+	if count != 2 {
+		t.Fatalf("expected 2 rows, got %d", count)
+	}
+
+	// Follow-up query on the SAME sql.Conn must succeed without "bad connection" / "connection is already closed"
+	var one int
+	if err := conn.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil || one != 1 {
+		t.Fatalf("follow-up query on same conn failed: one=%d err=%v", one, err)
+	}
+}
+
 func TestDriverIntegration_TSQLFunctions(t *testing.T) {
 	eng := memengine.New()
 	defer eng.Close()

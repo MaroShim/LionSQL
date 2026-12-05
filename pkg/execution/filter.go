@@ -267,10 +267,10 @@ func EvalConditionTupleWithContextErr(t Tuple, cond string, subExec proc.Subquer
 		return true, nil
 	}
 
-	return evalSinglePredicate(t, cond), nil
+	return evalSinglePredicate(t, cond, sessionVars), nil
 }
 
-func evalSinglePredicate(t Tuple, cond string) bool {
+func evalSinglePredicate(t Tuple, cond string, sessionVars map[string]any) bool {
 	cond = strings.TrimSpace(cond)
 	if strings.HasPrefix(cond, "(") && strings.HasSuffix(cond, ")") {
 		inner := strings.TrimSpace(cond[1 : len(cond)-1])
@@ -387,7 +387,7 @@ func evalSinglePredicate(t Tuple, cond string) bool {
 			case ">=":
 				return cmp >= 0
 			case " LIKE ":
-				return sqlutil.MatchLike(rightVal, leftStr, true)
+				return sqlutil.MatchLike(rightVal, leftStr, !isPostgresCompat(sessionVars))
 			}
 		}
 	}

@@ -683,6 +683,9 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		valStr := fmt.Sprintf("%v", val)
 		patStr := fmt.Sprintf("%v", pat)
 		caseInsensitive := true
+		if !e.CaseInsensitive && isPostgresCompat(sessionVars) {
+			caseInsensitive = false
+		}
 		if e.Collation != "" {
 			caseInsensitive = !sqlutil.IsCaseSensitiveCollation(e.Collation)
 		} else if !e.CaseInsensitive {

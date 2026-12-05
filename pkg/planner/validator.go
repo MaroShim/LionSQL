@@ -549,6 +549,8 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 		for _, p := range stmt.Projections {
 			if p.Alias != "" {
 				scope.AddProjectionAlias(p.Alias)
+			} else if colRef, ok := p.Expr.(*proc.ColumnRefExpr); ok {
+				scope.AddProjectionOutputName(colRef.Name)
 			}
 		}
 
@@ -899,8 +901,10 @@ type TableScope struct {
 	schemas           map[string]*storage.TableSchema
 	instances         []TableInstance
 	projectionAliases map[string]bool
+	projectionNames   map[string]int
 	openTables        map[string]bool
 	arithAbortOff     bool
+	isPostgres        bool
 }
 
 func findSchemaFromMap(schemas map[string]*storage.TableSchema, name string) *storage.TableSchema {
@@ -929,6 +933,7 @@ func NewTableScopeWithParent(parent *TableScope) *TableScope {
 		parent:            parent,
 		schemas:           make(map[string]*storage.TableSchema),
 		projectionAliases: make(map[string]bool),
+		projectionNames:   make(map[string]int),
 		openTables:        make(map[string]bool),
 	}
 }
@@ -1032,6 +1037,35 @@ func (s *TableScope) AddProjectionAlias(alias string) {
 	clean := strings.ToLower(sqlutil.CleanIdentifier(alias))
 	if clean != "" {
 		s.projectionAliases[clean] = true
+		if s.projectionNames == nil {
+			s.projectionNames = make(map[string]int)
+		}
+		s.projectionNames[clean]++
+	}
+}
+
+// AddProjectionOutputName records an unaliased projection column name for ORDER BY ambiguity checks.
+func (s *TableScope) AddProjectionOutputName(raw string) {
+	if s == nil {
+		return
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "*" || strings.HasSuffix(trimmed, ".*") {
+		return
+	}
+	// Only record simple column references (e.g. "id" or "t.id"), not arbitrary expressions.
+	if strings.ContainsAny(trimmed, " ()+-*/%<>=!,") {
+		return
+	}
+	if dotIdx := strings.LastIndex(trimmed, "."); dotIdx != -1 {
+		trimmed = trimmed[dotIdx+1:]
+	}
+	clean := strings.ToLower(sqlutil.CleanIdentifier(trimmed))
+	if clean != "" && clean != "*" {
+		if s.projectionNames == nil {
+			s.projectionNames = make(map[string]int)
+		}
+		s.projectionNames[clean]++
 	}
 }
 
@@ -1050,9 +1084,31 @@ func (s *TableScope) ValidateExpr(expr proc.Expr) error {
 	return s.validateExprInternal(expr, false)
 }
 
+// SetPostgres configures whether this scope uses PostgreSQL resolution rules.
+func (s *TableScope) SetPostgres(isPG bool) {
+	if s != nil {
+		s.isPostgres = isPG
+	}
+}
+
 // ValidateOrderByExpr checks all column references within an ORDER BY expression against the table scope,
 // permitting projection aliases.
 func (s *TableScope) ValidateOrderByExpr(expr proc.Expr) error {
+	if s != nil && s.projectionNames != nil {
+		if colRef, ok := expr.(*proc.ColumnRefExpr); ok && !strings.Contains(colRef.Name, ".") {
+			clean := strings.ToLower(sqlutil.CleanIdentifier(colRef.Name))
+			if s.projectionNames[clean] > 1 {
+				if !s.isPostgres {
+					return fmt.Errorf("ambiguous column name %q in ORDER BY", colRef.Name)
+				}
+				// PostgreSQL: ORDER BY unqualified name is ambiguous only if it does not
+				// unambiguously resolve to a single input table column in FROM.
+				if res, err := s.ResolveUnqualifiedColumn(colRef.Name, false); err != nil || res != ResolveDefinite {
+					return fmt.Errorf("ORDER BY %q is ambiguous", colRef.Name)
+				}
+			}
+		}
+	}
 	return s.validateExprInternal(expr, true)
 }
 

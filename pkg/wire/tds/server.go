@@ -3412,9 +3412,10 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 				case string:
 					if i < len(forceString) && forceString[i] {
 						colType = TypeNVarChar
-						colSize = 4000
-						if len(val) > colSize {
-							colSize = len(val)
+						if len(val) > 4000 {
+							colSize = -1
+						} else {
+							colSize = 4000
 						}
 					} else if isUUIDString(val) && lowerCol != "id" {
 						colType = TypeGuid
@@ -3422,7 +3423,7 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 					} else if lowerCol == "create_date" || lowerCol == "modify_date" || lowerCol == "createdate" || lowerCol == "modifydate" {
 						colType = TypeDateTimeN
 						colSize = 8
-					} else if (strings.Contains(lowerCol, "datetimeoffset") || strings.Contains(lowerCol, "offset")) && (strings.Contains(val, "+") || strings.Contains(val, "-")) {
+					} else if isDateTimeString(val) && (strings.Contains(lowerCol, "datetimeoffset") || strings.Contains(lowerCol, "offset")) && (strings.Contains(val, "+") || strings.Contains(val, "-") || strings.HasSuffix(strings.ToUpper(val), "Z")) {
 						colType = TypeDateTimeOffsetN
 						colSize = 10
 						scale = 7
@@ -3484,6 +3485,33 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 					}
 				}
 				break
+			}
+		}
+
+		// Ensure any later row exceeding the non-PLP 8000-byte limit promotes the column to PLP (-1).
+		if colSize != -1 && (colType == TypeNVarChar || colType == TypeVarChar || colType == TypeBigVarBin) {
+			maxBytes := 8000
+			if colType == TypeNVarChar {
+				maxBytes = 4000
+			}
+			for _, row := range res.Rows {
+				rawV, ok := row[colName]
+				if !ok || rawV == nil {
+					continue
+				}
+				switch v := unwrapTdsOutputValue(rawV).(type) {
+				case string:
+					if len(v) > maxBytes {
+						colSize = -1
+					}
+				case []byte:
+					if len(v) > 8000 {
+						colSize = -1
+					}
+				}
+				if colSize == -1 {
+					break
+				}
 			}
 		}
 

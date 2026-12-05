@@ -295,6 +295,8 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 	for _, p := range stmt.Projections {
 		if p.Alias != "" {
 			cur.Scope.AddProjectionAlias(p.Alias)
+		} else if colRef, ok := p.Expr.(*proc.ColumnRefExpr); ok {
+			cur.Scope.AddProjectionOutputName(colRef.Name)
 		}
 	}
 
