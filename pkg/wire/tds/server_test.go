@@ -810,6 +810,29 @@ func TestTDS_EncodeDateTime_9999(t *testing.T) {
 	}
 }
 
+func TestTDS_InferColumnInfos_MixedIntAndDecimalString(t *testing.T) {
+	eng := memengine.New()
+	cat := catalog.New(eng)
+	srv := NewServer("127.0.0.1:0", cat, eng)
+
+	mockRes := &engine.QueryResult{
+		Columns: []string{"sum_val"},
+		Rows: []map[string]any{
+			{"sum_val": int64(0)},
+			{"sum_val": "-100000000000000000000"},
+			{"sum_val": "-1999.98"},
+		},
+	}
+
+	cols := srv.inferColumnInfos(mockRes)
+	if len(cols) != 1 {
+		t.Fatalf("expected 1 col, got %d", len(cols))
+	}
+	if cols[0].Type == TypeIntN {
+		t.Fatalf("expected sum_val not to be narrowed to TypeIntN when later rows contain decimal/overflow values")
+	}
+}
+
 func TestTDS_AttentionQueryCancellation(t *testing.T) {
 	srv := setupTestServer(t)
 	conn := connectClient(t, srv)

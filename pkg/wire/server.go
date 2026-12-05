@@ -1090,7 +1090,7 @@ func (s *Server) handleParse(conn net.Conn, payload []byte, statements *Prepared
 	}
 
 	if s.coordinator != nil {
-		prep.Plan = s.coordinator.PrepareQueryPlan(queryStr)
+		prep.Plan = s.coordinator.PrepareQueryPlanForDialect(queryStr, engine.DialectPostgres)
 		if prep.Plan != nil {
 			prep.Program = prep.Plan.Program
 			prep.ProcParamNames = prep.Plan.ProcParamNames
@@ -1981,7 +1981,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			portal.Statement.Plan = nil
 			portal.Statement.Program = nil
 			if s.coordinator != nil {
-				portal.Statement.Plan = s.coordinator.PrepareQueryPlan(portal.Statement.Query)
+				portal.Statement.Plan = s.coordinator.PrepareQueryPlanForDialect(portal.Statement.Query, engine.DialectPostgres)
 				if portal.Statement.Plan != nil {
 					portal.Statement.Program = portal.Statement.Plan.Program
 					portal.Statement.ProcParamNames = portal.Statement.Plan.ProcParamNames

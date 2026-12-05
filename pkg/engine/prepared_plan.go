@@ -127,12 +127,21 @@ func (c *PreparedPlanCache) Put(rawQuery string, plan *PreparedPlan) {
 // PrepareQueryPlan classifies and prepares rawQuery through the canonical 4-tier
 // pipeline (PointLookup -> VDBE/StoredProc -> SelectPlan -> DMLPlan -> Fallback).
 func (s *Coordinator) PrepareQueryPlan(rawQuery string) *PreparedPlan {
+	return s.PrepareQueryPlanForDialect(rawQuery, DialectDefault)
+}
+
+// PrepareQueryPlanForDialect classifies and prepares rawQuery for a specific SQL dialect.
+func (s *Coordinator) PrepareQueryPlanForDialect(rawQuery string, dialect Dialect) *PreparedPlan {
 	if s == nil {
 		return &PreparedPlan{Query: rawQuery, Tier: PlanTierFallback}
 	}
+	cacheKey := rawQuery
+	if dialect != DialectDefault {
+		cacheKey = fmt.Sprintf("d%d:%s", dialect, rawQuery)
+	}
 	currVer := s.SchemaVersion()
 	if s.preparedPlanCache != nil {
-		if cached := s.preparedPlanCache.Get(rawQuery, currVer); cached != nil {
+		if cached := s.preparedPlanCache.Get(cacheKey, currVer); cached != nil {
 			return cached
 		}
 	}
@@ -230,7 +239,7 @@ func (s *Coordinator) PrepareQueryPlan(rawQuery string) *PreparedPlan {
 
 	// 3. SelectPlan / DMLPlan fast-paths
 	if plan.PointLookup == nil && plan.Program == nil {
-		if selPlan, err := s.PrepareSelectPlan(rawQuery); err == nil && selPlan != nil {
+		if selPlan, err := s.PrepareSelectPlanForDialect(rawQuery, dialect); err == nil && selPlan != nil {
 			plan.SelectPlan = selPlan
 			plan.Tier = PlanTierSelect
 		} else if dmlPlan, err := s.PrepareDMLPlan(rawQuery); err == nil && dmlPlan != nil {
@@ -240,7 +249,7 @@ func (s *Coordinator) PrepareQueryPlan(rawQuery string) *PreparedPlan {
 	}
 
 	if s.preparedPlanCache != nil {
-		s.preparedPlanCache.Put(rawQuery, plan)
+		s.preparedPlanCache.Put(cacheKey, plan)
 	}
 	return plan
 }

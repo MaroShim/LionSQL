@@ -15,6 +15,7 @@ import (
 	"net"
 	stdlibRuntime "runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -3485,6 +3486,43 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 					}
 				}
 				break
+			}
+		}
+
+		// Prevent TypeIntN truncation when later rows exceed int32 or contain decimal/float/overflow strings.
+		if colType == TypeIntN {
+			for _, row := range res.Rows {
+				rawV, ok := row[colName]
+				if !ok || rawV == nil {
+					continue
+				}
+				switch v := unwrapTdsOutputValue(rawV).(type) {
+				case int, int64, int32, int16, int8:
+					iv := toInt64(v)
+					if colSize < 8 && (iv > 2147483647 || iv < -2147483648) {
+						colSize = 8
+					}
+				case float32, float64:
+					colType = TypeFltN
+					colSize = 8
+				case storage.Decimal:
+					colType = TypeNVarChar
+					colSize = 4000
+				case string:
+					s := strings.TrimSpace(v)
+					if s == "" {
+						continue
+					}
+					if iv, err := strconv.ParseInt(s, 10, 64); err != nil {
+						colType = TypeNVarChar
+						colSize = 4000
+					} else if colSize < 8 && (iv > 2147483647 || iv < -2147483648) {
+						colSize = 8
+					}
+				}
+				if colType != TypeIntN {
+					break
+				}
 			}
 		}
 

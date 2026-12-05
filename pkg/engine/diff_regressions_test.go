@@ -1069,6 +1069,110 @@ func TestRegression_SpecKit_PG_JoinBoolProjection(t *testing.T) {
 	}
 }
 
+func TestRegression_SpecKit_PG_CoalesceNullifWithAlias(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-cn-alias"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE cn2_tbl (id INT PRIMARY KEY, t1_id INT, c2 BOOLEAN);
+		INSERT INTO cn2_tbl VALUES (10, NULL, false), (12, NULL, true);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	q := `SELECT id, COALESCE(t1_id, -999) AS c1_val, NULLIF(c2, 0) AS c2_val FROM cn2_tbl ORDER BY id ASC;`
+	if res, err := coord.ExecuteSessionSQL(pgSess, q); err == nil {
+		t.Fatalf("expected type mismatch error for aliased NULLIF(bool, 0), got %+v", res)
+	}
+}
+
+func TestRegression_SpecKit_PG_PreparedPlanDialect(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-prep-dialect"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE pp_cn (id INT PRIMARY KEY, t1_id INT, c2 BOOLEAN);
+		INSERT INTO pp_cn VALUES (10, NULL, false), (12, NULL, true);
+		CREATE TABLE pp_p (id INT PRIMARY KEY, c3 INT);
+		CREATE TABLE pp_s (id INT PRIMARY KEY, t1_id INT);
+		INSERT INTO pp_p VALUES (1, 100);
+		INSERT INTO pp_s VALUES (2, 99), (13, 1);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// 1. PG PrepareQueryPlanForDialect must not pre-plan invalid NULLIF(bool, 0) into SelectPlan
+	badSQL := `SELECT id, COALESCE(t1_id, -999) AS c1_val, NULLIF(c2, 0) AS c2_val FROM pp_cn ORDER BY id ASC`
+	badPlan := coord.PrepareQueryPlanForDialect(badSQL, DialectPostgres)
+	if badPlan != nil && badPlan.SelectPlan != nil {
+		t.Fatalf("expected PrepareQueryPlanForDialect not to cache invalid PG NULLIF(bool, 0) as SelectPlan")
+	}
+
+	// 2. PG PrepareQueryPlanForDialect for RIGHT JOIN + ORDER BY p.id, s.id must use NULLS LAST
+	rjSQL := `SELECT p.id AS p_id, p.c3 AS p_c3, s.id AS s_id, s.id AS s_id FROM pp_p p RIGHT JOIN pp_s s ON p.id = s.t1_id ORDER BY p.id, s.id`
+	rjPlan := coord.PrepareQueryPlanForDialect(rjSQL, DialectPostgres)
+	res, handled, err := coord.ExecutePreparedNonVDBEPlan(pgSess, rjPlan, nil, nil, nil)
+	if !handled || err != nil || len(res.Rows) != 2 {
+		t.Fatalf("expected handled RIGHT JOIN prepared execution with 2 rows, handled=%v err=%v res=%+v", handled, err, res)
+	}
+	if res.Rows[0]["p_id"] != int64(1) || res.Rows[1]["p_id"] != nil {
+		t.Fatalf("expected PG prepared RIGHT JOIN ORDER BY NULLS LAST [p_id=1, p_id=nil], got %+v", res.Rows)
+	}
+}
+
+func TestRegression_SpecKit_CoalesceSumDecimalPrecision(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE TABLE dec_agg (id INT PRIMARY KEY, c1 DECIMAL(24, 2));
+		INSERT INTO dec_agg VALUES (1, -100000000000000000000), (2, -999.99), (3, -999.99);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	res, err := coord.ExecuteSQL(`
+		SELECT c1, COUNT(*) AS total_cnt, COALESCE(SUM(c1), 0) AS sum_val
+		FROM dec_agg
+		GROUP BY c1
+		HAVING COUNT(*) >= 1
+		ORDER BY c1, total_cnt, sum_val;
+	`)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(res.Rows) != 2 {
+		t.Fatalf("expected 2 rows, got %d: %+v", len(res.Rows), res.Rows)
+	}
+	sum0 := fmt.Sprintf("%v", res.Rows[0]["sum_val"])
+	sum1 := fmt.Sprintf("%v", res.Rows[1]["sum_val"])
+	if !strings.HasPrefix(sum0, "-100000000000000000000") {
+		t.Fatalf("expected first group sum_val=-100000000000000000000, got %q (rows=%+v)", sum0, res.Rows)
+	}
+	if sum1 != "-1999.98" {
+		t.Fatalf("expected second group sum_val=-1999.98, got %q (rows=%+v)", sum1, res.Rows)
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

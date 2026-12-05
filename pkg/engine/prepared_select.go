@@ -30,6 +30,11 @@ type PreparedSelectPlan struct {
 // PGWire ('P'/'E') and TDS (sp_prepare/sp_prepexec/sp_execute) prepared statement executions.
 // Returns (nil, nil) if the query requires dynamic SQL fallback (e.g. derived tables, TVFs, subqueries).
 func (s *Coordinator) PrepareSelectPlan(rawQuery string) (*PreparedSelectPlan, error) {
+	return s.PrepareSelectPlanForDialect(rawQuery, DialectDefault)
+}
+
+// PrepareSelectPlanForDialect analyzes and plans a read-only SELECT query for a specific dialect.
+func (s *Coordinator) PrepareSelectPlanForDialect(rawQuery string, dialect Dialect) (*PreparedSelectPlan, error) {
 	if s == nil {
 		return nil, nil
 	}
@@ -60,9 +65,15 @@ func (s *Coordinator) PrepareSelectPlan(rawQuery string) (*PreparedSelectPlan, e
 
 	normalized := sqlutil.TranslatePgParamsToAtParams(trimmed)
 	p := s.newPlannerForSession(nil)
+	if dialect == DialectPostgres {
+		p.Dialect = int(DialectPostgres)
+	}
 	qInfo, parseErr := p.ParseSelect(normalized)
 	if parseErr != nil || qInfo == nil {
 		return nil, nil
+	}
+	if dialect == DialectPostgres {
+		qInfo.IsPostgres = true
 	}
 	if strings.Contains(qInfo.TableName, "(") {
 		return nil, nil

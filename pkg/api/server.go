@@ -485,6 +485,11 @@ func (s *Server) PrepareQueryPlan(rawQuery string) *engine.PreparedPlan {
 	return s.coordinator.PrepareQueryPlan(rawQuery)
 }
 
+// PrepareQueryPlanForDialect classifies and prepares a query for a specific dialect.
+func (s *Server) PrepareQueryPlanForDialect(rawQuery string, dialect engine.Dialect) *engine.PreparedPlan {
+	return s.coordinator.PrepareQueryPlanForDialect(rawQuery, dialect)
+}
+
 // ExecutePreparedNonVDBEPlan executes PointLookup, SelectPlan, or DMLPlan tiers of a PreparedPlan.
 func (s *Server) ExecutePreparedNonVDBEPlan(sessID string, plan *engine.PreparedPlan, paramNames []string, paramVals []storage.Value, paramStrs []string) (*QueryResult, bool, error) {
 	return s.coordinator.ExecutePreparedNonVDBEPlan(sessID, plan, paramNames, paramVals, paramStrs)
