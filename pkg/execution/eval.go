@@ -5,12 +5,40 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"lionsql/pkg/planner"
 	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
+
+func tsqlDatetimeIntEqual(v1, v2 any) bool {
+	extractDT := func(v any) (time.Time, bool) {
+		switch tv := v.(type) {
+		case time.Time:
+			return tv, true
+		case storage.Value:
+			if tv.Type == storage.TypeDateTime || tv.Type == storage.TypeDate {
+				return tv.TVal, true
+			}
+		}
+		return time.Time{}, false
+	}
+	if dt, ok := extractDT(v1); ok {
+		if iv, okI := toExactInt64(v2); okI {
+			target := time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(iv))
+			return dt.UTC().Equal(target)
+		}
+	}
+	if dt, ok := extractDT(v2); ok {
+		if iv, okI := toExactInt64(v1); okI {
+			target := time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(iv))
+			return dt.UTC().Equal(target)
+		}
+	}
+	return false
+}
 
 func isNullVal(v any) bool {
 	if v == nil {
@@ -858,8 +886,13 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 					}
 				}
 			}
-			if ok2 && !isNullVal(v2) && CompareValuesCS(v1, v2, isPostgresCompat(sessionVars)) == 0 {
-				return nil, true
+			if ok2 && !isNullVal(v2) {
+				if CompareValuesCS(v1, v2, isPostgresCompat(sessionVars)) == 0 {
+					return nil, true
+				}
+				if !isPostgresCompat(sessionVars) && tsqlDatetimeIntEqual(v1, v2) {
+					return nil, true
+				}
 			}
 			return v1, true
 		}

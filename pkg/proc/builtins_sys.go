@@ -405,8 +405,21 @@ func evalSysBuiltin(upper string, args []storage.Value) storage.Value {
 		if args[0].IsNull {
 			return args[0]
 		}
-		if !args[1].IsNull && args[0].Equal(args[1]) {
-			return storage.NullValue(args[0].Type)
+		if !args[1].IsNull {
+			if args[0].Equal(args[1]) {
+				return storage.NullValue(args[0].Type)
+			}
+			if (args[0].Type == storage.TypeDateTime || args[0].Type == storage.TypeDate) && args[1].Type == storage.TypeInt {
+				target := time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(args[1].IVal))
+				if args[0].TVal.UTC().Equal(target) {
+					return storage.NullValue(args[0].Type)
+				}
+			} else if args[0].Type == storage.TypeInt && (args[1].Type == storage.TypeDateTime || args[1].Type == storage.TypeDate) {
+				target := time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(args[0].IVal))
+				if args[1].TVal.UTC().Equal(target) {
+					return storage.NullValue(args[0].Type)
+				}
+			}
 		}
 		return args[0]
 

@@ -1710,6 +1710,32 @@ func TestRegression_SpecKit_PG_NoPadTrailingSpaces(t *testing.T) {
 	}
 }
 
+func TestRegression_SpecKit_TSQL_NullifDatetimeInt(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE TABLE t_nullif_dt (id INT PRIMARY KEY, dt DATETIME);
+		INSERT INTO t_nullif_dt VALUES (1, '1900-01-01'), (2, '2020-02-29 12:00:00');
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	res, err := coord.ExecuteSQL(`SELECT id, NULLIF(dt, 0) AS nv FROM t_nullif_dt ORDER BY id ASC;`)
+	if err != nil || len(res.Rows) != 2 {
+		t.Fatalf("query failed: res=%+v err=%v", res, err)
+	}
+	if res.Rows[0]["nv"] != nil {
+		t.Fatalf("expected NULLIF('1900-01-01', 0) = nil, got %v (%T)", res.Rows[0]["nv"], res.Rows[0]["nv"])
+	}
+	if res.Rows[1]["nv"] == nil {
+		t.Fatalf("expected NULLIF('2020-02-29 12:00:00', 0) != nil, got nil")
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"
