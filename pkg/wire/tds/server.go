@@ -3362,9 +3362,6 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 				}
 				switch val := v.(type) {
 				case int, int64, int32, int16, int8:
-					if colType == TypeDateTimeN || colType == TypeDateTime2N || colType == TypeDateTimeOffsetN || colType == TypeDateN {
-						break
-					}
 					colType = TypeIntN
 					intVal := toInt64(val)
 					// In SQL Server & ADO.NET (Microsoft.Data.SqlClient), standard integer is 4-byte INT (SqlDbType.Int / System.Int32).
@@ -3388,9 +3385,6 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 					colType = TypeFltN
 					colSize = 8
 				case bool:
-					if colType == TypeIntN || colType == TypeFltN || colType == TypeDecimalN || colType == TypeDateTimeN || colType == TypeDateTime2N || colType == TypeDateN {
-						break
-					}
 					colType = TypeBitN
 					colSize = 1
 				case time.Time:
@@ -3495,8 +3489,8 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 			}
 		}
 
-		// Prevent TypeIntN truncation when later rows exceed int32 or contain decimal/float/overflow strings.
-		if colType == TypeIntN {
+		// Prevent TypeBitN / TypeIntN truncation when later rows promote to int, float, datetime, decimal, or string.
+		if colType == TypeIntN || colType == TypeBitN {
 			for _, row := range res.Rows {
 				rawV, ok := row[colName]
 				if !ok || rawV == nil {
@@ -3505,9 +3499,16 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 				switch v := unwrapTdsOutputValue(rawV).(type) {
 				case int, int64, int32, int16, int8:
 					iv := toInt64(v)
+					if colType == TypeBitN {
+						colType = TypeIntN
+						colSize = 4
+					}
 					if colSize < 8 && (iv > 2147483647 || iv < -2147483648) {
 						colSize = 8
 					}
+				case time.Time:
+					colType = TypeDateTimeN
+					colSize = 8
 				case float32, float64:
 					colType = TypeFltN
 					colSize = 8
@@ -3522,11 +3523,17 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 					if iv, err := strconv.ParseInt(s, 10, 64); err != nil {
 						colType = TypeNVarChar
 						colSize = 4000
-					} else if colSize < 8 && (iv > 2147483647 || iv < -2147483648) {
-						colSize = 8
+					} else {
+						if colType == TypeBitN {
+							colType = TypeIntN
+							colSize = 4
+						}
+						if colSize < 8 && (iv > 2147483647 || iv < -2147483648) {
+							colSize = 8
+						}
 					}
 				}
-				if colType != TypeIntN {
+				if colType != TypeIntN && colType != TypeBitN {
 					break
 				}
 			}
