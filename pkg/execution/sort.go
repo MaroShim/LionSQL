@@ -318,6 +318,19 @@ func (s *SortIterator) bindSortSlots(firstTuple Tuple) {
 	}
 }
 
+func isSortNull(v any) bool {
+	if v == nil {
+		return true
+	}
+	if sv, ok := v.(storage.Value); ok {
+		return sv.IsNull
+	}
+	if sv, ok := v.(*storage.Value); ok {
+		return sv == nil || sv.IsNull
+	}
+	return false
+}
+
 func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 	// [PERF-SORT-PREBOUND-COMPARATOR-1] Fast-path single int64 column comparison:
 	// Completely bypasses strconv.Atoi, lookupVal string searching, and dynamic CompareValues reflection.
@@ -325,28 +338,30 @@ func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 		idx := s.singleIntIdx
 		vA, _ := tA.GetIdx(idx)
 		vB, _ := tB.GetIdx(idx)
-		if vA == nil && vB == nil {
+		nullA := isSortNull(vA)
+		nullB := isSortNull(vB)
+		if nullA && nullB {
 			return 0
 		}
-		if (vA == nil || vB == nil) && s.singleIntNulls != nil {
+		if (nullA || nullB) && s.singleIntNulls != nil {
 			if *s.singleIntNulls {
-				if vA == nil {
+				if nullA {
 					return -1
 				}
 				return 1
 			}
-			if vA == nil {
+			if nullA {
 				return 1
 			}
 			return -1
 		}
-		if vA == nil {
+		if nullA {
 			if s.singleIntDesc {
 				return 1
 			}
 			return -1
 		}
-		if vB == nil {
+		if nullB {
 			if s.singleIntDesc {
 				return -1
 			}
@@ -391,17 +406,19 @@ func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 			vA, _ = lookupVal(tA, item.key)
 			vB, _ = lookupVal(tB, item.key)
 		}
-		if vA == nil && vB == nil {
+		nullA := isSortNull(vA)
+		nullB := isSortNull(vB)
+		if nullA && nullB {
 			continue
 		}
-		if (vA == nil || vB == nil) && item.nullsFirst != nil {
+		if (nullA || nullB) && item.nullsFirst != nil {
 			if *item.nullsFirst {
-				if vA == nil {
+				if nullA {
 					return -1
 				}
 				return 1
 			}
-			if vA == nil {
+			if nullA {
 				return 1
 			}
 			return -1
@@ -535,17 +552,19 @@ func (s *SortIterator) compareKeys(kA, kB []any) int {
 		item := &s.items[i]
 		vA := kA[i]
 		vB := kB[i]
-		if vA == nil && vB == nil {
+		nullA := isSortNull(vA)
+		nullB := isSortNull(vB)
+		if nullA && nullB {
 			continue
 		}
-		if (vA == nil || vB == nil) && item.nullsFirst != nil {
+		if (nullA || nullB) && item.nullsFirst != nil {
 			if *item.nullsFirst {
-				if vA == nil {
+				if nullA {
 					return -1
 				}
 				return 1
 			}
-			if vA == nil {
+			if nullA {
 				return 1
 			}
 			return -1

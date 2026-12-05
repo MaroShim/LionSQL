@@ -389,7 +389,8 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 			low = nil
 		}
 
-		if low != nil && CompareValues(val, low) < 0 {
+		cs := isPostgresCompat(sessionVars)
+		if low != nil && CompareValuesCS(val, low, cs) < 0 {
 			res := false
 			if e.Not {
 				res = true
@@ -410,11 +411,11 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 
 		var condLow, condHigh *bool
 		if val != nil && low != nil {
-			res := CompareValues(val, low) >= 0
+			res := CompareValuesCS(val, low, cs) >= 0
 			condLow = &res
 		}
 		if val != nil && high != nil {
-			res := CompareValues(val, high) <= 0
+			res := CompareValuesCS(val, high, cs) <= 0
 			condHigh = &res
 		}
 
@@ -499,7 +500,7 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 							rowMatched = false
 							continue
 						}
-						if CompareValues(lhsVal, itemVal) != 0 {
+						if CompareValuesCS(lhsVal, itemVal, isPostgresCompat(sessionVars)) != 0 {
 							rowMatched = false
 							break
 						}
@@ -534,7 +535,7 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 						hasNull = true
 						continue
 					}
-					if CompareValues(val, itemVal) == 0 {
+					if CompareValuesCS(val, itemVal, isPostgresCompat(sessionVars)) == 0 {
 						found = true
 						break
 					}
@@ -734,7 +735,7 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 				if err, isErr := condVal.(error); isErr {
 					return err, true
 				}
-				if okC && !isNullVal(condVal) && CompareValues(opVal, condVal) == 0 {
+				if okC && !isNullVal(condVal) && CompareValuesCS(opVal, condVal, isPostgresCompat(sessionVars)) == 0 {
 					return EvalTupleExprWithContext(t, w.Result, execSubquery, sessionVars)
 				}
 			}
@@ -817,7 +818,7 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 			if err, isErr := v2.(error); isErr {
 				return err, true
 			}
-			if ok2 && !isNullVal(v2) && CompareValues(v1, v2) == 0 {
+			if ok2 && !isNullVal(v2) && CompareValuesCS(v1, v2, isPostgresCompat(sessionVars)) == 0 {
 				return nil, true
 			}
 			return v1, true

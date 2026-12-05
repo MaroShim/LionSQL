@@ -1250,7 +1250,7 @@ func decodeBinaryParamValue(b []byte, oid int32) storage.Value {
 		if len(b) >= 8 {
 			micros := int64(binary.BigEndian.Uint64(b))
 			pgEpoch := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-			t := pgEpoch.Add(time.Duration(micros) * time.Microsecond)
+			t := time.UnixMicro(pgEpoch.UnixMicro() + micros).UTC()
 			return storage.DateTimeValue(t)
 		}
 	case 1082: // DATE
@@ -3183,7 +3183,7 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 			}
 		}
 		pgEpoch := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-		micros := t.UTC().Sub(pgEpoch).Microseconds()
+		micros := t.UTC().UnixMicro() - pgEpoch.UnixMicro()
 		b := make([]byte, 8)
 		binary.BigEndian.PutUint64(b, uint64(micros))
 		return b
@@ -3197,7 +3197,9 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 			t = parsed
 		}
 		pgEpoch := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-		days := int32(t.UTC().Sub(pgEpoch).Hours() / 24)
+		tUTC := t.UTC()
+		midnight := time.Date(tUTC.Year(), tUTC.Month(), tUTC.Day(), 0, 0, 0, 0, time.UTC)
+		days := int32((midnight.Unix() - pgEpoch.Unix()) / 86400)
 		b := make([]byte, 4)
 		binary.BigEndian.PutUint32(b, uint32(days))
 		return b

@@ -1730,7 +1730,7 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 
 	p := planner.NewPlanner()
 	if f.isPostgres {
-		p.Dialect = 1
+		p.Dialect = planner.DialectPostgres
 	}
 	var qInfo *planner.QueryInfo
 	if queryData != nil {

@@ -165,6 +165,43 @@ type AggregateIterator struct {
 	needStrOrders bool
 	needTDigests  bool
 	needDistincts bool
+	sessionVars   map[string]any
+}
+
+// SetSessionVars sets session variables context for dialect-aware aggregate evaluation.
+func (a *AggregateIterator) SetSessionVars(vars map[string]any) {
+	a.sessionVars = vars
+}
+
+func (a *AggregateIterator) addIntSum(acc *groupAccumulator, fIdx int, iv int64, fnType aggFuncType) error {
+	if acc.isDecimal[fIdx] {
+		acc.decSums[fIdx] = acc.decSums[fIdx].Add(storage.NewDecimalFromInt(iv, 0))
+		acc.counts[fIdx]++
+		return nil
+	}
+	cur := acc.intSums[fIdx]
+	if (iv > 0 && cur > math.MaxInt64-iv) || (iv < 0 && cur < math.MinInt64-iv) {
+		if fnType == aggTotal {
+			acc.sums[fIdx] += float64(cur) + float64(iv)
+			acc.intSums[fIdx] = 0
+			acc.hasIntSum[fIdx] = false
+			acc.counts[fIdx]++
+			return nil
+		}
+		if isPostgresCompat(a.sessionVars) || fnType == aggAvg {
+			acc.decSums[fIdx] = storage.NewDecimalFromInt(cur, 0).Add(storage.NewDecimalFromInt(iv, 0))
+			acc.isDecimal[fIdx] = true
+			acc.intSums[fIdx] = 0
+			acc.hasIntSum[fIdx] = false
+			acc.counts[fIdx]++
+			return nil
+		}
+		return fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type bigint.")
+	}
+	acc.intSums[fIdx] += iv
+	acc.hasIntSum[fIdx] = true
+	acc.counts[fIdx]++
+	return nil
 }
 
 func (a *AggregateIterator) initAccumulatorNeeds() {
@@ -878,7 +915,7 @@ type fusedFieldBinding struct {
 	buildIdx  int
 }
 
-func (a *AggregateIterator) accumulateFused(acc *groupAccumulator, probeTuple, buildTuple Tuple, bindings []fusedFieldBinding) {
+func (a *AggregateIterator) accumulateFused(acc *groupAccumulator, probeTuple, buildTuple Tuple, bindings []fusedFieldBinding) error {
 	for fIdx, b := range bindings {
 		if b.isStar {
 			acc.counts[fIdx]++
@@ -902,9 +939,9 @@ func (a *AggregateIterator) accumulateFused(acc *groupAccumulator, probeTuple, b
 			acc.counts[fIdx]++
 		case aggSum, aggTotal:
 			if iv, isInt := toInt64Fast(val); isInt && !acc.isDecimal[fIdx] {
-				acc.intSums[fIdx] += iv
-				acc.hasIntSum[fIdx] = true
-				acc.counts[fIdx]++
+				if err := a.addIntSum(acc, fIdx, iv, b.fnType); err != nil {
+					return err
+				}
 			} else if fv, isFloat := toFloat64(val); isFloat {
 				acc.sums[fIdx] += fv
 				acc.counts[fIdx]++
@@ -973,9 +1010,9 @@ func (a *AggregateIterator) accumulateFused(acc *groupAccumulator, probeTuple, b
 			acc.counts[fIdx]++
 		case aggAvg:
 			if iv, isInt := toInt64Fast(val); isInt && !acc.isDecimal[fIdx] {
-				acc.intSums[fIdx] += iv
-				acc.hasIntSum[fIdx] = true
-				acc.counts[fIdx]++
+				if err := a.addIntSum(acc, fIdx, iv, b.fnType); err != nil {
+					return err
+				}
 			} else if fv, isFloat := toFloat64(val); isFloat {
 				acc.sums[fIdx] += fv
 				acc.counts[fIdx]++
@@ -992,6 +1029,7 @@ func (a *AggregateIterator) accumulateFused(acc *groupAccumulator, probeTuple, b
 			acc.counts[fIdx]++
 		}
 	}
+	return nil
 }
 
 type scanAggBinding struct {
@@ -1147,13 +1185,8 @@ func (a *AggregateIterator) tryScanAggregateFusion(ctx context.Context, orderedA
 			case aggSum, aggTotal, aggAvg:
 				switch sv.Type {
 				case storage.TypeInt:
-					if !acc.isDecimal[fIdx] {
-						acc.intSums[fIdx] += sv.IVal
-						acc.hasIntSum[fIdx] = true
-						acc.counts[fIdx]++
-					} else {
-						acc.decSums[fIdx] = acc.decSums[fIdx].Add(storage.NewDecimalFromInt(sv.IVal, 0))
-						acc.counts[fIdx]++
+					if err := a.addIntSum(acc, fIdx, sv.IVal, b.fnType); err != nil {
+						return err
 					}
 				case storage.TypeFloat, storage.TypeReal:
 					acc.sums[fIdx] += sv.FVal
@@ -1332,7 +1365,9 @@ func (a *AggregateIterator) tryJoinAggregateFusion(ctx context.Context, orderedA
 				item.acc.groupTuple = mergeTuplesDirect(probeTuple, item.build, h.buildSide != "LEFT", h.colIndexMap, a.arena)
 			}
 			item.seenCount++
-			a.accumulateFused(item.acc, probeTuple, item.build, bindings)
+			if fErr := a.accumulateFused(item.acc, probeTuple, item.build, bindings); fErr != nil {
+				return false, fErr
+			}
 		}
 
 		if err == io.EOF {
@@ -2607,16 +2642,16 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 			switch v := val.(type) {
 			case int64:
 				if !acc.isDecimal[fIdx] {
-					acc.intSums[fIdx] += v
-					acc.hasIntSum[fIdx] = true
-					acc.counts[fIdx]++
+					if err := a.addIntSum(acc, fIdx, v, f.fnType); err != nil {
+						return err
+					}
 					continue
 				}
 			case int:
 				if !acc.isDecimal[fIdx] {
-					acc.intSums[fIdx] += int64(v)
-					acc.hasIntSum[fIdx] = true
-					acc.counts[fIdx]++
+					if err := a.addIntSum(acc, fIdx, int64(v), f.fnType); err != nil {
+						return err
+					}
 					continue
 				}
 			case float64:
@@ -2635,9 +2670,9 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 					continue
 				}
 				if v.Type == storage.TypeInt && !acc.isDecimal[fIdx] {
-					acc.intSums[fIdx] += v.IVal
-					acc.hasIntSum[fIdx] = true
-					acc.counts[fIdx]++
+					if err := a.addIntSum(acc, fIdx, v.IVal, f.fnType); err != nil {
+						return err
+					}
 					continue
 				}
 				if v.Type == storage.TypeFloat && !acc.isDecimal[fIdx] {
@@ -2763,16 +2798,16 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 			switch v := val.(type) {
 			case int64:
 				if !acc.isDecimal[fIdx] {
-					acc.intSums[fIdx] += v
-					acc.hasIntSum[fIdx] = true
-					acc.counts[fIdx]++
+					if err := a.addIntSum(acc, fIdx, v, f.fnType); err != nil {
+						return err
+					}
 					continue
 				}
 			case int:
 				if !acc.isDecimal[fIdx] {
-					acc.intSums[fIdx] += int64(v)
-					acc.hasIntSum[fIdx] = true
-					acc.counts[fIdx]++
+					if err := a.addIntSum(acc, fIdx, int64(v), f.fnType); err != nil {
+						return err
+					}
 					continue
 				}
 			case float64:
@@ -2791,9 +2826,9 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 					continue
 				}
 				if v.Type == storage.TypeInt && !acc.isDecimal[fIdx] {
-					acc.intSums[fIdx] += v.IVal
-					acc.hasIntSum[fIdx] = true
-					acc.counts[fIdx]++
+					if err := a.addIntSum(acc, fIdx, v.IVal, f.fnType); err != nil {
+						return err
+					}
 					continue
 				}
 				if v.Type == storage.TypeFloat && !acc.isDecimal[fIdx] {

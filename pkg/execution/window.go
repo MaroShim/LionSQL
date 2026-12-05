@@ -29,6 +29,13 @@ type WindowIterator struct {
 	colIndexMap *ColumnIndexMap
 	workMem     int64
 	accumMemory int64
+	sessionVars map[string]any
+	evalErr     error
+}
+
+// SetSessionVars sets session variables context for dialect-aware window evaluation.
+func (w *WindowIterator) SetSessionVars(vars map[string]any) {
+	w.sessionVars = vars
 }
 
 // NewWindowIterator creates a new Volcano iterator for window functions.
@@ -254,6 +261,9 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 			}
 
 			w.computeWindowFunction(winDef, indices, winValues)
+			if w.evalErr != nil {
+				return w.evalErr
+			}
 		}
 
 		// 3. Augment schema and each row with the computed window column
@@ -726,10 +736,14 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 				winValues[rowIdx] = cnt
 			}
 		case "SUM":
-			var acc sumAccumulator
+			acc := sumAccumulator{isPG: isPostgresCompat(w.sessionVars)}
 			for _, rowIdx := range indices {
 				if v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr); v != nil {
 					acc.add(v)
+					if acc.err != nil {
+						w.evalErr = acc.err
+						return
+					}
 				}
 			}
 			finalVal := acc.value()
@@ -843,7 +857,7 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			winValues[rowIdx] = cnt
 
 		case "SUM":
-			var acc sumAccumulator
+			acc := sumAccumulator{isPG: isPostgresCompat(w.sessionVars)}
 			for k := startK; k <= endK; k++ {
 				if isExcluded(k) {
 					continue
@@ -851,6 +865,10 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 				kRowIdx := indices[k]
 				if v := getValFromRow(w.rows[kRowIdx], targetCol, parsedExpr); v != nil {
 					acc.add(v)
+					if acc.err != nil {
+						w.evalErr = acc.err
+						return
+					}
 				}
 			}
 			winValues[rowIdx] = acc.value()
@@ -1157,10 +1175,38 @@ type sumAccumulator struct {
 	hasFloat bool
 	hasDec   bool
 	hasVal   bool
+	isPG     bool
+	err      error
+}
+
+func (s *sumAccumulator) addInt(iv int64) {
+	if s.err != nil {
+		return
+	}
+	if s.hasDec {
+		s.decSum = s.decSum.Add(storage.NewDecimalFromInt(iv, 0))
+		s.hasVal = true
+		return
+	}
+	if (iv > 0 && s.intSum > math.MaxInt64-iv) || (iv < 0 && s.intSum < math.MinInt64-iv) {
+		if s.isPG {
+			s.decSum = storage.NewDecimalFromInt(s.intSum, 0).Add(storage.NewDecimalFromInt(iv, 0))
+			s.hasDec = true
+			s.intSum = 0
+			s.hasInt = false
+			s.hasVal = true
+			return
+		}
+		s.err = fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type bigint.")
+		return
+	}
+	s.intSum += iv
+	s.hasInt = true
+	s.hasVal = true
 }
 
 func (s *sumAccumulator) add(v any) {
-	if v == nil {
+	if v == nil || s.err != nil {
 		return
 	}
 	switch val := v.(type) {
@@ -1177,36 +1223,22 @@ func (s *sumAccumulator) add(v any) {
 		s.hasFloat = true
 		s.hasVal = true
 	case int64:
-		s.intSum += val
-		s.hasInt = true
-		s.hasVal = true
+		s.addInt(val)
 	case int:
-		s.intSum += int64(val)
-		s.hasInt = true
-		s.hasVal = true
+		s.addInt(int64(val))
 	case int32:
-		s.intSum += int64(val)
-		s.hasInt = true
-		s.hasVal = true
+		s.addInt(int64(val))
 	case int16:
-		s.intSum += int64(val)
-		s.hasInt = true
-		s.hasVal = true
+		s.addInt(int64(val))
 	case int8:
-		s.intSum += int64(val)
-		s.hasInt = true
-		s.hasVal = true
+		s.addInt(int64(val))
 	case uint, uint64, uint32, uint16, uint8:
 		if iv, ok := toInt64(v); ok {
-			s.intSum += iv
-			s.hasInt = true
-			s.hasVal = true
+			s.addInt(iv)
 		}
 	default:
 		if iv, ok := toInt64(v); ok {
-			s.intSum += iv
-			s.hasInt = true
-			s.hasVal = true
+			s.addInt(iv)
 		} else if f, ok := toFloat64(v); ok {
 			s.floatSum += f
 			s.hasFloat = true

@@ -1096,7 +1096,7 @@ var epoch1900 = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func encodeDateTime(t time.Time) (int32, uint32) {
 	tUTC := t.UTC()
-	days := int32(tUTC.Sub(epoch1900).Hours() / 24)
+	days := daysSince0001(tUTC.Year(), int(tUTC.Month()), tUTC.Day()) - daysSince0001(1900, 1, 1)
 	midnight := time.Date(tUTC.Year(), tUTC.Month(), tUTC.Day(), 0, 0, 0, 0, time.UTC)
 	ms := tUTC.Sub(midnight).Milliseconds()
 	// Ticks: 300ths of a second (3.3333 ms per tick)

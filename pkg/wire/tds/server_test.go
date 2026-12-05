@@ -798,6 +798,18 @@ func TestTDS_InferColumnInfos_OffsetColumnNameWithNonDateString(t *testing.T) {
 	}
 }
 
+func TestTDS_EncodeDateTime_9999(t *testing.T) {
+	t9999 := time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+	days, ticks := encodeDateTime(t9999)
+	// Days from 1900-01-01 to 9999-12-31 is 2958463.
+	if days != 2958463 {
+		t.Fatalf("expected days=2958463 for 9999-12-31, got %d (ticks=%d)", days, ticks)
+	}
+	if ticks != 25919700 {
+		t.Fatalf("expected ticks=25919700 for 23:59:59, got %d", ticks)
+	}
+}
+
 func TestTDS_AttentionQueryCancellation(t *testing.T) {
 	srv := setupTestServer(t)
 	conn := connectClient(t, srv)

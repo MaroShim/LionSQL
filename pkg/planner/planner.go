@@ -230,6 +230,9 @@ func (q *QueryInfo) Clone() *QueryInfo {
 	return &cp
 }
 
+// DialectPostgres matches engine.DialectPostgres (iota index 2).
+const DialectPostgres = 2
+
 // Planner constructs and optimizes execution plans for SQL queries.
 type Planner struct {
 	PartitionGetter func(table string) []string
@@ -623,7 +626,7 @@ func (p *Planner) ParseSelect(query string) (*QueryInfo, error) {
 	}
 	qInfo.RawQuery = query
 	qInfo.ArithAbortOff = arithOff
-	if p != nil && p.Dialect == 1 {
+	if p != nil && p.Dialect == DialectPostgres {
 		qInfo.IsPostgres = true
 	}
 	return qInfo, nil
@@ -2132,14 +2135,14 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 					} else {
 						sortOrder += " NULLS LAST"
 					}
-				} else if p.Dialect == 1 {
+				} else if p.Dialect == DialectPostgres {
 					if orderItems[0].Desc {
 						sortOrder += " NULLS FIRST"
 					} else {
 						sortOrder += " NULLS LAST"
 					}
 				}
-			} else if p.Dialect == 1 && len(orderItems) > 1 {
+			} else if p.Dialect == DialectPostgres && len(orderItems) > 1 {
 				sortKey = formatOrderByWithPGNulls(orderItems)
 			}
 
@@ -2202,14 +2205,14 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 					} else {
 						sortOrder += " NULLS LAST"
 					}
-				} else if p.Dialect == 1 {
+				} else if p.Dialect == DialectPostgres {
 					if orderItems[0].Desc {
 						sortOrder += " NULLS FIRST"
 					} else {
 						sortOrder += " NULLS LAST"
 					}
 				}
-			} else if p.Dialect == 1 && len(orderItems) > 1 {
+			} else if p.Dialect == DialectPostgres && len(orderItems) > 1 {
 				sortKey = formatOrderByWithPGNulls(orderItems)
 			}
 

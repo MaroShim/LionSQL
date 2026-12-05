@@ -277,6 +277,7 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 		if opts.SubqueryExecutor != nil {
 			aIter.SetSubqueryExecutor(opts.SubqueryExecutor)
 		}
+		aIter.SetSessionVars(opts.SessionVars)
 		op = aIter
 
 	case planner.NodeWindow:
@@ -291,6 +292,7 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 		if opts.WorkMem > 0 {
 			wIter.SetWorkMem(opts.WorkMem)
 		}
+		wIter.SetSessionVars(opts.SessionVars)
 		op = wIter
 
 	case planner.NodeHashJoin:

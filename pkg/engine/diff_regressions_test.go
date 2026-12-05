@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -827,6 +828,205 @@ func TestRegression_SpecKit_AmbiguousOrderBy(t *testing.T) {
 		t.Fatalf("expected PG duplicate alias ORDER BY a to fail as ambiguous, got nil")
 	} else if !strings.Contains(strings.ToLower(err.Error()), "ambiguous") {
 		t.Fatalf("expected ambiguous error for PG duplicate alias ORDER BY, got: %v", err)
+	}
+}
+
+func TestRegression_SpecKit_PG_RightJoinOrderBy(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-rj"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE rj_p (id INT PRIMARY KEY, c1 INT);
+		CREATE TABLE rj_s (id INT PRIMARY KEY, t1_id INT, c3 INT);
+		INSERT INTO rj_p VALUES (1, 100), (2, 200);
+		INSERT INTO rj_s VALUES (10, 1, 1000), (20, 99, 2000), (30, NULL, 3000);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	res, err := coord.ExecuteSessionSQL(pgSess, `
+		SELECT p.id AS p_id, p.c1 AS p_c1, s.id AS s_id, s.c3 AS s_c3
+		FROM rj_p p RIGHT JOIN rj_s s ON p.id = s.t1_id
+		ORDER BY p.id, s.id;
+	`)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(res.Rows) != 3 {
+		t.Fatalf("expected 3 rows, got %d: %+v", len(res.Rows), res.Rows)
+	}
+	// PG ORDER BY p.id, s.id -> NULLS LAST: matched row (p_id=1) first, unmatched rows (p_id=nil) last!
+	if res.Rows[0]["p_id"] != int64(1) {
+		t.Fatalf("expected first row p_id=1 (NULLS LAST in PG), got %+v", res.Rows)
+	}
+	if res.Rows[1]["p_id"] != nil || res.Rows[2]["p_id"] != nil {
+		t.Fatalf("expected unmatched RIGHT JOIN rows at end with p_id=nil, got %+v", res.Rows)
+	}
+}
+
+func TestRegression_SpecKit_WindowDenseRankAndLag(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE TABLE win_tbl (id INT PRIMARY KEY, c1 BIGINT);
+		INSERT INTO win_tbl VALUES (10, 100), (11, -9223372036854775807), (12, 100), (13, 0), (14, 9223372036854775807);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	resRank, err := coord.ExecuteSQL(`SELECT id, DENSE_RANK() OVER (ORDER BY c1 ASC) AS rk FROM win_tbl ORDER BY id ASC;`)
+	if err != nil {
+		t.Fatalf("DENSE_RANK failed: %v", err)
+	}
+	wantRanks := map[int64]int64{11: 1, 13: 2, 10: 3, 12: 3, 14: 4}
+	for _, r := range resRank.Rows {
+		id := r["id"].(int64)
+		if r["rk"] != wantRanks[id] {
+			t.Fatalf("id=%d expected dense_rank=%d, got %v", id, wantRanks[id], r["rk"])
+		}
+	}
+
+	resLag, err := coord.ExecuteSQL(`SELECT id, LAG(c1) OVER (ORDER BY id ASC) AS prev_val FROM win_tbl ORDER BY id ASC;`)
+	if err != nil {
+		t.Fatalf("LAG failed: %v", err)
+	}
+	if resLag.Rows[0]["prev_val"] != nil || resLag.Rows[2]["prev_val"] != int64(-9223372036854775807) {
+		t.Fatalf("unexpected LAG values: %+v", resLag.Rows)
+	}
+}
+
+func TestRegression_SpecKit_PG_BetweenCaseSensitive(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-bet-cs"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	tsqlSess := "tsql-bet-ci"
+	csTSQL, _ := coord.GetOrCreateSession(tsqlSess)
+	csTSQL.Dialect = DialectTSQL
+	defer coord.CloseSession(tsqlSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE bet_tbl (id INT PRIMARY KEY, name VARCHAR(20));
+		INSERT INTO bet_tbl VALUES (1, 'A'), (2, 'a'), (3, 'B'), (4, 'b');
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// PG BETWEEN must be case-sensitive: 'A'..'A' matches only 'A' (count=1)
+	resPG, err := coord.ExecuteSessionSQL(pgSess, `SELECT COUNT(*) AS cnt FROM bet_tbl WHERE name BETWEEN 'A' AND 'A';`)
+	if err != nil || len(resPG.Rows) != 1 || resPG.Rows[0]["cnt"] != int64(1) {
+		t.Fatalf("expected PG BETWEEN 'A' AND 'A' count=1, got %+v err=%v", resPG, err)
+	}
+	// T-SQL BETWEEN must remain case-insensitive: 'A'..'A' matches 'A' and 'a' (count=2)
+	resTSQL, err := coord.ExecuteSessionSQL(tsqlSess, `SELECT COUNT(*) AS cnt FROM bet_tbl WHERE name BETWEEN 'A' AND 'A';`)
+	if err != nil || len(resTSQL.Rows) != 1 || resTSQL.Rows[0]["cnt"] != int64(2) {
+		t.Fatalf("expected T-SQL BETWEEN 'A' AND 'A' count=2, got %+v err=%v", resTSQL, err)
+	}
+}
+
+func TestRegression_SpecKit_SumOverflowNoWrapAround(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-sum-ovf"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	tsqlSess := "tsql-sum-ovf"
+	csTSQL, _ := coord.GetOrCreateSession(tsqlSess)
+	csTSQL.Dialect = DialectTSQL
+	defer coord.CloseSession(tsqlSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE sum_ovf (id INT PRIMARY KEY, v BIGINT);
+		INSERT INTO sum_ovf VALUES (1, 9223372036854775807), (2, 9223372036854775807);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// T-SQL SUM(bigint) overflow must fail with Msg 8115, never silently wrap around to -2
+	if res, err := coord.ExecuteSessionSQL(tsqlSess, `SELECT SUM(v) AS s FROM sum_ovf;`); err == nil {
+		t.Fatalf("expected T-SQL SUM(bigint) overflow error, got %+v", res)
+	}
+
+	// T-SQL Window SUM(bigint) overflow must fail, never wrap around to -2
+	if res, err := coord.ExecuteSessionSQL(tsqlSess, `SELECT SUM(v) OVER () AS s FROM sum_ovf;`); err == nil {
+		t.Fatalf("expected T-SQL window SUM(bigint) overflow error, got %+v", res)
+	}
+
+	// PG SUM(bigint) promotes to NUMERIC (18446744073709551614), never wraps around to -2
+	resPG, err := coord.ExecuteSessionSQL(pgSess, `SELECT SUM(v) AS s FROM sum_ovf;`)
+	if err != nil {
+		t.Fatalf("expected PG SUM(bigint) to promote to NUMERIC without error, got %v", err)
+	}
+	if len(resPG.Rows) != 1 || fmt.Sprintf("%v", resPG.Rows[0]["s"]) != "18446744073709551614" {
+		t.Fatalf("expected PG SUM(bigint)=18446744073709551614, got %+v", resPG.Rows)
+	}
+}
+
+func TestRegression_SpecKit_CoalesceNullifTypeMismatch(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-cn-type"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE cn_tbl (id INT PRIMARY KEY, b BOOLEAN, ts DATETIME, s VARCHAR(20));
+		INSERT INTO cn_tbl VALUES (1, true, '2026-01-01 00:00:00', 'abc');
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	badQueries := []string{
+		`SELECT COALESCE(b, -999) FROM cn_tbl;`,
+		`SELECT NULLIF(b, 0) FROM cn_tbl;`,
+		`SELECT COALESCE(ts, -999) FROM cn_tbl;`,
+		`SELECT NULLIF(ts, 0) FROM cn_tbl;`,
+		`SELECT COALESCE(s, -999) FROM cn_tbl;`,
+	}
+	for _, q := range badQueries {
+		if res, err := coord.ExecuteSessionSQL(pgSess, q); err == nil {
+			t.Fatalf("expected type mismatch error for %q, got %+v", q, res)
+		}
+	}
+
+	// Compatible types must succeed
+	if _, err := coord.ExecuteSessionSQL(pgSess, `SELECT COALESCE(id, -999), NULLIF(id, 0), COALESCE(s, 'fallback') FROM cn_tbl;`); err != nil {
+		t.Fatalf("expected compatible COALESCE/NULLIF to succeed, got: %v", err)
+	}
+
+	// T-SQL BIT (BOOL) + INT COALESCE must succeed
+	if _, err := coord.ExecuteSQL(`SELECT COALESCE(b, 1) FROM cn_tbl;`); err != nil {
+		t.Fatalf("expected T-SQL COALESCE(BIT, INT) to succeed, got: %v", err)
 	}
 }
 

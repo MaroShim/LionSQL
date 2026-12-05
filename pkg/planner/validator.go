@@ -1330,6 +1330,13 @@ func (s *TableScope) validateExprInternal(expr proc.Expr, allowProjectionAlias b
 			}
 		}
 
+		// 2. Static validation: COALESCE / ISNULL / NULLIF argument type compatibility
+		if fn, ok := node.(*proc.FunctionCallExpr); ok {
+			if err := s.validateCoalesceNullifTypes(fn); err != nil {
+				return err
+			}
+		}
+
 		col, ok := node.(*proc.ColumnRefExpr)
 		if !ok {
 			return nil
@@ -1371,6 +1378,115 @@ func (s *TableScope) validateExprInternal(expr proc.Expr, allowProjectionAlias b
 		_ = res // ResolveDefinite or ResolveIndeterminate passes
 		return nil
 	})
+}
+
+func (s *TableScope) inferExprType(expr proc.Expr) storage.DataType {
+	if s == nil || expr == nil {
+		return storage.TypeUnknown
+	}
+	switch e := expr.(type) {
+	case *proc.LiteralExpr:
+		if e.Val.IsNull {
+			return storage.TypeUnknown
+		}
+		return e.Val.Type
+	case *proc.UnaryExpr:
+		if e.Op == proc.TokenMinus || e.Op == proc.TokenPlus {
+			return s.inferExprType(e.Expr)
+		}
+	case *proc.ColumnRefExpr:
+		raw := strings.TrimSpace(e.Name)
+		if raw == "" || raw == "*" || strings.HasPrefix(raw, "@") {
+			return storage.TypeUnknown
+		}
+		parts := strings.Split(raw, ".")
+		if len(parts) > 1 {
+			colPart := strings.ToLower(sqlutil.CleanIdentifier(parts[len(parts)-1]))
+			tblPart := strings.ToLower(sqlutil.CleanIdentifier(parts[len(parts)-2]))
+			for cur := s; cur != nil; cur = cur.parent {
+				for _, inst := range cur.instances {
+					if inst.Schema == nil {
+						continue
+					}
+					if strings.EqualFold(inst.Alias, tblPart) || (!inst.IsAliased && strings.EqualFold(inst.OriginalName, tblPart)) {
+						if colSch, _, ok := inst.Schema.FindColumn(colPart); ok {
+							return colSch.Type
+						}
+					}
+				}
+			}
+			return storage.TypeUnknown
+		}
+		cleanCol := strings.ToLower(sqlutil.CleanIdentifier(raw))
+		for cur := s; cur != nil; cur = cur.parent {
+			for _, inst := range cur.instances {
+				if inst.Schema == nil {
+					continue
+				}
+				if colSch, _, ok := inst.Schema.FindColumn(cleanCol); ok {
+					return colSch.Type
+				}
+			}
+		}
+	}
+	return storage.TypeUnknown
+}
+
+func isNumericDataType(t storage.DataType) bool {
+	return t == storage.TypeInt || t == storage.TypeFloat || t == storage.TypeReal || t == storage.TypeDecimal
+}
+
+func isTemporalDataType(t storage.DataType) bool {
+	return t == storage.TypeDateTime || t == storage.TypeDate || t == storage.TypeTime
+}
+
+func (s *TableScope) validateCoalesceNullifTypes(fn *proc.FunctionCallExpr) error {
+	if fn == nil || len(fn.Args) < 2 {
+		return nil
+	}
+	uName := strings.ToUpper(strings.TrimSpace(fn.Name))
+	switch uName {
+	case "COALESCE", "ISNULL", "IFNULL", "NVL", "NULLIF":
+	default:
+		return nil
+	}
+
+	var firstType storage.DataType
+	for _, arg := range fn.Args {
+		t := s.inferExprType(arg)
+		if t == storage.TypeUnknown {
+			continue
+		}
+		if firstType == storage.TypeUnknown {
+			firstType = t
+			continue
+		}
+		if firstType == t {
+			continue
+		}
+		// Numeric types are mutually compatible (INT, FLOAT, REAL, DECIMAL).
+		if isNumericDataType(firstType) && isNumericDataType(t) {
+			continue
+		}
+		// Temporal types (DATETIME, DATE) are mutually compatible.
+		if (firstType == storage.TypeDateTime || firstType == storage.TypeDate) && (t == storage.TypeDateTime || t == storage.TypeDate) {
+			continue
+		}
+		// Temporal vs Numeric, or Temporal vs Bool are incompatible across both PG and T-SQL.
+		// In T-SQL, BIT (BOOL) is implicitly convertible to/from INT (e.g. COALESCE(bit_col, 1)).
+		if (isTemporalDataType(firstType) && (isNumericDataType(t) || t == storage.TypeBool)) ||
+			(isTemporalDataType(t) && (isNumericDataType(firstType) || firstType == storage.TypeBool)) {
+			return fmt.Errorf("ERROR 42883: %s types %s and %s cannot be matched", uName, firstType.String(), t.String())
+		}
+		if s.isPostgres && ((firstType == storage.TypeBool && isNumericDataType(t)) || (t == storage.TypeBool && isNumericDataType(firstType))) {
+			return fmt.Errorf("ERROR 42883: %s types %s and %s cannot be matched", uName, firstType.String(), t.String())
+		}
+		// In PostgreSQL, VARCHAR/TEXT cannot implicitly match Numeric/Temporal/Bool in COALESCE/NULLIF.
+		if s.isPostgres && ((firstType == storage.TypeVarChar && t != storage.TypeVarChar) || (t == storage.TypeVarChar && firstType != storage.TypeVarChar)) {
+			return fmt.Errorf("ERROR 42883: %s types %s and %s cannot be matched", uName, firstType.String(), t.String())
+		}
+	}
+	return nil
 }
 
 func (s *TableScope) isNumericExpr(expr proc.Expr) bool {

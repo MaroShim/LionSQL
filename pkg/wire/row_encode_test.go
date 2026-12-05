@@ -207,3 +207,31 @@ func BenchmarkPGWire_ZeroAllocStream_10k(b *testing.B) {
 		}
 	}
 }
+
+func TestPGWire_FarFutureDateTimeBinaryRoundTrip(t *testing.T) {
+	targets := []time.Time{
+		time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
+		time.Date(1753, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(1600, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+	for _, want := range targets {
+		raw := formatColumnValue(storage.DateTimeValue(want), 1114, true)
+		if len(raw) != 8 {
+			t.Fatalf("expected 8 bytes for timestamp %v, got %d", want, len(raw))
+		}
+		decoded := decodeBinaryParamValue(raw, 1114)
+		if !decoded.TVal.UTC().Equal(want) {
+			t.Fatalf("timestamp %v binary round-trip mismatch: got %v", want, decoded.TVal.UTC())
+		}
+
+		rawDate := formatColumnValue(storage.DateValue(want), 1082, true)
+		if len(rawDate) != 4 {
+			t.Fatalf("expected 4 bytes for date %v, got %d", want, len(rawDate))
+		}
+		decodedDate := decodeBinaryParamValue(rawDate, 1082)
+		wantDate := time.Date(want.Year(), want.Month(), want.Day(), 0, 0, 0, 0, time.UTC)
+		if !decodedDate.TVal.UTC().Equal(wantDate) {
+			t.Fatalf("date %v binary round-trip mismatch: got %v", wantDate, decodedDate.TVal.UTC())
+		}
+	}
+}
