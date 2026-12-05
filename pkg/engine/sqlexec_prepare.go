@@ -625,10 +625,20 @@ func isIdentStart(r rune) bool {
 
 // ValidatePreparedStatementSchema validates that relations and columns in a prepared query still exist in the catalog.
 func (s *Coordinator) ValidatePreparedStatementSchema(query string) error {
+	return s.ValidatePreparedStatementSchemaForDialect(query, DialectDefault)
+}
+
+func (s *Coordinator) ValidatePreparedStatementSchemaForDialect(query string, dialect Dialect) error {
 	p := s.newPlanner()
+	if dialect == DialectPostgres {
+		p.Dialect = int(DialectPostgres)
+	}
 	qInfo, err := p.ParseSelect(query)
 	if err != nil || qInfo == nil || qInfo.TableName == "" {
 		return nil // Non-SELECT statements or complex queries defer to execution-time validation
+	}
+	if dialect == DialectPostgres {
+		qInfo.IsPostgres = true
 	}
 
 	if s.isVirtualCatalogTable(qInfo.TableName) || strings.HasPrefix(qInfo.TableName, "#") ||
@@ -662,6 +672,9 @@ func (s *Coordinator) ValidatePreparedStatementSchema(query string) error {
 				return fmt.Errorf("Msg 207, Level 16, State 1: Invalid column name '%s'.", cleanCol)
 			}
 		}
+	}
+	if err := ValidateSelectScope(qInfo, []*storage.TableSchema{sch}); err != nil {
+		return err
 	}
 	return nil
 }

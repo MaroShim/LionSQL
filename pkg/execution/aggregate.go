@@ -1536,6 +1536,8 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				if colIdx := sqlutil.FindTopLevelKeyword(gk, "COLLATE"); colIdx != -1 {
 					collName := strings.TrimSpace(gk[colIdx+7:])
 					a.groupKeyIsCS[i] = sqlutil.IsCaseSensitiveCollation(collName)
+				} else if isPostgresCompat(a.sessionVars) {
+					a.groupKeyIsCS[i] = true
 				}
 			}
 		}

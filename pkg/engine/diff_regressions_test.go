@@ -1173,6 +1173,77 @@ func TestRegression_SpecKit_CoalesceSumDecimalPrecision(t *testing.T) {
 	}
 }
 
+func TestRegression_SpecKit_PG_VDBECoalesceNullifVarcharInt(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-cn-vdbe"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE cn_v_tbl (id INT PRIMARY KEY, t1_id INT, c2 VARCHAR(20));
+		INSERT INTO cn_v_tbl VALUES (10, 5, 'a'), (11, 25, NULL);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	q := `SELECT id, COALESCE(t1_id, -999) AS c1_val, NULLIF(c2, 0) AS c2_val FROM cn_v_tbl ORDER BY id ASC`
+	if res, err := coord.ExecuteSessionSQL(pgSess, q); err == nil {
+		t.Fatalf("expected PG ExecuteSessionSQL error for NULLIF(varchar, 0), got %+v", res)
+	}
+	plan := coord.PrepareQueryPlanForDialect(q, DialectPostgres)
+	if plan != nil && (plan.SelectPlan != nil || plan.Program != nil) {
+		t.Fatalf("expected PrepareQueryPlanForDialect not to precompile invalid PG NULLIF(varchar, 0), got tier=%v", plan.Tier)
+	}
+}
+
+func TestRegression_SpecKit_PG_GroupByCaseSensitive(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-gb-cs"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	tsqlSess := "tsql-gb-ci"
+	csTSQL, _ := coord.GetOrCreateSession(tsqlSess)
+	csTSQL.Dialect = DialectTSQL
+	defer coord.CloseSession(tsqlSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE gb_tbl (id INT PRIMARY KEY, c1 VARCHAR(30), c2 INT);
+		INSERT INTO gb_tbl VALUES (1, 'A', 10), (2, 'a', 20), (3, ' ', 30), (4, '', 40);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	q := `SELECT c1, COUNT(*) AS cnt, SUM(c2) AS s FROM gb_tbl GROUP BY c1;`
+	resPG, err := coord.ExecuteSessionSQL(pgSess, q)
+	if err != nil {
+		t.Fatalf("PG GROUP BY failed: %v", err)
+	}
+	if len(resPG.Rows) != 4 {
+		t.Fatalf("expected PG GROUP BY to produce 4 distinct groups ('A','a',' ',''), got %d: %+v", len(resPG.Rows), resPG.Rows)
+	}
+
+	resTSQL, err := coord.ExecuteSessionSQL(tsqlSess, q)
+	if err != nil {
+		t.Fatalf("T-SQL GROUP BY failed: %v", err)
+	}
+	if len(resTSQL.Rows) != 3 {
+		t.Fatalf("expected T-SQL GROUP BY to merge 'A'/'a' into 3 groups, got %d: %+v", len(resTSQL.Rows), resTSQL.Rows)
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

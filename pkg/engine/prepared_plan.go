@@ -188,7 +188,7 @@ func (s *Coordinator) PrepareQueryPlanForDialect(rawQuery string, dialect Dialec
 	qc, tokens := proc.TokenizeWithCharacteristics(rawQuery)
 	canVDBE := CanCompileToVDBE(rawQuery, qc, s.catalog)
 	if canVDBE && sqlutil.HasPrefixKeyword(strings.TrimSpace(rawQuery), "SELECT") {
-		if err := s.ValidatePreparedStatementSchema(rawQuery); err != nil {
+		if err := s.ValidatePreparedStatementSchemaForDialect(rawQuery, dialect); err != nil {
 			canVDBE = false
 		}
 	}
