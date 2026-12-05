@@ -3,6 +3,7 @@ package execution
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"lionsql/pkg/planner"
@@ -785,12 +786,38 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		}
 		uName := strings.ToUpper(e.Name)
 		if uName == "COALESCE" || uName == "IFNULL" || uName == "NVL" {
+			hasNumericFallback := false
+			if uName == "COALESCE" && !isPostgresCompat(sessionVars) {
+				for _, a := range e.Args {
+					if lit, ok := a.(*proc.LiteralExpr); ok && !lit.Val.IsNull && (lit.Val.Type == storage.TypeInt || lit.Val.Type == storage.TypeFloat || lit.Val.Type == storage.TypeDecimal) {
+						hasNumericFallback = true
+						break
+					}
+					if un, ok := a.(*proc.UnaryExpr); ok && (un.Op == proc.TokenMinus || un.Op == proc.TokenPlus) {
+						if lit, ok := un.Expr.(*proc.LiteralExpr); ok && !lit.Val.IsNull && (lit.Val.Type == storage.TypeInt || lit.Val.Type == storage.TypeFloat || lit.Val.Type == storage.TypeDecimal) {
+							hasNumericFallback = true
+							break
+						}
+					}
+				}
+			}
 			for _, a := range e.Args {
 				val, ok := EvalTupleExprWithContext(t, a, execSubquery, sessionVars)
 				if err, isErr := val.(error); isErr {
 					return err, true
 				}
 				if ok && !isNullVal(val) {
+					if hasNumericFallback {
+						if sv, ok := val.(storage.Value); ok && sv.Type == storage.TypeVarChar {
+							if _, pErr := strconv.ParseFloat(strings.TrimSpace(sv.SVal), 64); pErr != nil {
+								return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", sv.SVal), true
+							}
+						} else if s, ok := val.(string); ok {
+							if _, pErr := strconv.ParseFloat(strings.TrimSpace(s), 64); pErr != nil {
+								return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", s), true
+							}
+						}
+					}
 					return val, true
 				}
 			}
@@ -817,6 +844,19 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 			v2, ok2 := EvalTupleExprWithContext(t, e.Args[1], execSubquery, sessionVars)
 			if err, isErr := v2.(error); isErr {
 				return err, true
+			}
+			if ok2 && !isNullVal(v2) && !isPostgresCompat(sessionVars) {
+				if _, isV2Num := toFloat64(v2); isV2Num {
+					if s, isStr := v1.(string); isStr {
+						if _, pErr := strconv.ParseFloat(strings.TrimSpace(s), 64); pErr != nil {
+							return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", s), true
+						}
+					} else if sv, isSV := v1.(storage.Value); isSV && sv.Type == storage.TypeVarChar {
+						if _, pErr := strconv.ParseFloat(strings.TrimSpace(sv.SVal), 64); pErr != nil {
+							return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", sv.SVal), true
+						}
+					}
+				}
 			}
 			if ok2 && !isNullVal(v2) && CompareValuesCS(v1, v2, isPostgresCompat(sessionVars)) == 0 {
 				return nil, true

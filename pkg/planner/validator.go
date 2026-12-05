@@ -1337,6 +1337,13 @@ func (s *TableScope) validateExprInternal(expr proc.Expr, allowProjectionAlias b
 			}
 		}
 
+		// 3. T-SQL dialect rule: IS NULL / IS NOT NULL cannot wrap a boolean predicate expression (Msg 156).
+		if !s.isPostgres {
+			if isNull, ok := node.(*proc.IsNullExpr); ok && isBooleanPredicateExpr(isNull.Expr) {
+				return fmt.Errorf("Msg 156, Level 15, State 1: Incorrect syntax near the keyword 'IS'.")
+			}
+		}
+
 		col, ok := node.(*proc.ColumnRefExpr)
 		if !ok {
 			return nil
@@ -1440,6 +1447,25 @@ func isTemporalDataType(t storage.DataType) bool {
 	return t == storage.TypeDateTime || t == storage.TypeDate || t == storage.TypeTime
 }
 
+func isBooleanPredicateExpr(expr proc.Expr) bool {
+	if expr == nil {
+		return false
+	}
+	switch e := expr.(type) {
+	case *proc.InExpr, *proc.BetweenExpr, *proc.LikeExpr, *proc.ExistsExpr, *proc.IsNullExpr, *proc.IsDistinctExpr:
+		return true
+	case *proc.UnaryExpr:
+		return e.Op == proc.TokenNot
+	case *proc.BinaryExpr:
+		switch e.Op {
+		case proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte,
+			proc.TokenAnd, proc.TokenOr:
+			return true
+		}
+	}
+	return false
+}
+
 func (s *TableScope) validateCoalesceNullifTypes(fn *proc.FunctionCallExpr) error {
 	if fn == nil || len(fn.Args) < 2 {
 		return nil
@@ -1472,13 +1498,12 @@ func (s *TableScope) validateCoalesceNullifTypes(fn *proc.FunctionCallExpr) erro
 		if (firstType == storage.TypeDateTime || firstType == storage.TypeDate) && (t == storage.TypeDateTime || t == storage.TypeDate) {
 			continue
 		}
-		// Temporal vs Numeric, or Temporal vs Bool are incompatible across both PG and T-SQL.
-		// In T-SQL, BIT (BOOL) is implicitly convertible to/from INT (e.g. COALESCE(bit_col, 1)).
-		if (isTemporalDataType(firstType) && (isNumericDataType(t) || t == storage.TypeBool)) ||
-			(isTemporalDataType(t) && (isNumericDataType(firstType) || firstType == storage.TypeBool)) {
-			return fmt.Errorf("ERROR 42883: %s types %s and %s cannot be matched", uName, firstType.String(), t.String())
-		}
-		if s.isPostgres && ((firstType == storage.TypeBool && isNumericDataType(t)) || (t == storage.TypeBool && isNumericDataType(firstType))) {
+		// In PostgreSQL, temporal vs numeric/bool and bool vs numeric are incompatible.
+		// In T-SQL, BIT (BOOL) and DATETIME implicitly convert with INT (e.g. COALESCE(bit_col, 1), NULLIF(dt, 0)).
+		if s.isPostgres && ((isTemporalDataType(firstType) && (isNumericDataType(t) || t == storage.TypeBool)) ||
+			(isTemporalDataType(t) && (isNumericDataType(firstType) || firstType == storage.TypeBool)) ||
+			(firstType == storage.TypeBool && isNumericDataType(t)) ||
+			(t == storage.TypeBool && isNumericDataType(firstType))) {
 			return fmt.Errorf("ERROR 42883: %s types %s and %s cannot be matched", uName, firstType.String(), t.String())
 		}
 		// In PostgreSQL, VARCHAR/TEXT cannot implicitly match Numeric/Temporal/Bool in COALESCE/NULLIF.

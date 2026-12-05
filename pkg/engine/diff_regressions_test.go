@@ -1330,6 +1330,102 @@ func TestRegression_SpecKit_PG_Int32ArithmeticOverflow(t *testing.T) {
 	}
 }
 
+func TestRegression_SpecKit_PG_ExistsSubqueryOrderByAmbiguity(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-exists-ord"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE ex_p (id INT PRIMARY KEY);
+		CREATE TABLE ex_s (id INT PRIMARY KEY, t1_id INT);
+		INSERT INTO ex_p VALUES (1), (4);
+		INSERT INTO ex_s VALUES (10, 1), (20, 4);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	q := `SELECT id, id FROM ex_p WHERE EXISTS (SELECT 1 FROM ex_s WHERE ex_s.t1_id = ex_p.id) ORDER BY id`
+	if res, err := coord.ExecuteSessionSQL(pgSess, q); err != nil || len(res.Rows) != 2 {
+		t.Fatalf("expected PG EXISTS SELECT id, id ORDER BY id to succeed, got res=%+v err=%v", res, err)
+	}
+}
+
+func TestRegression_SpecKit_TSQL_CoalesceNullifVarcharConversion(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE TABLE tsql_cn (id INT PRIMARY KEY, vc VARCHAR(30), dt DATETIME);
+		INSERT INTO tsql_cn VALUES (1, 'SELECT * FROM t', '2020-02-29 12:00:00'), (2, '123', '2020-02-29 12:00:00');
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// 1. Non-numeric varchar in COALESCE(vc, -999) -> Msg 245 conversion failed
+	if res, err := coord.ExecuteSQL(`SELECT COALESCE(vc, -999) FROM tsql_cn WHERE id = 1;`); err == nil {
+		t.Fatalf("expected T-SQL Msg 245 for COALESCE('SELECT * FROM t', -999), got %+v", res)
+	}
+	// 2. Non-numeric varchar in NULLIF(vc, 0) -> Msg 245 conversion failed
+	if res, err := coord.ExecuteSQL(`SELECT NULLIF(vc, 0) FROM tsql_cn WHERE id = 1;`); err == nil {
+		t.Fatalf("expected T-SQL Msg 245 for NULLIF('SELECT * FROM t', 0), got %+v", res)
+	}
+	// 3. Numeric varchar in COALESCE(vc, -999) -> succeeds with 123
+	resOK, err := coord.ExecuteSQL(`SELECT COALESCE(vc, -999) AS v FROM tsql_cn WHERE id = 2;`)
+	if err != nil || len(resOK.Rows) != 1 || fmt.Sprintf("%v", resOK.Rows[0]["v"]) != "123" {
+		t.Fatalf("expected COALESCE('123', -999) = 123, got %+v err=%v", resOK, err)
+	}
+	// 4. NULLIF(datetime, 0) in T-SQL -> succeeds (0 implicitly converts to 1900-01-01)
+	if _, err := coord.ExecuteSQL(`SELECT NULLIF(dt, 0) FROM tsql_cn WHERE id = 1;`); err != nil {
+		t.Fatalf("expected T-SQL NULLIF(datetime, 0) to succeed, got: %v", err)
+	}
+}
+
+func TestRegression_SpecKit_TSQL_BooleanIsNullSyntaxError(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-bis"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSQL(`
+		CREATE TABLE bis_tbl (id INT PRIMARY KEY, c5 INT);
+		INSERT INTO bis_tbl VALUES (1, 0), (2, NULL);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	for _, q := range []string{
+		`SELECT COUNT(*) AS total FROM bis_tbl WHERE (id = 1) IS NULL;`,
+		`SELECT COUNT(*) AS total FROM bis_tbl WHERE ((c5 IN (0, NULL, 0))) IS NULL;`,
+	} {
+		if res, err := coord.ExecuteSQL(q); err == nil {
+			t.Fatalf("expected T-SQL Msg 156 error for %q, got %+v", q, res)
+		}
+		if _, err := coord.ExecuteSessionSQL(pgSess, q); err != nil {
+			t.Fatalf("expected PG boolean IS NULL to succeed for %q, got: %v", q, err)
+		}
+	}
+
+	if _, err := coord.ExecuteSQL(`SELECT COUNT(*) AS total FROM bis_tbl WHERE c5 IS NULL;`); err != nil {
+		t.Fatalf("expected T-SQL column IS NULL to succeed, got: %v", err)
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

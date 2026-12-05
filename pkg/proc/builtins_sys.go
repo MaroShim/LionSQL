@@ -335,6 +335,15 @@ func evalSysBuiltinWithErrAndSession(upper string, args []storage.Value, sessID 
 			return storage.NullValue(storage.TypeInt), err
 		}
 		return storage.IntValue(v), nil
+
+	case "NULLIF":
+		if len(args) >= 2 && !args[0].IsNull && !args[1].IsNull {
+			if args[0].Type == storage.TypeVarChar && (args[1].Type == storage.TypeInt || args[1].Type == storage.TypeFloat || args[1].Type == storage.TypeDecimal) {
+				if _, err := strconv.ParseFloat(strings.TrimSpace(args[0].SVal), 64); err != nil {
+					return storage.NullValue(storage.TypeInt), fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", args[0].SVal)
+				}
+			}
+		}
 	}
 	return evalSysBuiltin(upper, args), nil
 }

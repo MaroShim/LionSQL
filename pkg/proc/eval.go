@@ -2228,12 +2228,36 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 		if err := ValidateCoalesceLiteralTypes(args); err != nil {
 			return nil, err
 		}
+		hasNumericFallback := false
+		for _, a := range args {
+			if lit, ok := a.(*LiteralExpr); ok && !lit.Val.IsNull && (lit.Val.Type == storage.TypeInt || lit.Val.Type == storage.TypeFloat || lit.Val.Type == storage.TypeDecimal) {
+				hasNumericFallback = true
+				break
+			}
+			if un, ok := a.(*UnaryExpr); ok && (un.Op == TokenMinus || un.Op == TokenPlus) {
+				if lit, ok := un.Expr.(*LiteralExpr); ok && !lit.Val.IsNull && (lit.Val.Type == storage.TypeInt || lit.Val.Type == storage.TypeFloat || lit.Val.Type == storage.TypeDecimal) {
+					hasNumericFallback = true
+					break
+				}
+			}
+		}
 		for _, a := range args {
 			v, err := EvalRowExpr(a, row, execSubquery)
 			if err != nil {
 				return nil, err
 			}
 			if v != nil && !isNullVal(v) {
+				if hasNumericFallback && !isPostgresCompat(row) {
+					if sv, ok := v.(storage.Value); ok && sv.Type == storage.TypeVarChar {
+						if _, pErr := strconv.ParseFloat(strings.TrimSpace(sv.SVal), 64); pErr != nil {
+							return nil, fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", sv.SVal)
+						}
+					} else if s, ok := v.(string); ok {
+						if _, pErr := strconv.ParseFloat(strings.TrimSpace(s), 64); pErr != nil {
+							return nil, fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", s)
+						}
+					}
+				}
 				return v, nil
 			}
 		}
