@@ -6,7 +6,7 @@
 - **현재 구현 상태**:
   - **Phase 1**: 구현 및 단위/`-race` 검증 완료 (`Manager.Rollback()` 취소/nil 컨텍스트 독립 정리)
   - **Phase 2 (경량안 채택·구현 완료)**: 재시도 큐 없이 물리 커밋 성공 시 즉시 `StateCommitted` + `nil` 반환 확정, `ExecuteDeferredActions()` 전체 순회 및 실패 시 `[TX-POST-COMMIT-WARN]` 경고 로그 출력, `sqlexec_ddl.go` `DropTable` `ErrTableNotFound` 멱등 처리 (재시도 큐/Drain API는 복잡도 대비 실익이 낮아 보류)
-  - **Phase 3**: 보류 (추후 필요 시 착수)
+  - **Phase 3 (회귀 테스트 매트릭스 추가 완료)**: [`pkg/engine/tx_error_recovery_parity_test.go`](file:///Users/maro/Projects/SQLion/pkg/engine/tx_error_recovery_parity_test.go)에 6대 실행 경로(일반 SQL, VDBE, SP, 동적 SQL, 중첩 `TRY...CATCH`, Savepoint) × (`PG 25P02`, `T-SQL XACT_ABORT OFF/ON`) 매트릭스를 추가해 검증 완료. (관찰 결과: VDBE `handleCatch`는 기존 `xact_state_test.go` 계약대로 트랜잭션 내부 `CATCH` 진입 시 `XACT_STATE() = -1`로 전환하므로, 커널 동작 변경 없이 현행 계약을 회귀 테스트로 고정함.)
 
 ---
 
