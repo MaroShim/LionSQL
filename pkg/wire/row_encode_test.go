@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"lionsql/pkg/catalog"
 	"lionsql/pkg/storage"
+	"lionsql/pkg/storage/memengine"
 )
 
 func TestPGWire_ZeroAllocRowEncodeParity(t *testing.T) {
@@ -233,5 +235,65 @@ func TestPGWire_FarFutureDateTimeBinaryRoundTrip(t *testing.T) {
 		if !decodedDate.TVal.UTC().Equal(wantDate) {
 			t.Fatalf("date %v binary round-trip mismatch: got %v", wantDate, decodedDate.TVal.UTC())
 		}
+	}
+}
+
+func TestPGWire_JoinAliasQualifiedColumnOID(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	srv := NewServer("127.0.0.1:0", cat, eng)
+
+	if err := eng.CreateTable(&storage.TableSchema{
+		Name: "jb_p",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "c4", Type: storage.TypeInt},
+		},
+	}); err != nil {
+		t.Fatalf("create jb_p failed: %v", err)
+	}
+	if err := eng.CreateTable(&storage.TableSchema{
+		Name: "jb_s",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "t1_id", Type: storage.TypeInt},
+			{Name: "c4", Type: storage.TypeBool},
+		},
+	}); err != nil {
+		t.Fatalf("create jb_s failed: %v", err)
+	}
+
+	query := "SELECT p.id AS p_id, p.c4 AS p_c4, s.id AS s_id, s.c4 AS s_c4 FROM jb_p p INNER JOIN jb_s s ON p.id = s.t1_id ORDER BY p.id, s.id"
+	oids := srv.resolveColumnOIDsWithVals(query, []string{"p_id", "p_c4", "s_id", "s_c4"}, nil, []any{int64(1), int64(10), int64(3), true})
+	if len(oids) != 4 {
+		t.Fatalf("expected 4 oids, got %d", len(oids))
+	}
+	// s_c4 comes from jb_s (alias s), which is BOOL (OID 16), NOT jb_p.c4 (INT4/INT8)!
+	if oids[3] != 16 {
+		t.Fatalf("expected s_c4 OID=16 (BOOL), got %d (full oids=%v)", oids[3], oids)
+	}
+}
+
+func TestPGWire_WindowSumBigintOverflowNumericOID(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	srv := NewServer("127.0.0.1:0", cat, eng)
+
+	if err := eng.CreateTable(&storage.TableSchema{
+		Name: "win_big",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "c4", Type: storage.TypeInt},
+		},
+	}); err != nil {
+		t.Fatalf("create win_big failed: %v", err)
+	}
+
+	query := "SELECT id, SUM(c4) OVER (PARTITION BY id) AS win_sum FROM win_big"
+	oids := srv.resolveColumnOIDsWithVals(query, []string{"id", "win_sum"}, nil, []any{int64(1), "18446744073709551616"})
+	if oids[1] != 1700 {
+		t.Fatalf("expected win_sum OID=1700 (NUMERIC) for >int64 SUM result, got %d", oids[1])
 	}
 }

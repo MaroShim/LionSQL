@@ -1674,11 +1674,20 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 
 					var oid int32 = 25
 					found := false
-					for _, c := range tbl.Columns {
-						if strings.EqualFold(c.Name, lookupName) || strings.EqualFold(c.Name, colName) {
-							oid = columnToPgOID(c)
+					if strings.Contains(rawExpr, ".") && !strings.Contains(rawExpr, "(") {
+						aliasMap := s.buildQueryTableAliasMap(query)
+						if qOID, ok := resolveQualifiedColOID(rawExpr, aliasMap); ok {
+							oid = qOID
 							found = true
-							break
+						}
+					}
+					if !found {
+						for _, c := range tbl.Columns {
+							if strings.EqualFold(c.Name, lookupName) || strings.EqualFold(c.Name, colName) {
+								oid = columnToPgOID(c)
+								found = true
+								break
+							}
 						}
 					}
 					if !found && qc.HasJoin {
@@ -2727,6 +2736,101 @@ func cleanColumnIdentifier(s string) string {
 	return strings.TrimSpace(s)
 }
 
+func (s *Server) buildQueryTableAliasMap(query string) map[string]*storage.TableSchema {
+	aliasMap := make(map[string]*storage.TableSchema)
+	if s == nil || s.engine == nil || query == "" {
+		return aliasMap
+	}
+	l := proc.AcquireLexer(query)
+	defer proc.ReleaseLexer(l)
+
+	var toks []proc.Token
+	for {
+		tok := l.NextToken()
+		if tok.Type == proc.TokenEOF {
+			break
+		}
+		toks = append(toks, tok)
+	}
+
+	isClauseStop := func(t proc.Token) bool {
+		if t.Type == proc.TokenWhere || t.Type == proc.TokenOn || t.Type == proc.TokenJoin ||
+			t.Type == proc.TokenInner || t.Type == proc.TokenLeft || t.Type == proc.TokenRight ||
+			t.Type == proc.TokenFull || t.Type == proc.TokenCross || t.Type == proc.TokenGroup ||
+			t.Type == proc.TokenOrder || t.Type == proc.TokenHaving || t.Type == proc.TokenLimit ||
+			t.Type == proc.TokenSet || t.Type == proc.TokenRParen ||
+			t.Type == proc.TokenSemicolon {
+			return true
+		}
+		u := strings.ToUpper(t.Literal)
+		return u == "UNION" || u == "USING" || u == "EXCEPT" || u == "INTERSECT" || u == "NATURAL" || u == "OUTER" || u == "OFFSET" || u == "FETCH"
+	}
+
+	lookupSchema := func(name string) *storage.TableSchema {
+		clean := cleanColumnIdentifier(name)
+		if t, err := s.engine.GetTable(clean); err == nil && t != nil {
+			return t
+		}
+		if t, err := s.engine.GetTable(strings.ToLower(clean)); err == nil && t != nil {
+			return t
+		}
+		return nil
+	}
+
+	for i := 0; i < len(toks); i++ {
+		if toks[i].Type != proc.TokenFrom && toks[i].Type != proc.TokenJoin {
+			continue
+		}
+		i++
+		if i >= len(toks) || toks[i].Type == proc.TokenLParen {
+			continue
+		}
+		tblName := toks[i].Literal
+		if i+2 < len(toks) && toks[i+1].Literal == "." {
+			tblName = toks[i+2].Literal
+			i += 2
+		}
+		sch := lookupSchema(tblName)
+		if sch != nil {
+			aliasMap[strings.ToLower(cleanColumnIdentifier(tblName))] = sch
+		}
+		if i+1 < len(toks) && toks[i+1].Type == proc.TokenAs {
+			i++
+		}
+		if i+1 < len(toks) && toks[i+1].Type == proc.TokenIdent && !isClauseStop(toks[i+1]) {
+			alias := strings.ToLower(cleanColumnIdentifier(toks[i+1].Literal))
+			if sch != nil && alias != "" {
+				aliasMap[alias] = sch
+			}
+		}
+	}
+	return aliasMap
+}
+
+func resolveQualifiedColOID(rawExpr string, aliasMap map[string]*storage.TableSchema) (int32, bool) {
+	if len(aliasMap) == 0 {
+		return 0, false
+	}
+	trimmed := strings.TrimSpace(rawExpr)
+	if strings.Contains(trimmed, "(") {
+		return 0, false
+	}
+	dotIdx := strings.LastIndex(trimmed, ".")
+	if dotIdx <= 0 || dotIdx >= len(trimmed)-1 {
+		return 0, false
+	}
+	tblAlias := strings.ToLower(cleanColumnIdentifier(trimmed[:dotIdx]))
+	colName := cleanColumnIdentifier(trimmed[dotIdx+1:])
+	if sch, ok := aliasMap[tblAlias]; ok && sch != nil {
+		for _, c := range sch.Columns {
+			if strings.EqualFold(c.Name, colName) {
+				return columnToPgOID(c), true
+			}
+		}
+	}
+	return 0, false
+}
+
 func (s *Server) resolveColumnOIDs(query string, colNames []string, sampleRow map[string]any) []int32 {
 	return s.resolveColumnOIDsWithVals(query, colNames, sampleRow, nil)
 }
@@ -2766,24 +2870,32 @@ func (s *Server) resolveColumnOIDsWithVals(query string, colNames []string, samp
 		}
 	}
 
+	aliasMap := s.buildQueryTableAliasMap(query)
 	for i, colName := range colNames {
 		var oid int32 = 0
 		cleanCol := cleanColumnIdentifier(colName)
+		if i < len(rawProjExprs) {
+			if qOID, ok := resolveQualifiedColOID(rawProjExprs[i], aliasMap); ok {
+				oid = qOID
+			}
+		}
 		bareCol := cleanCol
 		if !strings.Contains(bareCol, "(") {
 			if dotIdx := strings.LastIndex(bareCol, "."); dotIdx != -1 {
 				bareCol = bareCol[dotIdx+1:]
 			}
 		}
-		for _, t := range tables {
-			for _, c := range t.Columns {
-				if strings.EqualFold(c.Name, cleanCol) || strings.EqualFold(c.Name, bareCol) || strings.EqualFold(c.Name, colName) {
-					oid = columnToPgOID(c)
+		if oid == 0 {
+			for _, t := range tables {
+				for _, c := range t.Columns {
+					if strings.EqualFold(c.Name, cleanCol) || strings.EqualFold(c.Name, bareCol) || strings.EqualFold(c.Name, colName) {
+						oid = columnToPgOID(c)
+						break
+					}
+				}
+				if oid != 0 {
 					break
 				}
-			}
-			if oid != 0 {
-				break
 			}
 		}
 		if oid == 0 {
@@ -2825,9 +2937,45 @@ func (s *Server) resolveColumnOIDsWithVals(query string, colNames []string, samp
 				oid = 25 // text
 			}
 		}
+		if oid == 20 || oid == 23 {
+			var sv any
+			if i < len(sampleVals) {
+				sv = sampleVals[i]
+			} else if sampleRow != nil {
+				sv = getRowValue(sampleRow, colName)
+				if sv == nil {
+					sv = getRowValue(sampleRow, cleanCol)
+				}
+			}
+			if sv != nil && isOverflowNumericSample(sv) {
+				oid = 1700
+			}
+		}
 		oids[i] = oid
 	}
 	return oids
+}
+
+func isOverflowNumericSample(v any) bool {
+	switch x := v.(type) {
+	case storage.Decimal:
+		return true
+	case *storage.Decimal:
+		return x != nil
+	case storage.Value:
+		return x.Type == storage.TypeDecimal && !x.IsNull
+	case string:
+		s := strings.TrimSpace(x)
+		if s == "" {
+			return false
+		}
+		if _, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return false
+		}
+		_, err := strconv.ParseFloat(s, 64)
+		return err == nil
+	}
+	return false
 }
 
 func isStandaloneVersionQuery(query string) bool {
@@ -3567,11 +3715,16 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 			return 1009 // _text
 		}
 	}
-	if strings.HasPrefix(upperRaw, "SUM(") && strings.HasSuffix(upperRaw, ")") {
-		inner := trimmed[4 : len(trimmed)-1]
-		if innerOID, ok := lookupColOID(inner); ok {
-			if innerOID == 700 || innerOID == 701 || innerOID == 1700 {
-				return innerOID
+	if strings.HasPrefix(upperRaw, "SUM(") {
+		if closeIdx := sqlutil.FindMatchingParen(trimmed, 3); closeIdx > 4 {
+			inner := strings.TrimSpace(trimmed[4:closeIdx])
+			if innerOID, ok := lookupColOID(inner); ok {
+				if innerOID == 700 || innerOID == 701 || innerOID == 1700 {
+					return innerOID
+				}
+				if innerOID == 20 {
+					return 1700
+				}
 			}
 		}
 		return 20

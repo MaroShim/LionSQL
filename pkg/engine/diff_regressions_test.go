@@ -1030,6 +1030,45 @@ func TestRegression_SpecKit_CoalesceNullifTypeMismatch(t *testing.T) {
 	}
 }
 
+func TestRegression_SpecKit_PG_JoinBoolProjection(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	pgSess := "pg-join-bool"
+	csPG, _ := coord.GetOrCreateSession(pgSess)
+	csPG.Dialect = DialectPostgres
+	defer coord.CloseSession(pgSess)
+
+	if _, err := coord.ExecuteSessionSQL(pgSess, `
+		CREATE TABLE jb_p (id INT PRIMARY KEY, c1 VARCHAR(20));
+		CREATE TABLE jb_s (id INT PRIMARY KEY, t1_id INT, c4 BOOLEAN);
+		INSERT INTO jb_p VALUES (1, 'hello'), (2, 'world');
+		INSERT INTO jb_s VALUES (3, 1, true), (4, 2, false);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	res, err := coord.ExecuteSessionSQL(pgSess, `
+		SELECT p.id AS p_id, p.c1 AS p_c1, s.id AS s_id, s.c4 AS s_c4
+		FROM jb_p p INNER JOIN jb_s s ON p.id = s.t1_id
+		ORDER BY p.id, s.id;
+	`)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(res.Rows) != 2 {
+		t.Fatalf("expected 2 rows, got %d: %+v", len(res.Rows), res.Rows)
+	}
+	if res.Rows[0]["s_c4"] != true || res.Rows[1]["s_c4"] != false {
+		t.Fatalf("expected s_c4=[true, false], got [%v (%T), %v (%T)]",
+			res.Rows[0]["s_c4"], res.Rows[0]["s_c4"],
+			res.Rows[1]["s_c4"], res.Rows[1]["s_c4"])
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"
