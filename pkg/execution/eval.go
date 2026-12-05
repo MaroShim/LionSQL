@@ -645,7 +645,10 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		if err, isErr := val.(error); isErr {
 			return err, true
 		}
-		if !ok || val == nil {
+		if !ok {
+			return nil, false
+		}
+		if val == nil {
 			return nil, true
 		}
 		if e.IsInterval {
