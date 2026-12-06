@@ -60,7 +60,13 @@ func (s *SeqScanIterator) SetFilterCond(cond string) {
 		}
 		p := proc.NewParser(proc.NewLexer(s.filterCond))
 		if expr := p.ParseExpr(); expr != nil && len(p.Errors()) == 0 {
-			s.filterExpr = proc.FoldConstants(expr)
+			folded := proc.FoldConstants(expr)
+			if !predicateCanBeTrue(folded) {
+				s.filterCond = "1=0"
+				s.filterExpr = &proc.LiteralExpr{Val: storage.BoolValue(false)}
+			} else {
+				s.filterExpr = folded
+			}
 		}
 	}
 }
@@ -511,7 +517,13 @@ func (s *IndexScanIterator) SetFilterCond(cond string) {
 		}
 		p := proc.NewParser(proc.NewLexer(s.filterCond))
 		if expr := p.ParseExpr(); expr != nil && len(p.Errors()) == 0 {
-			s.filterExpr = proc.FoldConstants(expr)
+			folded := proc.FoldConstants(expr)
+			if !predicateCanBeTrue(folded) {
+				s.filterCond = "1=0"
+				s.filterExpr = &proc.LiteralExpr{Val: storage.BoolValue(false)}
+			} else {
+				s.filterExpr = folded
+			}
 		}
 	}
 }

@@ -142,8 +142,16 @@ type SortIterator struct {
 	singleIntNulls *bool
 	childIndexMap  *ColumnIndexMap
 	subqueryExec   proc.SubqueryExecutor
+	sessionVars    map[string]any
+	caseSensitive  bool
 	closeOnce      sync.Once
 	closeErr       error
+}
+
+// SetSessionVars configures dialect/session context (e.g. PostgreSQL CS collation & NULLS LAST).
+func (s *SortIterator) SetSessionVars(vars map[string]any) {
+	s.sessionVars = vars
+	s.caseSensitive = isPostgresCompat(vars)
 }
 
 // SetArena configures an optional memory arena for sort buffer and tuple allocations.
@@ -411,17 +419,32 @@ func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 		if nullA && nullB {
 			continue
 		}
-		if (nullA || nullB) && item.nullsFirst != nil {
-			if *item.nullsFirst {
+		if nullA || nullB {
+			if item.nullsFirst != nil {
+				if *item.nullsFirst {
+					if nullA {
+						return -1
+					}
+					return 1
+				}
+				if nullA {
+					return 1
+				}
+				return -1
+			}
+			if s.caseSensitive {
+				// PostgreSQL default: ASC NULLS LAST, DESC NULLS FIRST.
+				if !item.descending {
+					if nullA {
+						return 1
+					}
+					return -1
+				}
 				if nullA {
 					return -1
 				}
 				return 1
 			}
-			if nullA {
-				return 1
-			}
-			return -1
 		}
 
 		var cmp int
@@ -451,19 +474,17 @@ func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 				cmp = CompareValues(vA, vB)
 			}
 		case sortTypeString:
-			sA, isA := vA.(string)
-			sB, isB := vB.(string)
-			if isA && isB {
-				if sA < sB {
-					cmp = -1
-				} else if sA > sB {
-					cmp = 1
+			if s.caseSensitive {
+				if sA, isA := vA.(string); isA {
+					if sB, isB := vB.(string); isB {
+						cmp = strings.Compare(sA, sB)
+						break
+					}
 				}
-			} else {
-				cmp = CompareValues(vA, vB)
 			}
+			cmp = CompareValuesCS(vA, vB, s.caseSensitive)
 		default:
-			cmp = CompareValues(vA, vB)
+			cmp = CompareValuesCS(vA, vB, s.caseSensitive)
 		}
 
 		if cmp != 0 {
@@ -557,17 +578,32 @@ func (s *SortIterator) compareKeys(kA, kB []any) int {
 		if nullA && nullB {
 			continue
 		}
-		if (nullA || nullB) && item.nullsFirst != nil {
-			if *item.nullsFirst {
+		if nullA || nullB {
+			if item.nullsFirst != nil {
+				if *item.nullsFirst {
+					if nullA {
+						return -1
+					}
+					return 1
+				}
+				if nullA {
+					return 1
+				}
+				return -1
+			}
+			if s.caseSensitive {
+				// PostgreSQL default: ASC NULLS LAST, DESC NULLS FIRST.
+				if !item.descending {
+					if nullA {
+						return 1
+					}
+					return -1
+				}
 				if nullA {
 					return -1
 				}
 				return 1
 			}
-			if nullA {
-				return 1
-			}
-			return -1
 		}
 
 		var cmp int
@@ -597,19 +633,17 @@ func (s *SortIterator) compareKeys(kA, kB []any) int {
 				cmp = CompareValues(vA, vB)
 			}
 		case sortTypeString:
-			sA, isA := vA.(string)
-			sB, isB := vB.(string)
-			if isA && isB {
-				if sA < sB {
-					cmp = -1
-				} else if sA > sB {
-					cmp = 1
+			if s.caseSensitive {
+				if sA, isA := vA.(string); isA {
+					if sB, isB := vB.(string); isB {
+						cmp = strings.Compare(sA, sB)
+						break
+					}
 				}
-			} else {
-				cmp = CompareValues(vA, vB)
 			}
+			cmp = CompareValuesCS(vA, vB, s.caseSensitive)
 		default:
-			cmp = CompareValues(vA, vB)
+			cmp = CompareValuesCS(vA, vB, s.caseSensitive)
 		}
 
 		if cmp != 0 {

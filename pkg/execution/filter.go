@@ -42,16 +42,20 @@ func NewFilterIterator(child Iterator, condition string) *FilterIterator {
 		if expr != nil && len(p.Errors()) == 0 {
 			f.parsed = proc.FoldConstants(expr)
 			f.hasParsed = true
+			f.hasSubquery = proc.ExprHasSubquery(f.parsed)
 			if lit, ok := f.parsed.(*proc.LiteralExpr); ok {
-				if lit.Val.Type == storage.TypeBool {
+				if lit.Val.IsNull {
+					f.condition = "1=0"
+				} else if lit.Val.Type == storage.TypeBool {
 					if lit.Val.BVal {
 						f.condition = "1=1"
 					} else {
 						f.condition = "1=0"
 					}
 				}
+			} else if !f.hasSubquery && !predicateCanBeTrue(f.parsed) {
+				f.condition = "1=0"
 			}
-			f.hasSubquery = proc.ExprHasSubquery(f.parsed)
 		} else {
 			f.hasSubquery = sqlutil.ContainsKeyword(f.condition, "SELECT", true) || sqlutil.ContainsKeyword(f.condition, "EXISTS", true)
 		}
@@ -551,4 +555,84 @@ func splitLogicalParts(s, op string) []string {
 		parts = append(parts, strings.TrimSpace(cur.String()))
 	}
 	return parts
+}
+
+type truthBounds struct {
+	canTrue  bool
+	canFalse bool
+}
+
+// predicateCanBeTrue performs sound 3-valued static analysis to determine whether
+// a WHERE predicate can ever evaluate to TRUE. Always-FALSE/UNKNOWN predicates
+// (e.g. `A AND (col = NULL)`, `NOT ((col = NULL) OR (x IS NULL))`) return false
+// without evaluating error-prone arithmetic on the other branch.
+func predicateCanBeTrue(expr proc.Expr) bool {
+	return evalTruthBounds(expr, 0).canTrue
+}
+
+func evalTruthBounds(expr proc.Expr, depth int) truthBounds {
+	if expr == nil || depth > 128 {
+		return truthBounds{canTrue: true, canFalse: true}
+	}
+	switch e := expr.(type) {
+	case *proc.LiteralExpr:
+		if e.Val.IsNull {
+			return truthBounds{canTrue: false, canFalse: false}
+		}
+		if e.Val.Type == storage.TypeBool {
+			return truthBounds{canTrue: e.Val.BVal, canFalse: !e.Val.BVal}
+		}
+	case *proc.UnaryExpr:
+		if e.Op == proc.TokenNot {
+			sub := evalTruthBounds(e.Expr, depth+1)
+			return truthBounds{canTrue: sub.canFalse, canFalse: sub.canTrue}
+		}
+	case *proc.BinaryExpr:
+		switch e.Op {
+		case proc.TokenAnd:
+			l := evalTruthBounds(e.Left, depth+1)
+			r := evalTruthBounds(e.Right, depth+1)
+			return truthBounds{canTrue: l.canTrue && r.canTrue, canFalse: l.canFalse || r.canFalse}
+		case proc.TokenOr:
+			l := evalTruthBounds(e.Left, depth+1)
+			r := evalTruthBounds(e.Right, depth+1)
+			return truthBounds{canTrue: l.canTrue || r.canTrue, canFalse: l.canFalse && r.canFalse}
+		case proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte:
+			if (isLiteralNullExpr(e.Left) && isErrorFreeSimpleExpr(e.Right, 0)) ||
+				(isLiteralNullExpr(e.Right) && isErrorFreeSimpleExpr(e.Left, 0)) {
+				return truthBounds{canTrue: false, canFalse: false}
+			}
+		}
+	}
+	return truthBounds{canTrue: true, canFalse: true}
+}
+
+func isLiteralNullExpr(expr proc.Expr) bool {
+	if lit, ok := expr.(*proc.LiteralExpr); ok {
+		return lit.Val.IsNull
+	}
+	if col, ok := expr.(*proc.ColumnRefExpr); ok {
+		return strings.EqualFold(col.Name, "NULL")
+	}
+	return false
+}
+
+func isErrorFreeSimpleExpr(expr proc.Expr, depth int) bool {
+	if expr == nil || depth > 32 {
+		return false
+	}
+	switch e := expr.(type) {
+	case *proc.ColumnRefExpr, *proc.LiteralExpr, *proc.VariableExpr:
+		return true
+	case *proc.FunctionCallExpr:
+		if strings.EqualFold(e.Name, "COALESCE") {
+			for _, a := range e.Args {
+				if !isErrorFreeSimpleExpr(a, depth+1) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
 }

@@ -242,6 +242,7 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 			orderClause += " " + plan.SortOrder
 		}
 		sIter := NewSortIterator(child, orderClause)
+		sIter.SetSessionVars(opts.SessionVars)
 		if plan.SortLimit > 0 {
 			sIter.SetLimit(plan.SortLimit)
 		}
