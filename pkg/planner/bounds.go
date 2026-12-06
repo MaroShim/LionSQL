@@ -863,10 +863,15 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 	}
 
 	// 3. Simple fallback for "col = val" if regex or parser missed it
-	if eqIdx := strings.LastIndex(cond, "="); eqIdx != -1 {
-		valStr := sqlutil.UnquoteSQLString(cond[eqIdx+1:])
-		v := storage.StringValue(valStr)
-		return &v, &v
+	if len(eqColVals) == 0 && len(rangeCols) == 0 {
+		if eqIdx := strings.LastIndex(cond, "="); eqIdx > 0 {
+			prev := cond[eqIdx-1]
+			if prev != '>' && prev != '<' && prev != '!' {
+				valStr := sqlutil.UnquoteSQLString(cond[eqIdx+1:])
+				v := storage.StringValue(valStr)
+				return &v, &v
+			}
+		}
 	}
 
 	return nil, nil

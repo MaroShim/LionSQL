@@ -1552,6 +1552,12 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 					colName := cleanIdent(rawCol)
 
 				if idx, found := findIndexOrPK(schema, colName, op); found {
+					// Secondary indexes store VARCHAR keys lowercased (CI). Under PostgreSQL CS
+					// semantics, CI index range bounds (<, <=, >, >=) are unsound because
+					// e.g. 'NULL' (0x4E < 'h') is indexed under 'null' (0x6E > 'h').
+					if p != nil && p.Dialect == DialectPostgres && op != "=" && op != "==" && isVarCharColumn(schema, colName) {
+						continue
+					}
 					if len(idx.Columns) > 1 && op != "=" && op != "==" {
 						var singleIdx *storage.IndexSchema
 						for i := range schema.Indexes {
@@ -1663,6 +1669,9 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 								}
 							}
 							isCovering = allCovered
+							if isCovering && p != nil && p.Dialect == DialectPostgres && indexHasVarCharColumn(schema, idx) {
+								isCovering = false
+							}
 						}
 					}
 
@@ -1798,11 +1807,15 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 					colLower := strings.ToLower(cleanIdent(rawCol))
 					if matchedPrefixCols[colLower] && !usedEqCols[colLower] {
 						usedEqCols[colLower] = true
-						isUsedInIndex = true
+						if !(p != nil && p.Dialect == DialectPostgres && isVarCharColumn(schema, colLower)) {
+							isUsedInIndex = true
+						}
 					}
 				}
 			} else if c == chosenCond && (chosenOp == "=" || chosenOp == "==" || chosenOp == ">=" || chosenOp == "<=") {
-				isUsedInIndex = true
+				if !(p != nil && p.Dialect == DialectPostgres && isVarCharColumn(schema, chosenCol)) {
+					isUsedInIndex = true
+				}
 			}
 			if !isUsedInIndex {
 				remainingPrimary = append(remainingPrimary, c)
@@ -3632,4 +3645,26 @@ func findIndexOrPK(schema *storage.TableSchema, colName, op string) (*storage.In
 		}
 	}
 	return nil, false
+}
+
+func isVarCharColumn(schema *storage.TableSchema, colName string) bool {
+	if schema == nil || colName == "" {
+		return false
+	}
+	if colMeta, _, found := schema.FindColumn(colName); found && colMeta != nil {
+		return colMeta.Type == storage.TypeVarChar
+	}
+	return false
+}
+
+func indexHasVarCharColumn(schema *storage.TableSchema, idx *storage.IndexSchema) bool {
+	if schema == nil || idx == nil {
+		return false
+	}
+	for _, c := range idx.Columns {
+		if isVarCharColumn(schema, c) {
+			return true
+		}
+	}
+	return false
 }
