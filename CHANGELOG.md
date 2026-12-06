@@ -16,6 +16,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - pre-resolve integer slot indices in ProjectIterator and WindowIterator for O(1) zero-alloc lookups (PERF-PROJ-WINDOW-SLOT-RESOLVE-1)
 - support POSIX regex operators (~, !~, ~*, !~*) and ILIKE evaluation with modular sqlutil caching (FEAT-PG-ILIKE-AND-REGEX-OPS-1)
 - add sequence catalog metadata reflection in information_schema and pg_catalog (FEAT-PG-SEQUENCE-OBJECTS-1)
+- implement bounded session pooling for 10k+ client multiplexing and single-layer spin/yield conflict retry (`91517e2f`, `6f01a1f5`)
+- add O(1) `__pk__` GetRow seek pushdown and CoW `atomic.Pointer` catalog snapshot in ReadOnly BeginTx (`2e1b9e9b`, `53b1e8fe`)
+- vendor static WiredTiger 11.3.1 libraries for Linux amd64/arm64 (`a5b97b50`)
+- add Gate 6 external PG16/MSSQL SpecKit oracle differential gate and `COLLATE "C"` / CI group-key alignment (`48da328f`, `52416236`)
+
+### Fixed
+- defer WiredTiger cursor close in `evictCursors` during active transactions (`cb3f5bf2`)
+- honor dialect collation and `NULLS LAST` in `SortIterator` and fold always-UNKNOWN predicates in 3VL (`5190e61f`)
+- guard PostgreSQL case-sensitive `VARCHAR` index scans in planner and `>=`/`<=`/`!=` fallback in `ParseIndexCondWithVars` (`a6a37fe9`)
+- align T-SQL recursive CTE delta, TVF, DCL, `UNION`/`ORDER BY`, and SLT date parity (`84d265cd`)
+- enforce PostgreSQL case-sensitive string comparisons, `NO PAD` trailing space semantics, `INT32` overflow, and `25P02`/T-SQL error recovery parity
+- enforce explicit `isolation=snapshot` on WiredTiger sessions and replace `session->truncate` with drop+create and `EBUSY` cursor fallback (`0e631cef`, `7b93f430`)
+- check `cursor.Err()` across all scan loops to eliminate silent update/row drops (`499cd323`)
 
 ## [0.95.0] - 2026-11-30
 

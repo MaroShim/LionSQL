@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-01
+> - **Last Synced**: 2026-12-06
 > - **Primary Source of Truth (SSOT)**: MockDB `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
