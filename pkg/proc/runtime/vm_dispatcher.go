@@ -667,7 +667,7 @@ vmLoop:
 			}
 			f.regs[inst.A] = storage.IntValue(vb.IVal + vc.IVal)
 		} else {
-			if f.isPostgres && (vb.Type == storage.TypeVarChar || vc.Type == storage.TypeVarChar) {
+			if f.isPostgres && ((vb.Type == storage.TypeVarChar) != (vc.Type == storage.TypeVarChar)) {
 				if catchErr := f.handleCatch(fmt.Errorf("operator does not exist: %v + %v (use || for string concatenation)", vb.Type.String(), vc.Type.String()), &pc); catchErr != nil {
 					return nil, catchErr
 				}

@@ -1547,7 +1547,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		if isPG {
 			_, isStr1 := isStringType(left)
 			_, isStr2 := isStringType(right)
-			if isStr1 || isStr2 {
+			if isStr1 != isStr2 {
 				return nil, fmt.Errorf("operator does not exist: %v + %v (use || for string concatenation)", typeOfVal(left), typeOfVal(right))
 			}
 		}

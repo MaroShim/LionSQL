@@ -54,6 +54,15 @@ func TestDialectSwitch_And_Semantics(t *testing.T) {
 		t.Fatalf("expected dialect 'postgres', got %v", resPG.Rows)
 	}
 
+	// In PostgreSQL dialect: pure string + string concatenation succeeds (Superset SQL model)
+	resStrPlus, err := coord.ExecuteSessionSQLContext(ctx, sessID, "SELECT 'hello' + ' world' AS res;")
+	if err != nil {
+		t.Fatalf("expected 'hello' + ' world' to succeed in PostgreSQL dialect, got: %v", err)
+	}
+	if len(resStrPlus.Rows) == 0 || resStrPlus.Rows[0]["res"] != "hello world" {
+		t.Fatalf("expected 'hello world', got %v", resStrPlus.Rows)
+	}
+
 	// In PostgreSQL dialect: 'Electronics' + 10 must fail! (operator does not exist, use ||)
 	_, err = coord.ExecuteSessionSQLContext(ctx, sessID, "SELECT 'Electronics' + 10 AS res;")
 	if err == nil {
