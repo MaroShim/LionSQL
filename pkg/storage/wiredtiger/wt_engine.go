@@ -2671,8 +2671,10 @@ func (s *WTSession) evictCursors(tableName string) {
 			delete(s.cursorPool, curURI)
 		}
 	}
-	s.flushPendingClosesLocked()
+	// WiredTiger WT_SESSION is single-threaded: never invoke cursor_close or session_reset
+	// on an active transaction's session from a foreign DDL goroutine; defer via s.toClose.
 	if !s.activeTx {
+		s.flushPendingClosesLocked()
 		_ = C.go_wt_session_reset(s.sess)
 	}
 }
