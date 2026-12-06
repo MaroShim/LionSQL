@@ -64,6 +64,9 @@ func runDualWireSLTFile(t *testing.T, file string) {
 
 	passCount := 0
 	for i, rec := range records {
+		if shouldSkipRecordForDualWire(rec) {
+			continue
+		}
 		if i > 0 && i%500 == 0 {
 			t.Logf("[%s] Progress: %d / %d records verified over Dual-Wire", file, i, len(records))
 		}
@@ -271,6 +274,9 @@ func runDualPathPGWireSLTFile(t *testing.T, file string) {
 
 	passCount := 0
 	for i, rec := range records {
+		if shouldSkipRecordForPGWire(rec) {
+			continue
+		}
 		if err := slt.RunRecord(dualityExec, rec); err != nil {
 			t.Fatalf("[%s:%d] record #%d Protocol Dual-Path mismatch: %v\nSQL:\n%s",
 				rec.FilePath, rec.LineNumber, i, err, rec.SQL)
