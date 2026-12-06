@@ -186,32 +186,47 @@ func setupPGMultiTable(ctx context.Context, conn *pgxpool.Conn, rng *rand.Rand, 
 		JoinColSecondary: "t1_id",
 	}
 	for _, tbl := range []grammar.TableSchema{p, s} {
-		_ = execPGNonQuery(ctx, conn, fmt.Sprintf("DROP TABLE IF EXISTS %s", tbl.Name))
-		if msg := execPGNonQuery(ctx, conn, generatePGCreateTableDDL(tbl, collateC)); msg != "" {
-			return multi, fmt.Errorf("create %s: %s", tbl.Name, msg)
-		}
-		for id := 1; id <= 25; id++ {
-			var vals []string
-			for _, c := range tbl.Columns {
-				if c.IsPK {
-					vals = append(vals, strconv.Itoa(id))
-				} else if c.Name == "t1_id" {
-					if rng.Float64() < 0.2 {
-						vals = append(vals, "NULL")
-					} else {
-						vals = append(vals, strconv.Itoa(rng.Intn(25)+1))
-					}
-				} else {
-					vals = append(vals, samplePGVal(c.Type, rng, c.Nullable))
-				}
-			}
-			ins := fmt.Sprintf("INSERT INTO %s VALUES (%s)", tbl.Name, strings.Join(vals, ", "))
-			if msg := execPGNonQuery(ctx, conn, ins); msg != "" {
-				return multi, fmt.Errorf("insert %s: %s", ins, msg)
-			}
+		if err := initPGTable(ctx, conn, rng, tbl, collateC, 25); err != nil {
+			return multi, err
 		}
 	}
 	return multi, nil
+}
+
+func setupPGSingleTable(ctx context.Context, conn *pgxpool.Conn, rng *rand.Rand, name string, collateC bool) (grammar.TableSchema, error) {
+	tbl := makePGTableSchema(rng, name, 5)
+	if err := initPGTable(ctx, conn, rng, tbl, collateC, 10); err != nil {
+		return tbl, err
+	}
+	return tbl, nil
+}
+
+func initPGTable(ctx context.Context, conn *pgxpool.Conn, rng *rand.Rand, tbl grammar.TableSchema, collateC bool, rowCount int) error {
+	_ = execPGNonQuery(ctx, conn, fmt.Sprintf("DROP TABLE IF EXISTS %s", tbl.Name))
+	if msg := execPGNonQuery(ctx, conn, generatePGCreateTableDDL(tbl, collateC)); msg != "" {
+		return fmt.Errorf("create %s: %s", tbl.Name, msg)
+	}
+	for id := 1; id <= rowCount; id++ {
+		var vals []string
+		for _, c := range tbl.Columns {
+			if c.IsPK {
+				vals = append(vals, strconv.Itoa(id))
+			} else if c.Name == "t1_id" {
+				if rng.Float64() < 0.2 {
+					vals = append(vals, "NULL")
+				} else {
+					vals = append(vals, strconv.Itoa(rng.Intn(rowCount)+1))
+				}
+			} else {
+				vals = append(vals, samplePGVal(c.Type, rng, c.Nullable))
+			}
+		}
+		ins := fmt.Sprintf("INSERT INTO %s VALUES (%s)", tbl.Name, strings.Join(vals, ", "))
+		if msg := execPGNonQuery(ctx, conn, ins); msg != "" {
+			return fmt.Errorf("insert %s: %s", ins, msg)
+		}
+	}
+	return nil
 }
 
 func genPGQuery(rng *rand.Rand, multi grammar.MultiTableSchema) (kind, sql string, sortRows bool) {
@@ -219,7 +234,7 @@ func genPGQuery(rng *rand.Rand, multi grammar.MultiTableSchema) (kind, sql strin
 	if rng.Intn(2) == 1 {
 		tbl = multi.Secondary
 	}
-	switch rng.Intn(13) {
+	switch rng.Intn(22) {
 	case 0:
 		q := grammar.GenerateSelectQuery(rng, tbl, 3)
 		return "SelectQuery", q.SQL, false
@@ -269,6 +284,35 @@ func genPGQuery(rng *rand.Rand, multi grammar.MultiTableSchema) (kind, sql strin
 	default:
 		p := grammar.GenerateWindowFunctionDualityPair(rng, tbl)
 		return "WindowFunc", p.QueryA, true
+	case 13:
+		p := grammar.GenerateWindowRankDualityPair(rng, tbl)
+		return "WindowRank", p.QueryA, true
+	case 14:
+		p := grammar.GenerateWindowOffsetDualityPair(rng, tbl)
+		return "WindowOffset", p.QueryA, true
+	case 15:
+		p := grammar.GenerateMultiCTEDualityPair(rng, tbl)
+		return "MultiCTE", p.QueryA, true
+	case 16:
+		p := grammar.GenerateRecursiveCTEDualityPair(rng, tbl)
+		q := strings.Replace(p.QueryA, "WITH cte AS", "WITH RECURSIVE cte AS", 1)
+		q = strings.ReplaceAll(q, " OPTION (MAXRECURSION 100)", "")
+		return "RecursiveCTE", q, true
+	case 17:
+		p := grammar.GenerateSlidingWindowDualityPair(rng, tbl)
+		return "SlidingWindow", p.QueryA, false
+	case 18:
+		p := grammar.GenerateWindowFirstLastDualityPair(rng, tbl)
+		return "WindowFirstLast", p.QueryA, false
+	case 19:
+		p := grammar.GenerateQuantifiedComparisonDualityPair(rng, multi)
+		return "QuantifiedCmp", p.QueryA, false
+	case 20:
+		p := grammar.GenerateCompositeSortDualityPair(rng, tbl)
+		return "CompositeSort", p.QueryA, false
+	case 21:
+		p := grammar.GenerateConditionalAggDualityPair(rng, tbl)
+		return "ConditionalAgg", p.QueryA, true
 	}
 }
 
@@ -331,8 +375,38 @@ func runPG16(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 				return
 			}
 
+			mutName := fmt.Sprintf("sp_pg_%d_mut", wid)
+			rngMutPG := rand.New(rand.NewSource(cfg.seed + int64(wid)*3001))
+			mutTbl, err := setupPGSingleTable(ctx, pgConn, rngMutPG, mutName, true)
+			if err != nil {
+				errOnce.Do(func() { firstErr = fmt.Errorf("pg16 mut setup: %w", err) })
+				return
+			}
+			rngMutLion := rand.New(rand.NewSource(cfg.seed + int64(wid)*3001))
+			if _, err := setupPGSingleTable(ctx, lionConn, rngMutLion, mutName, false); err != nil {
+				errOnce.Do(func() { firstErr = fmt.Errorf("lionsql mut setup: %w", err) })
+				return
+			}
+
 			rng := rand.New(rand.NewSource(cfg.seed + int64(wid)*7919))
-			for time.Now().Before(deadline) {
+			var nextMutID int64 = 100
+			for iter := 0; time.Now().Before(deadline); iter++ {
+				if iter > 0 && iter%20 == 0 {
+					scen := genDMLScenario(rng, mutTbl, &nextMutID, true, samplePGVal)
+					for _, stmt := range scen.Stmts {
+						pgErr := execPGNonQuery(ctx, pgConn, stmt)
+						lionErr := execPGNonQuery(ctx, lionConn, stmt)
+						if pgErr != "" || lionErr != "" {
+							_ = execPGNonQuery(ctx, pgConn, "ROLLBACK;")
+							_ = execPGNonQuery(ctx, lionConn, "ROLLBACK;")
+							break
+						}
+					}
+					pgSnap := execPGConn(ctx, pgConn, scen.SnapSQL, false)
+					lionSnap := execPGConn(ctx, lionConn, scen.SnapSQL, false)
+					stats.record(scen.Kind, strings.Join(scen.Stmts, " "), pgSnap, lionSnap)
+					continue
+				}
 				kind, sql, sortRows := genPGQuery(rng, multi)
 				if strings.Contains(strings.ToUpper(sql), "TOP ") {
 					continue

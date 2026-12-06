@@ -141,40 +141,59 @@ func normMSVal(v any) string {
 	}
 }
 
+func sampleMSVal(t grammar.SQLType, rng *rand.Rand, nullable bool) string {
+	v := grammar.SampleValues(t, rng, nullable)
+	if strings.HasPrefix(v, "'") {
+		return "N" + v
+	}
+	return v
+}
+
 func setupMSSQLMultiTable(ctx context.Context, conn *sql.Conn, rng *rand.Rand, wid int) (grammar.MultiTableSchema, error) {
 	multi := grammar.GenerateMultiTableSchema(rng, fmt.Sprintf("sp_ms_%d", wid), 6)
 	for _, tbl := range []grammar.TableSchema{multi.Primary, multi.Secondary} {
-		_ = execMSNonQuery(ctx, conn, fmt.Sprintf("DROP TABLE IF EXISTS %s", tbl.Name))
-		ddl := strings.ReplaceAll(tbl.GenerateCreateTableDDL(), "VARCHAR(", "NVARCHAR(")
-		if msg := execMSNonQuery(ctx, conn, ddl); msg != "" {
-			return multi, fmt.Errorf("create %s: %s", tbl.Name, msg)
-		}
-		for id := 1; id <= 25; id++ {
-			var vals []string
-			for _, c := range tbl.Columns {
-				if c.IsPK {
-					vals = append(vals, strconv.Itoa(id))
-				} else if c.Name == "t1_id" {
-					if c.Nullable && rng.Float64() < 0.2 {
-						vals = append(vals, "NULL")
-					} else {
-						vals = append(vals, strconv.Itoa(rng.Intn(25)+1))
-					}
-				} else {
-					v := grammar.SampleValues(c.Type, rng, c.Nullable)
-					if strings.HasPrefix(v, "'") {
-						v = "N" + v
-					}
-					vals = append(vals, v)
-				}
-			}
-			ins := fmt.Sprintf("INSERT INTO %s VALUES (%s)", tbl.Name, strings.Join(vals, ", "))
-			if msg := execMSNonQuery(ctx, conn, ins); msg != "" {
-				return multi, fmt.Errorf("insert %s: %s", ins, msg)
-			}
+		if err := initMSSQLTable(ctx, conn, rng, tbl, 25); err != nil {
+			return multi, err
 		}
 	}
 	return multi, nil
+}
+
+func setupMSSQLSingleTable(ctx context.Context, conn *sql.Conn, rng *rand.Rand, name string) (grammar.TableSchema, error) {
+	tbl := grammar.GenerateTableSchema(rng, name, 5)
+	if err := initMSSQLTable(ctx, conn, rng, tbl, 10); err != nil {
+		return tbl, err
+	}
+	return tbl, nil
+}
+
+func initMSSQLTable(ctx context.Context, conn *sql.Conn, rng *rand.Rand, tbl grammar.TableSchema, rowCount int) error {
+	_ = execMSNonQuery(ctx, conn, fmt.Sprintf("DROP TABLE IF EXISTS %s", tbl.Name))
+	ddl := strings.ReplaceAll(tbl.GenerateCreateTableDDL(), "VARCHAR(", "NVARCHAR(")
+	if msg := execMSNonQuery(ctx, conn, ddl); msg != "" {
+		return fmt.Errorf("create %s: %s", tbl.Name, msg)
+	}
+	for id := 1; id <= rowCount; id++ {
+		var vals []string
+		for _, c := range tbl.Columns {
+			if c.IsPK {
+				vals = append(vals, strconv.Itoa(id))
+			} else if c.Name == "t1_id" {
+				if c.Nullable && rng.Float64() < 0.2 {
+					vals = append(vals, "NULL")
+				} else {
+					vals = append(vals, strconv.Itoa(rng.Intn(rowCount)+1))
+				}
+			} else {
+				vals = append(vals, sampleMSVal(c.Type, rng, c.Nullable))
+			}
+		}
+		ins := fmt.Sprintf("INSERT INTO %s VALUES (%s)", tbl.Name, strings.Join(vals, ", "))
+		if msg := execMSNonQuery(ctx, conn, ins); msg != "" {
+			return fmt.Errorf("insert %s: %s", ins, msg)
+		}
+	}
+	return nil
 }
 
 func prefixMSSQLUnicodeLiterals(q string) string {
@@ -222,7 +241,7 @@ func genMSSQLQueryRaw(rng *rand.Rand, multi grammar.MultiTableSchema) (kind, q s
 	if rng.Intn(2) == 1 {
 		tbl = multi.Secondary
 	}
-	switch rng.Intn(16) {
+	switch rng.Intn(23) {
 	case 0:
 		sq := grammar.GenerateSelectQuery(rng, tbl, 3)
 		return "SelectQuery", sq.SQL, false
@@ -278,9 +297,30 @@ func genMSSQLQueryRaw(rng *rand.Rand, multi grammar.MultiTableSchema) (kind, q s
 	case 14:
 		p := grammar.GenerateWindowOffsetDualityPair(rng, tbl)
 		return "WindowOffset", p.QueryA, true
-	default:
+	case 15:
 		p := grammar.GenerateMultiCTEDualityPair(rng, tbl)
 		return "MultiCTE", p.QueryA, true
+	case 16:
+		p := grammar.GenerateRecursiveCTEDualityPair(rng, tbl)
+		return "RecursiveCTE", p.QueryA, true
+	case 17:
+		p := grammar.GenerateSlidingWindowDualityPair(rng, tbl)
+		return "SlidingWindow", p.QueryA, false
+	case 18:
+		p := grammar.GenerateWindowFirstLastDualityPair(rng, tbl)
+		return "WindowFirstLast", p.QueryA, false
+	case 19:
+		p := grammar.GenerateQuantifiedComparisonDualityPair(rng, multi)
+		return "QuantifiedCmp", p.QueryA, false
+	case 20:
+		p := grammar.GenerateCompositeSortDualityPair(rng, tbl)
+		return "CompositeSort", p.QueryA, false
+	case 21:
+		p := grammar.GenerateConditionalAggDualityPair(rng, tbl)
+		return "ConditionalAgg", p.QueryA, true
+	default:
+		p := grammar.GenerateNestedDerivedTopDualityPair(rng, tbl)
+		return "NestedDerivedTop", p.QueryA, false
 	}
 }
 
@@ -345,8 +385,38 @@ func runMSSQL(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 				return
 			}
 
+			mutName := fmt.Sprintf("sp_ms_%d_mut", wid)
+			rngMutMS := rand.New(rand.NewSource(cfg.seed + int64(wid)*3001))
+			mutTbl, err := setupMSSQLSingleTable(ctx, msConn, rngMutMS, mutName)
+			if err != nil {
+				errOnce.Do(func() { firstErr = fmt.Errorf("mssql mut setup: %w", err) })
+				return
+			}
+			rngMutLion := rand.New(rand.NewSource(cfg.seed + int64(wid)*3001))
+			if _, err := setupMSSQLSingleTable(ctx, lionConn, rngMutLion, mutName); err != nil {
+				errOnce.Do(func() { firstErr = fmt.Errorf("lionsql mut setup: %w", err) })
+				return
+			}
+
 			rng := rand.New(rand.NewSource(cfg.seed + int64(wid)*7919))
-			for time.Now().Before(deadline) {
+			var nextMutID int64 = 100
+			for iter := 0; time.Now().Before(deadline); iter++ {
+				if iter > 0 && iter%20 == 0 {
+					scen := genDMLScenario(rng, mutTbl, &nextMutID, false, sampleMSVal)
+					for _, stmt := range scen.Stmts {
+						msErr := execMSNonQuery(ctx, msConn, stmt)
+						lionErr := execMSNonQuery(ctx, lionConn, stmt)
+						if msErr != "" || lionErr != "" {
+							_ = execMSNonQuery(ctx, msConn, "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;")
+							_ = execMSNonQuery(ctx, lionConn, "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;")
+							break
+						}
+					}
+					msSnap := execMSConn(ctx, msConn, scen.SnapSQL, false)
+					lionSnap := execMSConn(ctx, lionConn, scen.SnapSQL, false)
+					stats.record(scen.Kind, strings.Join(scen.Stmts, " "), msSnap, lionSnap)
+					continue
+				}
 				kind, q, sortRows := genMSSQLQuery(rng, multi)
 				msR := execMSConn(ctx, msConn, q, sortRows)
 				lionR := execMSConn(ctx, lionConn, q, sortRows)
