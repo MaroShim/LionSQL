@@ -83,6 +83,12 @@ LionSQL의 핵심 기능은 5대 아키텍처 축으로 체계화되어 있습�
   - **Microsoft SQL Server TDS 프로토콜 (포트 1433)**: `sqlcmd`, SSMS 등 기존 MSSQL 생태계 도구와 즉시 연동되며, RPC 프리페어드 파이프라인을 지원합니다.
 - **내장 Goroutine 커넥션 풀러**:
   경량 Go 고루틴 기반으로 10,000개 이상의 동시 클라이언트 연결을 효율적으로 처리하여 외부 커넥션 풀러 없이도 연결 병목을 해소합니다.
+- **수퍼셋 SQL 방언 모델 (PostgreSQL ∪ T-SQL)**:
+  LionSQL의 SQL 엔진은 **PostgreSQL과 Microsoft SQL Server T-SQL의 수퍼셋(Superset)**으로 동작합니다. 한쪽 방언에서만 유효한 구문과 기능(예: `LIMIT`/`OFFSET`, `ILIKE`, `||`, `TOP`, `ISNULL()`, `EXEC`, `TRY...CATCH`)은 접속한 와이어 프로토콜(`:5433` 또는 `:1433`)과 무관하게 양쪽 모두에서 동작합니다. 실행 동작이 와이어 프로토콜에 따라 달라지는 경우는 **동일한 구문에 대해 두 방언이 서로 양립 불가능한 유효 결과를 기대할 때로만 한정**됩니다:
+  - `^` 연산자: PGWire(`:5433`)에서는 거듭제곱 vs. TDS(`:1433`)에서는 비트 XOR
+  - 문자열 정렬/비교 및 공백 처리: PGWire(`CS` / `NO PAD`) vs. TDS(`CI` / `PAD SPACE`)
+  - `ORDER BY` 기본 `NULL` 정렬 위치: PGWire(`ASC` 시 `NULLS LAST`) vs. TDS(`ASC` 시 `NULLS FIRST`)
+  - 정수 오버플로 범위 및 트랜잭션 에러 중단 정책: PGWire(`INT32` 엄격 검사 및 `25P02` 트랜잭션 중단 상태) vs. TDS(구문 단위 / `XACT_ABORT` 시맨틱)
 
 > [!TIP]
 > **애플리케이션 권장 프로토콜: PostgreSQL Wire (`:5433`)**

@@ -85,6 +85,12 @@ LionSQL's core capabilities are organized across five foundational architectural
   - **Microsoft SQL Server TDS Protocol (Port 1433)**: Instantly compatible with SSMS, `sqlcmd`, and MSSQL drivers, supporting RPC prepared execution.
 - **Built-in Goroutine Connection Pooler**:
   Handles 10,000+ simultaneous connections over lightweight Go goroutines, eliminating connection bottlenecks without external poolers.
+- **Superset SQL Dialect Model (PG ∪ T-SQL)**:
+  LionSQL's SQL engine implements a **unified superset of PostgreSQL and Microsoft SQL Server T-SQL**. Features, functions, and syntax valid in only one dialect (e.g., `LIMIT`/`OFFSET`, `ILIKE`, `||`, `TOP`, `ISNULL()`, `EXEC`, `TRY...CATCH`) work seamlessly regardless of which wire protocol (`:5433` or `:1433`) is used. Execution behavior branches by wire protocol **only when both dialects define mutually incompatible valid semantics for the exact same syntax**, such as:
+  - `^` operator: exponentiation in PGWire (`:5433`) vs. bitwise XOR in TDS (`:1433`)
+  - String collation & padding: case-sensitive (`CS` / `NO PAD`) in PGWire vs. case-insensitive (`CI` / `PAD SPACE`) in TDS
+  - Default `NULL` sort ordering in `ORDER BY`: `NULLS LAST` (`ASC`) in PGWire vs. `NULLS FIRST` (`ASC`) in TDS
+  - Integer overflow & transaction error abort policy (`25P02` aborted transaction block in PGWire vs. statement-level / `XACT_ABORT` semantics in TDS)
 
 > [!TIP]
 > **Recommended Application Protocol: PostgreSQL Wire (`:5433`)**
