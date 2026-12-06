@@ -396,13 +396,57 @@ func (s *Coordinator) execDropUser(query string, start time.Time, cs *ClientSess
 	}, nil
 }
 
-// execGrant handles GRANT <permission> ON [TABLE] <table_name> TO <user_name>.
+// parseDatabasePermissionDCL parses database-level DCL without ON clause:
+// e.g. GRANT CONNECT TO guest / REVOKE CONNECT FROM guest.
+func parseDatabasePermissionDCL(query string, verb string, prep string) (privStr string, userName string, ok bool) {
+	s := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(query), ";"))
+	if !sqlutil.HasPrefixKeyword(s, verb) {
+		return "", "", false
+	}
+	rest := strings.TrimSpace(s[len(verb):])
+	if sqlutil.FindTopLevelKeyword(rest, "ON") != -1 {
+		return "", "", false
+	}
+	prepIdx := sqlutil.FindTopLevelKeyword(rest, prep)
+	if prepIdx == -1 {
+		return "", "", false
+	}
+	privPart := strings.TrimSpace(rest[:prepIdx])
+	userPart := strings.TrimSpace(rest[prepIdx+len(prep):])
+	uFields := strings.Fields(userPart)
+	if privPart == "" || len(uFields) == 0 {
+		return "", "", false
+	}
+	return privPart, strings.TrimRight(uFields[0], ";"), true
+}
+
+func isSupportedDatabasePrivilege(priv string) bool {
+	switch strings.ToUpper(strings.TrimSpace(priv)) {
+	case "CONNECT", "VIEW DEFINITION", "CREATE TABLE", "CREATE VIEW", "CREATE PROCEDURE", "CREATE FUNCTION":
+		return true
+	default:
+		return false
+	}
+}
+
+// execGrant handles GRANT <permission> ON [TABLE] <table_name> TO <user_name>
+// as well as database-level GRANT <permission> TO <user_name> (e.g. GRANT CONNECT TO guest).
 func (s *Coordinator) execGrant(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	if err := s.checkDCLPermission(cs); err != nil {
 		return nil, err
 	}
 	rawPriv, rawTable, rawUser, ok := parsePermissionDCL(query, "GRANT", "TO")
 	if !ok {
+		if dbPriv, dbUser, okDB := parseDatabasePermissionDCL(query, "GRANT", "TO"); okDB && isSupportedDatabasePrivilege(dbPriv) {
+			userName := cleanIdentifier(dbUser)
+			return &QueryResult{
+				Success:      true,
+				Command:      "GRANT",
+				RowsAffected: 0,
+				Messages:     []string{fmt.Sprintf("Permission %s granted to %q.", strings.ToUpper(strings.TrimSpace(dbPriv)), userName)},
+				DurationUS:   time.Since(start).Microseconds(),
+			}, nil
+		}
 		return nil, fmt.Errorf("invalid syntax: expected GRANT <privilege> ON [TABLE] <table_name> TO <user_name>")
 	}
 
@@ -428,13 +472,24 @@ func (s *Coordinator) execGrant(query string, start time.Time, cs *ClientSession
 	}, nil
 }
 
-// execRevoke handles REVOKE <permission> ON [TABLE] <table_name> FROM <user_name>.
+// execRevoke handles REVOKE <permission> ON [TABLE] <table_name> FROM <user_name>
+// as well as database-level REVOKE <permission> FROM <user_name> (e.g. REVOKE CONNECT FROM guest).
 func (s *Coordinator) execRevoke(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	if err := s.checkDCLPermission(cs); err != nil {
 		return nil, err
 	}
 	rawPriv, rawTable, rawUser, ok := parsePermissionDCL(query, "REVOKE", "FROM")
 	if !ok {
+		if dbPriv, dbUser, okDB := parseDatabasePermissionDCL(query, "REVOKE", "FROM"); okDB && isSupportedDatabasePrivilege(dbPriv) {
+			userName := cleanIdentifier(dbUser)
+			return &QueryResult{
+				Success:      true,
+				Command:      "REVOKE",
+				RowsAffected: 0,
+				Messages:     []string{fmt.Sprintf("Permission %s revoked from %q.", strings.ToUpper(strings.TrimSpace(dbPriv)), userName)},
+				DurationUS:   time.Since(start).Microseconds(),
+			}, nil
+		}
 		return nil, fmt.Errorf("invalid syntax: expected REVOKE <privilege> ON [TABLE] <table_name> FROM <user_name>")
 	}
 

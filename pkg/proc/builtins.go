@@ -13,6 +13,7 @@ import (
 func ValidateBuiltinArity(name string, argc int) error {
 	upper := strings.ToUpper(cleanBuiltinName(name))
 	upper = strings.TrimPrefix(upper, "PG_CATALOG.")
+	upper = strings.TrimPrefix(upper, "SYS.")
 	if _, ok := customScalarFunctions.Load(upper); ok {
 		return nil
 	}
@@ -47,7 +48,7 @@ func ValidateBuiltinArity(name string, argc int) error {
 		"SIN", "COS", "TAN", "COT", "ASIN", "ACOS", "ATAN", "DEGREES", "RADIANS",
 		"FLOOR", "CEILING", "CEIL", "BIT_COUNT",
 		"YEAR", "MONTH", "DAY",
-		"MD5", "SHA256", "HEX", "UNHEX", "COMPRESS", "DECOMPRESS", "QUOTE_IDENT", "QUOTE_LITERAL",
+		"MD5", "SHA256", "HEX", "UNHEX", "COMPRESS", "DECOMPRESS", "QUOTE_IDENT", "QUOTE_LITERAL", "FN_VARBINTOHEXSTR",
 		"IDENT_CURRENT", "IDENT_SEED", "IDENT_INCR",
 		"SERVERPROPERTY", "SESSIONPROPERTY", "CONNECTIONPROPERTY", "SESSION_CONTEXT", "FULLTEXTSERVICEPROPERTY",
 		"TYPE_ID", "TYPE_NAME", "PG_TYPEOF", "JSON_TYPEOF", "JSONB_TYPEOF", "HAS_DBACCESS", "PWDENCRYPT", "NEXTVAL", "CURRVAL",
@@ -82,7 +83,7 @@ func ValidateBuiltinArity(name string, argc int) error {
 		"NULLIF", "ISNULL", "NVL", "IFNULL",
 		"DATEPART", "DATE_PART", "EXTRACT", "DATENAME", "DATETRUNC",
 		"TODATETIMEOFFSET", "SWITCHOFFSET",
-		"JSON_VALUE", "JSON_PATH_EXISTS",
+		"JSON_VALUE", "JSON_EXTRACT", "JSON_PATH_EXISTS",
 		"HASHBYTES", "COL_LENGTH", "COL_NAME", "DATABASEPROPERTYEX", "OBJECTPROPERTY", "COLLATIONPROPERTY",
 		"FILEPROPERTY", "FILEGROUPPROPERTY",
 		"STRING_AGG", "NTH_VALUE", "APPROX_PERCENTILE":
@@ -111,7 +112,7 @@ func ValidateBuiltinArity(name string, argc int) error {
 		}
 
 	// 4 arguments
-	case "STUFF":
+	case "STUFF", "FN_VARBINTOHEXSUBSTRING":
 		if argc != 4 {
 			return fmt.Errorf("The %s function requires 4 argument(s).", lower)
 		}
@@ -171,6 +172,7 @@ var customScalarFunctions sync.Map
 func RegisterScalarFunction(name string, fn ScalarFunction) {
 	upper := strings.ToUpper(cleanBuiltinName(name))
 	upper = strings.TrimPrefix(upper, "PG_CATALOG.")
+	upper = strings.TrimPrefix(upper, "SYS.")
 	customScalarFunctions.Store(upper, fn)
 }
 
@@ -178,6 +180,7 @@ func RegisterScalarFunction(name string, fn ScalarFunction) {
 func UnregisterScalarFunction(name string) {
 	upper := strings.ToUpper(cleanBuiltinName(name))
 	upper = strings.TrimPrefix(upper, "PG_CATALOG.")
+	upper = strings.TrimPrefix(upper, "SYS.")
 	customScalarFunctions.Delete(upper)
 }
 
@@ -185,6 +188,7 @@ func UnregisterScalarFunction(name string) {
 func HasScalarFunction(name string) bool {
 	upper := strings.ToUpper(cleanBuiltinName(name))
 	upper = strings.TrimPrefix(upper, "PG_CATALOG.")
+	upper = strings.TrimPrefix(upper, "SYS.")
 	_, ok := customScalarFunctions.Load(upper)
 	return ok
 }
@@ -193,6 +197,7 @@ func HasScalarFunction(name string) bool {
 func EvalBuiltinWithSession(name string, args []storage.Value, sessID string) (storage.Value, error) {
 	upper := strings.ToUpper(cleanBuiltinName(name))
 	upper = strings.TrimPrefix(upper, "PG_CATALOG.")
+	upper = strings.TrimPrefix(upper, "SYS.")
 
 	// 1. Fast-path lookup for registered native Go scalar functions
 	if val, ok := customScalarFunctions.Load(upper); ok {
@@ -242,6 +247,7 @@ func EvalBuiltin(name string, args []storage.Value) storage.Value {
 func IsBuiltinFunction(name string) bool {
 	upper := strings.ToUpper(cleanBuiltinName(name))
 	upper = strings.TrimPrefix(upper, "PG_CATALOG.")
+	upper = strings.TrimPrefix(upper, "SYS.")
 	if _, ok := customScalarFunctions.Load(upper); ok {
 		return true
 	}

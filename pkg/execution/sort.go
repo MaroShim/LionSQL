@@ -1097,7 +1097,7 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 			}
 			if _, ok := childIndexMap.Index(cleanKey); !ok {
 				bare := cleanKey
-				if dot := strings.Index(bare, "."); dot != -1 {
+				if dot := strings.LastIndex(bare, "."); dot != -1 {
 					bare = bare[dot+1:]
 				}
 				if _, ok2 := childIndexMap.Index(bare); !ok2 {
@@ -1116,7 +1116,7 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 			cleanKey := strings.TrimSpace(cleanIdentifierParts(item.key))
 			if idx, ok := childIndexMap.Index(cleanKey); ok && idx >= 0 {
 				item.colIdx = idx
-			} else if dot := strings.Index(cleanKey, "."); dot != -1 {
+			} else if dot := strings.LastIndex(cleanKey, "."); dot != -1 {
 				bare := cleanKey[dot+1:]
 				if idx, ok2 := childIndexMap.Index(bare); ok2 && idx >= 0 {
 					item.colIdx = idx

@@ -258,7 +258,7 @@ func isStringBuiltin(name string) bool {
 		"PATINDEX", "UNICODE", "NCHAR", "SOUNDEX", "DIFFERENCE", "TRANSLATE", "FORMAT",
 		"STRPOS", "INSTR", "MD5", "SHA256", "HEX", "UNHEX", "ENCODE", "LPAD", "RPAD", "OCTET_LENGTH", "BIT_LENGTH", "INITCAP", "TO_CHAR",
 		"GREP", "REGEXP_LIKE", "AWK", "SPLIT_PART",
-		"COMPRESS", "DECOMPRESS":
+		"COMPRESS", "DECOMPRESS", "FN_VARBINTOHEXSTR", "FN_VARBINTOHEXSUBSTRING":
 		return true
 	default:
 		return false
@@ -928,6 +928,49 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		}
 		str := valToString(args[0])
 		return storage.StringValue(strings.ToUpper(hex.EncodeToString([]byte(str))))
+
+	case "FN_VARBINTOHEXSTR":
+		if len(args) == 0 || args[0].IsNull {
+			return storage.NullValue(storage.TypeVarChar)
+		}
+		var rawBytes []byte
+		if args[0].Type == storage.TypeBinary {
+			rawBytes = args[0].Bytes()
+		} else {
+			rawBytes = []byte(valToString(args[0]))
+		}
+		return storage.StringValue("0x" + hex.EncodeToString(rawBytes))
+
+	case "FN_VARBINTOHEXSUBSTRING":
+		if len(args) < 4 || args[1].IsNull {
+			return storage.NullValue(storage.TypeVarChar)
+		}
+		setPrefix := args[0].IVal != 0 || (args[0].Type == storage.TypeBool && args[0].BVal)
+		var rawBytes []byte
+		if args[1].Type == storage.TypeBinary {
+			rawBytes = args[1].Bytes()
+		} else {
+			rawBytes = []byte(valToString(args[1]))
+		}
+		hexStr := hex.EncodeToString(rawBytes)
+		startOff := int(args[2].IVal)
+		if startOff < 1 {
+			startOff = 1
+		}
+		subLen := int(args[3].IVal)
+		startIdx := startOff - 1
+		var sub string
+		if startIdx >= len(hexStr) {
+			sub = ""
+		} else if subLen <= 0 || startIdx+subLen > len(hexStr) {
+			sub = hexStr[startIdx:]
+		} else {
+			sub = hexStr[startIdx : startIdx+subLen]
+		}
+		if setPrefix {
+			return storage.StringValue("0x" + sub)
+		}
+		return storage.StringValue(sub)
 
 	case "UNHEX":
 		if len(args) == 0 || args[0].IsNull {

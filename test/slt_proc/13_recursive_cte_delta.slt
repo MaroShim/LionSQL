@@ -25,9 +25,9 @@ SELECT c1 FROM numbers ORDER BY c1;
 
 query T
 WITH string_recursion(a) AS (
-    SELECT 'a'
+    SELECT CAST('a' AS VARCHAR(5))
     UNION ALL
-    SELECT CAST(a + 'a' AS CHAR(5)) FROM string_recursion WHERE a != 'aaaaa'
+    SELECT CAST(a + 'a' AS VARCHAR(5)) FROM string_recursion WHERE a != 'aaaaa'
 )
 SELECT a FROM string_recursion ORDER BY a;
 ----

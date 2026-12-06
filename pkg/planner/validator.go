@@ -62,9 +62,9 @@ func WalkAST(expr proc.Expr, fn func(node proc.Expr) error) error {
 	switch e := expr.(type) {
 	case *proc.FunctionCallExpr:
 		fnUpper := strings.ToUpper(e.Name)
-		isDatePartFn := fnUpper == "DATEPART" || fnUpper == "DATE_PART" || fnUpper == "DATEADD" ||
-			fnUpper == "DATEDIFF" || fnUpper == "DATEDIFF_BIG" || fnUpper == "DATE_BUCKET" ||
-			fnUpper == "DATEBUCKET" || fnUpper == "DATETRUNC" || fnUpper == "DATE_TRUNC"
+		isDatePartFn := fnUpper == "DATEPART" || fnUpper == "DATE_PART" || fnUpper == "DATENAME" ||
+			fnUpper == "DATEADD" || fnUpper == "DATEDIFF" || fnUpper == "DATEDIFF_BIG" ||
+			fnUpper == "DATE_BUCKET" || fnUpper == "DATEBUCKET" || fnUpper == "DATETRUNC" || fnUpper == "DATE_TRUNC"
 		for idx, arg := range e.Args {
 			if idx == 0 && isDatePartFn {
 				if colRef, ok := arg.(*proc.ColumnRefExpr); ok && proc.IsDatePart(colRef.Name) {

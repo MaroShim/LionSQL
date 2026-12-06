@@ -8,6 +8,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "github.com/lib/pq"
@@ -328,6 +329,11 @@ func FormatCell(val any, colType byte) string {
 		return v
 	case []byte:
 		return "0x" + hex.EncodeToString(v)
+	case time.Time:
+		if v.Hour() == 0 && v.Minute() == 0 && v.Second() == 0 && v.Nanosecond() == 0 {
+			return v.Format("2006-01-02")
+		}
+		return v.Format("2006-01-02 15:04:05")
 	default:
 		return fmt.Sprintf("%v", v)
 	}

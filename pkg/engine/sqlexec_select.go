@@ -2541,12 +2541,13 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 					}
 				}
 				innerSQL := fnMeta.Body
+				replacements := make(map[string]string, len(fnMeta.Params))
 				for i, p := range fnMeta.Params {
 					if i < len(argVals) {
-						innerSQL = strings.ReplaceAll(innerSQL, p.Name, argVals[i])
-						innerSQL = strings.ReplaceAll(innerSQL, strings.TrimPrefix(p.Name, "@"), argVals[i])
+						replacements[p.Name] = argVals[i]
 					}
 				}
+				innerSQL = replaceTVFParams(innerSQL, replacements)
 				return s.execSelect(innerSQL, start, cs)
 			}
 		}
@@ -3752,6 +3753,92 @@ func (h *topNRowHeap) Pop() any {
 	item := old[n-1]
 	h.items = old[0 : n-1]
 	return item
+}
+
+func isTVFIdentChar(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '$'
+}
+
+// replaceTVFParams substitutes TVF parameter names at identifier boundaries outside string literals and comments.
+func replaceTVFParams(sqlStr string, replacements map[string]string) string {
+	if len(replacements) == 0 || sqlStr == "" {
+		return sqlStr
+	}
+	lowerRepl := make(map[string]string, len(replacements))
+	for k, v := range replacements {
+		lowerRepl[strings.ToLower(k)] = v
+	}
+	var sb strings.Builder
+	sb.Grow(len(sqlStr))
+	n := len(sqlStr)
+	for i := 0; i < n; {
+		ch := sqlStr[i]
+		if ch == '\'' {
+			start := i
+			i++
+			for i < n {
+				if sqlStr[i] == '\'' {
+					i++
+					if i < n && sqlStr[i] == '\'' {
+						i++
+						continue
+					}
+					break
+				}
+				i++
+			}
+			sb.WriteString(sqlStr[start:i])
+			continue
+		}
+		if ch == '-' && i+1 < n && sqlStr[i+1] == '-' {
+			start := i
+			i += 2
+			for i < n && sqlStr[i] != '\n' {
+				i++
+			}
+			sb.WriteString(sqlStr[start:i])
+			continue
+		}
+		if ch == '/' && i+1 < n && sqlStr[i+1] == '*' {
+			start := i
+			i += 2
+			for i+1 < n && !(sqlStr[i] == '*' && sqlStr[i+1] == '/') {
+				i++
+			}
+			if i+1 < n {
+				i += 2
+			}
+			sb.WriteString(sqlStr[start:i])
+			continue
+		}
+		if ch == '@' || isTVFIdentChar(ch) {
+			start := i
+			if ch == '@' {
+				i++
+				if i < n && sqlStr[i] == '@' {
+					// System variable @@... is never a TVF parameter.
+					for i < n && (sqlStr[i] == '@' || isTVFIdentChar(sqlStr[i])) {
+						i++
+					}
+					sb.WriteString(sqlStr[start:i])
+					continue
+				}
+			}
+			for i < n && isTVFIdentChar(sqlStr[i]) {
+				i++
+			}
+			tok := sqlStr[start:i]
+			if rep, ok := lowerRepl[strings.ToLower(tok)]; ok {
+				sb.WriteString(rep)
+			} else {
+				sb.WriteString(tok)
+			}
+			continue
+		}
+		sb.WriteByte(ch)
+		i++
+	}
+	return sb.String()
 }
 
 

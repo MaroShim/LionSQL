@@ -454,16 +454,21 @@ func parseSessionVarValue(s string) any {
 }
 
 func evalSessionVarExpr(rawExpr string, vars map[string]any) any {
+	v, _ := evalSessionVarExprStrict(rawExpr, vars)
+	return v
+}
+
+func evalSessionVarExprStrict(rawExpr string, vars map[string]any) (any, bool) {
 	expr := strings.TrimSpace(rawExpr)
 	expr = strings.TrimRight(expr, ";")
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
-		return nil
+		return nil, true
 	}
 
 	// 1. Fast-path for single literals without operators or variable references
 	if !strings.ContainsAny(expr, "@+-*/%()") {
-		return parseSessionVarValue(expr)
+		return parseSessionVarValue(expr), true
 	}
 
 	// 2. Parse into AST expression and evaluate via proc.EvalRowExpr
@@ -477,9 +482,9 @@ func evalSessionVarExpr(rawExpr string, vars map[string]any) any {
 	if ast := p.ParseExpr(); ast != nil {
 		if val, err := proc.EvalRowExpr(ast, evalVars, nil); err == nil {
 			if sv, ok := val.(storage.Value); ok {
-				return formatStorageValue(sv)
+				return formatStorageValue(sv), true
 			}
-			return val
+			return val, true
 		}
 	}
 
@@ -503,7 +508,25 @@ func evalSessionVarExpr(rawExpr string, vars map[string]any) any {
 			}
 		}
 	}
-	return parseSessionVarValue(substituted)
+	return parseSessionVarValue(substituted), false
+}
+
+func (s *Coordinator) evalSessionVarExprWithFallback(rawExpr string, cs *ClientSession) any {
+	cs.Mu.Lock()
+	varsCopy := make(map[string]any, len(cs.Vars))
+	for k, v := range cs.Vars {
+		varsCopy[k] = v
+	}
+	cs.Mu.Unlock()
+
+	val, ok := evalSessionVarExprStrict(rawExpr, varsCopy)
+	if !ok && s != nil && (strings.ContainsAny(rawExpr, "()") || strings.Contains(rawExpr, "@@")) {
+		trimmedExpr := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(rawExpr), ";"))
+		if res, err := s.execSelect("SELECT "+trimmedExpr, time.Now(), cs); err == nil && res != nil && len(res.Rows) > 0 && len(res.Columns) > 0 {
+			return res.Rows[0][res.Columns[0]]
+		}
+	}
+	return val
 }
 
 func isIdentChar(ch byte) bool {
@@ -2222,7 +2245,9 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 			}
 			var val any = nil
 			if len(eqParts) == 2 {
-				val = evalSessionVarExpr(eqParts[1], cs.Vars)
+				cs.Mu.Unlock()
+				val = s.evalSessionVarExprWithFallback(eqParts[1], cs)
+				cs.Mu.Lock()
 				if len(varFields) > 1 {
 					typeName := strings.ToUpper(varFields[1])
 					if idx := strings.Index(typeName, "("); idx != -1 {
@@ -2255,9 +2280,9 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 
 	// 0.1 Session Variables: SET @var = expr / SET @var := expr
 	if varName, rawExpr, ok := parseSetLocalVarCommand(trimmed); ok {
+		val := s.evalSessionVarExprWithFallback(rawExpr, cs)
 		cs.Mu.Lock()
 		defer cs.Mu.Unlock()
-		val := evalSessionVarExpr(rawExpr, cs.Vars)
 		if err := cs.CoerceAndSetVarLocked(varName, val); err != nil {
 			return nil, err
 		}
