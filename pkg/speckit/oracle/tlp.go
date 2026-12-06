@@ -8,7 +8,17 @@ import (
 
 // CheckTLP executes Ternary Logic Partitioning (TLP) query partitions:
 // Invariant: COUNT(Original) == COUNT(WHERE phi) + COUNT(WHERE NOT (phi)) + COUNT(WHERE (phi) IS NULL)
+// Because `(phi) IS NULL` on boolean predicates is valid PostgreSQL syntax (and rejected as Msg 156 in T-SQL),
+// CheckTLP temporarily sets the session dialect to DialectPostgres and restores it on return.
 func CheckTLP(coord *engine.Coordinator, sessID string, pair grammar.TLPPair, tableDDL string, insertDMLs []string) (*Discrepancy, error) {
+	if cs, err := coord.GetOrCreateSession(sessID); err == nil && cs != nil {
+		prevDialect := cs.Dialect
+		cs.Dialect = engine.DialectPostgres
+		defer func() {
+			cs.Dialect = prevDialect
+		}()
+	}
+
 	runAndExtract := func(sql, label string) (int64, bool, *Discrepancy) {
 		res, err := coord.ExecuteSessionSQL(sessID, sql)
 		if err != nil {

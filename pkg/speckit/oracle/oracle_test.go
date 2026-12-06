@@ -203,6 +203,46 @@ func TestOracle_TLP_BasicValidation(t *testing.T) {
 	}
 }
 
+func TestOracle_TLP_RunsUnderPostgresDialect(t *testing.T) {
+	coord, cleanup := setupTestCoordinator(t)
+	defer cleanup()
+
+	sessID := "tlp_pg_dialect_sess"
+	cs, _ := coord.GetOrCreateSession(sessID)
+	cs.Dialect = engine.DialectTSQL
+	defer coord.CloseSession(sessID)
+
+	ddl := "CREATE TABLE tlp_pg_tbl (id INT PRIMARY KEY, c1 VARCHAR(50));"
+	dmls := []string{
+		"INSERT INTO tlp_pg_tbl VALUES (1, 'abc'), (2, 'xyz'), (3, NULL);",
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, ddl); err != nil {
+		t.Fatalf("DDL failed: %v", err)
+	}
+	for _, dml := range dmls {
+		if _, err := coord.ExecuteSessionSQL(sessID, dml); err != nil {
+			t.Fatalf("Insert failed: %v", err)
+		}
+	}
+
+	pair := grammar.TLPPair{
+		OriginalSQL: "SELECT COUNT(*) AS total FROM tlp_pg_tbl;",
+		TrueSQL:     "SELECT COUNT(*) AS total FROM tlp_pg_tbl WHERE ((c1 NOT LIKE '%a%'));",
+		FalseSQL:    "SELECT COUNT(*) AS total FROM tlp_pg_tbl WHERE NOT (((c1 NOT LIKE '%a%')));",
+		NullSQL:     "SELECT COUNT(*) AS total FROM tlp_pg_tbl WHERE ((c1 NOT LIKE '%a%')) IS NULL;",
+	}
+	disc, err := CheckTLP(coord, sessID, pair, ddl, dmls)
+	if err != nil {
+		t.Fatalf("CheckTLP error: %v", err)
+	}
+	if disc != nil {
+		t.Fatalf("expected zero TLP discrepancy under PG dialect, got: %s", disc.Details)
+	}
+	if cs.Dialect != engine.DialectTSQL {
+		t.Fatalf("expected DialectTSQL to be restored after CheckTLP, got %v", cs.Dialect)
+	}
+}
+
 func TestOracle_PQS_BasicValidation(t *testing.T) {
 	coord, cleanup := setupTestCoordinator(t)
 	defer cleanup()

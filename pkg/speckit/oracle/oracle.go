@@ -95,7 +95,7 @@ func IsDataDomainError(err error) bool {
 	if strings.Contains(s, "8134") || strings.Contains(s, "divide by zero") || strings.Contains(s, "division by zero") {
 		return true
 	}
-	if strings.Contains(s, "conversion failed") || strings.Contains(s, "245") || strings.Contains(s, "invalid datetime") || strings.Contains(s, "out of range") {
+	if strings.Contains(s, "conversion failed") || strings.Contains(s, "245") || strings.Contains(s, "invalid datetime") || strings.Contains(s, "out of range") || strings.Contains(s, "42883") || strings.Contains(s, "cannot be matched") {
 		return true
 	}
 	return false
