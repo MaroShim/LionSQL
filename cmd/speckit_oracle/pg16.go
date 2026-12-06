@@ -153,7 +153,28 @@ func samplePGVal(t grammar.SQLType, rng *rand.Rand, nullable bool) string {
 	}
 }
 
-func setupPGMultiTable(ctx context.Context, conn *pgxpool.Conn, rng *rand.Rand, wid int) (grammar.MultiTableSchema, error) {
+func generatePGCreateTableDDL(tbl grammar.TableSchema, collateC bool) string {
+	if !collateC {
+		return tbl.GenerateCreateTableDDL()
+	}
+	var cols []string
+	for _, c := range tbl.Columns {
+		s := fmt.Sprintf("%s %s", c.Name, c.Type)
+		upperType := strings.ToUpper(string(c.Type))
+		if strings.HasPrefix(upperType, "VARCHAR") || strings.HasPrefix(upperType, "CHAR") || upperType == "TEXT" {
+			s += ` COLLATE "C"`
+		}
+		if c.IsPK {
+			s += " PRIMARY KEY"
+		} else if !c.Nullable {
+			s += " NOT NULL"
+		}
+		cols = append(cols, s)
+	}
+	return fmt.Sprintf("CREATE TABLE %s (%s);", tbl.Name, strings.Join(cols, ", "))
+}
+
+func setupPGMultiTable(ctx context.Context, conn *pgxpool.Conn, rng *rand.Rand, wid int, collateC bool) (grammar.MultiTableSchema, error) {
 	p := makePGTableSchema(rng, fmt.Sprintf("sp_pg_%d_p", wid), 6)
 	s := makePGTableSchema(rng, fmt.Sprintf("sp_pg_%d_s", wid), 6)
 	s.Columns[1] = grammar.ColumnDef{Name: "t1_id", Type: grammar.TypeInt, Nullable: true}
@@ -166,7 +187,7 @@ func setupPGMultiTable(ctx context.Context, conn *pgxpool.Conn, rng *rand.Rand, 
 	}
 	for _, tbl := range []grammar.TableSchema{p, s} {
 		_ = execPGNonQuery(ctx, conn, fmt.Sprintf("DROP TABLE IF EXISTS %s", tbl.Name))
-		if msg := execPGNonQuery(ctx, conn, tbl.GenerateCreateTableDDL()); msg != "" {
+		if msg := execPGNonQuery(ctx, conn, generatePGCreateTableDDL(tbl, collateC)); msg != "" {
 			return multi, fmt.Errorf("create %s: %s", tbl.Name, msg)
 		}
 		for id := 1; id <= 25; id++ {
@@ -299,13 +320,13 @@ func runPG16(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 			defer lionConn.Release()
 
 			rngSetup := rand.New(rand.NewSource(cfg.seed + int64(wid)*1009))
-			multi, err := setupPGMultiTable(ctx, pgConn, rngSetup, wid)
+			multi, err := setupPGMultiTable(ctx, pgConn, rngSetup, wid, true)
 			if err != nil {
 				errOnce.Do(func() { firstErr = fmt.Errorf("pg16 setup: %w", err) })
 				return
 			}
 			rngMirror := rand.New(rand.NewSource(cfg.seed + int64(wid)*1009))
-			if _, err := setupPGMultiTable(ctx, lionConn, rngMirror, wid); err != nil {
+			if _, err := setupPGMultiTable(ctx, lionConn, rngMirror, wid, false); err != nil {
 				errOnce.Do(func() { firstErr = fmt.Errorf("lionsql setup: %w", err) })
 				return
 			}

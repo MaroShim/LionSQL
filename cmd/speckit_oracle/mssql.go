@@ -350,7 +350,7 @@ func runMSSQL(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 				kind, q, sortRows := genMSSQLQuery(rng, multi)
 				msR := execMSConn(ctx, msConn, q, sortRows)
 				lionR := execMSConn(ctx, lionConn, q, sortRows)
-				stats.record(kind, q, msR, lionR)
+				stats.recordWithOptions(kind, q, msR, lionR, kind == "AggregateQuery")
 			}
 		}(w)
 	}

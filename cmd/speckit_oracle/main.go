@@ -63,13 +63,41 @@ func newDiffStats() *diffStats {
 	}
 }
 
+func rowsMatch(oracleRow, lionRow string, ciFirstCol bool) bool {
+	if oracleRow == lionRow {
+		return true
+	}
+	if !ciFirstCol {
+		return false
+	}
+	oParts := strings.SplitN(oracleRow, "|", 2)
+	lParts := strings.SplitN(lionRow, "|", 2)
+	if len(oParts) != len(lParts) {
+		return false
+	}
+	if (oParts[0] == "NULL") != (lParts[0] == "NULL") {
+		return false
+	}
+	if !strings.EqualFold(oParts[0], lParts[0]) {
+		return false
+	}
+	if len(oParts) == 2 && oParts[1] != lParts[1] {
+		return false
+	}
+	return true
+}
+
 func (s *diffStats) record(kind, sql string, oracleR, lionR queryRes) {
+	s.recordWithOptions(kind, sql, oracleR, lionR, false)
+}
+
+func (s *diffStats) recordWithOptions(kind, sql string, oracleR, lionR queryRes, ciFirstCol bool) {
 	s.totalOps.Add(1)
 	if oracleR.err == "" && lionR.err == "" {
 		if len(oracleR.rows) == len(lionR.rows) {
 			eq := true
 			for i := range oracleR.rows {
-				if oracleR.rows[i] != lionR.rows[i] {
+				if !rowsMatch(oracleR.rows[i], lionR.rows[i], ciFirstCol) {
 					eq = false
 					break
 				}

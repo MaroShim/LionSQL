@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"lionsql/pkg/speckit/grammar"
+)
 
 func TestCheckGateCriteria(t *testing.T) {
 	if err := checkGateCriteria(1000, 980, 5, 2, 98.0, 0.5); err != nil {
@@ -34,5 +39,42 @@ func TestNormDecimalStrAndFirstDiff(t *testing.T) {
 	}
 	if diff := firstDiff([]string{"a", "b"}, []string{"a", "c"}); diff == "" {
 		t.Fatalf("expected non-empty firstDiff")
+	}
+}
+
+func TestGeneratePGCreateTableDDLCollateC(t *testing.T) {
+	tbl := grammar.TableSchema{
+		Name: "sp_pg_0_p",
+		Columns: []grammar.ColumnDef{
+			{Name: "id", Type: grammar.TypeInt, IsPK: true},
+			{Name: "c1", Type: grammar.TypeVarChar, Nullable: true},
+			{Name: "c2", Type: grammar.TypeInt, Nullable: false},
+		},
+	}
+	plain := generatePGCreateTableDDL(tbl, false)
+	if strings.Contains(plain, `COLLATE "C"`) {
+		t.Fatalf("did not expect COLLATE \"C\" when collateC=false, got: %s", plain)
+	}
+	withCollate := generatePGCreateTableDDL(tbl, true)
+	if !strings.Contains(withCollate, `c1 VARCHAR(50) COLLATE "C"`) {
+		t.Fatalf("expected VARCHAR(50) COLLATE \"C\" when collateC=true, got: %s", withCollate)
+	}
+	if strings.Contains(withCollate, `INT COLLATE "C"`) {
+		t.Fatalf("did not expect COLLATE \"C\" on INT column, got: %s", withCollate)
+	}
+}
+
+func TestRowsMatchCIGroupByKey(t *testing.T) {
+	if rowsMatch("a|2|255", "A|2|255", false) {
+		t.Fatalf("expected strict mismatch when ciFirstCol=false")
+	}
+	if !rowsMatch("a|2|255", "A|2|255", true) {
+		t.Fatalf("expected CI match on group key when ciFirstCol=true")
+	}
+	if rowsMatch("a|2|255", "A|3|255", true) {
+		t.Fatalf("expected mismatch when aggregate count column differs")
+	}
+	if rowsMatch("NULL|2|255", "null|2|255", true) {
+		t.Fatalf("expected mismatch between SQL NULL and string 'null'")
 	}
 }
