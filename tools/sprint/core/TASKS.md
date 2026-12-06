@@ -206,8 +206,8 @@
 | `DONE` | **`BUG-ORDER-BY-SPLIT-1`** |  | Integrity | P2 | ORDER BY 다중 컬럼 및 대소문자 정합성 (Order By Bug) |  |  |
 | `DONE` | **`BUG-PARSER-SIMPLE-CASE-OMISSION-1`** |  | Integrity | P2 | Pratt 파서 Simple CASE 피연산자 누락 및 문법 거부 방지 (Parser Simple Case Bug) |  |  |
 | `PENDING` | **`BUG-PG-WINDOW-AGG-DECIMAL-PRECISION-1`** | `v0.97.0` | Execution | P2 | PG LAG/ConditionalAgg DECIMAL scale and float formatting parity |  |  |
-| `PENDING` | **`BUG-PG-WINDOW-DENSE-RANK-CS-1`** | `v0.97.0` | Execution | P1 | PG DENSE_RANK() OVER (ORDER BY varchar) case-sensitive tie comparison |  |  |
-| `PENDING` | **`BUG-PG-WINDOW-FIRSTLAST-BOOL-1`** | `v0.97.0` | Execution | P1 | PG FIRST_VALUE(bool) returning 'f' instead of 'false' |  |  |
+| `COMPLETED` | **`BUG-PG-WINDOW-DENSE-RANK-CS-1`** | `v0.97.0` | Execution | P1 | PG DENSE_RANK() OVER (ORDER BY varchar) case-sensitive tie comparison |  |  |
+| `COMPLETED` | **`BUG-PG-WINDOW-FIRSTLAST-BOOL-1`** | `v0.97.0` | Execution | P1 | PG FIRST_VALUE(bool) returning 'f' instead of 'false' |  |  |
 | `PENDING` | **`BUG-PG-WINDOW-SUM-PARTITION-1`** | `v0.97.0` | Execution | P1 | PG SUM(decimal) OVER (PARTITION BY bool) partition accumulation parity |  |  |
 | `DONE` | **`BUG-PGWIRE-DESCRIBE-1`** |  | Integrity | P2 | PGWire Describe 단순 문자열 분해 OID 왜곡 방지 (PGWire Describe Bug) |  |  |
 | `DONE` | **`BUG-PGWIRE-PARAM-1`** |  | Integrity | P2 | PGWire 파라미터 경계 인식 치환 (PGWire Param Bug) |  |  |
@@ -2593,14 +2593,14 @@ MERGE INSERT 시 IDENTITY 자동 채번 및 세션/테이블 식별자 동기화
 
 ---
 
-### [PENDING] PG DENSE_RANK() OVER (ORDER BY varchar) case-sensitive tie comparison `BUG-PG-WINDOW-DENSE-RANK-CS-1`
-- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-06 07:21:08
+### [COMPLETED] PG DENSE_RANK() OVER (ORDER BY varchar) case-sensitive tie comparison `BUG-PG-WINDOW-DENSE-RANK-CS-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-06 07:44:13
 - **Milestone**: `v0.97.0`
 
 ---
 
-### [PENDING] PG FIRST_VALUE(bool) returning 'f' instead of 'false' `BUG-PG-WINDOW-FIRSTLAST-BOOL-1`
-- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-06 07:21:08
+### [COMPLETED] PG FIRST_VALUE(bool) returning 'f' instead of 'false' `BUG-PG-WINDOW-FIRSTLAST-BOOL-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-06 07:44:13
 - **Milestone**: `v0.97.0`
 
 ---

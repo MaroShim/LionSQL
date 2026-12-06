@@ -247,7 +247,7 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 							}
 							return vi != nil
 						}
-						cmp := CompareValues(vi, vj)
+						cmp := CompareValuesCS(vi, vj, isPostgresCompat(w.sessionVars))
 						if cmp == 0 {
 							continue
 						}
@@ -471,7 +471,7 @@ func (w *WindowIterator) computeWindowFunction(winDef planner.WindowDef, indices
 		for i, rowIdx := range indices {
 			if i > 0 {
 				prevIdx := indices[i-1]
-				if !sameSortKeys(w.rows[rowIdx], w.rows[prevIdx], winDef.OrderByKeys) {
+				if !sameSortKeysCS(w.rows[rowIdx], w.rows[prevIdx], winDef.OrderByKeys, isPostgresCompat(w.sessionVars)) {
 					currentRank = int64(i + 1)
 				}
 			}
@@ -483,7 +483,7 @@ func (w *WindowIterator) computeWindowFunction(winDef planner.WindowDef, indices
 		for i, rowIdx := range indices {
 			if i > 0 {
 				prevIdx := indices[i-1]
-				if !sameSortKeys(w.rows[rowIdx], w.rows[prevIdx], winDef.OrderByKeys) {
+				if !sameSortKeysCS(w.rows[rowIdx], w.rows[prevIdx], winDef.OrderByKeys, isPostgresCompat(w.sessionVars)) {
 					currentRank++
 				}
 			}
@@ -527,7 +527,7 @@ func (w *WindowIterator) computeWindowFunction(winDef planner.WindowDef, indices
 			for i, rowIdx := range indices {
 				if i > 0 {
 					prevIdx := indices[i-1]
-					if !sameSortKeys(w.rows[rowIdx], w.rows[prevIdx], winDef.OrderByKeys) {
+					if !sameSortKeysCS(w.rows[rowIdx], w.rows[prevIdx], winDef.OrderByKeys, isPostgresCompat(w.sessionVars)) {
 						currentRank = int64(i + 1)
 					}
 				}
@@ -540,7 +540,7 @@ func (w *WindowIterator) computeWindowFunction(winDef planner.WindowDef, indices
 		n := len(indices)
 		for i := 0; i < n; {
 			j := i
-			for j+1 < n && sameSortKeys(w.rows[indices[j+1]], w.rows[indices[i]], winDef.OrderByKeys) {
+			for j+1 < n && sameSortKeysCS(w.rows[indices[j+1]], w.rows[indices[i]], winDef.OrderByKeys, isPostgresCompat(w.sessionVars)) {
 				j++
 			}
 			cume := float64(j+1) / float64(n)
@@ -776,7 +776,7 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			for _, rowIdx := range indices {
 				v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr)
 				if v != nil {
-					if minVal == nil || CompareValues(v, minVal) < 0 {
+					if minVal == nil || CompareValuesCS(v, minVal, isPostgresCompat(w.sessionVars)) < 0 {
 						minVal = v
 					}
 				}
@@ -789,7 +789,7 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			for _, rowIdx := range indices {
 				v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr)
 				if v != nil {
-					if maxVal == nil || CompareValues(v, maxVal) > 0 {
+					if maxVal == nil || CompareValuesCS(v, maxVal, isPostgresCompat(w.sessionVars)) > 0 {
 						maxVal = v
 					}
 				}
@@ -1045,6 +1045,10 @@ func getFrameBounds(frame *planner.WindowFrame, i, total int, rows []Tuple, indi
 }
 
 func sameSortKeys(t1, t2 Tuple, orderKeys []planner.SortKeyDef) bool {
+	return sameSortKeysCS(t1, t2, orderKeys, false)
+}
+
+func sameSortKeysCS(t1, t2 Tuple, orderKeys []planner.SortKeyDef, caseSensitive bool) bool {
 	for _, ord := range orderKeys {
 		var v1, v2 any
 		if t1.Index != nil {
@@ -1062,7 +1066,7 @@ func sameSortKeys(t1, t2 Tuple, orderKeys []planner.SortKeyDef) bool {
 			v1 = t1.Get(ord.Column)
 			v2 = t2.Get(ord.Column)
 		}
-		if CompareValues(v1, v2) != 0 {
+		if CompareValuesCS(v1, v2, caseSensitive) != 0 {
 			return false
 		}
 	}

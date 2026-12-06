@@ -165,3 +165,40 @@ func TestRegression_PG_IndexedStringEqAndRangeEmptyTLP(t *testing.T) {
 		t.Fatalf("TLP partition sum mismatch on indexed (c1 >= '' AND c1 NOT LIKE 'a%%') under PG CS: expected 10, got %d", geSum)
 	}
 }
+
+func TestRegression_PG_WindowDenseRankCS(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	sessID := "pg-win-dense-rank-cs"
+	cs, _ := coord.GetOrCreateSession(sessID)
+	cs.Dialect = DialectPostgres
+	defer coord.CloseSession(sessID)
+
+	if _, err := coord.ExecuteSessionSQL(sessID, `
+		CREATE TABLE pg_win_rank (id INT PRIMARY KEY, c1 VARCHAR(20) NOT NULL);
+		INSERT INTO pg_win_rank VALUES (1, 'alpha'), (2, 'ALPHA'), (3, 'beta'), (4, 'BETA');
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	res, err := coord.ExecuteSessionSQL(sessID, `
+		SELECT id, DENSE_RANK() OVER (ORDER BY c1 ASC) AS rk FROM pg_win_rank ORDER BY id ASC;
+	`)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(res.Rows) != 4 {
+		t.Fatalf("expected 4 rows, got %d", len(res.Rows))
+	}
+	// Under PG CS: 'ALPHA' (1), 'BETA' (2), 'alpha' (3), 'beta' (4) -> 4 distinct ranks
+	want := []int64{3, 1, 4, 2}
+	for i, row := range res.Rows {
+		if got := row["rk"]; got != want[i] {
+			t.Fatalf("row %d (id=%v): expected rk=%d, got %v", i, row["id"], want[i], got)
+		}
+	}
+}

@@ -3732,6 +3732,18 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	if strings.HasPrefix(upperRaw, "AVG(") {
 		return 701
 	}
+	for _, fn := range []string{"FIRST_VALUE(", "LAST_VALUE(", "NTH_VALUE(", "LAG(", "LEAD("} {
+		if strings.HasPrefix(upperRaw, fn) {
+			openIdx := len(fn) - 1
+			if closeIdx := sqlutil.FindMatchingParen(trimmed, openIdx); closeIdx > openIdx+1 {
+				args := sqlutil.SplitTopLevel(trimmed[openIdx+1:closeIdx], ',')
+				if len(args) > 0 {
+					firstArg := strings.TrimSpace(args[0])
+					return inferExprPgOID(firstArg, cleanColumnIdentifier(firstArg), tbl, extraTables, depth+1)
+				}
+			}
+		}
+	}
 	if (strings.HasPrefix(upperRaw, "MIN(") || strings.HasPrefix(upperRaw, "MAX(") || strings.HasPrefix(upperRaw, "ABS(")) && strings.HasSuffix(upperRaw, ")") {
 		inner := trimmed[4 : len(trimmed)-1]
 		if innerOID, ok := lookupColOID(inner); ok {
