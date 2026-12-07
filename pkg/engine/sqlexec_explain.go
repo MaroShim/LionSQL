@@ -1652,7 +1652,7 @@ func (s *Coordinator) execCTE(query string, start time.Time, cs *ClientSession) 
 	var err error
 	effectiveMaxRetries := maxRetries
 	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
-		if attempt == 0 && maxRetries > 0 && s.rowLockQueue != nil && s.rowLockQueue.HasActiveLocks() {
+		if attempt == 0 && maxRetries > 0 && s.rowLockQueue != nil && s.rowLockQueue.HasActiveOrHot() {
 			if tbl, pkBytes, ok := s.extractWritableCTELockKey(cs, ctes, mainSQL); ok {
 				tok, lockErr := s.rowLockQueue.AcquireIfContended(context.Background(), tbl, pkBytes, storage.DefaultRowLockTimeout)
 				if lockErr != nil {
@@ -1686,7 +1686,7 @@ func (s *Coordinator) execCTE(query string, start time.Time, cs *ClientSession) 
 				heldLock = tok
 			}
 		}
-		if heldLock.Acquired() && (heldLock.Waited() || (s.rowLockQueue != nil && s.rowLockQueue.HasWaiters())) && effectiveMaxRetries == maxRetries {
+		if s.rowLockQueue.ShouldExtendRetry(heldLock, false) && effectiveMaxRetries == maxRetries {
 			effectiveMaxRetries = maxRetries + 12
 		}
 		if attempt == effectiveMaxRetries && maxRetries > 0 && s.Metrics() != nil {

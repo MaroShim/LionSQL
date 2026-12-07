@@ -1770,9 +1770,16 @@ Protocol-dependent semantic dispatch occurs **strictly when PostgreSQL and T-SQL
 | **Transaction Error Abort Policy** | Strict `25P02` aborted transaction block until `ROLLBACK` | Statement-level abort (or batch abort under `SET XACT_ABORT ON`) |
 
 For the complete compatibility matrix and examples, see [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md) and [SQL_COMPATIBILITY_GUIDE.md](SQL_COMPATIBILITY_GUIDE.md).
-    Command or procedure batch completion token accompanied by affected row counts (64-bit integer).
-  - **`ERROR (0xAA)` / `INFO (0xAB)`**:
-    Emits error number, severity, state, and human-readable diagnostic message.
+
+#### Dialect Binding & Runtime Switching (`SET DIALECT` / `SHOW dialect`)
+- **Engine Default**: Defaults to T-SQL (`sqlserver`), configurable at startup via `-dialect-preference` / `-dialect` (`sqlserver` or `postgres`), `LIONSQL_DIALECT_PREFERENCE`, or server config.
+- **Protocol Auto-Binding**: PG Wire (`:5433`) connections automatically bind `postgres` at handshake, whereas TDS (`:1433`), Web Studio (`:8090`), and embedded sessions inherit the engine default.
+- **Per-Session Override**: Inspect or switch the active session dialect at any time using standard SQL:
+  ```sql
+  SHOW dialect;
+  SET DIALECT = 'postgres';   -- switches ^, collation (CS/NO PAD), NULL ordering, 25P02 behavior
+  SET DIALECT = 'tsql';       -- restores T-SQL semantics (CI/PAD SPACE, bitwise XOR ^, etc.)
+  ```
 
 ---
 

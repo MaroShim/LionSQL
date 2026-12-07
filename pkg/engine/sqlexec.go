@@ -61,7 +61,7 @@ func (s *Coordinator) execDMLWithConflictRetry(queryCtx context.Context, cs *Cli
 		commitsAtStart = m.TransactionsCommit()
 	}
 	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
-		if attempt == 0 && maxRetries > 0 && s.rowLockQueue != nil && s.rowLockQueue.HasActiveLocks() {
+		if attempt == 0 && maxRetries > 0 && s.rowLockQueue != nil && s.rowLockQueue.HasActiveOrHot() {
 			if tbl, pkBytes, ok := s.extractSingleRowDMLKey(cs, stmt); ok {
 				tok, lockErr := s.rowLockQueue.AcquireIfContended(queryCtx, tbl, pkBytes, storage.DefaultRowLockTimeout)
 				if lockErr != nil {
@@ -98,7 +98,7 @@ func (s *Coordinator) execDMLWithConflictRetry(queryCtx context.Context, cs *Cli
 				heldLock = tok
 			}
 		}
-		if heldLock.Acquired() && (heldLock.Waited() || (s.rowLockQueue != nil && s.rowLockQueue.HasWaiters()) || (s.Metrics() != nil && s.Metrics().TransactionsCommit() > commitsAtStart)) && effectiveMaxRetries == maxRetries {
+		if s.rowLockQueue.ShouldExtendRetry(heldLock, s.Metrics() != nil && s.Metrics().TransactionsCommit() > commitsAtStart) && effectiveMaxRetries == maxRetries {
 			effectiveMaxRetries = maxRetries + 12
 		}
 		if attempt == effectiveMaxRetries && maxRetries > 0 && s.Metrics() != nil {

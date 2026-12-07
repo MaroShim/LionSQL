@@ -1041,7 +1041,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 	effectiveMaxRetries := maxRetries
 	commitsAtStart := e.commitSeq.Load()
 	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
-		if attempt == 0 && maxRetries > 0 && e.rowLockQueue != nil && e.rowLockQueue.HasActiveLocks() {
+		if attempt == 0 && maxRetries > 0 && e.rowLockQueue != nil && e.rowLockQueue.HasActiveOrHot() {
 			if tbl, pkBytes, ok := e.extractAmbientDMLKey(prog, params); ok {
 				tok, lockErr := e.rowLockQueue.AcquireIfContended(ctx, tbl, pkBytes, storage.DefaultRowLockTimeout)
 				if lockErr != nil {
@@ -1076,7 +1076,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			}
 			heldLock = tok
 		}
-		if heldLock.Acquired() && (heldLock.Waited() || (e.rowLockQueue != nil && e.rowLockQueue.HasWaiters()) || e.commitSeq.Load() > commitsAtStart) && effectiveMaxRetries == maxRetries {
+		if e.rowLockQueue.ShouldExtendRetry(heldLock, e.commitSeq.Load() > commitsAtStart) && effectiveMaxRetries == maxRetries {
 			effectiveMaxRetries = maxRetries + 12
 		}
 		if attempt == effectiveMaxRetries {

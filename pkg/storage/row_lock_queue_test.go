@@ -110,6 +110,9 @@ func TestRowLockQueue_HotStripeProactiveAndTTL(t *testing.T) {
 		t.Fatalf("Acquire failed: %v", err)
 	}
 	q.Release(tok)
+	if !q.HasActiveOrHot() {
+		t.Fatalf("expected HasActiveOrHot to be true immediately after Acquire+Release")
+	}
 
 	// 3. Even when unheld, AcquireIfContended proactively acquires the hot stripe.
 	tokHot, err := q.AcquireIfContended(ctx, "warehouse", hotPK, DefaultRowLockTimeout)
@@ -130,7 +133,7 @@ func TestRowLockQueue_HotStripeProactiveAndTTL(t *testing.T) {
 		t.Fatalf("expected unheated stripe not to be acquired")
 	}
 
-	// 5. Deterministically expire TTL and verify AcquireIfContended returns to cold path.
+	// 5. Deterministically expire TTL and verify AcquireIfContended resets lastHotNano and returns to cold path.
 	idx := rowLockStripeIndex("warehouse", hotPK)
 	expired := time.Now().Add(-time.Millisecond).UnixNano()
 	q.stripes[idx].hotUntilNano.Store(expired)
@@ -143,6 +146,9 @@ func TestRowLockQueue_HotStripeProactiveAndTTL(t *testing.T) {
 	if tokExpired.Acquired() {
 		t.Fatalf("expected expired hot stripe not to acquire lock")
 	}
+	if q.HasActiveOrHot() {
+		t.Fatalf("expected HasActiveOrHot to reset to false after TTL expiry")
+	}
 }
 
 func TestRowLockQueue_ZeroAllocColdAcquireIfContended(t *testing.T) {
@@ -151,15 +157,31 @@ func TestRowLockQueue_ZeroAllocColdAcquireIfContended(t *testing.T) {
 	pk := []byte("cold_pk")
 
 	allocs := testing.AllocsPerRun(100, func() {
-		tok, err := q.AcquireIfContended(ctx, "accounts", pk, DefaultRowLockTimeout)
+		tok, err := q.AcquireProactive(ctx, "accounts", pk, DefaultRowLockTimeout)
 		if err != nil {
-			t.Fatalf("AcquireIfContended failed: %v", err)
+			t.Fatalf("AcquireProactive failed: %v", err)
 		}
 		if tok.Acquired() {
 			q.Release(tok)
 		}
 	})
 	if allocs != 0 {
-		t.Fatalf("expected 0 allocs on cold AcquireIfContended, got %v", allocs)
+		t.Fatalf("expected 0 allocs on cold AcquireProactive, got %v", allocs)
+	}
+}
+
+func TestRowLockQueue_ShouldExtendRetry(t *testing.T) {
+	q := NewRowLockQueue()
+	if q.ShouldExtendRetry(RowLockToken{}, true) {
+		t.Fatalf("expected unacquired token not to extend retry")
+	}
+	if q.ShouldExtendRetry(RowLockToken{acquired: true}, false) {
+		t.Fatalf("expected uncontended token without progress not to extend retry")
+	}
+	if !q.ShouldExtendRetry(RowLockToken{acquired: true, waited: true}, false) {
+		t.Fatalf("expected waited token to extend retry")
+	}
+	if !q.ShouldExtendRetry(RowLockToken{acquired: true}, true) {
+		t.Fatalf("expected token with commit progress to extend retry")
 	}
 }

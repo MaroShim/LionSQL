@@ -285,8 +285,8 @@ func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPla
 
 	var res *QueryResult
 	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
-		if attempt == 0 && hasLockKey && s.rowLockQueue.HasActiveLocks() {
-			tok, lockErr := s.rowLockQueue.AcquireIfContended(context.Background(), plan.TableName, lockPKBytes, storage.DefaultRowLockTimeout)
+		if attempt == 0 && hasLockKey {
+			tok, lockErr := s.rowLockQueue.AcquireProactive(context.Background(), plan.TableName, lockPKBytes, storage.DefaultRowLockTimeout)
 			if lockErr != nil {
 				return nil, lockErr
 			}
@@ -316,7 +316,7 @@ func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPla
 			}
 			heldLock = tok
 		}
-		if heldLock.Acquired() && (heldLock.Waited() || (s.rowLockQueue != nil && s.rowLockQueue.HasWaiters()) || (s.Metrics() != nil && s.Metrics().TransactionsCommit() > commitsAtStart)) && effectiveMaxRetries == maxRetries {
+		if s.rowLockQueue.ShouldExtendRetry(heldLock, s.Metrics() != nil && s.Metrics().TransactionsCommit() > commitsAtStart) && effectiveMaxRetries == maxRetries {
 			effectiveMaxRetries = maxRetries + 12
 		}
 		if attempt == effectiveMaxRetries && maxRetries > 0 && s.Metrics() != nil {

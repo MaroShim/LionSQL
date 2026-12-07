@@ -1771,6 +1771,16 @@ LionSQL은 모든 리스너(`:5433`, `:1433`, `:8090`)에서 **단일 통합 수
 
 전체 호환성 매트릭스와 예제는 [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md) 및 [SQL_COMPATIBILITY_GUIDE.ko.md](SQL_COMPATIBILITY_GUIDE.ko.md)를 참고하십시오.
 
+#### 방언 바인딩 및 런타임 전환 (`SET DIALECT` / `SHOW dialect`)
+- **엔진 기본값**: 기본값은 T-SQL(`sqlserver`)이며, 기동 시 `-dialect-preference` / `-dialect` (`sqlserver` 또는 `postgres`), `LIONSQL_DIALECT_PREFERENCE` 환경 변수 또는 서버 설정으로 변경할 수 있습니다.
+- **프로토콜별 자동 바인딩**: PG Wire(`:5433`) 연결은 핸드셰이크 시 자동으로 `postgres` 방언이 바인딩되며, TDS(`:1433`)·Web Studio(`:8090`)·임베디드 세션은 엔진 기본값을 상속합니다.
+- **세션 단위 동적 전환**: 프로토콜과 무관하게 언제든지 현재 세션의 방언을 조회하거나 전환할 수 있습니다:
+  ```sql
+  SHOW dialect;
+  SET DIALECT = 'postgres';   -- ^ 거듭제곱, CS/NO PAD collation, NULL 정렬, 25P02 정책 적용
+  SET DIALECT = 'tsql';       -- T-SQL 시맨틱(CI/PAD SPACE, 비트 XOR ^ 등)으로 복원
+  ```
+
 ---
 
 ## 제9장. 에러 코드 및 진단 레퍼런스 (Error Codes & Diagnostics)

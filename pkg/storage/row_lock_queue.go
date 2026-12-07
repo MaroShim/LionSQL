@@ -140,6 +140,7 @@ func (q *RowLockQueue) AcquireIfContended(ctx context.Context, tableName string,
 		now = time.Now().UnixNano()
 	}
 	if !active && now >= globalHot {
+		q.lastHotNano.CompareAndSwap(globalHot, 0)
 		return RowLockToken{}, nil
 	}
 	if ctx == nil {
@@ -174,9 +175,25 @@ func (q *RowLockQueue) AcquireIfContended(ctx context.Context, tableName string,
 	return q.enqueueAndWaitLocked(ctx, s, idx, timeout)
 }
 
-// HasActiveLocks reports whether any hotspot stripe lock is currently held.
-func (q *RowLockQueue) HasActiveLocks() bool {
-	return q != nil && q.activeLocks.Load() > 0
+// HasActiveOrHot reports whether any hotspot stripe lock is currently held or
+// a stripe was recently marked hot (cooldown resets lastHotNano to 0 on expiry).
+func (q *RowLockQueue) HasActiveOrHot() bool {
+	return q != nil && (q.activeLocks.Load() > 0 || q.lastHotNano.Load() != 0)
+}
+
+// AcquireProactive acquires the stripe lock only when the queue has active locks or a recent
+// hotspot, avoiding hashing and mutex overhead on cold paths.
+func (q *RowLockQueue) AcquireProactive(ctx context.Context, tableName string, pkBytes []byte, timeout time.Duration) (RowLockToken, error) {
+	if !q.HasActiveOrHot() {
+		return RowLockToken{}, nil
+	}
+	return q.AcquireIfContended(ctx, tableName, pkBytes, timeout)
+}
+
+// ShouldExtendRetry reports whether a conflict retry loop should extend its retry budget
+// because the caller holds a hotspot lock with active contention or commit progress.
+func (q *RowLockQueue) ShouldExtendRetry(tok RowLockToken, commitsProgressed bool) bool {
+	return tok.Acquired() && (tok.Waited() || q.HasWaiters() || commitsProgressed)
 }
 
 // HasWaiters reports whether any goroutine is currently waiting in the FIFO queue.
