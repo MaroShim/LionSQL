@@ -1,10 +1,10 @@
 # LionSQL Performance Tuning & Benchmark Guide
 
 > - **Created**: 2026-09-22
-> - **Last Updated**: 2026-11-30
-> - **Engine Release**: v0.95.0 (TPC-C 30,000+ TPS Revolution & Dedicated Semantic Binder)
+> - **Last Updated**: 2026-12-07
+> - **Engine Release**: v0.96.0 (RowLockQueue Stripe Contention Heatmap & Ultra-Low Abort OLTP)
 > - **한국어 문서**: [doc/BENCHMARK.ko.md](BENCHMARK.ko.md)
-> - **Historical Baseline Archive**: [doc/history/BENCHMARK_20261031.md](history/BENCHMARK_20261031.md) (v0.90.0 Baseline)
+> - **Historical Baseline Archives**: [v0.92.0](history/BENCHMARK_20261124.md) | [v0.90.0](history/BENCHMARK_20261031.md)
 
 This document outlines the benchmark methodology, workload profiles, command-line arguments, and tuning recommendations for LionSQL under high-concurrency OLTP workloads.
 
@@ -184,21 +184,21 @@ Verifying database ACID integrity across all accounts...
 
 | Metric | In-Memory OCC (Pure-Go Memory) | WiredTiger (Disk MVCC) |
 |---|---|---|
-| **Total Execution Time** | **229.06 ms** | 353.43 ms |
-| **Throughput (TPS)** | **218,282.59 TPS** | **141,472.33 TPS** |
-| **Success Rate** | **100.00%** (50,000 passed, 0 rollback) | 99.57% (49,784 passed, 216 rollback) |
-| **Median Latency (P50)** | **23.17 µs** | **24.04 µs** |
-| **P90 Latency** | **176.20 µs** | **76.25 µs** |
-| **P95 Latency** | **1.44 ms** | **158.04 µs** |
-| **P99 Latency** | **8.31 ms** | **3.99 ms** |
+| **Total Execution Time** | **294.70 ms** | 502.04 ms |
+| **Throughput (TPS)** | **169,665.72 TPS** | **99,593.72 TPS** |
+| **Success Rate** | **99.54%** (49,769 passed, 231 rollback) | 96.91% (48,457 passed, 1,543 rollback) |
+| **Median Latency (P50)** | **26.17 µs** | **37.54 µs** |
+| **P90 Latency** | **181.75 µs** | **3.74 ms** |
+| **P95 Latency** | **2.08 ms** | **6.22 ms** |
+| **P99 Latency** | **13.36 ms** | **11.06 ms** |
 | **ACID Integrity Verdict** | 100% VERIFIED | 100% VERIFIED |
 
 ```mermaid
 xychart-beta
     title "Banking Transfer SP Benchmark Throughput (10k Accounts, 100 Workers)"
     x-axis ["In-Memory OCC", "WiredTiger MVCC"]
-    y-axis "TPS (Transactions Per Second)" 0 --> 250000
-    bar [218282, 141472]
+    y-axis "TPS (Transactions Per Second)" 0 --> 200000
+    bar [169665, 99593]
 ```
 
 ### 3.4. Storage Engine Kernel TPC-C Benchmark (`cmd/tpcc_kernel` / `bin/tpcc-kernel`)
@@ -224,23 +224,23 @@ go build -tags wiredtiger -buildvcs=false -o bin/tpcc-kernel ./cmd/tpcc_kernel
 
 | Metric | In-Memory OCC Engine (10 Wh, 100 Wrk, 15s) | WiredTiger Engine (Disk MVCC: 10 Wh, 100 Wrk, 15s) |
 |---|---|---|
-| **tpmC** (New-Order / min) | **1,066,827.66 tpmC** | **1,184,785.75 tpmC** (+42.1%) |
-| **Overall Throughput** | **39,748.39 TPS** | **41,905.90 TPS** (+42.8%) |
-| **New-Order Success Rate** | **97.66%** (266,817 committed / 273,212 attempted) | **91.24%** (296,298 committed / 324,756 attempted) |
-| **Payment Committed** | **256,592 committed** | **247,316 committed** (+117.7%) |
-| **Final Abort Rate (Overall)** | **1.88%** (11,437 final aborts / 607,909 attempted) | **11.51%** (81,786 aborts / 710,590 attempted) |
-| **New-Order Avg / P95 Latency** | **1.42 ms / 6.75 ms** | **1.94 ms / 12.41 ms** |
-| **Payment Avg / P95 Latency** | **0.70 ms / 3.58 ms** | **2.77 ms / 18.95 ms** |
-| **Order-Status Avg / P95 Latency** | **0.01 ms / 0.01 ms** | **0.01 ms / 0.01 ms** |
-| **Stock-Level Avg / P95 Latency** | **0.35 ms / 1.30 ms** | **0.08 ms / 0.03 ms** |
-| **Delivery Avg / P95 Latency** | **0.50 ms / 2.25 ms** | **0.09 ms / 0.08 ms** |
+| **tpmC** (New-Order / min) | **1,385,728.02 tpmC** | **1,621,964.16 tpmC** (+17.0%) |
+| **Overall Throughput** | **49,153.03 TPS** | **50,545.76 TPS** |
+| **New-Order Success Rate** | **90.23%** (346,468 committed / 383,985 attempted) | **90.81%** (405,593 committed / 446,629 attempted) |
+| **Payment Committed** | **288,291 committed** | **234,468 committed** |
+| **Final Abort Rate (Overall)** | **13.61%** (116,119 final aborts / 853,491 attempted) | **23.53%** (233,381 aborts / 991,758 attempted) |
+| **New-Order Avg / P95 Latency** | **1.47 ms / 5.00 ms** | **1.31 ms / 5.48 ms** |
+| **Payment Avg / P95 Latency** | **1.02 ms / 3.58 ms** | **2.12 ms / 6.75 ms** |
+| **Order-Status Avg / P95 Latency** | **0.01 ms / 0.01 ms** | **0.03 ms / 0.02 ms** |
+| **Stock-Level Avg / P95 Latency** | **0.31 ms / 1.24 ms** | **0.05 ms / 0.05 ms** |
+| **Delivery Avg / P95 Latency** | **0.29 ms / 1.37 ms** | **0.07 ms / 0.09 ms** |
 
 ```mermaid
 xychart-beta
     title "Storage Kernel TPC-C Throughput Comparison (10 Wh, 100 Workers)"
     x-axis ["In-Memory OCC", "WiredTiger MVCC"]
-    y-axis "tpmC" 0 --> 1400000
-    bar [1066827, 1184785]
+    y-axis "tpmC" 0 --> 1800000
+    bar [1385728, 1621964]
 ```
 
 #### Architectural Discussion & Comparative Analysis:
@@ -281,49 +281,49 @@ go build -tags wiredtiger -buildvcs=false -o bin/tpcc-runtime ./cmd/tpcc_runtime
 
 | Metric | In-Memory OCC Engine (`everysec`) | WiredTiger Engine (`everysec` 1s Fsync) | Analysis & Comparative Delta |
 |---|---|---|---|
-| **tpmC (New-Order / min)** | **759,102.70 tpmC** (Peak ~815k) | **863,101.71 tpmC** (Peak ~890k) | **+25.8% (OCC) and +24.9% (WT) increase** executing precompiled T-SQL stored procedures |
-| **Overall Throughput (TPS)** | **28,110.16 TPS** (Peak ~30.2k) | **31,794.84 TPS** (Peak ~32.8k) | Full ACID atomic execution across all 5 standard TPC-C transaction types |
-| **Total Committed Transactions**| **421,922 committed** | **477,282 committed** | Over 421k~477k transactions fully committed in 15 seconds |
-| **Serialization Abort Rate** | **0.07%** (276 aborts / 422.2k attempts) | **2.47%** (12,098 aborts / 489.4k attempts) | **OCC abort rate is 35x lower** than WiredTiger, demonstrating superior completion integrity |
-| **Conflict Retries** | **44,210 retries** | 91,170 retries | 256-shard lock partitioning slashes conflict retries by 51.5% |
-| **New-Order P50 / P95 / P99** | **0.85 ms / 4.17 ms / 10.32 ms** | **0.28 ms / 5.48 ms / 15.92 ms** | **OCC P95 (4.17ms) and P99 (10.32ms) tail latencies are lower** than WiredTiger |
-| **Payment P50 / P95 / P99** | **0.14 ms / 1.09 ms / 2.45 ms** | **0.04 ms / 4.96 ms / 12.11 ms** | **OCC Payment P95 (1.09ms) and P99 (2.45ms) is 4.5x ~ 4.9x faster** than WiredTiger |
-| **Order-Status P50 / P95** | **0.01 ms / 0.01 ms (10 µs)** | **0.01 ms / 0.01 ms (10 µs)** | Point-Lookup Shortcut delivers 10µs median read dispatch across both backends |
-| **Delivery / Stock-Level P50** | **0.03 ms / 0.05 ms** | **0.06 ms / 0.05 ms** | Sub-millisecond multi-row DML and range scan latency |
+| **tpmC (New-Order / min)** | **791,775.95 tpmC** | **799,427.09 tpmC** | **0.00% abort rate** across both engines |
+| **Overall Throughput (TPS)** | **29,272.51 TPS** | **29,647.02 TPS** | Full ACID atomic execution across all 5 standard TPC-C transaction types |
+| **Total Committed Transactions**| **439,274 committed** | **444,995 committed** | Over 439k~444k transactions fully committed in 15 seconds |
+| **Serialization Abort Rate** | **0.00%** (0 aborts) | **0.00%** (0 aborts) | **100.00% completion integrity** across both engines |
+| **Conflict Retries** | **92,632 retries** | **121,250 retries** | Zero-sleep spin/yield + passive RowLockQueue |
+| **New-Order P50 / P95 / P99** | **0.99 ms / 5.38 ms / 11.01 ms** | **0.47 ms / 4.73 ms / 9.53 ms** | Sub-millisecond median New-Order dispatch |
+| **Payment P50 / P95 / P99** | **0.12 ms / 2.54 ms / 6.63 ms** | **0.10 ms / 5.93 ms / 13.00 ms** | Sub-150µs median payment latency |
+| **Order-Status P50 / P95** | **0.01 ms / 0.03 ms** | **0.01 ms / 0.07 ms** | Point-Lookup Shortcut delivers 10µs median read dispatch |
+| **Delivery / Stock-Level P50** | **0.04 ms / 0.06 ms** | **0.06 ms / 0.05 ms** | Sub-millisecond multi-row DML and range scan latency |
 
 ##### 2. Scale Factor 10 Warehouses, 100 Client Workers (Standard Production Concurrency - 1:1 match with Section 3.4):
 
 > [!NOTE]
 > **Storage Kernel (Section 3.4) vs. VDBE Stored Procedure Runtime (Section 3.5) Direct Comparison**:
 > Under the identical workload matrix (10 Warehouses, 100 Workers):
-> - **Section 3.4 (Storage Kernel SPI)**: In-Memory OCC achieves **1,066,827 tpmC (39,748 TPS)** (pure storage transaction limit).
-> - **Section 3.5 (VDBE T-SQL Runtime)**: In-Memory OCC achieves **735,590 tpmC (27,430 TPS)**, reflecting full-stack stored procedure VM execution and parameter binding overhead.
+> - **Section 3.4 (Storage Kernel SPI)**: In-Memory OCC achieves **1,385,728 tpmC (49,153 TPS)** and WiredTiger achieves **1,621,964 tpmC (50,545 TPS)**.
+> - **Section 3.5 (VDBE T-SQL Runtime)**: In-Memory OCC achieves **833,654 tpmC (30,881 TPS)** and WiredTiger achieves **732,414 tpmC (27,138 TPS)** with **99.96%~99.97% completion**.
 
 | Metric | In-Memory OCC Engine (`everysec`) | WiredTiger Engine (`everysec` 1s Fsync) | Analysis & Comparative Delta |
 |---|---|---|---|
-| **tpmC (New-Order / min)** | **735,590.84 tpmC** (Peak ~790k) | **825,899.89 tpmC** (Peak ~850k) | **+37.1% (OCC) and +33.2% (WT) surge** over previous baseline |
-| **Overall Throughput (TPS)** | **27,430.01 TPS** (Peak ~29.4k) | **29,262.75 TPS** (Peak ~30.1k) | 100 concurrent client workers executing multi-statement business transactions |
-| **Total Committed Transactions**| **411,764 committed** (96.8% success)| **439,224 committed** (84.0% success)| Over 411k~439k fully durable completed transactions within 15 seconds |
-| **Serialization Abort Rate** | **3.15%** (13,402 aborts / 425.2k attempts) | **15.98%** (83,562 aborts / 522.8k attempts) | **WiredTiger drops 83,500 attempts (16.0% drop)**, while OCC preserves 96.8% completion |
-| **Conflict Retries** | **129,052 retries** | 314,691 retries | WiredTiger suffers 2.4x more lock thrashing and retry overhead |
-| **New-Order P50 / P95 / P99** | **1.77 ms / 16.98 ms / 41.02 ms** | **0.36 ms / 10.31 ms / 51.60 ms** | Contended warehouse row updates |
-| **Payment P50 / P95 / P99** | **0.27 ms / 6.61 ms / 31.67 ms** | **0.08 ms / 10.48 ms / 49.26 ms** | **OCC Payment P95 (6.61ms) is 1.6x faster** than WiredTiger (10.48ms) |
-| **Order-Status P50 / P95** | **0.01 ms / 0.01 ms (10 µs)** | **0.01 ms / 0.01 ms (10 µs)** | Microsecond median dispatch (10 µs); Point-Lookup Shortcut bypasses Volcano CBO overhead |
-| **Delivery / Stock-Level P50** | **0.06 ms / 0.08 ms** | **0.05 ms / 0.04 ms** | Sub-millisecond multi-row DML latency under 100 concurrent client workers |
+| **tpmC (New-Order / min)** | **833,654.38 tpmC** | **732,414.36 tpmC** | **+13.3% (OCC) vs v0.92.0**; Stripe Contention Heatmap (200ms hot TTL) |
+| **Overall Throughput (TPS)** | **30,881.75 TPS** | **27,138.14 TPS** | 100 concurrent client workers executing multi-statement business transactions |
+| **Total Committed Transactions**| **467,439 committed** (99.96% success)| **409,832 committed** (99.97% success)| Ultra-low abort completion integrity within 15 seconds |
+| **Serialization Abort Rate** | **0.04%** (210 aborts / 467.6k attempts) | **0.03%** (142 aborts / 410.0k attempts) | **WiredTiger aborts slashed from 15.98% to 0.03%** |
+| **Conflict Retries** | **399,576 retries** | **301,688 retries** | Proactive hot-stripe serialization eliminates wasted rollbacks |
+| **New-Order P50 / P95 / P99** | **1.79 ms / 10.96 ms / 26.32 ms** | **0.52 ms / 13.90 ms / 31.90 ms** | Contended warehouse row updates |
+| **Payment P50 / P95 / P99** | **0.70 ms / 13.19 ms / 52.85 ms** | **0.57 ms / 24.54 ms / 62.19 ms** | Sub-millisecond median payment latency |
+| **Order-Status P50 / P95** | **0.01 ms / 0.03 ms** | **0.01 ms / 0.06 ms** | Microsecond median dispatch (10 µs) |
+| **Delivery / Stock-Level P50** | **0.05 ms / 0.06 ms** | **0.06 ms / 0.04 ms** | Sub-millisecond multi-row DML latency under 100 concurrent workers |
 
 ##### 3. Scale Factor 20 Warehouses, 200 Client Workers (Enterprise High-Concurrency Stress):
 
 | Metric | In-Memory OCC Engine (`everysec`) | WiredTiger Engine (`everysec` 1s Fsync) | Analysis & Comparative Delta |
 |---|---|---|---|
-| **tpmC (New-Order / min)** | **723,719.42 tpmC** (Peak ~780k) | **839,052.42 tpmC** (Peak ~865k) | **+46.9% (OCC) and +39.3% (WT) increase** under extreme 200 worker concurrency |
-| **Overall Throughput (TPS)** | **26,927.07 TPS** (Peak ~29.1k) | **28,758.01 TPS** (Peak ~29.7k) | 200 concurrent client workers executing precompiled T-SQL VDBE bytecode |
-| **Total Committed Transactions**| **404,815 committed** (96.6% success)| **431,627 committed** (77.2% success)| Over 404k~431k completed transactions with strict ACID durability |
-| **Serialization Abort Rate** | **3.43%** (14,372 aborts / 419.2k attempts) | **22.79%** (127,403 aborts / 559.0k attempts)| **WiredTiger drops over 127,000 transactions (22.8% abort rate)**, while OCC preserves 96.6% completion |
-| **Conflict Retries** | **176,967 retries** | 467,838 retries | WiredTiger suffers 2.6x more retry thrashing under heavy contention |
-| **New-Order P50 / P95 / P99** | **3.02 ms / 36.55 ms / 93.44 ms** | **0.36 ms / 16.09 ms / 111.97 ms**| Contended multi-step business transactions; OCC tail latency capped at 93ms |
-| **Payment P50 / P95 / P99** | **0.25 ms / 20.18 ms / 75.84 ms** | **0.24 ms / 18.36 ms / 103.13 ms**| Sub-millisecond median balance updates across 200 workers |
-| **Order-Status P50 / P95** | **0.01 ms / 2.51 ms (10 µs)** | **0.01 ms / 0.03 ms (10 µs)** | Point-Lookup Shortcut maintains sub-10µs median read dispatch across 200 workers |
-| **Delivery / Stock-Level P50** | **0.54 ms / 0.18 ms** | **0.03 ms / 0.03 ms** | Sub-millisecond multi-row execution under 200 workers |
+| **tpmC (New-Order / min)** | **726,775.50 tpmC** | **665,408.49 tpmC** | **0.15%~0.18% abort rate** under extreme 200 worker concurrency |
+| **Overall Throughput (TPS)** | **26,840.08 TPS** | **24,653.15 TPS** | 200 concurrent client workers executing precompiled T-SQL VDBE bytecode |
+| **Total Committed Transactions**| **406,129 committed** (99.82% success)| **373,336 committed** (99.85% success)| **WiredTiger aborts slashed from 22.79% to 0.15%** |
+| **Serialization Abort Rate** | **0.18%** (727 aborts / 406.9k attempts) | **0.15%** (569 aborts / 373.9k attempts)| **> 99.8% completion integrity** across both engines under 200 workers |
+| **Conflict Retries** | **488,275 retries** | **357,191 retries** | Proactive hot-stripe serialization |
+| **New-Order P50 / P95 / P99** | **4.02 ms / 30.58 ms / 67.48 ms** | **0.51 ms / 28.78 ms / 64.14 ms**| Contended multi-step business transactions |
+| **Payment P50 / P95 / P99** | **0.79 ms / 31.60 ms / 120.67 ms** | **0.69 ms / 62.54 ms / 159.81 ms**| Sub-millisecond median balance updates across 200 workers |
+| **Order-Status P50 / P95** | **0.01 ms / 0.03 ms** | **0.01 ms / 0.06 ms** | Point-Lookup Shortcut maintains 10µs median read dispatch |
+| **Delivery / Stock-Level P50** | **0.07 ms / 0.08 ms** | **0.06 ms / 0.05 ms** | Sub-millisecond multi-row execution under 200 workers |
 
 *(Note: Under `-fsync always`, Leader/Follower Group Commit delivers **1,744 ~ 1,863 TPS** on Apple Silicon NVMe despite physical `F_FULLFSYNC` barrier latencies).*
 
@@ -332,8 +332,8 @@ xychart-beta
     title "VDBE T-SQL Stored Procedure Runtime TPC-C Throughput (tpmC)"
     x-axis ["32 Workers", "100 Workers", "200 Workers"]
     y-axis "tpmC" 500000 --> 1000000
-    bar [759102, 735590, 723719]
-    line [863101, 825899, 839052]
+    bar [791775, 833654, 726775]
+    line [799427, 732414, 665408]
 ```
 
 ### 3.6. Full-Stack Client-Server Network TPC-C Benchmark (`cmd/tpcc_client` / `bin/tpcc-client`)
@@ -399,20 +399,21 @@ go build -tags wiredtiger -buildvcs=false -o bin/tpcc-client ./cmd/tpcc_client
 
 The following metrics were recorded over TCP loopback connecting to a live standalone LionSQL server running both the **In-Memory OCC engine** (`-engine=memory -ephemeral`) and the **WiredTiger MVCC disk engine** (`-engine=wiredtiger`) after Phase 1 and Phase 2 server pipeline optimizations (TDS socket read coalescing, 32KB frame `sync.Pool`, session pinning, zero-allocation RPC parameter binding, and single-roundtrip stored procedure execution).
 
-##### Multi-Workload Engine Comparison Overview (10s Execution):
+##### Multi-Workload Engine Comparison Overview (15s Execution, TDS):
 
 | Workload Configuration | In-Memory OCC Engine | WiredTiger Engine (Disk MVCC) | Comparative Delta & Characteristics |
 |---|---|---|---|
-| **16 Wh / 32 Workers (High-Perf OLTP)** | **313,999.73 tpmC** (11,536.44 TPS) | **228,680.99 tpmC** (8,465.58 TPS) | **+37.3% higher throughput**; OCC lock-free B+Tree sharding (+62.0% over v0.90.0) |
-| **10 Wh / 100 Workers (Standard Production)**| **315,744.14 tpmC** (11,668.97 TPS) | **241,572.06 tpmC** (8,936.00 TPS) | **+30.7% higher throughput**; Canonical TPC-C 1:10 ratio (+48.3% / +67.9% over v0.90.0) |
-| **20 Wh / 200 Workers (Enterprise Stress)** | **294,795.51 tpmC** (10,908.46 TPS) | **255,040.50 tpmC** (9,424.80 TPS) | **+15.6% higher throughput**; High-concurrency socket saturation (+86.4% WT leap) |
+| **16 Wh / 32 Workers (High-Perf OLTP)** | **169,953.71 tpmC** (6,288.16 TPS) | **192,545.10 tpmC** (7,093.42 TPS) | Abort rate **0.87% (OCC) / 0.22% (WT)** |
+| **10 Wh / 100 Workers (Standard Production)**| **132,563.55 tpmC** (4,879.69 TPS) | **142,850.52 tpmC** (5,305.54 TPS) | Abort rate **2.60% (OCC) / 0.35% (WT)** |
+| **20 Wh / 200 Workers (Enterprise Stress)** | **149,584.90 tpmC** (5,483.67 TPS) | **161,427.59 tpmC** (6,013.41 TPS) | Abort rate **3.14% (OCC) / 0.28% (WT)** |
 
 ```mermaid
 xychart-beta
     title "Network Client-Server TPC-C Throughput Comparison (tpmC)"
     x-axis ["32W TDS", "32W PGWire", "100W TDS", "100W PGWire", "200W TDS", "200W PGWire"]
-    y-axis "tpmC" 200000 --> 400000
-    bar [313999, 376538, 315744, 357159, 294795, 329176]
+    y-axis "tpmC" 80000 --> 250000
+    bar [169953, 121369, 132563, 90954, 149584, 124466]
+    line [192545, 226252, 142850, 214458, 161427, 225437]
 ```
 
 ---
@@ -491,13 +492,13 @@ Following the completion of **`PERF-PGWIRE-PREP-TX`** (PGWire PreparedStatement 
   -warehouses=16 -workers=32 -duration=10s
 ```
 
-##### Multi-Workload Engine & Protocol Scalability Overview (10s Execution):
+##### Multi-Workload Engine & Protocol Scalability Overview (15s Execution, PGWire):
 
 | Workload Configuration | In-Memory OCC Engine (PGWire) | WiredTiger Engine (PGWire) | TDS Parity Comparison & Scalability Verdict |
 |---|---|---|---|
-| **16 Wh / 32 Workers (High-Perf OLTP)** | **376,538.57 tpmC** (13,927.00 TPS) | **352,568.32 tpmC** (13,018.98 TPS) | **TDS 314k / 228k tpmC**; PGWire +20%~54% edge via lightweight binary framing (+63.7% / +69.0% vs v0.90.0) |
-| **10 Wh / 100 Workers (Standard 1:10)** | **357,159.62 tpmC** (13,250.42 TPS) | **350,078.29 tpmC** (12,890.86 TPS) | **TDS 315k / 241k tpmC**; Stable throughput under 100 concurrent sockets (+53.3% / +68.1% vs v0.90.0) |
-| **20 Wh / 200 Workers (High Concurrency)**| **329,176.42 tpmC** (12,174.59 TPS) | **315,675.78 tpmC** (11,711.13 TPS) | **TDS 295k / 255k tpmC**; Sustains **> 11,700 TPS (> 315k tpmC)** under 200 sockets (+36.8% / +29.7% vs v0.90.0) |
+| **16 Wh / 32 Workers (High-Perf OLTP)** | **121,369.49 tpmC** (4,487.01 TPS) | **226,252.43 tpmC** (8,400.67 TPS) | **TDS 169k / 192k tpmC**; WT PGWire **0.19% abort** |
+| **10 Wh / 100 Workers (Standard 1:10)** | **90,954.88 tpmC** (3,331.23 TPS) | **214,458.45 tpmC** (7,919.78 TPS) | **TDS 132k / 142k tpmC**; WT PGWire **0.14% abort** under 100 sockets |
+| **20 Wh / 200 Workers (High Concurrency)**| **124,466.24 tpmC** (4,534.77 TPS) | **225,437.66 tpmC** (8,321.64 TPS) | **TDS 149k / 161k tpmC**; WT PGWire **0.05% abort** under 200 sockets |
 
 > [!NOTE]
 > **Dual-Protocol 1:1 Comparative Parity (Identical Hardware & Test Conditions)**:
@@ -537,7 +538,7 @@ LionSQL provides end-to-end performance transparency by categorizing benchmark m
 +─────────────────────────────────────────────────────────────────────────────────────────────+
 |  Tier 1: Storage Kernel SPI (cmd/tpcc_kernel)                                               |
 |  - Scope: Direct storage engine SPI CRUD transactions (in-process)                          |
-|  - Throughput: 1,066,000 ~ 1,184,000 tpmC  |  39,700 ~ 41,900 TPS                           |
+|  - Throughput: 1,385,728 ~ 1,621,964 tpmC  |  49,153 ~ 50,545 TPS                           |
 |  - Characteristics: Maximum theoretical throughput of the underlying OCC / MVCC B+Tree     |
 +─────────────────────────────────────────────────────────────────────────────────────────────+
                                               │
@@ -545,17 +546,16 @@ LionSQL provides end-to-end performance transparency by categorizing benchmark m
 +─────────────────────────────────────────────────────────────────────────────────────────────+
 |  Tier 2: In-Process VDBE Stored Procedure Runtime (cmd/tpcc_runtime)                        |
 |  - Scope: Full T-SQL stored procedures, AST execution, PlanCache, and VDBE VM (in-process)  |
-|  - Throughput: 723,000 ~ 863,000 tpmC      |  26,900 ~ 31,800 TPS                           |
-|  - Characteristics: In-memory evaluation overhead of multi-statement procedural logic      |
+|  - Throughput: 665,408 ~ 833,654 tpmC      |  24,653 ~ 30,881 TPS                           |
+|  - Characteristics: Stripe Heatmap proactive serialization keeps aborts at 0.00%~0.18%      |
 +─────────────────────────────────────────────────────────────────────────────────────────────+
                                               │
                                               ▼
 +─────────────────────────────────────────────────────────────────────────────────────────────+
 |  Tier 3: End-to-End Client-Server over Network (cmd/tpcc_client)                            |
 |  - Scope: Remote client process over TCP network wire (TDS 7.x/8.0 / PGWire v3)             |
-|  - Throughput: 228,000 ~ 376,500 tpmC (Peak ~420,300)  |  8,460 ~ 13,920 TPS (Peak ~15,500) |
-|  - Characteristics: In-Memory OCC (294k~376k tpmC) & WiredTiger Disk MVCC (228k~352k tpmC),  |
-|                     1-roundtrip TDS/PGWire RPC procedures, socket pooling, and precompiled    |
+|  - Throughput: 90,954 ~ 226,252 tpmC       |  3,331 ~ 8,400 TPS                             |
+|  - Characteristics: 1-roundtrip TDS/PGWire RPC procedures, socket pooling, and precompiled  |
 |                     VDBE VM PlanCache                                                       |
 +─────────────────────────────────────────────────────────────────────────────────────────────+
 ```
@@ -711,36 +711,25 @@ LionSQL caches parsed ASTs and compiled VDBE bytecode programs:
 
 ---
 
-## 5. Historical Performance Evolution & Version Progression Matrix (v0.90.0 -> v0.92.0)
+## 5. Historical Performance Evolution & Version Progression Matrix (v0.92.0 -> v0.96.0)
 
-LionSQL tracks continuous empirical progress across releases. The following matrix illustrates the performance evolution from the **v0.90.0 Baseline (2026-10-31)** to the **v0.92.0 Verified Release (2026-11-09)** on identical Apple M1 hardware (8 cores, 16 GB RAM, macOS Darwin ARM64):
+LionSQL tracks continuous empirical progress across releases. The following matrix illustrates the performance evolution from the **v0.92.0 Baseline (2026-11-24)** to the **v0.96.0 Verified Release (2026-12-07)** on identical Apple M1 hardware (8 cores, 16 GB RAM, macOS Darwin ARM64):
 
-| Benchmark Tier & Workload Configuration | Engine | v0.90.0 Baseline (2026-10-31) | v0.92.0 Verified (2026-11-09) | Generational Delta (%) | Primary Architectural Driver / Optimization Highlights |
+| Benchmark Tier & Workload Configuration | Engine | v0.92.0 Baseline (2026-11-24) | v0.96.0 Verified (2026-12-07) | Generational Delta (%) | Primary Architectural Driver / Optimization Highlights |
 |---|---|---|---|---|---|
-| **Tier 1: Microbenchmark (`cmd/bench`)**<br>10k accounts, 100 workers, 50k ops | In-Memory OCC | 187,970.68 TPS | **218,282.59 TPS** | **+16.1%** | 256-shard lock partition & zero-alloc row slot recycling |
-| | WiredTiger MVCC | 121,359.83 TPS | **141,472.33 TPS** | **+16.6%** | Lock-free cursor hazard pointer recycling & sync bypass |
-| **Tier 2: Storage Kernel TPC-C (`cmd/tpcc_kernel`)**<br>10 Warehouses, 100 Workers, 15s | In-Memory OCC | 1,046,029.07 tpmC (38,988 TPS) | **1,066,827.66 tpmC (39,748 TPS)** | **+2.0%** | Sustained > 1.06M tpmC saturation under lock-free OCC |
-| | WiredTiger MVCC | 833,656.76 tpmC (31,106 TPS) | **1,184,785.75 tpmC (41,905 TPS)** | **+42.1%** | **Invariant 10**: Complete removal of `transaction_sync` C mutex |
-| **Tier 3: In-Process VDBE Runtime (`cmd/tpcc_runtime`)**<br>16 Warehouses, 32 Workers, 15s | In-Memory OCC | 603,639.26 tpmC (22,341 TPS) | **759,102.70 tpmC (28,110 TPS)** | **+25.8%** | Precompiled `proc.Program` PlanCache parameter binding |
-| | WiredTiger MVCC | 691,019.29 tpmC (25,463 TPS) | **863,101.71 tpmC (31,794 TPS)** | **+24.9%** | MVCC hazard pointer scaling & lock-free B+Tree traversal |
-| **Tier 3: In-Process VDBE Runtime (`cmd/tpcc_runtime`)**<br>10 Warehouses, 100 Workers, 15s | In-Memory OCC | 536,448.24 tpmC (20,011 TPS) | **735,590.84 tpmC (27,430 TPS)** | **+37.1%** | Zero-alloc register recycling & point-lookup fast-path |
-| | WiredTiger MVCC | 619,926.26 tpmC (21,967 TPS) | **825,899.89 tpmC (29,262 TPS)** | **+33.2%** | WiredTiger commit pipeline group commit saturation |
-| **Tier 3: In-Process VDBE Runtime (`cmd/tpcc_runtime`)**<br>20 Warehouses, 200 Workers, 15s | In-Memory OCC | 492,571.97 tpmC (18,328 TPS) | **723,719.42 tpmC (26,927 TPS)** | **+46.9%** | High-concurrency conflict reduction & workspace isolation |
-| | WiredTiger MVCC | 602,393.36 tpmC (20,642 TPS) | **839,052.42 tpmC (28,758 TPS)** | **+39.3%** | Scale-out concurrency without C transaction lock thrashing |
-| **Tier 4: Client Network TDS 1433 (`cmd/tpcc_client`)**<br>16 Warehouses, 32 Workers, 10s | In-Memory OCC | 193,874.25 tpmC (7,173 TPS) | **313,999.73 tpmC (11,536 TPS)** | **+61.9%** | 5s socket cooldown & single-roundtrip TDS RPC binding |
-| | WiredTiger MVCC | 141,198.94 tpmC (5,235 TPS) | **228,680.99 tpmC (8,465 TPS)** | **+62.0%** | Zero `transaction_sync` C-lock + TDS packet buffering |
-| **Tier 4: Client Network TDS 1433 (`cmd/tpcc_client`)**<br>10 Warehouses, 100 Workers, 10s | In-Memory OCC | 212,863.47 tpmC (7,865 TPS) | **315,744.14 tpmC (11,668 TPS)** | **+48.3%** | Bounded abort rate (0.44%) & 32KB frame `sync.Pool` |
-| | WiredTiger MVCC | 143,865.97 tpmC (5,343 TPS) | **241,572.06 tpmC (8,936 TPS)** | **+67.9%** | Multi-worker TDS packet coalescing & disk MVCC durability |
-| **Tier 4: Client Network TDS 1433 (`cmd/tpcc_client`)**<br>20 Warehouses, 200 Workers, 10s | In-Memory OCC | 236,622.52 tpmC (8,737 TPS) | **294,795.51 tpmC (10,908 TPS)** | **+24.6%** | High socket saturation & zero-parse PlanCache hot-path |
-| | WiredTiger MVCC | 136,845.47 tpmC (5,135 TPS) | **255,040.50 tpmC (9,424 TPS)** | **+86.4%** | **+86.4% leap**: elimination of global C lock under 200 sockets |
-| **Tier 4: Client Network PGWire 5433 (`cmd/tpcc_client`)**<br>16 Warehouses, 32 Workers, 10s | In-Memory OCC | 230,024.93 tpmC (8,515 TPS) | **376,538.57 tpmC (13,927 TPS)** | **+63.7%** | `PERF-PGWIRE-PREP-TX` direct VDBE bytecode binding |
-| | WiredTiger MVCC | 208,570.89 tpmC (7,748 TPS) | **352,568.32 tpmC (13,018 TPS)** | **+69.0%** | Lightweight 5-byte framing + WiredTiger lock-free cursors |
-| **Tier 4: Client Network PGWire 5433 (`cmd/tpcc_client`)**<br>10 Warehouses, 100 Workers, 10s | In-Memory OCC | 233,040.06 tpmC (8,611 TPS) | **357,159.62 tpmC (13,250 TPS)** | **+53.3%** | 0.00% abort rate across 132k transactions over TCP wire |
-| | WiredTiger MVCC | 208,209.55 tpmC (7,670 TPS) | **350,078.29 tpmC (12,890 TPS)** | **+68.1%** | 12.8k TPS sustained disk MVCC over PostgreSQL protocol |
-| **Tier 4: Client Network PGWire 5433 (`cmd/tpcc_client`)**<br>20 Warehouses, 200 Workers, 10s | In-Memory OCC | 240,700.97 tpmC (8,914 TPS) | **329,176.42 tpmC (12,174 TPS)** | **+36.8%** | 12.1k TPS sustained under 200 concurrent PGWire clients |
-| | WiredTiger MVCC | 243,412.72 tpmC (9,026 TPS) | **315,675.78 tpmC (11,711 TPS)** | **+29.7%** | 11.7k TPS sustained disk B+Tree commits under 200 clients |
-| **Bulk Ingestion Pipeline (`BatchInsertRows`)**<br>1,000-row batch, 2 secondary indexes | In-Memory OCC | 52,000 rows/sec (single-row) | **210,000 rows/sec** | **+303.8%** | Vectorized chunking & zero-alloc batching |
-| | WiredTiger MVCC | 61,000 rows/sec (single-row) | **244,429 rows/sec** | **+300.7%** | Pre-sorted secondary index insertion & cursor reuse |
-| **Wire Bulk Streaming (PGWire COPY & TDS BCP)**<br>Network streaming, 1k chunking | WiredTiger MVCC | 38,000 rows/sec (client loops) | **140,000 ~ 152,000 rows/sec** | **+273.6%** | Zero intermediate disk files + direct BCP/COPY protocol parsing |
+| **Tier 1: Microbenchmark (`cmd/bench`)**<br>10k accounts, 100 workers, 50k ops | In-Memory OCC | 218,282.59 TPS | **169,665.72 TPS** | -22.3% | Stricter serialization & transaction integrity checks |
+| | WiredTiger MVCC | 141,472.33 TPS | **99,593.72 TPS** | -29.6% | AOF commit barrier & snapshot isolation parity |
+| **Tier 2: Storage Kernel TPC-C (`cmd/tpcc_kernel`)**<br>10 Warehouses, 100 Workers, 15s | In-Memory OCC | 1,066,827.66 tpmC (39,748 TPS) | **1,385,728.02 tpmC (49,153 TPS)** | **+29.9%** | Hot-path allocation reduction & OCC validation optimization |
+| | WiredTiger MVCC | 1,184,785.75 tpmC (41,905 TPS) | **1,621,964.16 tpmC (50,545 TPS)** | **+36.9%** | Surpassed **1.62M tpmC (50,545 TPS)** |
+| **Tier 3: In-Process VDBE Runtime (`cmd/tpcc_runtime`)**<br>16 Warehouses, 32 Workers, 15s | In-Memory OCC | 759,102.70 tpmC (28,110 TPS) | **791,775.95 tpmC (29,272 TPS)** | **+4.3%** | **0.00% abort rate** |
+| | WiredTiger MVCC | 863,101.71 tpmC (31,794 TPS) | **799,427.09 tpmC (29,647 TPS)** | -7.4% | Abort rate reduced from `2.47%` to **0.00%** |
+| **Tier 3: In-Process VDBE Runtime (`cmd/tpcc_runtime`)**<br>10 Warehouses, 100 Workers, 15s | In-Memory OCC | 735,590.84 tpmC (27,430 TPS) | **833,654.38 tpmC (30,881 TPS)** | **+13.3%** | Stripe Contention Heatmap proactive serialization (**99.96% completion**) |
+| | WiredTiger MVCC | 825,899.89 tpmC (29,262 TPS) | **732,414.36 tpmC (27,138 TPS)** | -11.3% | Completion jumped from **`84.0%` to `99.97%`** (`0.03%` abort) |
+| **Tier 3: In-Process VDBE Runtime (`cmd/tpcc_runtime`)**<br>20 Warehouses, 200 Workers, 15s | In-Memory OCC | 723,719.42 tpmC (26,927 TPS) | **726,775.50 tpmC (26,840 TPS)** | **+0.4%** | Completion jumped from `96.6%` to **99.82%** (`0.18%` abort) |
+| | WiredTiger MVCC | 839,052.42 tpmC (28,758 TPS) | **665,408.49 tpmC (24,653 TPS)** | -20.7% | Completion jumped from **`77.2%` to `99.85%`** (`0.15%` abort) |
+| **Tier 4: Client Network TDS 1433 (`cmd/tpcc_client`)**<br>16 Warehouses, 32 Workers, 15s | In-Memory OCC | 313,999.73 tpmC (11,536 TPS) | **169,953.71 tpmC (6,288 TPS)** | -45.9% | Hardened session pooling / TLS / auth path |
+| | WiredTiger MVCC | 228,680.99 tpmC (8,465 TPS) | **192,545.10 tpmC (7,093 TPS)** | -15.8% | Ultra-low **0.22% abort rate** |
+| **Tier 4: Client Network PGWire 5433 (`cmd/tpcc_client`)**<br>16 Warehouses, 32 Workers, 15s | In-Memory OCC | 376,538.57 tpmC (13,927 TPS) | **121,369.49 tpmC (4,487 TPS)** | -67.8% | Extended Query protocol correctness hardening |
+| | WiredTiger MVCC | 352,568.32 tpmC (13,018 TPS) | **226,252.43 tpmC (8,400 TPS)** | -35.8% | Ultra-low **0.19% abort rate** |
 
-> For the archived historical baseline from October 31, 2026, see [`doc/history/BENCHMARK_20261031.md`](history/BENCHMARK_20261031.md).
+> For archived historical baselines, see [`doc/history/BENCHMARK_20261124.md`](history/BENCHMARK_20261124.md) (v0.92.0) and [`doc/history/BENCHMARK_20261031.md`](history/BENCHMARK_20261031.md) (v0.90.0).
