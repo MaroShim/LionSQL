@@ -1018,34 +1018,22 @@ func (e *Executor) extractDMLKeyFromInst(inst *proc.Instruction, prog *proc.Prog
 	return "", nil, false
 }
 
-// acquireAmbientHotspotLocks scans all DML instructions in prog and proactively acquires
-// RowLockQueue stripe locks in canonical stripe order for all keys that are currently contended
-// or hot. Cold keys are skipped immediately without blocking or acquiring locks.
-func (e *Executor) acquireAmbientHotspotLocks(ctx context.Context, prog *proc.Program, params map[string]any, dst []storage.RowLockToken) (int, error) {
-	if prog == nil || e.rowLockQueue == nil || len(dst) == 0 {
-		return 0, nil
+// If the program is marked RetrySafe at compile time and encounters a transient write-write conflict,
+// it performs bounded zero-sleep micro-yield retries (runtime.Gosched) with a fresh transaction snapshot.
+func (e *Executor) extractAmbientDMLKey(prog *proc.Program, params map[string]any) (string, []byte, bool) {
+	if prog == nil || len(params) == 0 {
+		return "", nil, false
 	}
-	var keyBuf [8]storage.RowLockKey
-	nKeys := 0
 	for i := range prog.Instructions {
 		inst := &prog.Instructions[i]
-		if inst.Op != proc.OpUpdateWhere && inst.Op != proc.OpUpdate && inst.Op != proc.OpDelete {
-			continue
-		}
-		tbl, pkBytes, ok := e.extractDMLKeyFromInst(inst, prog, params)
-		if !ok {
-			continue
-		}
-		keyBuf[nKeys] = storage.RowLockKey{Table: tbl, PK: pkBytes}
-		nKeys++
-		if nKeys == len(keyBuf) {
+		if inst.Op == proc.OpUpdateWhere || inst.Op == proc.OpUpdate || inst.Op == proc.OpDelete {
+			if tbl, pkBytes, ok := e.extractDMLKeyFromInst(inst, prog, params); ok {
+				return tbl, pkBytes, true
+			}
 			break
 		}
 	}
-	if nKeys == 0 {
-		return 0, nil
-	}
-	return e.rowLockQueue.AcquireMultiIfContended(ctx, keyBuf[:nKeys], dst)
+	return "", nil, false
 }
 
 func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program, procName string, params map[string]any, session storage.Session, opts storage.TxOptions) (*ExecutionResult, error) {
@@ -1056,13 +1044,10 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 		}
 	}
 
-	var heldLocks [8]storage.RowLockToken
-	nHeld := 0
+	var heldLock storage.RowLockToken
 	defer func() {
 		if e.rowLockQueue != nil {
-			for i := nHeld - 1; i >= 0; i-- {
-				e.rowLockQueue.Release(heldLocks[i])
-			}
+			e.rowLockQueue.Release(heldLock)
 		}
 	}()
 
@@ -1070,11 +1055,13 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 	commitsAtStart := e.commitSeq.Load()
 	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
 		if attempt == 0 && maxRetries > 0 && e.rowLockQueue != nil && e.rowLockQueue.HasActiveOrHot() {
-			n, lockErr := e.acquireAmbientHotspotLocks(ctx, prog, params, heldLocks[:])
-			if lockErr != nil {
-				return nil, lockErr
+			if tbl, pkBytes, ok := e.extractAmbientDMLKey(prog, params); ok {
+				tok, lockErr := e.rowLockQueue.AcquireIfContended(ctx, tbl, pkBytes, storage.DefaultRowLockTimeout)
+				if lockErr != nil {
+					return nil, lockErr
+				}
+				heldLock = tok
 			}
-			nHeld = n
 		}
 		if attempt > 0 {
 			if ctx != nil && ctx.Err() != nil {
@@ -1084,7 +1071,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			goruntime.Gosched()
 		}
 
-		res, conflictTbl, conflictPK, err := e.runAmbientOnce(ctx, prog, params, session, opts, nHeld > 0)
+		res, conflictTbl, conflictPK, err := e.runAmbientOnce(ctx, prog, params, session, opts, heldLock.Acquired())
 		if err == nil {
 			if attempt > 0 {
 				e.emitRetryEvent(ConflictRetryRecovered)
@@ -1095,22 +1082,15 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			return nil, err
 		}
 		// [ARCH-SAME-ROW-LOCK-QUEUE-1] Passive FIFO lock queue on first conflict for pure ambient SPs.
-		if attempt == 0 && nHeld == 0 && maxRetries > 0 && e.rowLockQueue != nil && conflictTbl != "" && len(conflictPK) > 0 {
+		if attempt == 0 && !heldLock.Acquired() && maxRetries > 0 && e.rowLockQueue != nil && conflictTbl != "" && len(conflictPK) > 0 {
 			tok, lockErr := e.rowLockQueue.Acquire(ctx, conflictTbl, conflictPK, storage.DefaultRowLockTimeout)
 			if lockErr != nil {
 				return nil, lockErr
 			}
-			heldLocks[0] = tok
-			nHeld = 1
+			heldLock = tok
 		}
-		if effectiveMaxRetries == maxRetries && nHeld > 0 {
-			progressed := e.commitSeq.Load() > commitsAtStart
-			for i := 0; i < nHeld; i++ {
-				if e.rowLockQueue.ShouldExtendRetry(heldLocks[i], progressed) {
-					effectiveMaxRetries = maxRetries + 12
-					break
-				}
-			}
+		if e.rowLockQueue.ShouldExtendRetry(heldLock, e.commitSeq.Load() > commitsAtStart) && effectiveMaxRetries == maxRetries {
+			effectiveMaxRetries = maxRetries + 12
 		}
 		if attempt == effectiveMaxRetries {
 			if maxRetries > 0 {
@@ -2736,204 +2716,17 @@ func (f *VMFrame) evalFastLeafValue(expr proc.Expr) (storage.Value, bool) {
 	}
 }
 
-func cleanColRefName(name string) string {
-	if dot := strings.LastIndexByte(name, '.'); dot != -1 {
-		name = name[dot+1:]
-	}
-	return strings.Trim(name, "[]\"`")
-}
-
-func buildUpdateFastPlan(data *proc.DMLData, schema *storage.TableSchema) *proc.UpdateFastPlan {
-	plan := &proc.UpdateFastPlan{SchemaGen: schema.Generation, NumCols: len(schema.Columns)}
-	if len(data.OutputCols) > 0 || len(data.Assignments) == 0 || len(data.Assignments) > 16 {
-		return plan
-	}
-	if schema.IsCompositePK() || schema.HasCheckConstraints() {
-		return plan
-	}
-	pkCol, pkErr := schema.PrimaryKeyColumn()
-	if pkErr != nil || pkCol == nil {
-		return plan
-	}
-	_, pkIdx, pkOK := schema.FindColumn(pkCol.Name)
-	if !pkOK {
-		return plan
-	}
-	whereCol, whereVal, eqOK := extractSimpleEq(data.WhereExpr)
-	if !eqOK || !sqlutil.EqualFoldIdent(whereCol, pkCol.Name) {
-		return plan
-	}
-	switch whereVal.(type) {
-	case *proc.VariableExpr, *proc.LiteralExpr:
-	default:
-		return plan
-	}
-
-	assigns := make([]proc.FastUpdateAssign, 0, len(data.Assignments))
-	for _, a := range data.Assignments {
-		colSchema, colIdx, ok := schema.FindColumn(a.Column)
-		if !ok || colIdx == pkIdx {
-			return plan
-		}
-		switch v := a.Value.(type) {
-		case *proc.VariableExpr, *proc.LiteralExpr:
-			assigns = append(assigns, proc.FastUpdateAssign{
-				ColIdx:  colIdx,
-				ColType: colSchema.Type,
-				Op:      proc.FastAssignDirect,
-				RHS:     v,
-			})
-		case *proc.BinaryExpr:
-			var op proc.FastAssignOp
-			switch v.Op {
-			case proc.TokenPlus:
-				op = proc.FastAssignAdd
-			case proc.TokenMinus:
-				op = proc.FastAssignSub
-			default:
-				return plan
-			}
-			if colSchema.Type != storage.TypeInt && colSchema.Type != storage.TypeFloat {
-				return plan
-			}
-			colRef, isCol := v.Left.(*proc.ColumnRefExpr)
-			if !isCol || !sqlutil.EqualFoldIdent(cleanColRefName(colRef.Name), colSchema.Name) {
-				return plan
-			}
-			switch v.Right.(type) {
-			case *proc.VariableExpr, *proc.LiteralExpr:
-			default:
-				return plan
-			}
-			assigns = append(assigns, proc.FastUpdateAssign{
-				ColIdx:  colIdx,
-				ColType: colSchema.Type,
-				Op:      op,
-				RHS:     v.Right,
-			})
-		default:
-			return plan
-		}
-	}
-
-	plan.Supported = true
-	plan.PKColIdx = pkIdx
-	plan.PKExpr = whereVal
-	plan.Assigns = assigns
-	return plan
-}
-
-func (f *VMFrame) execUpdateWhereFast(targetTable string, schema *storage.TableSchema, plan *proc.UpdateFastPlan) (int64, bool, error) {
-	pkVal, ok := f.evalFastLeafValue(plan.PKExpr)
-	if !ok {
-		return 0, false, nil
-	}
-	row, err := f.tx.GetRow(targetTable, pkVal)
-	if err != nil {
-		if errors.Is(err, storage.ErrKeyNotFound) {
-			return 0, true, nil
-		}
-		return 0, true, err
-	}
-	if len(row.Values) < len(schema.Columns) {
-		return 0, false, nil
-	}
-
-	var computed [16]storage.Value
-	for i, a := range plan.Assigns {
-		if a.ColIdx < 0 || a.ColIdx >= len(row.Values) {
-			return 0, false, nil
-		}
-		rhs, rhsOK := f.evalFastLeafValue(a.RHS)
-		if !rhsOK {
-			return 0, false, nil
-		}
-		switch a.Op {
-		case proc.FastAssignDirect:
-			if rhs.IsNull {
-				computed[i] = storage.NullValue(a.ColType)
-			} else if a.ColType == storage.TypeBinary && rhs.Type == storage.TypeVarChar {
-				computed[i] = storage.BinaryValueFromString(rhs.SVal)
-			} else if a.ColType == storage.TypeFloat && rhs.Type == storage.TypeInt {
-				computed[i] = storage.FloatValue(float64(rhs.IVal))
-			} else if a.ColType == rhs.Type {
-				computed[i] = rhs
-			} else {
-				return 0, false, nil
-			}
-		case proc.FastAssignAdd, proc.FastAssignSub:
-			cur := row.Values[a.ColIdx]
-			if cur.IsNull || rhs.IsNull {
-				computed[i] = storage.NullValue(a.ColType)
-				continue
-			}
-			if a.ColType == storage.TypeInt && rhs.Type == storage.TypeInt {
-				var res int64
-				if a.Op == proc.FastAssignAdd {
-					if (rhs.IVal > 0 && cur.IVal > math.MaxInt64-rhs.IVal) || (rhs.IVal < 0 && cur.IVal < math.MinInt64-rhs.IVal) {
-						return 0, false, nil
-					}
-					res = cur.IVal + rhs.IVal
-				} else {
-					if (rhs.IVal < 0 && cur.IVal > math.MaxInt64+rhs.IVal) || (rhs.IVal > 0 && cur.IVal < math.MinInt64+rhs.IVal) {
-						return 0, false, nil
-					}
-					res = cur.IVal - rhs.IVal
-				}
-				computed[i] = storage.IntValue(res)
-			} else if a.ColType == storage.TypeFloat && (rhs.Type == storage.TypeFloat || rhs.Type == storage.TypeInt) {
-				var rhsF float64
-				if rhs.Type == storage.TypeFloat {
-					rhsF = rhs.FVal
-				} else {
-					rhsF = float64(rhs.IVal)
-				}
-				if a.Op == proc.FastAssignAdd {
-					computed[i] = storage.FloatValue(cur.FVal + rhsF)
-				} else {
-					computed[i] = storage.FloatValue(cur.FVal - rhsF)
-				}
-			} else {
-				return 0, false, nil
-			}
-		default:
-			return 0, false, nil
-		}
-	}
-
-	for i, a := range plan.Assigns {
-		row.Values[a.ColIdx] = computed[i]
-	}
-	f.recordWriteTarget(targetTable, pkVal)
-	if err := f.tx.UpdateRow(targetTable, pkVal, row); err != nil {
-		return 0, true, fmt.Errorf("update error on %s: %w", targetTable, err)
-	}
-	return 1, true, nil
-}
-
 func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 	targetTable := f.resolveTable(data.Table)
 	tableSchema, schemaErr := f.getTableSchema(targetTable)
 	hasTriggers := f.executor != nil && f.executor.HasTriggers(targetTable, "UPDATE")
-
 	if schemaErr == nil && tableSchema != nil {
-		plan := data.FastUpdate.Load()
-		if plan == nil || plan.SchemaGen != tableSchema.Generation || plan.NumCols != len(tableSchema.Columns) {
-			// Validate assignments when schema changes or on first execution.
-			for _, a := range data.Assignments {
-				if _, _, ok := tableSchema.FindColumn(a.Column); !ok {
-					return 0, fmt.Errorf("column %q does not exist in table %q", a.Column, targetTable)
-				}
-				if err := f.validateExprCols(a.Value, tableSchema); err != nil {
-					return 0, err
-				}
+		for _, a := range data.Assignments {
+			if _, _, ok := tableSchema.FindColumn(a.Column); !ok {
+				return 0, fmt.Errorf("column %q does not exist in table %q", a.Column, targetTable)
 			}
-			plan = buildUpdateFastPlan(data, tableSchema)
-			data.FastUpdate.Store(plan)
-		}
-		if !hasTriggers && plan.Supported {
-			if n, handled, err := f.execUpdateWhereFast(targetTable, tableSchema, plan); handled {
-				return n, err
+			if err := f.validateExprCols(a.Value, tableSchema); err != nil {
+				return 0, err
 			}
 		}
 	}
