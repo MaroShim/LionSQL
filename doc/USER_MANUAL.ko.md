@@ -199,6 +199,10 @@ LionSQL은 이러한 양극단의 장점을 단일 바이너리에 결합하여,
    - T-SQL 저장 프로시저 및 복합 쿼리를 사전 컴파일하여 레지스터 기반 VDBE 가상 머신에서 서브마이크로초 단위로 실행합니다.
 5. **글로벌 메모리 거버너 및 회로 차단기 (Memory Governor & Circuit Breaker)**:
    - 시스템 물리 RAM의 65%를 상한선(1GB OS 예비 + 50% 하한 가드)으로 자동 책정하고, 대용량 해시 조인이나 카테시안 곱 쿼리 발생 시 75µs 이내에 Fail-Fast 차단하여 OS OOM Killer로부터 프로세스를 영구 보호합니다.
+6. **수퍼셋 SQL 방언 모델 (`PG ∪ T-SQL`)**:
+   - LionSQL은 **PostgreSQL과 Microsoft SQL Server T-SQL의 통합 수퍼셋**으로 동작합니다. 한쪽 방언에서만 유효한 구문이나 함수(`LIMIT`/`OFFSET`, `ILIKE`, `||`, `::type`, `->>`, `TOP`, `ISNULL()`, `EXEC`, `TRY...CATCH`)는 PGWire(`:5433`)와 TDS(`:1433`) 어느 포트로 접속해도 동일하게 동작합니다.
+   - 두 방언이 **동일한 문법에 서로 양립할 수 없는 의미를 부여한 경우**(`^` 거듭제곱 vs 비트 XOR, 문자열 Collation/Padding, `ORDER BY` 기본 `NULL` 정렬, `25P02` 트랜잭션 중단 vs 문장 단위 오류 정책)에만 접속 프로토콜에 따라 시맨틱이 분기됩니다.
+   - **권장 프로토콜**: 신규 애플리케이션은 T-SQL 저장 프로시저(`EXEC sp_name @p1=$1;`)를 호출할 때도 경량 프레이밍과 높은 네트워크 처리량을 제공하는 **PGWire(`:5433`)** 사용을 권장하며, **TDS(`:1433`)**는 SSMS나 레거시 `.NET SqlClient` 등 Microsoft 도구 연동에 사용합니다. 자세한 내용은 [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md)를 참고하십시오.
 
 ---
 

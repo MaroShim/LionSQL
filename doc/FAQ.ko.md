@@ -53,6 +53,9 @@ LionSQL의 설계 철학, 내부 아키텍처, 성능 최적화 및 프로토콜
 ### Q11. 기존 오픈소스 애플리케이션들을 실제로 연결해 쓸 수 있나요?
 > **A.** 네. 이미 **Gitea, Grafana, Metabase, Vaultwarden, Casdoor, Umami, Apache Answer, Woodpecker CI, Vikunja, IOTA-SDK ERP** 등 10대 주요 실전 서비스의 마이그레이션과 실운영 쿼리가 순정 컨테이너 소스 수정 0줄로 100% 무오류 연동 및 검증되었습니다. 특히 **Grafana**는 LionSQL의 내장 Prometheus 메트릭스(`:8090/metrics`) 관측성 모니터링과 SQL 실시간 데이터 소스 양방향 모두에서 핵심 파트너로 완벽히 동작합니다.
 
+### Q11-1. 같은 세션이나 쿼리에서 PostgreSQL 문법과 T-SQL 문법을 섞어 써도 되나요?
+> **A.** 네. LionSQL은 **수퍼셋 SQL 방언 모델(`PG ∪ T-SQL`)**을 따릅니다. `:5433`(PGWire)이나 `:1433`(TDS) 어느 포트로 접속해도 PostgreSQL 문법(`LIMIT`, `ILIKE`, `::type`, `->>`, `STRING_AGG`)과 T-SQL 문법(`TOP`, `ISNULL()`, `EXEC`, `TRY...CATCH`, `@변수`)을 자유롭게 혼용할 수 있습니다. 두 방언이 동일 문법에 상충되는 의미를 부여한 4가지 경우(`^` 연산자, 문자열 Collation/Padding, `ORDER BY` `NULL` 정렬 기본값, `25P02` 트랜잭션 중단 정책)에만 접속 프로토콜에 따라 동작이 분기됩니다. 자세한 내용은 [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md)를 참고하십시오.
+
 ---
 
 ## IV. 성능 및 엔지니어링 불변식 (Performance & Invariants)

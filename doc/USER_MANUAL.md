@@ -192,7 +192,12 @@ LionSQL unites the best of both paradigms within a single binary, delivering **t
 4. **Sub-Microsecond T-SQL VDBE Bytecode Virtual Machine**:
    - Pre-compiles T-SQL stored procedures and complex queries to execute on a register-based VDBE virtual machine in sub-microsecond intervals.
 5. **Global Memory Governor and Circuit Breaker**:
+5. **Global Memory Governor & Circuit Breaker**:
    - Automatically sizes the memory upper bound to 65% of host physical RAM (with a 1GB OS reserve and a 50% lower-bound guard) and triggers a fail-fast circuit breaker within 75µs upon encountering massive hash joins or cartesian products, permanently protecting the process from the OS OOM Killer.
+6. **Superset SQL Dialect Model (`PG ∪ T-SQL`)**:
+   - LionSQL executes queries inside a **unified superset of PostgreSQL and Microsoft SQL Server T-SQL**. Dialect-specific features and functions (`LIMIT`/`OFFSET`, `ILIKE`, `||`, `::type`, `->>`, `TOP`, `ISNULL()`, `EXEC`, `TRY...CATCH`) work seamlessly regardless of whether you connect over PGWire (`:5433`) or TDS (`:1433`).
+   - Behavior branches by wire protocol **only when both dialects assign mutually incompatible semantics to the exact same syntax** (`^` exponentiation vs. bitwise XOR, string collation/padding, `ORDER BY` default `NULL` ordering, and `25P02` transaction-abort vs. statement-level error semantics).
+   - **Recommended Application Protocol**: For new applications, **PGWire (`:5433`)** is recommended for its lightweight framing and higher network throughput, even when calling T-SQL stored procedures (`EXEC sp_name @p1=$1;`); use **TDS (`:1433`)** for legacy Microsoft tooling (SSMS, `.NET SqlClient`). See [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md) for details.
 
 ---
 

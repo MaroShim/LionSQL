@@ -53,6 +53,9 @@ Frequently asked questions regarding LionSQL's design philosophy, internal archi
 ### Q11. Which production open-source applications are validated with LionSQL?
 > **A.** 10 major applications run on LionSQL with zero container source modifications: **Gitea, Grafana, Metabase, Vaultwarden, Casdoor, Umami, Apache Answer, Woodpecker CI, Vikunja, and IOTA-SDK ERP**. In particular, **Grafana** serves as a core observability partner, visualizing LionSQL's embedded Prometheus time-series metrics (`:8090/metrics`) while concurrently running live analytical SQL dashboards.
 
+### Q11-1. Can I mix PostgreSQL and T-SQL syntax in the same session or query?
+> **A.** Yes. LionSQL implements a **Superset SQL Dialect Model (`PG ∪ T-SQL`)**. You can freely combine PostgreSQL features (`LIMIT`, `ILIKE`, `::type`, `->>`, `STRING_AGG`) and T-SQL features (`TOP`, `ISNULL()`, `EXEC`, `TRY...CATCH`, `@variables`) on either `:5433` (PGWire) or `:1433` (TDS). Execution diverges by wire protocol only on the 4 mutually incompatible semantic rules (`^` operator, string collation/padding, `ORDER BY` `NULL` sort order, and `25P02` transaction abort policy). See [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md) for details.
+
 ---
 
 ## IV. Performance & Engineering Invariants

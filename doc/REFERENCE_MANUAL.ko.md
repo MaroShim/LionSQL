@@ -1756,6 +1756,23 @@ TDS는 모든 패킷 상단에 **8바이트 공통 헤더(Common Header)**를 �
 
 ---
 
+### 8.3. 수퍼셋 SQL 방언 및 프로토콜별 시맨틱 분기 사양 (`PG ∪ T-SQL`)
+
+LionSQL은 모든 리스너(`:5433`, `:1433`, `:8090`)에서 **단일 통합 수퍼셋 방언(`PG ∪ T-SQL`)**으로 SQL을 파싱하고 실행합니다. 두 생태계에서 서로 충돌하지 않는 확장 기능(`LIMIT`/`OFFSET`, `ILIKE`, `||`, `::type`, JSONB 연산자, `TOP`, `ISNULL()`, `EXEC`, `TRY...CATCH`)은 접속 프로토콜과 무관하게 동일하게 동작합니다.
+
+프로토콜별 시맨틱 분기는 **동일 문법에 대해 PostgreSQL과 T-SQL이 서로 양립할 수 없는 의미를 정의한 경우에만** 엄격히 적용됩니다:
+
+| 문법 / 동작 | PostgreSQL Wire (`:5433` PGWire) | MS SQL Server (`:1433` TDS) |
+|---|---|---|
+| **`^` 연산자** | 거듭제곱 (`2 ^ 3 = 8`) | 비트 XOR (`2 ^ 3 = 1`) |
+| **문자열 Collation 및 패딩** | 대소문자 구분 (`CS`) / `NO PAD` | 대소문자 비구분 (`CI`) / `PAD SPACE` |
+| **`ORDER BY` 기본 `NULL` 정렬** | `ASC` ➔ `NULLS LAST`, `DESC` ➔ `NULLS FIRST` | `ASC` ➔ `NULLS FIRST`, `DESC` ➔ `NULLS LAST` |
+| **트랜잭션 오류 중단 정책** | 엄격한 `25P02` 상태 전이 (`ROLLBACK` 전까지 후속 쿼리 거부) | 문장 단위 오류 처리 (`SET XACT_ABORT ON` 시 배치 롤백) |
+
+전체 호환성 매트릭스와 예제는 [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md) 및 [SQL_COMPATIBILITY_GUIDE.ko.md](SQL_COMPATIBILITY_GUIDE.ko.md)를 참고하십시오.
+
+---
+
 ## 제9장. 에러 코드 및 진단 레퍼런스 (Error Codes & Diagnostics)
 
 ### 9.1. LionSQL 표준 내부 에러 및 ANSI SQLSTATE 매핑

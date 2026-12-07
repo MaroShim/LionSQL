@@ -1753,6 +1753,23 @@ TDS frames maintain an **8-byte Common Header** at the start of every packet:
   - **`ENVCHANGE (0xE3)`**:
     Session environment change notification (synchronizes database context to `'master'`, packet size adjustments).
   - **`DONE (0xFD)` / `DONEPROC (0xFE)`**:
+
+---
+
+### 8.3. Superset SQL Dialect & Protocol Semantic Dispatch Specification (`PG ∪ T-SQL`)
+
+LionSQL parses and executes SQL within a **single unified superset dialect (`PG ∪ T-SQL`)** across all listeners (`:5433`, `:1433`, `:8090`). Non-conflicting extensions from both ecosystems (`LIMIT`/`OFFSET`, `ILIKE`, `||`, `::type`, JSONB operators, `TOP`, `ISNULL()`, `EXEC`, `TRY...CATCH`) are accepted uniformly regardless of transport protocol.
+
+Protocol-dependent semantic dispatch occurs **strictly when PostgreSQL and T-SQL define mutually incompatible valid behavior for the exact same syntax**:
+
+| Syntax / Behavior | PostgreSQL Wire (`:5433` PGWire) | MS SQL Server (`:1433` TDS) |
+|---|---|---|
+| **`^` Operator** | Exponentiation (`2 ^ 3 = 8`) | Bitwise XOR (`2 ^ 3 = 1`) |
+| **String Collation & Padding** | Case-Sensitive (`CS`) / `NO PAD` | Case-Insensitive (`CI`) / `PAD SPACE` |
+| **Default `ORDER BY` `NULL` Ordering** | `ASC` ➔ `NULLS LAST`, `DESC` ➔ `NULLS FIRST` | `ASC` ➔ `NULLS FIRST`, `DESC` ➔ `NULLS LAST` |
+| **Transaction Error Abort Policy** | Strict `25P02` aborted transaction block until `ROLLBACK` | Statement-level abort (or batch abort under `SET XACT_ABORT ON`) |
+
+For the complete compatibility matrix and examples, see [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md) and [SQL_COMPATIBILITY_GUIDE.md](SQL_COMPATIBILITY_GUIDE.md).
     Command or procedure batch completion token accompanied by affected row counts (64-bit integer).
   - **`ERROR (0xAA)` / `INFO (0xAB)`**:
     Emits error number, severity, state, and human-readable diagnostic message.
