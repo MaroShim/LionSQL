@@ -53,31 +53,31 @@ Frequently asked questions regarding LionSQL's design philosophy, internal archi
 ### Q11. Which production open-source applications are validated with LionSQL?
 > **A.** 10 major applications run on LionSQL with zero container source modifications: **Gitea, Grafana, Metabase, Vaultwarden, Casdoor, Umami, Apache Answer, Woodpecker CI, Vikunja, and IOTA-SDK ERP**. In particular, **Grafana** serves as a core observability partner, visualizing LionSQL's embedded Prometheus time-series metrics (`:8090/metrics`) while concurrently running live analytical SQL dashboards.
 
-### Q11-1. Can I mix PostgreSQL and T-SQL syntax in the same session or query?
+### Q12. Can I mix PostgreSQL and T-SQL syntax in the same session or query?
 > **A.** Yes. LionSQL implements a **Superset SQL Dialect Model (`PG ∪ T-SQL`)**. You can freely combine PostgreSQL features (`LIMIT`, `ILIKE`, `::type`, `->>`, `STRING_AGG`) and T-SQL features (`TOP`, `ISNULL()`, `EXEC`, `TRY...CATCH`, `@variables`) on either `:5433` (PGWire) or `:1433` (TDS). Execution diverges by wire protocol only on the 4 mutually incompatible semantic rules (`^` operator, string collation/padding, `ORDER BY` `NULL` sort order, and `25P02` transaction abort policy). See [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md) for details.
 
 ---
 
 ## IV. Performance & Engineering Invariants
 
-### Q12. What throughput (TPS / tpmC) does LionSQL achieve on a single node?
+### Q13. What throughput (TPS / tpmC) does LionSQL achieve on a single node?
 > **A.** 
 > - **In-Memory OCC**: **218,000+ TPS** (TransferFunds SP), and on TPC-C sustains **1,066,000+ tpmC** / 39,700+ TPS (Storage Kernel), **759,000+ tpmC** / 28,100+ TPS (VDBE Runtime), and **376,000+ tpmC** / 13,900+ TPS over network wire (PGWire).
 > - **WiredTiger**: **141,000+ TPS** (TransferFunds SP), and on TPC-C sustains **1,184,000+ tpmC** / 41,900+ TPS (Storage Kernel), **863,000+ tpmC** / 31,700+ TPS (VDBE Runtime), and **352,000+ tpmC** / 13,000+ TPS over network wire (PGWire).  
 > It maximizes multi-core hardware saturation without distributed network overhead.
 
-### Q13. Why were regular expressions completely eliminated from query execution?
+### Q14. Why were regular expressions completely eliminated from query execution?
 > **A.** Regular expressions (Chomsky Type 3 regular languages) lack stack memory and cannot reliably parse context-free SQL grammars with balanced parentheses (Dyck languages). Regexes cause greedy truncation and literal/comment contamination. In LionSQL v0.91.0, regular expressions have been 100% eliminated across all production query paths and replaced with deterministic zero-allocation state machine tokenizers (`proc.Lexer`, `sqlutil`) (`Invariant 7`).
 
 ---
 
 ## V. Operations & Product Philosophy
 
-### Q14. Why are distributed 2PC (XA) and multi-master sharding excluded?
+### Q15. Why are distributed 2PC (XA) and multi-master sharding excluded?
 > **A.** Under the **Scale-Up First & 1-Writer Multi-Reader philosophy**, 99% of business workloads benefit far more from vertical hardware saturation and operational simplicity than from distributed 2PC network latency and distributed deadlocks. Read scaling is handled via asynchronous/semi-synchronous WAL replication replicas.
 
-### Q15. Why embed a static web server and JavaScript SDK inside the database process?
+### Q16. Why embed a static web server and JavaScript SDK inside the database process?
 > **A.** To eliminate the infrastructure complexity, network hop latency, and CORS preflight overhead inherent to traditional 3-tier stacks (Nginx ➔ API ➔ DB). Serving frontend assets and BaaS REST/SQL APIs from a single port (`:8090`) enables zero-hop in-memory dispatch, while OS zero-copy file transmission guarantees zero interference with core high-concurrency OLTP transactions.
 
-### Q16. What is LionSQL's ultimate goal for version 1.0 and beyond?
+### Q17. What is LionSQL's ultimate goal for version 1.0 and beyond?
 > **A.** To be **"the leanest yet most uncompromising OLTP database engine."** Simple and self-contained to deploy like SQLite, while delivering the enterprise capabilities (T-SQL stored procedures, ACID durability, multi-wire protocols) and raw throughput of tier-one enterprise databases.
