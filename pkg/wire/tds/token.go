@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"lionsql/pkg/storage"
 )
 
 // TDS Token Identifiers
@@ -1071,6 +1073,18 @@ func toTime(v any) time.Time {
 	switch t := v.(type) {
 	case time.Time:
 		return t
+	case storage.Value:
+		if t.Type == storage.TypeDateTime && !t.TVal.IsZero() {
+			return t.TVal
+		}
+		return toTime(t.String())
+	case *storage.Value:
+		if t != nil {
+			if t.Type == storage.TypeDateTime && !t.TVal.IsZero() {
+				return t.TVal
+			}
+			return toTime(t.String())
+		}
 	case int:
 		return time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, t)
 	case int64:
@@ -1078,46 +1092,17 @@ func toTime(v any) time.Time {
 	case int32:
 		return time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(t))
 	case string:
-		parsed, err := time.Parse(time.RFC3339Nano, t)
-		if err == nil {
+		if parsed, err := storage.ParseDateTime(t); err == nil {
 			return parsed
 		}
-		parsed, err = time.Parse(time.RFC3339, t)
-		if err == nil {
-			return parsed
+		for _, layout := range []string{"15:04:05.999999999", "15:04:05"} {
+			if parsed, err := time.Parse(layout, t); err == nil {
+				return parsed
+			}
 		}
-		parsed, err = time.Parse("2006-01-02 15:04:05.999999999 -07:00", t)
-		if err == nil {
-			return parsed
-		}
-		parsed, err = time.Parse("2006-01-02 15:04:05.999999999", t)
-		if err == nil {
-			return parsed
-		}
-		parsed, err = time.Parse("2006-01-02 15:04:05 -07:00", t)
-		if err == nil {
-			return parsed
-		}
-		parsed, err = time.Parse("2006-01-02 15:04:05", t)
-		if err == nil {
-			return parsed
-		}
-		parsed, err = time.Parse("2006-01-02", t)
-		if err == nil {
-			return parsed
-		}
-		parsed, err = time.Parse("15:04:05.999999999", t)
-		if err == nil {
-			return parsed
-		}
-		parsed, err = time.Parse("15:04:05", t)
-		if err == nil {
-			return parsed
-		}
-		return time.Now()
-	default:
 		return time.Now()
 	}
+	return time.Now()
 }
 
 var epoch1900 = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)

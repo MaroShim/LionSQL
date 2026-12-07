@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - propagate ColumnTypes from engine QueryResult and PreparedPlan to PGWire resolveColumnOIDsWithTypes
 
 ### Fixed
+- fix TDS toTime() fallback returning time.Now() on storage.Value and Go time.Time.String() formats by delegating to storage.ParseDateTime
 - eliminate WiredTiger DropTable EBUSY stalls via generational PhysicalName separation, lock-free deferred physical drop worker, and startup orphan .wt GC
 - reset PGWire hasError after SimpleQuery and fix WiredTiger acquireCursor lock hierarchy (s.mu vs e.mu)
 - preserve CASE WHEN and MIN/MAX/SUM nested expression OIDs in PGWire inferExprPgOID (BUG-PG-WINDOW-AGG-DECIMAL-PRECISION-1)
