@@ -50,9 +50,11 @@
 고경합 OLTP(예: TPC-C에서 100개 워커가 10개 `warehouse` 행을 동시 갱신)에서는 순수 낙관적 동시성 제어(OCC/MVCC)만 사용하면 트랜잭션 전체 롤백이 반복됩니다. LionSQL은 **Passive Striped FIFO `RowLockQueue` + Stripe Contention Heatmap**으로 이를 해결합니다:
 
 ```
-초회 진입 (Cold) ────► AcquireIfContended()
+초회 진입 (Cold) ────► HasActiveOrHot() / AcquireProactive()
                               │
-         [activeLocks == 0 && now >= lastHotNano] ──► 즉시 0-alloc 반환 (Lock-Free)
+         [activeLocks == 0 && lastHotNano == 0] ──► 즉시 0-alloc 반환 (Lock-Free)
+                              │
+         [now >= lastHotNano] ──► CAS로 lastHotNano = 0 리셋 후 반환 (Lock-Free)
                               │
          [activeLocks > 0 || stripe.hotUntilNano > now]
                               ▼
@@ -61,7 +63,7 @@
 쓰기 충돌 발생 ──────► Acquire()가 stripe.hotUntilNano = now + 200ms 마킹
                               │
                               ▼
-                    Zero-sleep spin/yield 재시도 (runtime.Gosched)
+                    Zero-sleep spin/yield 재시도 (runtime.Gosched, ShouldExtendRetry)
 ```
 
 1. **콜드 경로 제로 오버헤드**: `AcquireIfContended`는 `activeLocks`와 `lastHotNano` 두 원자적 값만 읽고, 최근 경합이 없으면 뮤텍스나 힙 할당 없이 즉시 통과합니다.
@@ -105,6 +107,8 @@
 2. 문자열 Collation/Padding: `CS / NO PAD`(`PGWire`) vs `CI / PAD SPACE`(`TDS`)
 3. `ORDER BY` 기본 `NULL` 정렬: `ASC NULLS LAST`(`PGWire`) vs `ASC NULLS FIRST`(`TDS`)
 4. 트랜잭션 오류 중단 정책: `25P02` 상태 전이(`PGWire`) vs 문장 단위/`XACT_ABORT`(`TDS`)
+
+엔진 기본값은 `sqlserver`이며 기동 시 `-dialect-preference` / `-dialect` 또는 `LIONSQL_DIALECT_PREFERENCE`로 변경할 수 있습니다. `:5433`은 핸드셰이크 시 `postgres`를 자동 바인딩하며, 모든 세션에서 `SHOW dialect;` 및 `SET DIALECT = 'postgres' | 'tsql'`로 동적 전환할 수 있습니다.
 
 ### 5.2. PGWire v3 버퍼링 & 메타데이터 해석
 

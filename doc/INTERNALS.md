@@ -50,9 +50,11 @@ Every record stored in either `memengine` or `wiredtiger` is encoded using the *
 Under high-contention OLTP workloads (e.g., 100 workers updating 10 `warehouse` rows in TPC-C), pure optimistic concurrency control suffers repeated full-transaction rollbacks. LionSQL resolves this with a **Passive Striped FIFO `RowLockQueue` + Stripe Contention Heatmap**:
 
 ```
-First Attempt (Cold) ──► AcquireIfContended()
+First Attempt (Cold) ──► HasActiveOrHot() / AcquireProactive()
                               │
-         [activeLocks == 0 && now >= lastHotNano] ──► Immediate 0-alloc return (Lock-Free)
+         [activeLocks == 0 && lastHotNano == 0] ──► Immediate 0-alloc return (Lock-Free)
+                              │
+         [now >= lastHotNano] ──► CAS reset lastHotNano = 0, return (Lock-Free)
                               │
          [activeLocks > 0 || stripe.hotUntilNano > now]
                               ▼
@@ -61,7 +63,7 @@ First Attempt (Cold) ──► AcquireIfContended()
 On Write Conflict ────► Acquire() marks stripe.hotUntilNano = now + 200ms
                               │
                               ▼
-                    Zero-sleep spin/yield retry (runtime.Gosched)
+                    Zero-sleep spin/yield retry (runtime.Gosched, ShouldExtendRetry)
 ```
 
 1. **Zero-Overhead Cold Path**: `AcquireIfContended` performs two atomic loads (`activeLocks`, `lastHotNano`). When no contention has occurred recently, it returns immediately with zero mutex locks and zero heap allocations.
@@ -105,6 +107,8 @@ Both `:5433` (PGWire) and `:1433` (TDS) share the same parser and execution engi
 2. String collation & padding: `CS / NO PAD` (`PGWire`) vs. `CI / PAD SPACE` (`TDS`)
 3. Default `ORDER BY` `NULL` ordering: `ASC NULLS LAST` (`PGWire`) vs. `ASC NULLS FIRST` (`TDS`)
 4. Transaction error policy: strict `25P02` aborted transaction block (`PGWire`) vs. statement-level / `XACT_ABORT` (`TDS`)
+
+Engine default is `sqlserver` (configurable via `-dialect-preference` / `-dialect` or `LIONSQL_DIALECT_PREFERENCE`). `:5433` auto-binds `postgres` on handshake, and any session can inspect or override its active dialect via `SHOW dialect;` and `SET DIALECT = 'postgres' | 'tsql'`.
 
 ### 5.2. PGWire v3 Batching & Metadata Resolution
 
