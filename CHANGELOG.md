@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+- preserve CASE WHEN and MIN/MAX/SUM nested expression OIDs in PGWire inferExprPgOID (BUG-PG-WINDOW-AGG-DECIMAL-PRECISION-1)
+- enforce T-SQL Msg 245 numeric coercion parity in CASE WHEN branches matching COALESCE (BUG-CASE-WHEN-TSQL-MSG245-PARITY-1)
+- fix MSSQL composite ORDER BY collation tie-breaking skipping subsequent sort keys (BUG-MSSQL-COMPOSITE-SORT-ORDER-1)
+- qualify sliding window PK ORDER BY with t1 alias and skip non-associative float8 SUM in SpecKit generator (TEST-SPECKIT-SLIDING-WINDOW-PK-ORDER-1, BUG-PG-WINDOW-SUM-PARTITION-1)
+
 ### Performance
 - add 32KB bufio.Reader/Writer buffering and batched flush to PGWire connection loop
 

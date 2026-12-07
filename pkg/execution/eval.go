@@ -751,6 +751,31 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		return val, true
 
 	case *proc.CaseExpr:
+		hasNumericBranch := false
+		if !isPostgresCompat(sessionVars) {
+			for _, w := range e.Whens {
+				if isNumericLiteralExpr(w.Result) {
+					hasNumericBranch = true
+					break
+				}
+			}
+			if !hasNumericBranch && isNumericLiteralExpr(e.Else) {
+				hasNumericBranch = true
+			}
+		}
+		evalCaseResult := func(resExpr proc.Expr) (any, bool) {
+			resVal, okRes := EvalTupleExprWithContext(t, resExpr, execSubquery, sessionVars)
+			if err, isErr := resVal.(error); isErr {
+				return err, true
+			}
+			if hasNumericBranch && okRes && !isNullVal(resVal) {
+				if err := checkTsqlNumericCoercion(resVal); err != nil {
+					return err, true
+				}
+			}
+			return resVal, okRes
+		}
+
 		if e.Operand != nil {
 			opVal, okOp := EvalTupleExprWithContext(t, e.Operand, execSubquery, sessionVars)
 			if err, isErr := opVal.(error); isErr {
@@ -758,7 +783,7 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 			}
 			if !okOp || isNullVal(opVal) {
 				if e.Else != nil {
-					return EvalTupleExprWithContext(t, e.Else, execSubquery, sessionVars)
+					return evalCaseResult(e.Else)
 				}
 				return nil, true
 			}
@@ -768,11 +793,11 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 					return err, true
 				}
 				if okC && !isNullVal(condVal) && CompareValuesCS(opVal, condVal, isPostgresCompat(sessionVars)) == 0 {
-					return EvalTupleExprWithContext(t, w.Result, execSubquery, sessionVars)
+					return evalCaseResult(w.Result)
 				}
 			}
 			if e.Else != nil {
-				return EvalTupleExprWithContext(t, e.Else, execSubquery, sessionVars)
+				return evalCaseResult(e.Else)
 			}
 			return nil, true
 		}
@@ -782,11 +807,11 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 				return err, true
 			}
 			if okC && isTruthyVal(condVal) {
-				return EvalTupleExprWithContext(t, w.Result, execSubquery, sessionVars)
+				return evalCaseResult(w.Result)
 			}
 		}
 		if e.Else != nil {
-			return EvalTupleExprWithContext(t, e.Else, execSubquery, sessionVars)
+			return evalCaseResult(e.Else)
 		}
 		return nil, true
 
@@ -820,15 +845,9 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 			hasNumericFallback := false
 			if uName == "COALESCE" && !isPostgresCompat(sessionVars) {
 				for _, a := range e.Args {
-					if lit, ok := a.(*proc.LiteralExpr); ok && !lit.Val.IsNull && (lit.Val.Type == storage.TypeInt || lit.Val.Type == storage.TypeFloat || lit.Val.Type == storage.TypeDecimal) {
+					if isNumericLiteralExpr(a) {
 						hasNumericFallback = true
 						break
-					}
-					if un, ok := a.(*proc.UnaryExpr); ok && (un.Op == proc.TokenMinus || un.Op == proc.TokenPlus) {
-						if lit, ok := un.Expr.(*proc.LiteralExpr); ok && !lit.Val.IsNull && (lit.Val.Type == storage.TypeInt || lit.Val.Type == storage.TypeFloat || lit.Val.Type == storage.TypeDecimal) {
-							hasNumericFallback = true
-							break
-						}
 					}
 				}
 			}
@@ -839,14 +858,8 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 				}
 				if ok && !isNullVal(val) {
 					if hasNumericFallback {
-						if sv, ok := val.(storage.Value); ok && sv.Type == storage.TypeVarChar {
-							if _, pErr := strconv.ParseFloat(strings.TrimSpace(sv.SVal), 64); pErr != nil {
-								return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", sv.SVal), true
-							}
-						} else if s, ok := val.(string); ok {
-							if _, pErr := strconv.ParseFloat(strings.TrimSpace(s), 64); pErr != nil {
-								return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", s), true
-							}
+						if err := checkTsqlNumericCoercion(val); err != nil {
+							return err, true
 						}
 					}
 					return val, true
@@ -1496,4 +1509,29 @@ func EvalTupleBoolExprWithContextErr(t Tuple, expr proc.Expr, execSubquery proc.
 
 func isInt32Val(v any) bool {
 	return proc.IsInt32Val(v)
+}
+
+func isNumericLiteralExpr(a proc.Expr) bool {
+	if lit, ok := a.(*proc.LiteralExpr); ok && !lit.Val.IsNull {
+		return lit.Val.Type == storage.TypeInt || lit.Val.Type == storage.TypeFloat || lit.Val.Type == storage.TypeDecimal
+	}
+	if un, ok := a.(*proc.UnaryExpr); ok && (un.Op == proc.TokenMinus || un.Op == proc.TokenPlus) {
+		if lit, ok := un.Expr.(*proc.LiteralExpr); ok && !lit.Val.IsNull {
+			return lit.Val.Type == storage.TypeInt || lit.Val.Type == storage.TypeFloat || lit.Val.Type == storage.TypeDecimal
+		}
+	}
+	return false
+}
+
+func checkTsqlNumericCoercion(val any) error {
+	if sv, ok := val.(storage.Value); ok && sv.Type == storage.TypeVarChar {
+		if _, pErr := strconv.ParseFloat(strings.TrimSpace(sv.SVal), 64); pErr != nil {
+			return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", sv.SVal)
+		}
+	} else if s, ok := val.(string); ok {
+		if _, pErr := strconv.ParseFloat(strings.TrimSpace(s), 64); pErr != nil {
+			return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", s)
+		}
+	}
+	return nil
 }

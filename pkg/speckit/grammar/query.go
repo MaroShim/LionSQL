@@ -480,7 +480,7 @@ func GenerateWindowFunctionDualityPair(rng *rand.Rand, table TableSchema) Algebr
 		var numCol ColumnDef
 		foundNum := false
 		for _, c := range table.Columns {
-			if (c.Type == TypeInt || c.Type == TypeSmallInt || c.Type == TypeTinyInt || c.Type == TypeBigInt || c.Type == TypeFloat || c.Type == TypeDecimal) && !c.IsPK {
+			if (c.Type == TypeInt || c.Type == TypeSmallInt || c.Type == TypeTinyInt || c.Type == TypeBigInt || c.Type == TypeDecimal) && !c.IsPK {
 				numCol = c
 				foundNum = true
 				break
@@ -545,7 +545,7 @@ func GenerateSlidingWindowDualityPair(rng *rand.Rand, table TableSchema) Algebra
 		numCol = pk
 	}
 
-	qA := fmt.Sprintf("SELECT %s, %s, SUM(%s) OVER (ORDER BY %s ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_total FROM %s WHERE %s IS NOT NULL ORDER BY %s ASC;",
+	qA := fmt.Sprintf("SELECT t1.%s, t1.%s, SUM(t1.%s) OVER (ORDER BY t1.%s ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_total FROM %s t1 WHERE t1.%s IS NOT NULL ORDER BY t1.%s ASC;",
 		pk.Name, numCol.Name, numCol.Name, pk.Name, table.Name, numCol.Name, pk.Name)
 	qB := fmt.Sprintf("SELECT t1.%s, t1.%s, (SELECT COALESCE(SUM(t2.%s), 0) FROM %s t2 WHERE t2.%s <= t1.%s AND t2.%s IS NOT NULL) AS running_total FROM %s t1 WHERE t1.%s IS NOT NULL ORDER BY t1.%s ASC;",
 		pk.Name, numCol.Name, numCol.Name, table.Name, pk.Name, pk.Name, numCol.Name, table.Name, numCol.Name, pk.Name)

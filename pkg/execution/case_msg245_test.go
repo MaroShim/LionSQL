@@ -1,0 +1,36 @@
+package execution
+
+import (
+	"strings"
+	"testing"
+
+	"lionsql/pkg/proc"
+	"lionsql/pkg/storage"
+)
+
+func TestTsql_CaseWhen_Msg245_ParityWithCoalesce(t *testing.T) {
+	tuple := Tuple{
+		Index:  NewColumnIndexMapFromCols([]string{"c1"}),
+		Values: []any{storage.Value{Type: storage.TypeVarChar, SVal: "abc"}},
+	}
+
+	coalesceExpr := proc.NewParser(proc.NewLexer("COALESCE(c1, -999)")).ParseExpr()
+	if coalesceExpr == nil {
+		t.Fatalf("failed to parse COALESCE expression")
+	}
+	resCoalesce, _ := EvalTupleExprWithContext(tuple, coalesceExpr, nil, nil)
+	errCoalesce, isErr := resCoalesce.(error)
+	if !isErr || !strings.Contains(errCoalesce.Error(), "Msg 245") {
+		t.Fatalf("expected COALESCE to return Msg 245, got %v (%T)", resCoalesce, resCoalesce)
+	}
+
+	caseExpr := proc.NewParser(proc.NewLexer("CASE WHEN c1 IS NOT NULL THEN c1 ELSE -999 END")).ParseExpr()
+	if caseExpr == nil {
+		t.Fatalf("failed to parse CASE WHEN expression")
+	}
+	resCase, _ := EvalTupleExprWithContext(tuple, caseExpr, nil, nil)
+	errCase, isCaseErr := resCase.(error)
+	if !isCaseErr || !strings.Contains(errCase.Error(), "Msg 245") {
+		t.Fatalf("expected CASE WHEN to return Msg 245 parity with COALESCE, got %v (%T)", resCase, resCase)
+	}
+}

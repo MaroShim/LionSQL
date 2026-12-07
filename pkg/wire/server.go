@@ -3743,13 +3743,12 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	if strings.HasPrefix(upperRaw, "SUM(") {
 		if closeIdx := sqlutil.FindMatchingParen(trimmed, 3); closeIdx > 4 {
 			inner := strings.TrimSpace(trimmed[4:closeIdx])
-			if innerOID, ok := lookupColOID(inner); ok {
-				if innerOID == 700 || innerOID == 701 || innerOID == 1700 {
-					return innerOID
-				}
-				if innerOID == 20 {
-					return 1700
-				}
+			innerOID := inferExprPgOID(inner, cleanColumnIdentifier(inner), tbl, extraTables, depth+1)
+			if innerOID == 700 || innerOID == 701 || innerOID == 1700 {
+				return innerOID
+			}
+			if innerOID == 20 {
+				return 1700
 			}
 		}
 		return 20
@@ -3770,13 +3769,12 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 		}
 	}
 	if (strings.HasPrefix(upperRaw, "MIN(") || strings.HasPrefix(upperRaw, "MAX(") || strings.HasPrefix(upperRaw, "ABS(")) && strings.HasSuffix(upperRaw, ")") {
-		inner := trimmed[4 : len(trimmed)-1]
-		if innerOID, ok := lookupColOID(inner); ok {
-			if strings.HasPrefix(upperRaw, "ABS(") && (innerOID == 700 || innerOID == 701) {
-				return 701
-			}
-			return innerOID
+		inner := strings.TrimSpace(trimmed[4 : len(trimmed)-1])
+		innerOID := inferExprPgOID(inner, cleanColumnIdentifier(inner), tbl, extraTables, depth+1)
+		if strings.HasPrefix(upperRaw, "ABS(") && (innerOID == 700 || innerOID == 701) {
+			return 701
 		}
+		return innerOID
 	}
 	if _, errInt := strconv.ParseInt(trimmed, 10, 64); errInt == nil {
 		return 23
@@ -3821,6 +3819,53 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 				return 1082
 			}
 			switch parsed.(type) {
+			case *proc.CaseExpr:
+				ce := parsed.(*proc.CaseExpr)
+				var branchExprs []proc.Expr
+				for _, w := range ce.Whens {
+					if w.Result != nil {
+						if lit, isLit := w.Result.(*proc.LiteralExpr); isLit && lit.Val.IsNull {
+							continue
+						}
+						branchExprs = append(branchExprs, w.Result)
+					}
+				}
+				if ce.Else != nil {
+					if lit, isLit := ce.Else.(*proc.LiteralExpr); !isLit || !lit.Val.IsNull {
+						branchExprs = append(branchExprs, ce.Else)
+					}
+				}
+				bestOID := int32(0)
+				rank := func(oid int32) int {
+					switch oid {
+					case 1700:
+						return 6
+					case 701:
+						return 5
+					case 700:
+						return 4
+					case 20:
+						return 3
+					case 23:
+						return 2
+					case 21:
+						return 1
+					default:
+						return 0
+					}
+				}
+				for _, be := range branchExprs {
+					bStr := be.String()
+					oid := inferExprPgOID(bStr, cleanColumnIdentifier(bStr), tbl, extraTables, depth+1)
+					if bestOID == 0 {
+						bestOID = oid
+					} else if rank(oid) > rank(bestOID) {
+						bestOID = oid
+					}
+				}
+				if bestOID != 0 {
+					return bestOID
+				}
 			case *proc.IsNullExpr, *proc.IsDistinctExpr, *proc.InExpr, *proc.BetweenExpr, *proc.LikeExpr, *proc.ExistsExpr:
 				return 16
 			}

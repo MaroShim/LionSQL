@@ -493,17 +493,6 @@ func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 			}
 			return cmp
 		}
-		// Deterministic tie-break for collation-equal strings (e.g. " " vs ""):
-		// Guarantees consistent ordering across sequential scans and B-Tree index scans.
-		if sA, okA := toRawString(vA); okA {
-			if sB, okB := toRawString(vB); okB && sA != sB {
-				rawCmp := strings.Compare(sA, sB)
-				if item.descending {
-					return -rawCmp
-				}
-				return rawCmp
-			}
-		}
 	}
 	return 0
 }
@@ -651,15 +640,6 @@ func (s *SortIterator) compareKeys(kA, kB []any) int {
 				return -cmp
 			}
 			return cmp
-		}
-		if sA, okA := toRawString(vA); okA {
-			if sB, okB := toRawString(vB); okB && sA != sB {
-				rawCmp := strings.Compare(sA, sB)
-				if item.descending {
-					return -rawCmp
-				}
-				return rawCmp
-			}
 		}
 	}
 	return 0
