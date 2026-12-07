@@ -133,7 +133,7 @@ LionSQL `v0.96.0`은 `v0.95.0` 이후 누적된 대규모 아키텍처 개선과
 - fix 8 PG diff bugs, add GROUPING SETS/STRING_AGG DISTINCT/NTH_VALUE, and guard tempTx lifecycle (ed7b1040)
 - fix correlated HAVING, IS UNKNOWN, JSONB_TYPEOF, GROUP BY+window, and PG caret exponentiation (593eb552)
 - resolve PG differential fuzzing regressions (LATERAL ON, DELETE USING RETURNING, sequence Describe, SkipRowMaps subquery) (411e8ba9)
-- resolve 9 T-SQL differential fuzzing regressions (DEFAULT VALUES, OUTPUT DELETED, SCOPE_IDENTITY, @@ROWCOUNT, COUNT_BIG/STDEV/VAR, TOP WITH TIES, ERROR_NUMBER 8134, UUID/TIME CAST) (416f5cbf)
+- resolve 9 T-SQL differential fuzzing regressions (DEFAULT VALUES, OUTPUT DELETED, SCOPE_IDENTITY, `@@ROWCOUNT`, COUNT_BIG/STDEV/VAR, TOP WITH TIES, ERROR_NUMBER 8134, UUID/TIME CAST) (416f5cbf)
 - support MinInt64 literal (-9223372036854775808), SUBSTRING(VARBINARY), and string-function TDS metadata (f5639b9f)
 - pad fixed-length CHAR(N)/BINARY(N) casts, uppercase CONVERT hex styles, preserve CONVERT style in CastExpr rendering (1297c47f)
 - resolve PG105 diff bugs and add DIV, ENCODE, and # XOR (53d4ea90)
@@ -186,7 +186,7 @@ LionSQL `v0.96.0`은 `v0.95.0` 이후 누적된 대규모 아키텍처 개선과
 
 ### Documentation
 - append Detailed Changelog Delta to v0.95.0 release notes (e69c48eb)
-- escape @variable mention to prevent github release contributors false trigger (a5c9241b)
+- escape `@variable` mention to prevent github release contributors false trigger (a5c9241b)
 - synchronize latest version references to v0.95.0 across README and core docs (c1e87335)
 - promote REFAC-CODEBASE-MODULAR-ARCHITECTURE-1 Phase 1 to v0.96.0 (036fed03)
 - establish deep core DBMS technical audit plan and register sprint task (cb414902)
