@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [0.96.0] - 2026-12-07
 
 ### Added
+- add stripe contention heatmap (200ms hot TTL) to RowLockQueue for proactive hotspot serialization
 - synthesize session options projection view and reinforce wal archive durability (7efbb0b0)
 - implement nextval, currval, setval, lastval sequence functions and SERIAL desugaring (2e9d21c7)
 - support postgres jsonb operators, functions, and tvf for full enterprise migrations (e8057bad)

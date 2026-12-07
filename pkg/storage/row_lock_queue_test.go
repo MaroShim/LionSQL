@@ -88,3 +88,78 @@ func TestRowLockQueue_TimeoutAndCancel(t *testing.T) {
 	}
 	q.Release(tok2)
 }
+
+func TestRowLockQueue_HotStripeProactiveAndTTL(t *testing.T) {
+	q := NewRowLockQueue()
+	ctx := context.Background()
+	hotPK := []byte("hot_wh_1")
+	coldPK := []byte("cold_wh_2")
+
+	// 1. Cold path: AcquireIfContended must not acquire any lock.
+	tok, err := q.AcquireIfContended(ctx, "warehouse", hotPK, DefaultRowLockTimeout)
+	if err != nil {
+		t.Fatalf("AcquireIfContended cold failed: %v", err)
+	}
+	if tok.Acquired() {
+		t.Fatalf("expected cold AcquireIfContended not to acquire lock")
+	}
+
+	// 2. Conflict-driven Acquire marks the stripe hot.
+	tok, err = q.Acquire(ctx, "warehouse", hotPK, DefaultRowLockTimeout)
+	if err != nil {
+		t.Fatalf("Acquire failed: %v", err)
+	}
+	q.Release(tok)
+
+	// 3. Even when unheld, AcquireIfContended proactively acquires the hot stripe.
+	tokHot, err := q.AcquireIfContended(ctx, "warehouse", hotPK, DefaultRowLockTimeout)
+	if err != nil {
+		t.Fatalf("AcquireIfContended hot failed: %v", err)
+	}
+	if !tokHot.Acquired() {
+		t.Fatalf("expected hot AcquireIfContended to proactively acquire lock")
+	}
+	q.Release(tokHot)
+
+	// 4. Cold stripe remains uncontended even while another stripe is hot.
+	tokCold, err := q.AcquireIfContended(ctx, "warehouse", coldPK, DefaultRowLockTimeout)
+	if err != nil {
+		t.Fatalf("AcquireIfContended coldPK failed: %v", err)
+	}
+	if tokCold.Acquired() {
+		t.Fatalf("expected unheated stripe not to be acquired")
+	}
+
+	// 5. Deterministically expire TTL and verify AcquireIfContended returns to cold path.
+	idx := rowLockStripeIndex("warehouse", hotPK)
+	expired := time.Now().Add(-time.Millisecond).UnixNano()
+	q.stripes[idx].hotUntilNano.Store(expired)
+	q.lastHotNano.Store(expired)
+
+	tokExpired, err := q.AcquireIfContended(ctx, "warehouse", hotPK, DefaultRowLockTimeout)
+	if err != nil {
+		t.Fatalf("AcquireIfContended expired failed: %v", err)
+	}
+	if tokExpired.Acquired() {
+		t.Fatalf("expected expired hot stripe not to acquire lock")
+	}
+}
+
+func TestRowLockQueue_ZeroAllocColdAcquireIfContended(t *testing.T) {
+	q := NewRowLockQueue()
+	ctx := context.Background()
+	pk := []byte("cold_pk")
+
+	allocs := testing.AllocsPerRun(100, func() {
+		tok, err := q.AcquireIfContended(ctx, "accounts", pk, DefaultRowLockTimeout)
+		if err != nil {
+			t.Fatalf("AcquireIfContended failed: %v", err)
+		}
+		if tok.Acquired() {
+			q.Release(tok)
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("expected 0 allocs on cold AcquireIfContended, got %v", allocs)
+	}
+}

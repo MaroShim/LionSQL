@@ -13,6 +13,8 @@ const (
 	DefaultRowLockStripes = 16384
 	// DefaultRowLockTimeout is the default maximum wait duration on a hotspot row lock.
 	DefaultRowLockTimeout = 500 * time.Millisecond
+	// DefaultRowLockHotTTL is how long a stripe remains marked hot after a conflict-driven Acquire.
+	DefaultRowLockHotTTL = 200 * time.Millisecond
 )
 
 // ErrLockTimeout is returned when waiting for a hotspot row lock exceeds lock_timeout.
@@ -30,10 +32,11 @@ var rowLockWaiterPool = sync.Pool{
 }
 
 type rowLockStripe struct {
-	mu     sync.Mutex
-	locked bool
-	head   *rowLockWaiter
-	tail   *rowLockWaiter
+	mu           sync.Mutex
+	locked       bool
+	head         *rowLockWaiter
+	tail         *rowLockWaiter
+	hotUntilNano atomic.Int64
 }
 
 // RowLockToken identifies an acquired stripe lock for zero-allocation release.
@@ -55,6 +58,7 @@ type RowLockQueue struct {
 	stripes     [DefaultRowLockStripes]rowLockStripe
 	activeLocks atomic.Int32
 	waiterCount atomic.Int32
+	lastHotNano atomic.Int64
 }
 
 // NewRowLockQueue allocates a new fixed-stripe Passive RowLockQueue.
@@ -103,6 +107,10 @@ func (q *RowLockQueue) Acquire(ctx context.Context, tableName string, pkBytes []
 	idx := rowLockStripeIndex(tableName, pkBytes)
 	s := &q.stripes[idx]
 
+	until := time.Now().UnixNano() + int64(DefaultRowLockHotTTL)
+	s.hotUntilNano.Store(until)
+	q.lastHotNano.Store(until)
+
 	s.mu.Lock()
 	if !s.locked {
 		s.locked = true
@@ -114,11 +122,24 @@ func (q *RowLockQueue) Acquire(ctx context.Context, tableName string, pkBytes []
 	return q.enqueueAndWaitLocked(ctx, s, idx, timeout)
 }
 
-// AcquireIfContended acquires the lock only if another worker is already holding or waiting on
-// this stripe (hot-spot active). When activeLocks == 0 or the stripe is uncontended, it returns
-// immediately without acquiring any lock (zero overhead on normal lock-free OCC/MVCC paths).
+// AcquireIfContended acquires the lock if another worker is already holding/waiting on this
+// stripe or if the stripe was recently marked hot by a conflict-driven Acquire (proactive
+// hotspot serialization). When no locks are active and no stripe is hot, it returns immediately
+// without acquiring any lock (zero overhead on cold OCC/MVCC paths).
 func (q *RowLockQueue) AcquireIfContended(ctx context.Context, tableName string, pkBytes []byte, timeout time.Duration) (RowLockToken, error) {
-	if q == nil || q.activeLocks.Load() == 0 {
+	if q == nil {
+		return RowLockToken{}, nil
+	}
+	active := q.activeLocks.Load() > 0
+	globalHot := q.lastHotNano.Load()
+	if !active && globalHot == 0 {
+		return RowLockToken{}, nil
+	}
+	var now int64
+	if globalHot != 0 {
+		now = time.Now().UnixNano()
+	}
+	if !active && now >= globalHot {
 		return RowLockToken{}, nil
 	}
 	if ctx == nil {
@@ -133,11 +154,21 @@ func (q *RowLockQueue) AcquireIfContended(ctx context.Context, tableName string,
 
 	idx := rowLockStripeIndex(tableName, pkBytes)
 	s := &q.stripes[idx]
+	hot := globalHot != 0 && s.hotUntilNano.Load() > now
+	if !active && !hot {
+		return RowLockToken{}, nil
+	}
 
 	s.mu.Lock()
 	if !s.locked {
+		if !hot {
+			s.mu.Unlock()
+			return RowLockToken{}, nil
+		}
+		s.locked = true
+		q.activeLocks.Add(1)
 		s.mu.Unlock()
-		return RowLockToken{}, nil
+		return RowLockToken{stripeIdx: idx, acquired: true}, nil
 	}
 
 	return q.enqueueAndWaitLocked(ctx, s, idx, timeout)
