@@ -122,25 +122,20 @@ func (q *RowLockQueue) Acquire(ctx context.Context, tableName string, pkBytes []
 	return q.enqueueAndWaitLocked(ctx, s, idx, timeout)
 }
 
+// RowLockKey identifies a candidate table + primary-key pair for multi-key hotspot locking.
+type RowLockKey struct {
+	Table  string
+	PK     []byte
+	stripe uint32
+}
+
 // AcquireIfContended acquires the lock if another worker is already holding/waiting on this
 // stripe or if the stripe was recently marked hot by a conflict-driven Acquire (proactive
 // hotspot serialization). When no locks are active and no stripe is hot, it returns immediately
 // without acquiring any lock (zero overhead on cold OCC/MVCC paths).
 func (q *RowLockQueue) AcquireIfContended(ctx context.Context, tableName string, pkBytes []byte, timeout time.Duration) (RowLockToken, error) {
-	if q == nil {
-		return RowLockToken{}, nil
-	}
-	active := q.activeLocks.Load() > 0
-	globalHot := q.lastHotNano.Load()
-	if !active && globalHot == 0 {
-		return RowLockToken{}, nil
-	}
-	var now int64
-	if globalHot != 0 {
-		now = time.Now().UnixNano()
-	}
-	if !active && now >= globalHot {
-		q.lastHotNano.CompareAndSwap(globalHot, 0)
+	active, globalHot, now, ok := q.checkActiveOrHot()
+	if !ok {
 		return RowLockToken{}, nil
 	}
 	if ctx == nil {
@@ -152,8 +147,30 @@ func (q *RowLockQueue) AcquireIfContended(ctx context.Context, tableName string,
 	if timeout <= 0 {
 		timeout = DefaultRowLockTimeout
 	}
-
 	idx := rowLockStripeIndex(tableName, pkBytes)
+	return q.acquireStripeIfContended(ctx, idx, timeout, active, globalHot, now)
+}
+
+func (q *RowLockQueue) checkActiveOrHot() (active bool, globalHot int64, now int64, ok bool) {
+	if q == nil {
+		return false, 0, 0, false
+	}
+	active = q.activeLocks.Load() > 0
+	globalHot = q.lastHotNano.Load()
+	if !active && globalHot == 0 {
+		return false, 0, 0, false
+	}
+	if globalHot != 0 {
+		now = time.Now().UnixNano()
+	}
+	if !active && now >= globalHot {
+		q.lastHotNano.CompareAndSwap(globalHot, 0)
+		return false, 0, 0, false
+	}
+	return active, globalHot, now, true
+}
+
+func (q *RowLockQueue) acquireStripeIfContended(ctx context.Context, idx uint32, timeout time.Duration, active bool, globalHot, now int64) (RowLockToken, error) {
 	s := &q.stripes[idx]
 	hot := globalHot != 0 && s.hotUntilNano.Load() > now
 	if !active && !hot {
@@ -173,6 +190,67 @@ func (q *RowLockQueue) AcquireIfContended(ctx context.Context, tableName string,
 	}
 
 	return q.enqueueAndWaitLocked(ctx, s, idx, timeout)
+}
+
+// AcquireMultiIfContended acquires stripe locks for all contended or hot keys in keys,
+// sorting by stripe index ascending and deduplicating identical stripes to prevent both
+// AB-BA multi-goroutine deadlocks and same-stripe self-deadlocks. Acquired tokens are
+// written into dst (returning the count written); on error, any already-acquired tokens
+// are released before returning.
+func (q *RowLockQueue) AcquireMultiIfContended(ctx context.Context, keys []RowLockKey, dst []RowLockToken) (int, error) {
+	if len(keys) == 0 || len(dst) == 0 {
+		return 0, nil
+	}
+	active, globalHot, now, ok := q.checkActiveOrHot()
+	if !ok {
+		return 0, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+
+	for i := range keys {
+		keys[i].stripe = rowLockStripeIndex(keys[i].Table, keys[i].PK)
+	}
+	// Insertion sort by stripe index ascending (zero-alloc for small key slices).
+	for i := 1; i < len(keys); i++ {
+		k := keys[i]
+		j := i - 1
+		for j >= 0 && keys[j].stripe > k.stripe {
+			keys[j+1] = keys[j]
+			j--
+		}
+		keys[j+1] = k
+	}
+
+	n := 0
+	var prevStripe uint32
+	for i := range keys {
+		idx := keys[i].stripe
+		if i > 0 && idx == prevStripe {
+			continue
+		}
+		prevStripe = idx
+
+		tok, err := q.acquireStripeIfContended(ctx, idx, DefaultRowLockTimeout, active, globalHot, now)
+		if err != nil {
+			for k := n - 1; k >= 0; k-- {
+				q.Release(dst[k])
+			}
+			return 0, err
+		}
+		if tok.Acquired() {
+			dst[n] = tok
+			n++
+			if n == len(dst) {
+				break
+			}
+		}
+	}
+	return n, nil
 }
 
 // HasActiveOrHot reports whether any hotspot stripe lock is currently held or

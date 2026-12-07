@@ -1018,13 +1018,15 @@ func (e *Executor) extractDMLKeyFromInst(inst *proc.Instruction, prog *proc.Prog
 	return "", nil, false
 }
 
-// acquireAmbientHotspotLock scans all DML instructions in prog and proactively acquires
-// the RowLockQueue stripe lock for the first key that is currently contended or hot.
-// Cold keys are skipped immediately without blocking or acquiring locks.
-func (e *Executor) acquireAmbientHotspotLock(ctx context.Context, prog *proc.Program, params map[string]any) (storage.RowLockToken, error) {
-	if prog == nil || e.rowLockQueue == nil {
-		return storage.RowLockToken{}, nil
+// acquireAmbientHotspotLocks scans all DML instructions in prog and proactively acquires
+// RowLockQueue stripe locks in canonical stripe order for all keys that are currently contended
+// or hot. Cold keys are skipped immediately without blocking or acquiring locks.
+func (e *Executor) acquireAmbientHotspotLocks(ctx context.Context, prog *proc.Program, params map[string]any, dst []storage.RowLockToken) (int, error) {
+	if prog == nil || e.rowLockQueue == nil || len(dst) == 0 {
+		return 0, nil
 	}
+	var keyBuf [8]storage.RowLockKey
+	nKeys := 0
 	for i := range prog.Instructions {
 		inst := &prog.Instructions[i]
 		if inst.Op != proc.OpUpdateWhere && inst.Op != proc.OpUpdate && inst.Op != proc.OpDelete {
@@ -1034,15 +1036,16 @@ func (e *Executor) acquireAmbientHotspotLock(ctx context.Context, prog *proc.Pro
 		if !ok {
 			continue
 		}
-		tok, err := e.rowLockQueue.AcquireIfContended(ctx, tbl, pkBytes, storage.DefaultRowLockTimeout)
-		if err != nil {
-			return storage.RowLockToken{}, err
-		}
-		if tok.Acquired() {
-			return tok, nil
+		keyBuf[nKeys] = storage.RowLockKey{Table: tbl, PK: pkBytes}
+		nKeys++
+		if nKeys == len(keyBuf) {
+			break
 		}
 	}
-	return storage.RowLockToken{}, nil
+	if nKeys == 0 {
+		return 0, nil
+	}
+	return e.rowLockQueue.AcquireMultiIfContended(ctx, keyBuf[:nKeys], dst)
 }
 
 func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program, procName string, params map[string]any, session storage.Session, opts storage.TxOptions) (*ExecutionResult, error) {
@@ -1053,10 +1056,13 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 		}
 	}
 
-	var heldLock storage.RowLockToken
+	var heldLocks [8]storage.RowLockToken
+	nHeld := 0
 	defer func() {
 		if e.rowLockQueue != nil {
-			e.rowLockQueue.Release(heldLock)
+			for i := nHeld - 1; i >= 0; i-- {
+				e.rowLockQueue.Release(heldLocks[i])
+			}
 		}
 	}()
 
@@ -1064,11 +1070,11 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 	commitsAtStart := e.commitSeq.Load()
 	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
 		if attempt == 0 && maxRetries > 0 && e.rowLockQueue != nil && e.rowLockQueue.HasActiveOrHot() {
-			tok, lockErr := e.acquireAmbientHotspotLock(ctx, prog, params)
+			n, lockErr := e.acquireAmbientHotspotLocks(ctx, prog, params, heldLocks[:])
 			if lockErr != nil {
 				return nil, lockErr
 			}
-			heldLock = tok
+			nHeld = n
 		}
 		if attempt > 0 {
 			if ctx != nil && ctx.Err() != nil {
@@ -1078,7 +1084,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			goruntime.Gosched()
 		}
 
-		res, conflictTbl, conflictPK, err := e.runAmbientOnce(ctx, prog, params, session, opts, heldLock.Acquired())
+		res, conflictTbl, conflictPK, err := e.runAmbientOnce(ctx, prog, params, session, opts, nHeld > 0)
 		if err == nil {
 			if attempt > 0 {
 				e.emitRetryEvent(ConflictRetryRecovered)
@@ -1089,15 +1095,22 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			return nil, err
 		}
 		// [ARCH-SAME-ROW-LOCK-QUEUE-1] Passive FIFO lock queue on first conflict for pure ambient SPs.
-		if attempt == 0 && !heldLock.Acquired() && maxRetries > 0 && e.rowLockQueue != nil && conflictTbl != "" && len(conflictPK) > 0 {
+		if attempt == 0 && nHeld == 0 && maxRetries > 0 && e.rowLockQueue != nil && conflictTbl != "" && len(conflictPK) > 0 {
 			tok, lockErr := e.rowLockQueue.Acquire(ctx, conflictTbl, conflictPK, storage.DefaultRowLockTimeout)
 			if lockErr != nil {
 				return nil, lockErr
 			}
-			heldLock = tok
+			heldLocks[0] = tok
+			nHeld = 1
 		}
-		if e.rowLockQueue.ShouldExtendRetry(heldLock, e.commitSeq.Load() > commitsAtStart) && effectiveMaxRetries == maxRetries {
-			effectiveMaxRetries = maxRetries + 12
+		if effectiveMaxRetries == maxRetries && nHeld > 0 {
+			progressed := e.commitSeq.Load() > commitsAtStart
+			for i := 0; i < nHeld; i++ {
+				if e.rowLockQueue.ShouldExtendRetry(heldLocks[i], progressed) {
+					effectiveMaxRetries = maxRetries + 12
+					break
+				}
+			}
 		}
 		if attempt == effectiveMaxRetries {
 			if maxRetries > 0 {

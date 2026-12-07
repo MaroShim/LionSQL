@@ -9,16 +9,24 @@ import (
 	"lionsql/pkg/storage"
 )
 
-func TestAcquireAmbientHotspotLock_SkipsColdFirstDMLAndLocksHotTrailingDML(t *testing.T) {
+func TestAcquireAmbientHotspotLocks_MultiKeyOrderingAndColdSkip(t *testing.T) {
 	q := storage.NewRowLockQueue()
 	exec := &Executor{rowLockQueue: q}
 
-	// Mark ("pgbench_branches", "1") as hot via a prior conflict-driven Acquire + Release.
-	seedTok, err := q.Acquire(context.Background(), "pgbench_branches", []byte("1"), time.Second)
-	if err != nil {
-		t.Fatalf("seed Acquire failed: %v", err)
+	// Mark both ("pgbench_tellers", "3") and ("pgbench_branches", "1") as hot.
+	for _, hot := range []struct {
+		tbl string
+		pk  string
+	}{
+		{"pgbench_tellers", "3"},
+		{"pgbench_branches", "1"},
+	} {
+		tok, err := q.Acquire(context.Background(), hot.tbl, []byte(hot.pk), time.Second)
+		if err != nil {
+			t.Fatalf("seed Acquire(%s:%s) failed: %v", hot.tbl, hot.pk, err)
+		}
+		q.Release(tok)
 	}
-	q.Release(seedTok)
 
 	prog := &proc.Program{
 		AuxData: []any{
@@ -49,28 +57,33 @@ func TestAcquireAmbientHotspotLock_SkipsColdFirstDMLAndLocksHotTrailingDML(t *te
 		"@bid": int64(1),
 	}
 
-	tok, err := exec.acquireAmbientHotspotLock(context.Background(), prog, params)
+	var dst [8]storage.RowLockToken
+	n, err := exec.acquireAmbientHotspotLocks(context.Background(), prog, params, dst[:])
 	if err != nil {
-		t.Fatalf("acquireAmbientHotspotLock failed: %v", err)
+		t.Fatalf("acquireAmbientHotspotLocks failed: %v", err)
 	}
-	if !tok.Acquired() {
-		t.Fatalf("expected hot trailing DML (pgbench_branches:1) to be proactively locked")
+	if n != 2 {
+		t.Fatalf("expected 2 hot locks (tellers:3 and branches:1), got %d", n)
 	}
-	q.Release(tok)
+	for i := n - 1; i >= 0; i-- {
+		q.Release(dst[i])
+	}
 
-	// Cold bid=999 should not acquire any lock even when HasActiveOrHot() is true.
+	// Cold keys should acquire 0 locks even when HasActiveOrHot() is true.
 	coldParams := map[string]any{
 		"@aid": int64(42),
-		"@tid": int64(3),
+		"@tid": int64(99),
 		"@bid": int64(999),
 	}
-	coldTok, err := exec.acquireAmbientHotspotLock(context.Background(), prog, coldParams)
+	nCold, err := exec.acquireAmbientHotspotLocks(context.Background(), prog, coldParams, dst[:])
 	if err != nil {
-		t.Fatalf("acquireAmbientHotspotLock cold failed: %v", err)
+		t.Fatalf("acquireAmbientHotspotLocks cold failed: %v", err)
 	}
-	if coldTok.Acquired() {
-		q.Release(coldTok)
-		t.Fatalf("expected cold keys not to acquire any lock")
+	if nCold != 0 {
+		for i := nCold - 1; i >= 0; i-- {
+			q.Release(dst[i])
+		}
+		t.Fatalf("expected 0 locks for cold keys, got %d", nCold)
 	}
 
 	// Literal PK in trailing DML should work even with nil params.
@@ -91,12 +104,12 @@ func TestAcquireAmbientHotspotLock_SkipsColdFirstDMLAndLocksHotTrailingDML(t *te
 			{Op: proc.OpUpdateWhere, Aux: 2},
 		},
 	}
-	litTok, err := exec.acquireAmbientHotspotLock(context.Background(), litProg, nil)
+	nLit, err := exec.acquireAmbientHotspotLocks(context.Background(), litProg, nil, dst[:])
 	if err != nil {
-		t.Fatalf("acquireAmbientHotspotLock literal failed: %v", err)
+		t.Fatalf("acquireAmbientHotspotLocks literal failed: %v", err)
 	}
-	if !litTok.Acquired() {
-		t.Fatalf("expected hot literal trailing DML (pgbench_branches:1) to be proactively locked")
+	if nLit != 1 {
+		t.Fatalf("expected 1 hot lock for literal trailing DML, got %d", nLit)
 	}
-	q.Release(litTok)
+	q.Release(dst[0])
 }
