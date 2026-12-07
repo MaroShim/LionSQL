@@ -1,5 +1,7 @@
 # LionSQL v0.90.0-beta0 Release Notes (`notes/RELEASE_NOTES_v0.90.0-beta0.md`)
 
+(한국어 릴리즈 노트: [RELEASE_NOTES_v0.90.0-beta0.ko.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.90.0-beta0.ko.md))
+
 > - **Release Date**: 2026-10-19
 > - **Version**: `v0.90.0-beta0`
 > - **Theme**: **Feature Freeze Baseline, Embedded Web Studio Suite, Global Memory Governor, and Unified Single-Binary CLI**

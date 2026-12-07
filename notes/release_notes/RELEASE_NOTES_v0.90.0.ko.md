@@ -1,5 +1,7 @@
 # LionSQL v0.90.0 릴리즈 노트 (`notes/RELEASE_NOTES_v0.90.0.ko.md`)
 
+(English Release Notes: [RELEASE_NOTES_v0.90.0.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.90.0.md))
+
 > - **최초 작성일**: 2026-11-01
 > - **최종 갱신일**: 2026-11-03
 > - **릴리즈 버전**: `v0.90.0` (Official GA)

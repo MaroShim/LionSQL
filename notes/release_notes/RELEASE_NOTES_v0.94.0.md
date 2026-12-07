@@ -1,5 +1,7 @@
 # LionSQL v0.94.0 Release Notes (`notes/release_notes/RELEASE_NOTES_v0.94.0.md`)
 
+(한국어 릴리즈 노트: [RELEASE_NOTES_v0.94.0.ko.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.94.0.ko.md))
+
 > - **Initial Date**: 2026-11-23
 > - **Release Version**: `v0.94.0` (Minor Release)
 > - **Milestone Theme**: **6-Scenario Duality-Driven Cross-Verification Suite, 14-Round Live Engine Audit (500+ Defects Remediated), Unified Transaction Manager Session Lifecycle Hardening, and Canonical sqlutil Standardization**

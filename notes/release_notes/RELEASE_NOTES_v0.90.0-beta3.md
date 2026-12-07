@@ -1,5 +1,7 @@
 # LionSQL v0.90.0-beta3 Release Notes (`notes/RELEASE_NOTES_v0.90.0-beta3.md`)
 
+(한국어 릴리즈 노트: [RELEASE_NOTES_v0.90.0-beta3.ko.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.90.0-beta3.ko.md))
+
 > - **Release Date**: 2026-10-25
 > - **Version**: `v0.90.0-beta3`
 > - **Theme**: **Hyper-Scale In-Memory OCC Exceeding 1M tpmC, Windows Native Daemon with 1ms Timer, and Web Studio Concurrency Isolation**

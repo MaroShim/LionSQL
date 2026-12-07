@@ -1,5 +1,7 @@
 # LionSQL v0.90.0-beta1 릴리즈 노트 (`notes/RELEASE_NOTES_v0.90.0-beta1.ko.md`)
 
+(English Release Notes: [RELEASE_NOTES_v0.90.0-beta1.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.90.0-beta1.md))
+
 > - **릴리즈 일자**: 2026-10-20
 > - **버전**: `v0.90.0-beta1`
 > - **마일스톤 주제**: **프로덕션 보안 가드레일, SQL 엄격한 NULL 전파 및 43대 엔진 정합성·동시성 결함 완치**

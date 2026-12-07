@@ -1,5 +1,7 @@
 # LionSQL v0.91.0 릴리즈 노트 (`notes/RELEASE_NOTES_v0.91.0.ko.md`)
 
+(English Release Notes: [RELEASE_NOTES_v0.91.0.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.91.0.md))
+
 > - **최초 작성일**: 2026-11-06
 > - **릴리즈 버전**: `v0.91.0` (Minor Release)
 > - **마일스톤 주제**: **단일 바이너리 내장 SPA 웹 서버 호스팅 (`WEB-SPA-1`), 전역 정규식 완전 박멸 (`GA-REGEX`), 공식 호환성 규격 표준화 및 In-Memory OCC Flat Record 고도화**

@@ -1,5 +1,7 @@
 # LionSQL v0.91.0 Release Notes (`notes/RELEASE_NOTES_v0.91.0.md`)
 
+(한국어 릴리즈 노트: [RELEASE_NOTES_v0.91.0.ko.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.91.0.ko.md))
+
 > - **Initial Date**: 2026-11-06
 > - **Release Version**: `v0.91.0` (Minor Release)
 > - **Milestone Theme**: **Embedded Single-Binary SPA Web Server Hosting (`WEB-SPA-1`), Total Regular Expression Elimination (`GA-REGEX`), Formal Compatibility Standards, and In-Memory OCC Flat Record Hardening**

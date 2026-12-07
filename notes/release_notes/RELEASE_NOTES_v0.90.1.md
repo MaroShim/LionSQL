@@ -1,5 +1,7 @@
 # LionSQL v0.90.1 Release Notes (`notes/RELEASE_NOTES_v0.90.1.md`)
 
+(한국어 릴리즈 노트: [RELEASE_NOTES_v0.90.1.ko.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.90.1.ko.md))
+
 > - **Last Updated**: 2026-11-04
 > - **Initial Date**: 2026-11-04
 > - **Release Version**: `v0.90.1` (Patch Release)

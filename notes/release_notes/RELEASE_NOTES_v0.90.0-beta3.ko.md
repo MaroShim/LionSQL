@@ -1,5 +1,7 @@
 # LionSQL v0.90.0-beta3 릴리즈 노트 (`notes/RELEASE_NOTES_v0.90.0-beta3.ko.md`)
 
+(English Release Notes: [RELEASE_NOTES_v0.90.0-beta3.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.90.0-beta3.md))
+
 > - **릴리즈 일자**: 2026-10-25
 > - **버전**: `v0.90.0-beta3`
 > - **마일스톤 주제**: **인메모리 OCC 100만 tpmC 돌파, Windows 네이티브 데몬 1ms 고해상도 타이머 탑재 및 웹 스튜디오 동시성 격리**

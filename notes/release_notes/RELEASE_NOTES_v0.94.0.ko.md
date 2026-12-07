@@ -1,5 +1,7 @@
 # LionSQL v0.94.0 릴리즈 노트 (`notes/release_notes/RELEASE_NOTES_v0.94.0.ko.md`)
 
+(English Release Notes: [RELEASE_NOTES_v0.94.0.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.94.0.md))
+
 > - **최초 작성일**: 2026-11-23
 > - **릴리즈 버전**: `v0.94.0` (Minor Release)
 > - **마일스톤 주제**: **6대 쌍대성(Duality) 교차 검증 하네스 확립, 14개 라운드 라이브 엔진 전수 감사 및 500+ 결함 완치, 통합 트랜잭션 관리자 세션 수명주기 하드닝, 및 Canonical sqlutil 표준화**

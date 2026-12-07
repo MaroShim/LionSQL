@@ -1,5 +1,7 @@
 # LionSQL v0.90.0-beta1 Release Notes (`notes/RELEASE_NOTES_v0.90.0-beta1.md`)
 
+(한국어 릴리즈 노트: [RELEASE_NOTES_v0.90.0-beta1.ko.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.90.0-beta1.ko.md))
+
 > - **Release Date**: 2026-10-20
 > - **Version**: `v0.90.0-beta1`
 > - **Theme**: **Production Security Guardrails, Strict SQL NULL Propagation, and 43 Engine Integrity & Concurrency Remedies**

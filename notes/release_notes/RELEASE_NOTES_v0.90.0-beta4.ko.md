@@ -1,5 +1,7 @@
 # LionSQL v0.90.0-beta4 릴리즈 노트 (`notes/RELEASE_NOTES_v0.90.0-beta4.ko.md`)
 
+(English Release Notes: [RELEASE_NOTES_v0.90.0-beta4.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.90.0-beta4.md))
+
 > - **릴리즈 일자**: 2026-10-30
 > - **버전**: `v0.90.0-beta4`
 > - **마일스톤 주제**: **Gitea 듀얼 프로토콜 연동 완주, 서버 파이프라인 135k tpmC 달성, SSB 벤치마크 스위트, 그리고 Windows/macOS/Linux 정적 빌드 자동화**

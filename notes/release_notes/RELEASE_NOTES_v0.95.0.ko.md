@@ -1,5 +1,7 @@
 # LionSQL v0.95.0 릴리즈 노트 (`notes/release_notes/RELEASE_NOTES_v0.95.0.ko.md`)
 
+(English Release Notes: [RELEASE_NOTES_v0.95.0.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.95.0.md))
+
 > - **최초 작성일**: 2026-11-28
 > - **공식 릴리즈일**: 2026-11-30
 > - **릴리즈 버전**: `v0.95.0` (Minor Enterprise Milestone)

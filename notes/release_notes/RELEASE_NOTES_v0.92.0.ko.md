@@ -1,5 +1,7 @@
 # LionSQL v0.92.0 릴리즈 노트 (`notes/release_notes/RELEASE_NOTES_v0.92.0.ko.md`)
 
+(English Release Notes: [RELEASE_NOTES_v0.92.0.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.92.0.md))
+
 > - **최초 작성일**: 2026-11-09
 > - **릴리즈 버전**: `v0.92.0` (Minor Release)
 > - **마일스톤 주제**: **37선 P0 전수 감사 결함 완전 척결, WiredTiger 고동시성 락 해제 (Invariant 10), 전 티어 TPC-C 역대 최고 성능 도약 (+16%~+86%), 및 쿨다운 아키텍처 탑재**

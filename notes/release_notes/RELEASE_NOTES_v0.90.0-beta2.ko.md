@@ -1,5 +1,7 @@
 # LionSQL v0.90.0-beta2 릴리즈 노트 (`notes/RELEASE_NOTES_v0.90.0-beta2.ko.md`)
 
+(English Release Notes: [RELEASE_NOTES_v0.90.0-beta2.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.90.0-beta2.md))
+
 > - **릴리즈 일자**: 2026-10-21
 > - **버전**: `v0.90.0-beta2`
 > - **마일스톤 주제**: **토큰 기반 DML 컴파일러 아키텍처, 핫패스 7대 성능 최적화 및 비키퍼 스튜디오(Beekeeper Studio) 엔터프라이즈 연동**

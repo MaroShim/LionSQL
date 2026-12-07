@@ -1,5 +1,7 @@
 # LionSQL v0.93.0 릴리즈 노트 (`notes/release_notes/RELEASE_NOTES_v0.93.0.ko.md`)
 
+(English Release Notes: [RELEASE_NOTES_v0.93.0.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.93.0.md))
+
 > - **최초 작성일**: 2026-11-16
 > - **릴리즈 버전**: `v0.93.0` (Minor Release)
 > - **마일스톤 주제**: **Dual-AI 사전 릴리스 적대적 감사 및 22개 결함 완치, Zero-Tampering 오라클 4계층 봉인, 6대 오픈소스 드라이버 코퍼스 100% 정합성, 모델 B 논리 3단 계층(Database.Schema.Table) 복합 키 공식화, 및 VDBE 정적 준비 구문(sp_prepare) 탑재**

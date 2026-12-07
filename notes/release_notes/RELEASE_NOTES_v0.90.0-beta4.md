@@ -1,5 +1,7 @@
 # LionSQL v0.90.0-beta4 Release Notes (`notes/RELEASE_NOTES_v0.90.0-beta4.md`)
 
+(한국어 릴리즈 노트: [RELEASE_NOTES_v0.90.0-beta4.ko.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.90.0-beta4.ko.md))
+
 > - **Release Date**: 2026-10-30
 > - **Version**: `v0.90.0-beta4`
 > - **Theme**: **Gitea Dual-Protocol Integration, Server Pipeline Scaling to 135k tpmC, Star Schema Benchmark Suite, and Windows/Linux/macOS Cross-Compilation Packaging**

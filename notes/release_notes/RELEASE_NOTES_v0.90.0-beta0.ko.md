@@ -1,5 +1,7 @@
 # LionSQL v0.90.0-beta0 릴리즈 노트 (`notes/RELEASE_NOTES_v0.90.0-beta0.ko.md`)
 
+(English Release Notes: [RELEASE_NOTES_v0.90.0-beta0.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.90.0-beta0.md))
+
 > - **릴리즈 일자**: 2026-10-19
 > - **버전**: `v0.90.0-beta0`
 > - **마일스톤 주제**: **기능 동결 기준선 (Feature Freeze Baseline), 웹 스튜디오 완성, 글로벌 메모리 거버너 및 단일 바이너리 CLI 통합**

@@ -1,5 +1,7 @@
 # LionSQL v0.93.0 Release Notes (`notes/release_notes/RELEASE_NOTES_v0.93.0.md`)
 
+(한국어 릴리즈 노트: [RELEASE_NOTES_v0.93.0.ko.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.93.0.ko.md))
+
 > - **Initial Date**: 2026-11-16
 > - **Release Version**: `v0.93.0` (Minor Release)
 > - **Milestone Theme**: **Dual-AI Pre-Release Adversarial Audit Protocol, Zero-Tampering Oracle 4-Layer Lockdown, T-SQL & 6-Corpora 1,289-Suite Hermetic Conformance, Model B Logical 3-Tier Composite Key Architecture Adoption, and VDBE Static Prepared Statements (sp_prepare)**

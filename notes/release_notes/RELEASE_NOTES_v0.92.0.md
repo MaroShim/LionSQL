@@ -1,5 +1,7 @@
 # LionSQL v0.92.0 Release Notes (`notes/release_notes/RELEASE_NOTES_v0.92.0.md`)
 
+(한국어 릴리즈 노트: [RELEASE_NOTES_v0.92.0.ko.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.92.0.ko.md))
+
 > - **Initial Date**: 2026-11-09
 > - **Release Version**: `v0.92.0` (Minor Release)
 > - **Milestone Theme**: **Comprehensive 37 P0 Defect Remediations, WiredTiger High-Concurrency Lock Removal (Invariant 10), All-Time High TPC-C Benchmark Surge (+16%~+86%), and Cooldown Architecture**

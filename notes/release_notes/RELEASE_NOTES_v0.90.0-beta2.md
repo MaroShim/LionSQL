@@ -1,5 +1,7 @@
 # LionSQL v0.90.0-beta2 Release Notes (`notes/RELEASE_NOTES_v0.90.0-beta2.md`)
 
+(한국어 릴리즈 노트: [RELEASE_NOTES_v0.90.0-beta2.ko.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.90.0-beta2.ko.md))
+
 > - **Release Date**: 2026-10-21
 > - **Version**: `v0.90.0-beta2`
 > - **Theme**: **Token-Based DML Architecture, 7 Hot-Path Performance Optimizations, and Beekeeper Studio Enterprise Interoperability**
