@@ -1,5 +1,7 @@
 # 범용 다중 핫스팟 키 정렬 일괄 락 플랜 (`MULTI_KEY_ROW_LOCK_PLAN`)
 
+> **상태**: 구현(`557fd997`) 후 실효성·복잡도 검토에 따라 롤백 및 정리됨 (`85ae0977`).
+
 ## 1. 배경 및 목표
 - 기존 `acquireAmbientHotspotLock`([`pkg/proc/runtime/vm.go`](../pkg/proc/runtime/vm.go))은 SP 내 DML을 순회하다 첫 번째 핫스팟 키 1개만 획득하고 즉시 반환한다.
 - 이로 인해 `tellers`와 `branches` 등 **복수의 핫스팟 키를 갱신하는 SP**에서는 앞단 핫스팟만 잡고 뒷단 핫스팟(`branches` 등)은 잡지 못해 연쇄 롤백·재시도가 발생할 수 있다.

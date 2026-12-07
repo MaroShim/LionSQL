@@ -1,5 +1,7 @@
 # 다중 DML SP 단일 핫스팟 선행 직렬화 플랜 (`AMBIENT_HOTSPOT_LOCK_PLAN`)
 
+> **상태**: 구현 후 후속 `MULTI_KEY_ROW_LOCK_PLAN`을 거쳐 최종적으로 실효성·복잡도 검토에 따라 롤백 및 정리됨 (`85ae0977`).
+
 ## 1. 배경 및 문제점
 - 현재 [`pkg/proc/runtime/vm.go`](../pkg/proc/runtime/vm.go)의 `extractAmbientDMLKey`는 프로시저 내 첫 번째 `OpUpdateWhere` / `OpUpdate` / `OpDelete` 명령어만 검사한 뒤 즉시 `break`한다.
 - `sp_tpcb_transaction`처럼 여러 테이블(`pgbench_accounts` → `pgbench_tellers` → `pgbench_branches`)을 연달아 수정하는 SP에서는:
