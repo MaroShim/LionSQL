@@ -144,6 +144,7 @@ type SortIterator struct {
 	subqueryExec   proc.SubqueryExecutor
 	sessionVars    map[string]any
 	caseSensitive  bool
+	cmp            ValueComparator
 	closeOnce      sync.Once
 	closeErr       error
 }
@@ -152,6 +153,14 @@ type SortIterator struct {
 func (s *SortIterator) SetSessionVars(vars map[string]any) {
 	s.sessionVars = vars
 	s.caseSensitive = isPostgresCompat(vars)
+	s.cmp = NewValueComparatorCS(s.caseSensitive)
+}
+
+func (s *SortIterator) valueComparator() ValueComparator {
+	if s.cmp != nil {
+		return s.cmp
+	}
+	return NewValueComparatorCS(s.caseSensitive)
 }
 
 // SetArena configures an optional memory arena for sort buffer and tuple allocations.
@@ -482,9 +491,9 @@ func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 					}
 				}
 			}
-			cmp = CompareValuesCS(vA, vB, s.caseSensitive)
+			cmp = s.valueComparator()(vA, vB)
 		default:
-			cmp = CompareValuesCS(vA, vB, s.caseSensitive)
+			cmp = s.valueComparator()(vA, vB)
 		}
 
 		if cmp != 0 {
@@ -630,9 +639,9 @@ func (s *SortIterator) compareKeys(kA, kB []any) int {
 					}
 				}
 			}
-			cmp = CompareValuesCS(vA, vB, s.caseSensitive)
+			cmp = s.valueComparator()(vA, vB)
 		default:
-			cmp = CompareValuesCS(vA, vB, s.caseSensitive)
+			cmp = s.valueComparator()(vA, vB)
 		}
 
 		if cmp != 0 {

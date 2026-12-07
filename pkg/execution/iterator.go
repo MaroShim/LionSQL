@@ -877,6 +877,26 @@ func toTimeVal(v any) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// ValueComparator compares two generic values using the session's dialect/collation rules.
+type ValueComparator func(a, b any) int
+
+// NewValueComparator returns a dialect-aware comparator derived from sessionVars once at operator setup.
+func NewValueComparator(sessionVars map[string]any) ValueComparator {
+	return NewValueComparatorCS(isPostgresCompat(sessionVars))
+}
+
+// NewValueComparatorCS returns CompareValuesCS bound to cs without per-row allocations.
+func NewValueComparatorCS(cs bool) ValueComparator {
+	if cs {
+		return compareValuesSensitive
+	}
+	return CompareValues
+}
+
+func compareValuesSensitive(a, b any) int {
+	return CompareValuesCS(a, b, true)
+}
+
 // CompareValues compares two generic values (scalars, strings, floats, times).
 // Returns -1 if a < b, 0 if a == b, 1 if a > b.
 // NULL is ordered smaller than non-NULL.

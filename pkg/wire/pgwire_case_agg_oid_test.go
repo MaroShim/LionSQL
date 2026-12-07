@@ -33,3 +33,17 @@ func TestInferExprPgOID_CaseAndAgg(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveColumnOIDsWithTypes_Precedence(t *testing.T) {
+	srv := &Server{}
+	colNames := []string{"computed_dec", "computed_float", "computed_bool"}
+	colTypes := []storage.DataType{storage.TypeDecimal, storage.TypeFloat, storage.TypeBool}
+
+	oids := srv.resolveColumnOIDsWithTypes("SELECT 1", colNames, colTypes, nil, nil)
+	want := []int32{1700, 701, 16}
+	for i := range want {
+		if oids[i] != want[i] {
+			t.Fatalf("col %d (%s): got OID %d, want %d", i, colNames[i], oids[i], want[i])
+		}
+	}
+}

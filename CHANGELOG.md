@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Changed
+- unify execution collation comparison via injected ValueComparator across WindowIterator and SortIterator
+- propagate ColumnTypes from engine QueryResult and PreparedPlan to PGWire resolveColumnOIDsWithTypes
+
 ### Fixed
 - preserve CASE WHEN and MIN/MAX/SUM nested expression OIDs in PGWire inferExprPgOID (BUG-PG-WINDOW-AGG-DECIMAL-PRECISION-1)
 - enforce T-SQL Msg 245 numeric coercion parity in CASE WHEN branches matching COALESCE (BUG-CASE-WHEN-TSQL-MSG245-PARITY-1)

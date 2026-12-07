@@ -61,6 +61,7 @@ type PreparedPlan struct {
 	Program        *proc.Program
 	ProcParamNames []string
 	ProcParamTypes []storage.DataType
+	ColumnTypes    []storage.DataType
 	SelectPlan     *PreparedSelectPlan
 	DMLPlan        *PreparedDMLPlan
 }
@@ -179,6 +180,7 @@ func (s *Coordinator) PrepareQueryPlanForDialect(rawQuery string, dialect Dialec
 					ParamName:   paramName,
 					Projections: cand.Projections,
 				}
+				plan.ColumnTypes = resolveTableProjectionTypes(sch, cand.Projections)
 				plan.Tier = PlanTierPointLookup
 			}
 		}
@@ -334,4 +336,43 @@ func (s *Coordinator) ExecutePreparedNonVDBEPlan(
 	default:
 		return nil, false, nil
 	}
+}
+
+func resolveTableProjectionTypes(schema *storage.TableSchema, projections []string) []storage.DataType {
+	if schema == nil {
+		return nil
+	}
+	isWildcardProj := func(p string) bool {
+		pt := strings.TrimSpace(p)
+		return pt == "*" || strings.HasSuffix(pt, ".*")
+	}
+	if len(projections) == 0 || (len(projections) == 1 && isWildcardProj(projections[0])) {
+		out := make([]storage.DataType, len(schema.Columns))
+		for i, col := range schema.Columns {
+			out[i] = col.Type
+		}
+		return out
+	}
+	out := make([]storage.DataType, 0, len(projections))
+	for _, proj := range projections {
+		projTrim := strings.TrimSpace(proj)
+		if isWildcardProj(projTrim) {
+			for _, col := range schema.Columns {
+				out = append(out, col.Type)
+			}
+			continue
+		}
+		expr, _, hasAs := sqlutil.SplitAsAlias(projTrim)
+		colTarget := cleanIdentifier(projTrim)
+		if hasAs {
+			colTarget = cleanIdentifier(expr)
+		}
+		colDef, _, ok := schema.FindColumn(colTarget)
+		if !ok {
+			out = append(out, storage.TypeUnknown)
+			continue
+		}
+		out = append(out, colDef.Type)
+	}
+	return out
 }

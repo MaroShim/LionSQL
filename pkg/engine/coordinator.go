@@ -12,8 +12,9 @@ import (
 type QueryResult struct {
 	Success      bool             `json:"success"`
 	Command      string           `json:"command"`
-	Columns      []string         `json:"columns,omitempty"`
-	Rows         []map[string]any `json:"rows,omitempty"`
+	Columns      []string           `json:"columns,omitempty"`
+	ColumnTypes  []storage.DataType `json:"column_types,omitempty"`
+	Rows         []map[string]any   `json:"rows,omitempty"`
 	Values       [][]any          `json:"values,omitempty"`
 	RowsAffected int64            `json:"rows_affected"`
 	DurationUS   int64            `json:"duration_us"`

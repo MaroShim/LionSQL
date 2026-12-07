@@ -670,6 +670,7 @@ func (s *Coordinator) ExecutePointLookup(
 
 	// Prepare column metadata
 	var cols []string
+	var colTypes []storage.DataType
 	var colIndices []int
 
 	isWildcardProj := func(p string) bool {
@@ -679,19 +680,23 @@ func (s *Coordinator) ExecutePointLookup(
 	isWildcard := len(projections) == 0 || (len(projections) == 1 && isWildcardProj(projections[0]))
 	if isWildcard {
 		cols = make([]string, len(schema.Columns))
+		colTypes = make([]storage.DataType, len(schema.Columns))
 		colIndices = make([]int, len(schema.Columns))
 		for idx, col := range schema.Columns {
 			cols[idx] = col.Name
+			colTypes[idx] = col.Type
 			colIndices[idx] = idx
 		}
 	} else {
 		cols = make([]string, 0, len(projections))
+		colTypes = make([]storage.DataType, 0, len(projections))
 		colIndices = make([]int, 0, len(projections))
 		for _, proj := range projections {
 			projTrim := strings.TrimSpace(proj)
 			if isWildcardProj(projTrim) {
 				for idx, col := range schema.Columns {
 					cols = append(cols, col.Name)
+					colTypes = append(colTypes, col.Type)
 					colIndices = append(colIndices, idx)
 				}
 				continue
@@ -705,11 +710,12 @@ func (s *Coordinator) ExecutePointLookup(
 				colTarget = cleanIdentifier(projTrim)
 				aliasTarget = colTarget
 			}
-			_, idx, ok := schema.FindColumn(colTarget)
+			colDef, idx, ok := schema.FindColumn(colTarget)
 			if !ok {
 				return nil, fmt.Errorf("column %q does not exist in table %q", colTarget, tableName)
 			}
 			cols = append(cols, aliasTarget)
+			colTypes = append(colTypes, colDef.Type)
 			colIndices = append(colIndices, idx)
 		}
 	}
@@ -723,6 +729,7 @@ func (s *Coordinator) ExecutePointLookup(
 			Success:      true,
 			Command:      "SELECT",
 			Columns:      cols,
+			ColumnTypes:  colTypes,
 			Rows:         nil,
 			Values:       nil,
 			RowsAffected: 0,
@@ -761,6 +768,7 @@ func (s *Coordinator) ExecutePointLookup(
 		Success:      true,
 		Command:      "SELECT",
 		Columns:      cols,
+		ColumnTypes:  colTypes,
 		Rows:         outRows,
 		Values:       [][]any{vals},
 		RowsAffected: 1,

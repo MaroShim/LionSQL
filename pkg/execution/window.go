@@ -30,12 +30,21 @@ type WindowIterator struct {
 	workMem     int64
 	accumMemory int64
 	sessionVars map[string]any
+	cmp         ValueComparator
 	evalErr     error
 }
 
 // SetSessionVars sets session variables context for dialect-aware window evaluation.
 func (w *WindowIterator) SetSessionVars(vars map[string]any) {
 	w.sessionVars = vars
+	w.cmp = NewValueComparator(vars)
+}
+
+func (w *WindowIterator) valueComparator() ValueComparator {
+	if w.cmp != nil {
+		return w.cmp
+	}
+	return CompareValues
 }
 
 // NewWindowIterator creates a new Volcano iterator for window functions.
@@ -218,6 +227,7 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 			partitions[pKey] = append(partitions[pKey], rowIdx)
 		}
 
+		cmpFn := w.valueComparator()
 		// 2. Sort within each partition and compute the window function
 		for _, pKey := range partitionOrder {
 			indices := partitions[pKey]
@@ -247,7 +257,7 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 							}
 							return vi != nil
 						}
-						cmp := CompareValuesCS(vi, vj, isPostgresCompat(w.sessionVars))
+						cmp := cmpFn(vi, vj)
 						if cmp == 0 {
 							continue
 						}
@@ -772,11 +782,12 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 				winValues[rowIdx] = avg
 			}
 		case "MIN":
+			cmpFn := w.valueComparator()
 			var minVal any = nil
 			for _, rowIdx := range indices {
 				v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr)
 				if v != nil {
-					if minVal == nil || CompareValuesCS(v, minVal, isPostgresCompat(w.sessionVars)) < 0 {
+					if minVal == nil || cmpFn(v, minVal) < 0 {
 						minVal = v
 					}
 				}
@@ -785,11 +796,12 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 				winValues[rowIdx] = minVal
 			}
 		case "MAX":
+			cmpFn := w.valueComparator()
 			var maxVal any = nil
 			for _, rowIdx := range indices {
 				v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr)
 				if v != nil {
-					if maxVal == nil || CompareValuesCS(v, maxVal, isPostgresCompat(w.sessionVars)) > 0 {
+					if maxVal == nil || cmpFn(v, maxVal) > 0 {
 						maxVal = v
 					}
 				}

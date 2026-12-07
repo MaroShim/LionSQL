@@ -2321,7 +2321,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 	if portal.Statement != nil && len(portal.Statement.ColumnOIDs) == len(res.Columns) {
 		colOIDs = portal.Statement.ColumnOIDs
 	} else {
-		colOIDs = s.resolveColumnOIDsWithVals(queryForOIDs, res.Columns, sampleRow, sampleVals)
+		colOIDs = s.resolveColumnOIDsWithTypes(queryForOIDs, res.Columns, res.ColumnTypes, sampleRow, sampleVals)
 		if portal.Statement != nil && len(colOIDs) > 0 {
 			portal.Statement.ColumnOIDs = colOIDs
 			portal.Statement.ColumnNames = res.Columns
@@ -2605,7 +2605,7 @@ func (s *Server) writeCombinedPointLookupResult(
 		if len(res.Values) > 0 {
 			sampleVals = res.Values[0]
 		}
-		colOIDs = s.resolveColumnOIDsWithVals(query, res.Columns, sampleRow, sampleVals)
+		colOIDs = s.resolveColumnOIDsWithTypes(query, res.Columns, res.ColumnTypes, sampleRow, sampleVals)
 	}
 
 	if writeRowDesc && len(res.Columns) > 0 {
@@ -2857,10 +2857,14 @@ func resolveQualifiedColOID(rawExpr string, aliasMap map[string]*storage.TableSc
 }
 
 func (s *Server) resolveColumnOIDs(query string, colNames []string, sampleRow map[string]any) []int32 {
-	return s.resolveColumnOIDsWithVals(query, colNames, sampleRow, nil)
+	return s.resolveColumnOIDsWithTypes(query, colNames, nil, sampleRow, nil)
 }
 
 func (s *Server) resolveColumnOIDsWithVals(query string, colNames []string, sampleRow map[string]any, sampleVals []any) []int32 {
+	return s.resolveColumnOIDsWithTypes(query, colNames, nil, sampleRow, sampleVals)
+}
+
+func (s *Server) resolveColumnOIDsWithTypes(query string, colNames []string, colTypes []storage.DataType, sampleRow map[string]any, sampleVals []any) []int32 {
 	oids := make([]int32, len(colNames))
 	tables := make([]*storage.TableSchema, 0)
 
@@ -2897,6 +2901,10 @@ func (s *Server) resolveColumnOIDsWithVals(query string, colNames []string, samp
 
 	aliasMap := s.buildQueryTableAliasMap(query)
 	for i, colName := range colNames {
+		if i < len(colTypes) && colTypes[i] != storage.TypeUnknown {
+			oids[i] = typeToPgOID(colTypes[i])
+			continue
+		}
 		var oid int32 = 0
 		cleanCol := cleanColumnIdentifier(colName)
 		if i < len(rawProjExprs) {
