@@ -1,7 +1,7 @@
 # LionSQL v0.96.0 릴리즈 노트 (`notes/release_notes/RELEASE_NOTES_v0.96.0.ko.md`)
 
 > - **최초 작성일**: 2026-12-06
-> - **릴리즈 예정일**: 2026-12-07
+> - **공식 릴리즈일**: 2026-12-07
 > - **릴리즈 버전**: `v0.96.0` (Stability, Dialect Parity & Enterprise App Compatibility Release)
 > - **마일스톤 주제**: **외부 PG16 / MSSQL 오라클 차등 검증(Gate 6) 정합성 달성, PostgreSQL 대소문자 구분(CS) / `NO PAD` / 3VL / TLP 인덱스 가드 완비, WiredTiger 커서 및 스냅샷 동시성 안정화, 10K+ 세션 풀링 및 `O(1)` PK 룩업 가속**
 

@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-06
+> - **Last Synced**: 2026-12-07
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -140,6 +140,7 @@
 | `DONE` | **`BUG-BACKUP-RESTORE-VIEW-OMISSION-1`** |  | Integrity | P2 | 백업 아카이브 생성 및 복원 시 뷰(View) 메타데이터 전무 누락 방지 (Backup Restore View Bug) |  |  |
 | `DONE` | **`BUG-BOUNDS-1`** |  | Integrity | P2 | 인덱스 바운드 무작위 추출 방지 (Index Bound Bug) |  |  |
 | `DONE` | **`BUG-CASE-1`** |  | Integrity | P2 | 컬럼 대소문자 정규화 (Case-Insensitive) |  |  |
+| `PENDING` | **`BUG-CASE-WHEN-TSQL-MSG245-PARITY-1`** | `v0.97.0` | Execution | P2 | Enforce T-SQL Msg 245 varchar-to-int conversion parity in CASE WHEN vs COALESCE | [`notes/v0.97.0_PLAN.ko.md`](notes/v0.97.0_PLAN.ko.md) |  |
 | `DONE` | **`BUG-CATALOG-FK-MULTI-COL-ACTIONS-1`** |  | Integrity | P2 | 가상 카탈로그 복합 외래키 쉼표 병합 및 액션 왜곡 방지 (Catalog Multi Col FK Bug) |  |  |
 | `DONE` | **`BUG-CATALOG-IDENT-1`** |  | Integrity | P2 | 가상 카탈로그 3-part/4-part 식별자 파싱 결함 해결 (Catalog Ident Bug) |  |  |
 | `DONE` | **`BUG-CATALOG-INTERCEPT-BRACKET-1`** |  | Integrity | P2 | 가상 카탈로그 대괄호 식별자 인터셉트 보장 (Catalog Bracket Bug) |  |  |
@@ -720,6 +721,7 @@
 | `DONE` | **`TEST-OCC-FLAT-2`** |  | Storage | P2 | Flat 모드 복합 DDL/DML 회귀 검증 (복합 보조 인덱스, SkipList, FK) | [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md) |  |
 | `DONE` | **`TEST-OCC-FLAT-3`** |  | Storage | P2 | Flat 모드 쿼리 엔진 풀 스위트 회귀 검증 (SLT 및 Babelfish) | [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md) |  |
 | `PENDING` | **`TEST-OCC-FLAT-4`** | `1.0-GA` | Storage | P2 | Flat 모드 24h 장기 소크 및 가변 길이 UPDATE 단편화 검증 | [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md) |  |
+| `PENDING` | **`TEST-SPECKIT-SLIDING-WINDOW-PK-ORDER-1`** | `v0.97.0` | Test | P3 | Disambiguate ORDER BY pk in GenerateSlidingWindowDualityPair when no numeric col exists | [`notes/v0.97.0_PLAN.ko.md`](notes/v0.97.0_PLAN.ko.md) |  |
 | `DONE` | **`TEST-SQLGLOT-TSQL-ORACLE-1`** | `1.0-GA` | Engine | P1 | tobymao/sqlglot test_tsql.py(3,274줄, 63개 메서드, 526개 validate 케이스) T-SQL 표현식·내장함수·날짜약어·집합연산 파서/실행 오라클 검증 | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`TEST-SUPERSET-GUIDE-E2E-PARITY-1`** | `v0.94.0` | Test | P2 | 단일 통합 슈퍼셋 가이드 문서 E2E 듀얼 프로토콜 검증 테스트 | [`notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md`](notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md) |  |
 | `DONE` | **`TEST-TDS-GOMSSQLDB-ORACLE-1`** |  | Wire | P1 | 공식 microsoft/go-mssqldb 드라이버 테스트 스위트(550+ 케이스) 라이브 TDS 통합 오라클 이식 및 검증 | [`1.0-GA`](1.0-GA) |  |
@@ -1900,6 +1902,13 @@ PGWire 및 TDS에서 비밀번호가 설정된 `sa`, `postgres`, `admin`의 무�
 
 - `TableSchema.FindColumn`이 `s.Columns[i].Name == name` 엄격 비교로 작성되어 DML, DDL, MERGE, ON CONFLICT, PK 바이패스, 복합 인덱스 범위 플래너에서 대소문자 불일치 시 컬럼 조회 실패를 초래하던 결함.
 - `strings.EqualFold`를 적용하여 대소문자 무관 탐색을 보장.
+
+---
+
+### [PENDING] Enforce T-SQL Msg 245 varchar-to-int conversion parity in CASE WHEN vs COALESCE `BUG-CASE-WHEN-TSQL-MSG245-PARITY-1`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-12-07 01:12:04
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/v0.97.0_PLAN.ko.md`](notes/v0.97.0_PLAN.ko.md)
 
 ---
 
@@ -6648,6 +6657,13 @@ SSMS Object Explorer 테이블 하위 트리(Columns, Keys, Indexes, Triggers) �
 - **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md)
+
+---
+
+### [PENDING] Disambiguate ORDER BY pk in GenerateSlidingWindowDualityPair when no numeric col exists `TEST-SPECKIT-SLIDING-WINDOW-PK-ORDER-1`
+- **Domain**: Test | **Priority**: P3 | **Updated**: 2026-12-07 01:12:04
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/v0.97.0_PLAN.ko.md`](notes/v0.97.0_PLAN.ko.md)
 
 ---
 

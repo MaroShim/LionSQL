@@ -1,7 +1,7 @@
 # LionSQL v0.96.0 Release Notes (`notes/release_notes/RELEASE_NOTES_v0.96.0.md`)
 
 > - **Initial Date**: 2026-12-06
-> - **Scheduled Release Date**: 2026-12-07
+> - **Official Release Date**: 2026-12-07
 > - **Release Version**: `v0.96.0` (Stability, Dialect Parity & Enterprise App Compatibility Release)
 > - **Milestone Theme**: **External PG16 / MSSQL Differential Oracle Verification (Gate 6), PostgreSQL Case-Sensitive / `NO PAD` / 3VL / TLP Index Guards, WiredTiger Cursor & Snapshot Concurrency Hardening, and 10K+ Session Pooling & `O(1)` PK Lookup Acceleration**
 
