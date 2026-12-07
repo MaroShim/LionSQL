@@ -193,9 +193,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - add v0.97.0 algebraic parity tasks and finalize v0.96.0 release date (c3b7c524)
 - sync root TASKS.md before v0.96.0 release (2c481644)
 
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
-
 ### Changed
 - establish Tier 1 100-scenario fault injection matrix and promote ExplicitError AST guard (eb92dd2f)
 - extract zero-dependency pkg/ast and establish transparent aliases in pkg/proc (ab4193f1)
@@ -499,9 +496,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - update v0.95.0 consolidated audit report with latest commit delta and 39 resolved items (7e765778)
 - register REFAC-SESSION-SYNTHESIZED-OPTIONS-1 to v0.96.0 milestone (a51db4e5)
 - update v0.95.0 audit report commit delta to 276 commits (43d2d999)
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
 - record v0.94.0 official benchmark suite run and fix server flag (82f72ff5)
@@ -996,9 +990,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - document 6-scenario duality-driven cross-verification and v0.94.0 audit (69070526)
 - swap sections 5 and 6 to place case studies before conclusion (3269fd36)
 
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
-
 ### Changed
 - unify memengine onto compact mode and modernize CLI storage flags (0ed35ad9)
 - register GoCD and Wiki.js 1.0-GA compatibility tasks in sprint backlog (380747ac)
@@ -1069,9 +1060,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - implement T-SQL `OPENJSON` Table-Valued Function (TVF) with default 3-column mode (`key`, `value`, `type`), `WITH (...)` explicit schema projection, `AS JSON` nested extraction, and JSON path navigation (`FEAT-OPENJSON-TVF-1`)
 - add `SubstituteIdentsSinglePass` in `pkg/sqlutil/params.go` for safe, single-pass token-boundary identifier substitution outside strings and comments
 - multiplex all WiredTiger secondary indexes of a table into one lazily created `_idx_<Table>.wt` file with `<lower(IndexName)>\x00` key namespaces (`ARCH-WT-FILE-LAYOUT-1`): `CREATE INDEX` (after the first) and `DROP INDEX` become pure transactional key insert/range-delete (no `session->create/drop`, no `EBUSY`), `DROP/TRUNCATE TABLE` handle a single index file, and legacy `_idx_<Table>_<Index>.wt` files are migrated automatically at `Engine.Open` (`pkg/storage/wiredtiger/wt_engine.go`, `pkg/storage/engine.go`, `GEMINI.md` Invariant 15)
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
 - encapsulate session temporary and ephemeral objects lifecycle (`TableVars`, `TempTableMap`, `EphemeralTables`, `PreparedStmts`, `Cursors`) under `ClientSession.DrainStorageTablesToDrop()` and `Coordinator.dropSessionStorageTables()` as Single Source of Truth (SSOT), eliminating duplicated map traversals and nil-resets across `CloseSession` and `ResetSession`, introducing `RegisterTableVar` and `GetTableVarPhysical` accessors, and ensuring leak-free teardown (`REFACTOR-SESSION-OBJECTS-LIFECYCLE-SSOT-1` in `pkg/engine/`)
@@ -1187,9 +1175,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - propagate `IsFixed` flag to VDBE `OpCast` and preserve binary types in VM `valToAny` to guarantee binary casting precision
 - calibrate Babelfish oracle suites (`1415_babel_datalength`, `678_babel_operator_binary_whitespace`) against authentic Microsoft SQL Server 2022 ground truth (`COMPAT-BABELFISH-CALIBRATION-86`)
 - calibrate Babelfish oracle suites (`1608_babel_update_with_var`, `1572-1574_babel_test_conv_int_to_varbinary_binary*`, `1562_babel_tdscollation`, `1349_babel_atatuservar`) against Microsoft SQL Server 2022 ground truth (`COMPAT-BABELFISH-CALIBRATION-P2`)
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
 - unify `memengine` onto pointerless `compact` mode and remove legacy `performance` mode (0ed35ad9)
@@ -1411,9 +1396,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - codify Model B logical 3-tier composite key catalog architecture (ARCH-LOGICAL-NAMESPACE-1) (af8843d9)
 - register COMPAT-BABELFISH-CALIBRATION-86 for v0.94.0 in sprint DB and TASKS.md (eb9b0778)
 
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
-
 ### Changed
 - add dedicated DropTable index cursor eviction test (Scope-013) (4cab7248)
 - add regression tests for incremental audit defects (b83610a9)
@@ -1438,9 +1420,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - build(release): support dynamic git commit and build date injection via ldflags (47591b8a)
 - streamline disk engine normalization, TDS null row encoding, and prefix keyword matching (6c7641b1)
 - permanently eliminate legacy regex planner fallback and dead heuristics (Invariant 7) (7a869776)
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed (Breaking & Upcoming Storage Architecture Notices)
 - **[v0.93.0 Breaking Change] WiredTiger Physical Storage Format Upgraded to V2 (`pkg/storage`, `pkg/storage/wiredtiger`, Invariants 13 & 15)**:
@@ -1767,9 +1746,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - add T-SQL compatibility matrix regression tests for inline TVFs (`RETURNS TABLE`), `TRIM` 2-argument cutset, virtual `USE <dbname>` session contexts, and `SET` session options (`COMPAT-TSQL-MATRIX-1`)
 - register `COMPAT-TSQL-MATRIX-1` sprint tracking task for `doc/TSQL_COMPATIBILITY_MATRIX.ko.md` verification and sync
 
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
-
 ### Changed
 - refactor virtual system catalog execution architecture (`REFACTOR-VIRTUAL-CATALOG-1`): migrate 830-line `sys.*` single-table catalog generation switch from `pkg/engine/sqlexec_dbcc.go` into `pkg/catalog/virtual/mssql_single.go` (`GenerateSysCatalogRows`), eliminate duplicated `findTopLevelKeyword` by delegating `ExtractSQLParts` to `sqlutil.SplitSelectClauses`, extract common URN/ObjectID helpers and current DB resolver across `pkg/catalog/virtual/mssql.go`, and add `GetPartitions` / `ListTableStats` provider assertions in `sqlexec_virtual.go` with 100% behavioral parity
 - set `memengine.DefaultOptions` `Mode` to `MemoryCompact` so all in-process Go callers align with CLI (`config.DefaultMemory()`) (`TEST-OCC-FLAT-1`, `TEST-OCC-FLAT-3`)
@@ -1919,9 +1895,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - complete TUNE-DOC-SYNC-1 benchmark documentation synchronization (d4ed6ed)
 - publish formal release notes for v0.92.0 (6e30ebc)
 
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
-
 ### Changed
 - consolidate sprint CLI to single zero-daemon SQLite backend (e0274c4)
 
@@ -1945,9 +1918,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - add atomicity invariant test suite and formalize multi-step transaction boundaries in GEMINI.md (e78a0a6)
 - enforce deterministic ID sorting for diff-stability and add bidirectional `restore` command to sprint tool
 - formalize dual-sync invariant between TODO dashboard and persistent sprint tasks database
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed & Refactored
 - **Total Elimination of Regular Expressions (`GA-REGEX`)**: Completely eradicate regular expressions across CBO planner, VDBE runtime, LIKE execution filters, and PGWire dollar parameters (`$N`) in favor of zero-allocation deterministic tokenizers and state machines (`sqlutil.ReplacePgParams`, `sqlutil.MatchLike`).
@@ -1974,9 +1944,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - reject TDS-MOD-1 file split in favor of git blame history preservation in AI pair programming (68744f1)
 - document technical reality and post-1.0 review notes for 14 isolated sqlite fuzz suites (564b299)
 - add architecture plan for empty IN predicate evaluation and option-flag avoidance principle (cfd5c26)
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
 - enrich release.sh with notes document and collapsible changelog delta (9a4c42d)
@@ -2099,9 +2066,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - add proactive modular abstraction invariant and Rule 20 to golden rules (f9d884e)
 - introduce immutable rule slugs and deprecate volatile sequence numbers (0a69f11)
 - reorganize documentation index and add English user/reference manuals (cd12a11)
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
 - encapsulate session state (R-6-P1) and normalize coordinator injection (R-6-P3) (91589f2)
@@ -2320,9 +2284,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - update verified TPC-C network benchmark metrics after server pipeline optimization (135k tpmC, 5k TPS) (97e4bcc)
 - author Gitea integration milestone report and update index (GITEA-MILESTONE-1) (bbd9f72)
 
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
-
 ### Changed
 - remove deprecated cmd/server wrapper and bin/server binary (5d7a94a)
 - bump version to v0.90.0-beta4 (6fee743)
@@ -2418,9 +2379,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Removed
 - `UI-4`: Removed the misplaced and non-functional `#sidebar-quick-search` input and `onSidebarQuickSearch` JavaScript function from `pkg/ui/dashboard.html`. Cleans up the left sidebar navigation hierarchy and keeps table selection and search cleanly scoped within the Table & Record view.
 - `UI-5`: Removed the redundant `SQL Query` button from the `Tables & Records` header bar and deleted the unused `openInQueryStudio()` JavaScript function in `pkg/ui/dashboard.html`.
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
 - `DOC-REORDER-1`: Reordered Section 3.3 in `doc/BENCHMARK.md` to place In-Memory OCC first (body text, command snippets, console outputs, and table columns) followed by WiredTiger, unifying the left-to-right presentation across Sections 3.3, 3.4, and 3.5. Restructured the 5 Key Features pillars in `README.md` and `README.ko.md` into the user-facing sequence: 1. Dual Wire Protocols ➔ 2. Enterprise T-SQL Runtime ➔ 3. Core Engine & VM ➔ 4. Storage & ACID ➔ 5. Web Studio.
@@ -2547,9 +2505,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `SQL-STRICT-NULL-DECORATOR-1`: Introduced standard SQL strict NULL propagation functional decorators (`Strict`, `StrictUnary`, `StrictBinary`, `RegisterStrictScalarFunction`, `HasAnyNull`, `HasNullAt`) in `pkg/proc/strict.go`.
 - `STORAGE-TYPE-PROMOTION-LATTICE-1`: Introduced unified Type Promotion Lattice and binary coercion engine (`storage.CoerceBinaryValues`, `CompareFloatEpsilon`) in `pkg/storage/coerce.go`, eliminating 150+ lines of ad-hoc heterogeneous type matching in `Value.Equal` and `Value.Compare`.
 - `STORAGE-SYNTHETIC-PK-ABSTRACTION-1`: Introduced centralized synthetic row identity abstraction (`storage.SyntheticPKKind`, `NewSyntheticPKColumn`, `IsSyntheticPKName`, `HasSyntheticPK`, `SyntheticPKColumn`) in `pkg/storage/synthetic_pk.go`, eliminating scattered magic strings (`_row_id`, `_dt_row_id`, `_cte_row_id`) across DDL, derived tables, CTEs, projection, and VDBE VM.
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
 - **Brand Unification & Clean SDK Standard (`BRAND-UNIFY-1`) (`pkg/api`, `pkg/ui`, `pkg/wire`, `pkg/proc`, `cmd/tpcc`, `cmd/lionsql`)**: Standardized all remaining branding to LionSQL across JavaScript/TypeScript Web SDK (`lionsql.js`, `lionsql.d.ts`, `class LionSQL`), webhook & CDC outbox HTTP headers (`X-LionSQL-Signature`, `X-LionSQL-Event`, `X-LionSQL-Delivery`), wire protocol server version and banners (PostgreSQL v3 `15.0 (LionSQL)`, TDS 7.x/8.0 `LionSQL Engine`, `@@SERVERNAME: LIONSQL`), and diagnostic probe files. Cleanly eliminated legacy `lionsql` aliases per 1.0 production specification.
@@ -2734,9 +2689,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Synchronized `GET /api/health` JSON response to use `config.Version` instead of legacy hardcoded `"0.7.0"`.
   - Synchronized backup and WAL archive manifest metadata (`backup.go`, `wal_archive.go`) to reference `config.Version`.
   - Updated Web Studio dashboard HTML SDK download badge to dynamically reflect `v0.90.0`.
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
 - **Branding & Global Security Defaults (`UNIFY-CLI`) (`pkg/config`, `pkg/api`, `pkg/engine`, `pkg/ui`)**:
@@ -2954,9 +2906,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     - `TransferFunds`: Multi-step banking fund transfer with balance verification, transaction commit/rollback, and error throwing.
     - `ProcessOrder`: E-commerce order placement with product inventory check, stock decrement, sales/sales_details record insertion, and transaction commit.
   - Directly loaded and executed from `scripts/demo_seed.sql` upon `--seed` flag, adhering to KISS and eliminating duplicate embedded assets.
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
 - **Virtual Catalog Multi-Table Cross-Join Interceptor Layer Isolation (`pkg/catalog/virtual`, `pkg/engine`)**:
@@ -3230,9 +3179,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ---
 
 ## [0.19.0]
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
 - **Documentation Architecture Streamlining & Single Source of Truth (SSOT) Consolidation**:
@@ -3611,9 +3557,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Implemented non-null integer fast-paths in `storage.Value.Equal` and `storage.Value.Compare` (`TypeInt`), bypassing type dispatch, null checks, and decimal conversions for high-frequency point lookups and SkipList index operations.
   - Optimized `storage.Value.String()` to use `strconv.FormatInt` and `strconv.FormatBool`, replacing `fmt.Sprintf` reflection overhead on hot formatting paths.
 
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
-
 ### Changed
 - **Monolithic File Decomposition & Dead Code Elimination (`pkg/api`, `pkg/storage/memengine`)**:
   - Pruned 540 lines of dead legacy join execution code (`execJoin`, `execNestedLoopJoin`, `execHashJoin`) from `pkg/api/sqlexec_dml.go`.
@@ -3841,9 +3784,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Added unit and regression tests in `pkg/api/explain_test.go`.
 
 ## [0.10.0]
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
 - **Open Source Licensing: GNU General Public License v3 (GPL-3.0-or-later)**:
@@ -4441,9 +4381,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - `CODE_OF_CONDUCT.md`: Contributor Covenant v2.1 code of conduct.
   - `LICENSE`: Official GNU General Public License v2 / v3 dual licensing terms.
 
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
-
 ### Changed
 - Standardized project workspace paths and module references to `LionSQL` across all architectural documentation.
 
@@ -4525,9 +4462,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **High-Concurrency Benchmarking**:
   - OLTP banking benchmark harness measuring transactions per second (TPS) and verifying serializability under contention.
   - WiredTiger session tuning and disk I/O optimization.
-
-### Added
-- expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
 - Project, Go module, and repository rebranded and standardized to `LionSQL`.
