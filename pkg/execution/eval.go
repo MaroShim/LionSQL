@@ -890,16 +890,8 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 				return err, true
 			}
 			if ok2 && !isNullVal(v2) && !isPostgresCompat(sessionVars) {
-				if _, isV2Num := toFloat64(v2); isV2Num {
-					if s, isStr := v1.(string); isStr {
-						if _, pErr := strconv.ParseFloat(strings.TrimSpace(s), 64); pErr != nil {
-							return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", s), true
-						}
-					} else if sv, isSV := v1.(storage.Value); isSV && sv.Type == storage.TypeVarChar {
-						if _, pErr := strconv.ParseFloat(strings.TrimSpace(sv.SVal), 64); pErr != nil {
-							return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", sv.SVal), true
-						}
-					}
+				if err := checkTsqlPairNumericCoercion(v1, v2); err != nil {
+					return err, true
 				}
 			}
 			if ok2 && !isNullVal(v2) {
@@ -1351,18 +1343,27 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		return fmt.Sprintf("%v%v", left, right), true
 
 	// 2. Comparison Operators (=, ==, !=, <>, <, <=, >, >=)
-	case proc.TokenEq:
-		return CompareValuesCS(left, right, isCS) == 0, true
-	case proc.TokenNeq:
-		return CompareValuesCS(left, right, isCS) != 0, true
-	case proc.TokenLt:
-		return CompareValuesCS(left, right, isCS) < 0, true
-	case proc.TokenLte:
-		return CompareValuesCS(left, right, isCS) <= 0, true
-	case proc.TokenGt:
-		return CompareValuesCS(left, right, isCS) > 0, true
-	case proc.TokenGte:
-		return CompareValuesCS(left, right, isCS) >= 0, true
+	case proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte:
+		if !isPostgresCompat(sessionVars) {
+			if err := checkTsqlPairNumericCoercion(left, right); err != nil {
+				return err, true
+			}
+		}
+		cmp := CompareValuesCS(left, right, isCS)
+		switch e.Op {
+		case proc.TokenEq:
+			return cmp == 0, true
+		case proc.TokenNeq:
+			return cmp != 0, true
+		case proc.TokenLt:
+			return cmp < 0, true
+		case proc.TokenLte:
+			return cmp <= 0, true
+		case proc.TokenGt:
+			return cmp > 0, true
+		case proc.TokenGte:
+			return cmp >= 0, true
+		}
 
 	// 3. JSON Extract Operators (->, ->>)
 	case proc.TokenJSONExtract:
@@ -1532,6 +1533,27 @@ func checkTsqlNumericCoercion(val any) error {
 		if _, pErr := strconv.ParseFloat(strings.TrimSpace(s), 64); pErr != nil {
 			return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", s)
 		}
+	}
+	return nil
+}
+
+func isStrictNumericVal(v any) bool {
+	switch val := v.(type) {
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, storage.Decimal:
+		return true
+	case storage.Value:
+		return !val.IsNull && (val.Type == storage.TypeInt || val.Type == storage.TypeFloat || val.Type == storage.TypeReal || val.Type == storage.TypeDecimal)
+	default:
+		return false
+	}
+}
+
+func checkTsqlPairNumericCoercion(left, right any) error {
+	if isStrictNumericVal(right) {
+		return checkTsqlNumericCoercion(left)
+	}
+	if isStrictNumericVal(left) {
+		return checkTsqlNumericCoercion(right)
 	}
 	return nil
 }

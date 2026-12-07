@@ -33,4 +33,24 @@ func TestTsql_CaseWhen_Msg245_ParityWithCoalesce(t *testing.T) {
 	if !isCaseErr || !strings.Contains(errCase.Error(), "Msg 245") {
 		t.Fatalf("expected CASE WHEN to return Msg 245 parity with COALESCE, got %v (%T)", resCase, resCase)
 	}
+
+	nullifExpr := proc.NewParser(proc.NewLexer("NULLIF(c1, 0)")).ParseExpr()
+	if nullifExpr == nil {
+		t.Fatalf("failed to parse NULLIF expression")
+	}
+	resNullif, _ := EvalTupleExprWithContext(tuple, nullifExpr, nil, nil)
+	errNullif, isNullifErr := resNullif.(error)
+	if !isNullifErr || !strings.Contains(errNullif.Error(), "Msg 245") {
+		t.Fatalf("expected NULLIF to return Msg 245, got %v (%T)", resNullif, resNullif)
+	}
+
+	caseNullifExpr := proc.NewParser(proc.NewLexer("CASE WHEN c1 = 0 THEN NULL ELSE c1 END")).ParseExpr()
+	if caseNullifExpr == nil {
+		t.Fatalf("failed to parse CASE WHEN c1 = 0 expression")
+	}
+	resCaseNullif, _ := EvalTupleExprWithContext(tuple, caseNullifExpr, nil, nil)
+	errCaseNullif, isCaseNullifErr := resCaseNullif.(error)
+	if !isCaseNullifErr || !strings.Contains(errCaseNullif.Error(), "Msg 245") {
+		t.Fatalf("expected CASE WHEN c1 = 0 to return Msg 245 parity with NULLIF, got %v (%T)", resCaseNullif, resCaseNullif)
+	}
 }

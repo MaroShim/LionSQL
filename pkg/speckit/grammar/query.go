@@ -465,7 +465,7 @@ func GenerateWindowFunctionDualityPair(rng *rand.Rand, table TableSchema) Algebr
 	switch choice {
 	case 0:
 		// COUNT(*) OVER (PARTITION BY grp) vs Relational Join Group-By Duality: R ⋈ (γ_{grp, COUNT(*)}(R))
-		qA := fmt.Sprintf("SELECT %s, %s, COUNT(*) OVER (PARTITION BY %s) AS win_cnt FROM %s WHERE %s IS NOT NULL ORDER BY %s ASC;",
+		qA := fmt.Sprintf("SELECT t1.%s, t1.%s, COUNT(*) OVER (PARTITION BY t1.%s) AS win_cnt FROM %s t1 WHERE t1.%s IS NOT NULL ORDER BY t1.%s ASC;",
 			pk.Name, grpCol.Name, grpCol.Name, table.Name, grpCol.Name, pk.Name)
 		qB := fmt.Sprintf("SELECT t1.%s, t1.%s, agg.win_cnt FROM %s t1 JOIN (SELECT %s, COUNT(*) AS win_cnt FROM %s WHERE %s IS NOT NULL GROUP BY %s) agg ON agg.%s = t1.%s WHERE t1.%s IS NOT NULL ORDER BY t1.%s ASC;",
 			pk.Name, grpCol.Name, table.Name, grpCol.Name, table.Name, grpCol.Name, grpCol.Name, grpCol.Name, grpCol.Name, grpCol.Name, pk.Name)
