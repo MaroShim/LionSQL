@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-05
+> - **Last Synced**: 2026-12-07
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -140,6 +140,7 @@
 | `DONE` | **`BUG-BACKUP-RESTORE-VIEW-OMISSION-1`** |  | Integrity | P2 | 백업 아카이브 생성 및 복원 시 뷰(View) 메타데이터 전무 누락 방지 (Backup Restore View Bug) |  |  |
 | `DONE` | **`BUG-BOUNDS-1`** |  | Integrity | P2 | 인덱스 바운드 무작위 추출 방지 (Index Bound Bug) |  |  |
 | `DONE` | **`BUG-CASE-1`** |  | Integrity | P2 | 컬럼 대소문자 정규화 (Case-Insensitive) |  |  |
+| `PENDING` | **`BUG-CASE-WHEN-TSQL-MSG245-PARITY-1`** | `v0.97.0` | Execution | P2 | Enforce T-SQL Msg 245 varchar-to-int conversion parity in CASE WHEN vs COALESCE | [`notes/v0.97.0_PLAN.ko.md`](notes/v0.97.0_PLAN.ko.md) |  |
 | `DONE` | **`BUG-CATALOG-FK-MULTI-COL-ACTIONS-1`** |  | Integrity | P2 | 가상 카탈로그 복합 외래키 쉼표 병합 및 액션 왜곡 방지 (Catalog Multi Col FK Bug) |  |  |
 | `DONE` | **`BUG-CATALOG-IDENT-1`** |  | Integrity | P2 | 가상 카탈로그 3-part/4-part 식별자 파싱 결함 해결 (Catalog Ident Bug) |  |  |
 | `DONE` | **`BUG-CATALOG-INTERCEPT-BRACKET-1`** |  | Integrity | P2 | 가상 카탈로그 대괄호 식별자 인터셉트 보장 (Catalog Bracket Bug) |  |  |
@@ -200,10 +201,15 @@
 | `DONE` | **`BUG-MERGE-IDENTITY-PK-1`** |  | Integrity | P2 | MERGE WHEN NOT MATCHED IDENTITY 자동 채번 보장 (Merge Identity PK Bug) |  |  |
 | `DONE` | **`BUG-MERGE-NOT-MATCHED-SOURCE-SELF-DESTRUCT-1`** |  | Integrity | P2 | MERGE 구문 내 신규 삽입 행의 SOURCE 미일치 오인 즉각 삭제 방지 (Merge Self Destruct Bug) |  |  |
 | `DONE` | **`BUG-MERGE-SET-1`** |  | Integrity | P2 | MERGE SET 절 다중 인자 수식 보존 (Merge Set Bug) |  |  |
+| `PENDING` | **`BUG-MSSQL-COMPOSITE-SORT-ORDER-1`** | `v0.97.0` | Execution | P2 | MSSQL multi-column ORDER BY ASC/DESC collation parity (CompositeSort) |  |  |
 | `DONE` | **`BUG-OCC-COMMIT-INTRA-TX-UNIQUE-1`** |  | Integrity | P2 | 단일 트랜잭션 내 다중 유니크 충돌 사일런트 커밋 방지 (OCC Intra Tx Unique Bug) |  |  |
 | `DONE` | **`BUG-OCC-UPDATE-UNIQUE-CHECK-OMISSION-1`** |  | Integrity | P2 | MemEngine updateLocked 유니크 인덱스 사전 검증 누락 방지 (OCC Update Unique Bug) |  |  |
 | `DONE` | **`BUG-ORDER-BY-SPLIT-1`** |  | Integrity | P2 | ORDER BY 다중 컬럼 및 대소문자 정합성 (Order By Bug) |  |  |
 | `DONE` | **`BUG-PARSER-SIMPLE-CASE-OMISSION-1`** |  | Integrity | P2 | Pratt 파서 Simple CASE 피연산자 누락 및 문법 거부 방지 (Parser Simple Case Bug) |  |  |
+| `PENDING` | **`BUG-PG-WINDOW-AGG-DECIMAL-PRECISION-1`** | `v0.97.0` | Execution | P2 | PG LAG/ConditionalAgg DECIMAL scale and float formatting parity |  |  |
+| `COMPLETED` | **`BUG-PG-WINDOW-DENSE-RANK-CS-1`** | `v0.97.0` | Execution | P1 | PG DENSE_RANK() OVER (ORDER BY varchar) case-sensitive tie comparison |  |  |
+| `COMPLETED` | **`BUG-PG-WINDOW-FIRSTLAST-BOOL-1`** | `v0.97.0` | Execution | P1 | PG FIRST_VALUE(bool) returning 'f' instead of 'false' |  |  |
+| `PENDING` | **`BUG-PG-WINDOW-SUM-PARTITION-1`** | `v0.97.0` | Execution | P1 | PG SUM(decimal) OVER (PARTITION BY bool) partition accumulation parity |  |  |
 | `DONE` | **`BUG-PGWIRE-DESCRIBE-1`** |  | Integrity | P2 | PGWire Describe 단순 문자열 분해 OID 왜곡 방지 (PGWire Describe Bug) |  |  |
 | `DONE` | **`BUG-PGWIRE-PARAM-1`** |  | Integrity | P2 | PGWire 파라미터 경계 인식 치환 (PGWire Param Bug) |  |  |
 | `DONE` | **`BUG-PGWIRE-PREP-EXEC-TX-BYPASS-1`** |  | Integrity | P2 | PGWire 사전 컴파일 바이트코드 실행 시 트랜잭션 우회 방지 (PGWire Prep Tx Bypass Bug) |  |  |
@@ -715,6 +721,7 @@
 | `DONE` | **`TEST-OCC-FLAT-2`** |  | Storage | P2 | Flat 모드 복합 DDL/DML 회귀 검증 (복합 보조 인덱스, SkipList, FK) | [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md) |  |
 | `DONE` | **`TEST-OCC-FLAT-3`** |  | Storage | P2 | Flat 모드 쿼리 엔진 풀 스위트 회귀 검증 (SLT 및 Babelfish) | [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md) |  |
 | `PENDING` | **`TEST-OCC-FLAT-4`** | `1.0-GA` | Storage | P2 | Flat 모드 24h 장기 소크 및 가변 길이 UPDATE 단편화 검증 | [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md) |  |
+| `PENDING` | **`TEST-SPECKIT-SLIDING-WINDOW-PK-ORDER-1`** | `v0.97.0` | Test | P3 | Disambiguate ORDER BY pk in GenerateSlidingWindowDualityPair when no numeric col exists | [`notes/v0.97.0_PLAN.ko.md`](notes/v0.97.0_PLAN.ko.md) |  |
 | `DONE` | **`TEST-SQLGLOT-TSQL-ORACLE-1`** | `1.0-GA` | Engine | P1 | tobymao/sqlglot test_tsql.py(3,274줄, 63개 메서드, 526개 validate 케이스) T-SQL 표현식·내장함수·날짜약어·집합연산 파서/실행 오라클 검증 | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`TEST-SUPERSET-GUIDE-E2E-PARITY-1`** | `v0.94.0` | Test | P2 | 단일 통합 슈퍼셋 가이드 문서 E2E 듀얼 프로토콜 검증 테스트 | [`notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md`](notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md) |  |
 | `DONE` | **`TEST-TDS-GOMSSQLDB-ORACLE-1`** |  | Wire | P1 | 공식 microsoft/go-mssqldb 드라이버 테스트 스위트(550+ 케이스) 라이브 TDS 통합 오라클 이식 및 검증 | [`1.0-GA`](1.0-GA) |  |
@@ -1898,6 +1905,13 @@ PGWire 및 TDS에서 비밀번호가 설정된 `sa`, `postgres`, `admin`의 무�
 
 ---
 
+### [PENDING] Enforce T-SQL Msg 245 varchar-to-int conversion parity in CASE WHEN vs COALESCE `BUG-CASE-WHEN-TSQL-MSG245-PARITY-1`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-12-07 01:12:04
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/v0.97.0_PLAN.ko.md`](notes/v0.97.0_PLAN.ko.md)
+
+---
+
 ### [DONE] 가상 카탈로그 복합 외래키 쉼표 병합 및 액션 왜곡 방지 (Catalog Multi Col FK Bug) `BUG-CATALOG-FK-MULTI-COL-ACTIONS-1`
 - **Domain**: Integrity | **Priority**: P2 | **Updated**: 2026-11-16 14:21:01
 - **Target Files**: ``pkg/catalog/virtual/mssql.go:369-375``
@@ -2528,6 +2542,12 @@ MERGE INSERT 시 IDENTITY 자동 채번 및 세션/테이블 식별자 동기화
 
 ---
 
+### [PENDING] MSSQL multi-column ORDER BY ASC/DESC collation parity (CompositeSort) `BUG-MSSQL-COMPOSITE-SORT-ORDER-1`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-12-06 07:21:08
+- **Milestone**: `v0.97.0`
+
+---
+
 ### [DONE] 단일 트랜잭션 내 다중 유니크 충돌 사일런트 커밋 방지 (OCC Intra Tx Unique Bug) `BUG-OCC-COMMIT-INTRA-TX-UNIQUE-1`
 - **Domain**: Integrity | **Priority**: P2 | **Updated**: 2026-11-16 14:21:01
 - **Target Files**: ``pkg/storage/memengine/tx.go:1557-1588, 1645, 1674``
@@ -2573,6 +2593,30 @@ MERGE INSERT 시 IDENTITY 자동 채번 및 세션/테이블 식별자 동기화
 
 - Pratt 파서의 `parseCase`가 Searched CASE(`CASE WHEN cond THEN ...`)만 파싱하고 `CASE` 바로 뒤에 `TokenWhen`이 오지 않는 Simple CASE(`CASE expr WHEN val THEN ...`)를 만나면 즉시 문법 에러(`nil`)를 반환하며, `CaseExpr` AST에도 피연산자(`Operand`) 필드가 결여되어 있던 결함.
 - `CASE` 직후 조건식 존재 시 `Operand`로 파싱하고 `CaseExpr`에 피연산자 필드 추가 및 VDBE/평가기 연동.
+
+---
+
+### [PENDING] PG LAG/ConditionalAgg DECIMAL scale and float formatting parity `BUG-PG-WINDOW-AGG-DECIMAL-PRECISION-1`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-12-06 07:21:08
+- **Milestone**: `v0.97.0`
+
+---
+
+### [COMPLETED] PG DENSE_RANK() OVER (ORDER BY varchar) case-sensitive tie comparison `BUG-PG-WINDOW-DENSE-RANK-CS-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-06 07:44:13
+- **Milestone**: `v0.97.0`
+
+---
+
+### [COMPLETED] PG FIRST_VALUE(bool) returning 'f' instead of 'false' `BUG-PG-WINDOW-FIRSTLAST-BOOL-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-06 07:44:13
+- **Milestone**: `v0.97.0`
+
+---
+
+### [PENDING] PG SUM(decimal) OVER (PARTITION BY bool) partition accumulation parity `BUG-PG-WINDOW-SUM-PARTITION-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-06 07:21:08
+- **Milestone**: `v0.97.0`
 
 ---
 
@@ -6613,6 +6657,13 @@ SSMS Object Explorer 테이블 하위 트리(Columns, Keys, Indexes, Triggers) �
 - **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md)
+
+---
+
+### [PENDING] Disambiguate ORDER BY pk in GenerateSlidingWindowDualityPair when no numeric col exists `TEST-SPECKIT-SLIDING-WINDOW-PK-ORDER-1`
+- **Domain**: Test | **Priority**: P3 | **Updated**: 2026-12-07 01:12:04
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/v0.97.0_PLAN.ko.md`](notes/v0.97.0_PLAN.ko.md)
 
 ---
 
