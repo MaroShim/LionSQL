@@ -372,10 +372,7 @@ import (
 	"lionsql/pkg/storage/memengine"
 )
 
-var (
-	cSyncOff = C.CString("sync=off")
-	cSyncOn  = C.CString("sync=on")
-)
+var cSyncOff = C.CString("sync=off")
 
 const numWTLockShards = 1024
 
@@ -5803,9 +5800,9 @@ func (tx *WTTx) Commit() error {
 	var commitCfg *C.char
 	if hasWrites && !tx.opts.ReadOnly {
 		switch tx.sess.engine.FsyncPolicy() {
-		case memengine.FsyncAlways:
-			commitCfg = cSyncOn
-		case memengine.FsyncEverySec:
+		case memengine.FsyncAlways, memengine.FsyncEverySec:
+			// Commit to WiredTiger's log buffer without per-tx fsync; FsyncAlways
+			// batches durable disk flushes via leader/follower group commit (syncUpTo).
 			commitCfg = cSyncOff
 		}
 	}
