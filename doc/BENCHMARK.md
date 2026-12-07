@@ -411,9 +411,9 @@ The following metrics were recorded over TCP loopback connecting to a live stand
 xychart-beta
     title "Network Client-Server TPC-C Throughput Comparison (tpmC)"
     x-axis ["32W TDS", "32W PGWire", "100W TDS", "100W PGWire", "200W TDS", "200W PGWire"]
-    y-axis "tpmC" 80000 --> 250000
-    bar [169953, 121369, 132563, 90954, 149584, 124466]
-    line [192545, 226252, 142850, 214458, 161427, 225437]
+    y-axis "tpmC" 80000 --> 300000
+    bar [169953, 195462, 132563, 156564, 149584, 132976]
+    line [192545, 245253, 142850, 238945, 161427, 287031]
 ```
 
 ---
@@ -496,9 +496,9 @@ Following the completion of **`PERF-PGWIRE-PREP-TX`** (PGWire PreparedStatement 
 
 | Workload Configuration | In-Memory OCC Engine (PGWire) | WiredTiger Engine (PGWire) | TDS Parity Comparison & Scalability Verdict |
 |---|---|---|---|
-| **16 Wh / 32 Workers (High-Perf OLTP)** | **121,369.49 tpmC** (4,487.01 TPS) | **226,252.43 tpmC** (8,400.67 TPS) | **TDS 169k / 192k tpmC**; WT PGWire **0.19% abort** |
-| **10 Wh / 100 Workers (Standard 1:10)** | **90,954.88 tpmC** (3,331.23 TPS) | **214,458.45 tpmC** (7,919.78 TPS) | **TDS 132k / 142k tpmC**; WT PGWire **0.14% abort** under 100 sockets |
-| **20 Wh / 200 Workers (High Concurrency)**| **124,466.24 tpmC** (4,534.77 TPS) | **225,437.66 tpmC** (8,321.64 TPS) | **TDS 149k / 161k tpmC**; WT PGWire **0.05% abort** under 200 sockets |
+| **16 Wh / 32 Workers (High-Perf OLTP)** | **195,462.13 tpmC** (7,206.20 TPS) | **245,253.84 tpmC** (9,081.58 TPS) | **TDS 169k / 192k tpmC**; 32KB `bufio` batching, WT **0.22% abort** |
+| **10 Wh / 100 Workers (Standard 1:10)** | **156,564.51 tpmC** (5,723.92 TPS) | **238,945.83 tpmC** (8,833.84 TPS) | **TDS 132k / 142k tpmC**; WT PGWire **0.11% abort** under 100 sockets |
+| **20 Wh / 200 Workers (High Concurrency)**| **132,976.45 tpmC** (4,836.62 TPS) | **287,031.32 tpmC** (10,600.77 TPS) | **TDS 149k / 161k tpmC**; WT PGWire **0.08% abort** under 200 sockets |
 
 > [!NOTE]
 > **Dual-Protocol 1:1 Comparative Parity (Identical Hardware & Test Conditions)**:
@@ -554,7 +554,7 @@ LionSQL provides end-to-end performance transparency by categorizing benchmark m
 +─────────────────────────────────────────────────────────────────────────────────────────────+
 |  Tier 3: End-to-End Client-Server over Network (cmd/tpcc_client)                            |
 |  - Scope: Remote client process over TCP network wire (TDS 7.x/8.0 / PGWire v3)             |
-|  - Throughput: 90,954 ~ 226,252 tpmC       |  3,331 ~ 8,400 TPS                             |
+|  - Throughput: 132,563 ~ 287,031 tpmC      |  4,836 ~ 10,600 TPS                            |
 |  - Characteristics: 1-roundtrip TDS/PGWire RPC procedures, socket pooling, and precompiled  |
 |                     VDBE VM PlanCache                                                       |
 +─────────────────────────────────────────────────────────────────────────────────────────────+
@@ -729,7 +729,7 @@ LionSQL tracks continuous empirical progress across releases. The following matr
 | | WiredTiger MVCC | 839,052.42 tpmC (28,758 TPS) | **665,408.49 tpmC (24,653 TPS)** | -20.7% | Completion jumped from **`77.2%` to `99.85%`** (`0.15%` abort) |
 | **Tier 4: Client Network TDS 1433 (`cmd/tpcc_client`)**<br>16 Warehouses, 32 Workers, 15s | In-Memory OCC | 313,999.73 tpmC (11,536 TPS) | **169,953.71 tpmC (6,288 TPS)** | -45.9% | Hardened session pooling / TLS / auth path |
 | | WiredTiger MVCC | 228,680.99 tpmC (8,465 TPS) | **192,545.10 tpmC (7,093 TPS)** | -15.8% | Ultra-low **0.22% abort rate** |
-| **Tier 4: Client Network PGWire 5433 (`cmd/tpcc_client`)**<br>16 Warehouses, 32 Workers, 15s | In-Memory OCC | 376,538.57 tpmC (13,927 TPS) | **121,369.49 tpmC (4,487 TPS)** | -67.8% | Extended Query protocol correctness hardening |
-| | WiredTiger MVCC | 352,568.32 tpmC (13,018 TPS) | **226,252.43 tpmC (8,400 TPS)** | -35.8% | Ultra-low **0.19% abort rate** |
+| **Tier 4: Client Network PGWire 5433 (`cmd/tpcc_client`)**<br>16 Warehouses, 32 Workers, 15s | In-Memory OCC | 376,538.57 tpmC (13,927 TPS) | **195,462.13 tpmC (7,206 TPS)** | -48.1% | 32KB `bufio` buffering & batched flush |
+| | WiredTiger MVCC | 352,568.32 tpmC (13,018 TPS) | **245,253.84 tpmC (9,081 TPS)** | -30.4% | 32KB `bufio` batching & **0.22% abort rate** (287k tpmC @ 200w) |
 
 > For archived historical baselines, see [`doc/history/BENCHMARK_20261124.md`](history/BENCHMARK_20261124.md) (v0.92.0) and [`doc/history/BENCHMARK_20261031.md`](history/BENCHMARK_20261031.md) (v0.90.0).
