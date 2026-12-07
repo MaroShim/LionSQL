@@ -391,6 +391,20 @@ func runPG16(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 			rng := rand.New(rand.NewSource(cfg.seed + int64(wid)*7919))
 			var nextMutID int64 = 100
 			for iter := 0; time.Now().Before(deadline); iter++ {
+				if iter > 0 && iter%50 == 0 {
+					scen := genDDLSchemaEvolutionScenario(wid, true)
+					for _, stmt := range scen.Stmts {
+						pgErr := execPGNonQuery(ctx, pgConn, stmt)
+						lionErr := execPGNonQuery(ctx, lionConn, stmt)
+						if pgErr != "" || lionErr != "" {
+							break
+						}
+					}
+					pgSnap := execPGConn(ctx, pgConn, scen.SnapSQL, false)
+					lionSnap := execPGConn(ctx, lionConn, scen.SnapSQL, false)
+					stats.record(scen.Kind, strings.Join(scen.Stmts, " "), pgSnap, lionSnap)
+					continue
+				}
 				if iter > 0 && iter%20 == 0 {
 					scen := genDMLScenario(rng, mutTbl, &nextMutID, true, samplePGVal)
 					for _, stmt := range scen.Stmts {
@@ -407,7 +421,20 @@ func runPG16(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 					stats.record(scen.Kind, strings.Join(scen.Stmts, " "), pgSnap, lionSnap)
 					continue
 				}
-				kind, sql, sortRows := genPGQuery(rng, multi)
+				if iter > 0 && iter%15 == 0 {
+					ps := genParamScenario(rng, true)
+					pgR := execPGParams(ctx, pgConn, ps.SQL, ps.Args)
+					lionR := execPGParams(ctx, lionConn, ps.SQL, ps.Args)
+					stats.record(ps.Kind, ps.SQL, pgR, lionR)
+					continue
+				}
+				var kind, sql string
+				var sortRows bool
+				if iter%5 == 0 {
+					kind, sql, sortRows = genPGDialectBucket(rng, multi)
+				} else {
+					kind, sql, sortRows = genPGQuery(rng, multi)
+				}
 				if strings.Contains(strings.ToUpper(sql), "TOP ") {
 					continue
 				}

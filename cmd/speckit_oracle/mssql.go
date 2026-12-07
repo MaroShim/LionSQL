@@ -401,6 +401,20 @@ func runMSSQL(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 			rng := rand.New(rand.NewSource(cfg.seed + int64(wid)*7919))
 			var nextMutID int64 = 100
 			for iter := 0; time.Now().Before(deadline); iter++ {
+				if iter > 0 && iter%50 == 0 {
+					scen := genDDLSchemaEvolutionScenario(wid, false)
+					for _, stmt := range scen.Stmts {
+						msErr := execMSNonQuery(ctx, msConn, stmt)
+						lionErr := execMSNonQuery(ctx, lionConn, stmt)
+						if msErr != "" || lionErr != "" {
+							break
+						}
+					}
+					msSnap := execMSConn(ctx, msConn, scen.SnapSQL, false)
+					lionSnap := execMSConn(ctx, lionConn, scen.SnapSQL, false)
+					stats.record(scen.Kind, strings.Join(scen.Stmts, " "), msSnap, lionSnap)
+					continue
+				}
 				if iter > 0 && iter%20 == 0 {
 					scen := genDMLScenario(rng, mutTbl, &nextMutID, false, sampleMSVal)
 					for _, stmt := range scen.Stmts {
@@ -417,7 +431,20 @@ func runMSSQL(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 					stats.record(scen.Kind, strings.Join(scen.Stmts, " "), msSnap, lionSnap)
 					continue
 				}
-				kind, q, sortRows := genMSSQLQuery(rng, multi)
+				if iter > 0 && iter%15 == 0 {
+					ps := genParamScenario(rng, false)
+					msR := execMSParams(ctx, msConn, ps.SQL, ps.Args)
+					lionR := execMSParams(ctx, lionConn, ps.SQL, ps.Args)
+					stats.record(ps.Kind, ps.SQL, msR, lionR)
+					continue
+				}
+				var kind, q string
+				var sortRows bool
+				if iter%5 == 0 {
+					kind, q, sortRows = genMSSQLDialectBucket(rng, multi)
+				} else {
+					kind, q, sortRows = genMSSQLQuery(rng, multi)
+				}
 				msR := execMSConn(ctx, msConn, q, sortRows)
 				lionR := execMSConn(ctx, lionConn, q, sortRows)
 				stats.recordWithOptions(kind, q, msR, lionR, kind == "AggregateQuery")

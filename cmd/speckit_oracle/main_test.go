@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math/rand"
 	"strings"
 	"testing"
 
@@ -76,5 +77,42 @@ func TestRowsMatchCIGroupByKey(t *testing.T) {
 	}
 	if rowsMatch("NULL|2|255", "null|2|255", true) {
 		t.Fatalf("expected mismatch between SQL NULL and string 'null'")
+	}
+}
+
+func TestPhase2Generators(t *testing.T) {
+	// Verify prepared param scenarios cover PG and MSSQL
+	for _, isPG := range []bool{true, false} {
+		for i := 0; i < 10; i++ {
+			rng := rand.New(rand.NewSource(int64(i)))
+			ps := genParamScenario(rng, isPG)
+			if ps.SQL == "" || len(ps.Args) == 0 {
+				t.Fatalf("empty param scenario (isPG=%v, i=%d): %+v", isPG, i, ps)
+			}
+		}
+		ddl := genDDLSchemaEvolutionScenario(1, isPG)
+		if len(ddl.Stmts) < 8 || !strings.Contains(ddl.SnapSQL, "ORDER BY id ASC") {
+			t.Fatalf("unexpected DDL evolution scenario (isPG=%v): %+v", isPG, ddl)
+		}
+	}
+
+	tbl := grammar.TableSchema{
+		Name: "t_phase2",
+		Columns: []grammar.ColumnDef{
+			{Name: "id", Type: grammar.TypeInt, IsPK: true},
+			{Name: "c1", Type: grammar.TypeVarChar},
+		},
+	}
+	multi := grammar.MultiTableSchema{Primary: tbl}
+	for i := 0; i < 12; i++ {
+		rng := rand.New(rand.NewSource(int64(i)))
+		kPG, qPG, _ := genPGDialectBucket(rng, multi)
+		if !strings.HasPrefix(kPG, "PG_") || qPG == "" {
+			t.Fatalf("unexpected PG dialect bucket: %s %s", kPG, qPG)
+		}
+		kMS, qMS, _ := genMSSQLDialectBucket(rng, multi)
+		if !strings.HasPrefix(kMS, "MS_") || qMS == "" {
+			t.Fatalf("unexpected MSSQL dialect bucket: %s %s", kMS, qMS)
+		}
 	}
 }
