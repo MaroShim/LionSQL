@@ -5673,6 +5673,13 @@ func (tx *WTTx) Commit() error {
 	if tx.closed {
 		return storage.ErrTxClosed
 	}
+	// Keep tx.sess.activeTx = true until Commit finishes all WT_SESSION calls (including
+	// post-commit syncUpTo/flushOSTo) so foreign DDL evictCursors never races on s.sess.
+	defer func() {
+		tx.sess.mu.Lock()
+		tx.sess.activeTx = false
+		tx.sess.mu.Unlock()
+	}()
 	tx.closeOpenCursorsLocked()
 
 	if err := tx.sess.engine.checkTainted(); err != nil {
@@ -5685,9 +5692,6 @@ func (tx *WTTx) Commit() error {
 		tx.releaseTxCursors()
 		_ = C.go_wt_session_rollback(tx.sess.sess, nil)
 		_ = C.go_wt_session_reset(tx.sess.sess)
-		tx.sess.mu.Lock()
-		tx.sess.activeTx = false
-		tx.sess.mu.Unlock()
 		return err
 	}
 
@@ -5702,9 +5706,6 @@ func (tx *WTTx) Commit() error {
 			tx.releaseTxCursors()
 			_ = C.go_wt_session_rollback(tx.sess.sess, nil)
 			_ = C.go_wt_session_reset(tx.sess.sess)
-			tx.sess.mu.Lock()
-			tx.sess.activeTx = false
-			tx.sess.mu.Unlock()
 			return err
 		}
 	}
@@ -5731,9 +5732,6 @@ func (tx *WTTx) Commit() error {
 				tx.releaseTxCursors()
 				_ = C.go_wt_session_rollback(tx.sess.sess, nil)
 				_ = C.go_wt_session_reset(tx.sess.sess)
-				tx.sess.mu.Lock()
-				tx.sess.activeTx = false
-				tx.sess.mu.Unlock()
 				return fmt.Errorf("%w: wiredtiger storage disk quota exceeded (%d >= %d bytes)",
 					storage.ErrTableFull, totalBytes, limit)
 			}
@@ -5766,9 +5764,6 @@ func (tx *WTTx) Commit() error {
 					tx.releaseTxCursors()
 					_ = C.go_wt_session_rollback(tx.sess.sess, nil)
 					_ = C.go_wt_session_reset(tx.sess.sess)
-					tx.sess.mu.Lock()
-					tx.sess.activeTx = false
-					tx.sess.mu.Unlock()
 					return fmt.Errorf("%w: table %q was dropped concurrently", storage.ErrSerializationFailure, tblName)
 				}
 				if currTbl.Generation != expectedGen {
@@ -5781,9 +5776,6 @@ func (tx *WTTx) Commit() error {
 					tx.releaseTxCursors()
 					_ = C.go_wt_session_rollback(tx.sess.sess, nil)
 					_ = C.go_wt_session_reset(tx.sess.sess)
-					tx.sess.mu.Lock()
-					tx.sess.activeTx = false
-					tx.sess.mu.Unlock()
 					return fmt.Errorf("%w: table %q schema changed concurrently (gen %d -> %d)", storage.ErrSerializationFailure, tblName, expectedGen, currTbl.Generation)
 				}
 			}
@@ -5824,9 +5816,6 @@ func (tx *WTTx) Commit() error {
 		schemaLockHeld = false
 	}
 	_ = C.go_wt_session_reset(tx.sess.sess)
-	tx.sess.mu.Lock()
-	tx.sess.activeTx = false
-	tx.sess.mu.Unlock()
 	if ret != 0 {
 		if tempTx != nil {
 			_ = tempTx.Rollback()
@@ -5894,6 +5883,13 @@ func (tx *WTTx) Rollback() error {
 	if tx.closed {
 		return storage.ErrTxClosed
 	}
+	// Keep tx.sess.activeTx = true until Commit finishes all WT_SESSION calls (including
+	// post-commit syncUpTo/flushOSTo) so foreign DDL evictCursors never races on s.sess.
+	defer func() {
+		tx.sess.mu.Lock()
+		tx.sess.activeTx = false
+		tx.sess.mu.Unlock()
+	}()
 	tx.closeOpenCursorsLocked()
 	tx.closed = true
 	tx.rowDeltas = nil

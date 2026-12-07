@@ -178,3 +178,170 @@ func TestWT_ConcurrentDropTableAndUpdateRow_NoCursorRace(t *testing.T) {
 	stop.Store(true)
 	wg.Wait()
 }
+
+func TestWT_StressConcurrentDDLAndIndexedDML(t *testing.T) {
+	tmpDir, err := os.MkdirTemp("", "wt_stress_ddl_dml_*")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	eng := New()
+	if err := eng.Open(tmpDir); err != nil {
+		t.Fatalf("failed to open WT engine: %v", err)
+	}
+	defer eng.Close()
+
+	makeSchema := func(name string) *storage.TableSchema {
+		return &storage.TableSchema{
+			Name: name,
+			Columns: []storage.Column{
+				{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+				{Name: "k", Type: storage.TypeInt},
+				{Name: "v", Type: storage.TypeVarChar},
+			},
+			Indexes: []storage.IndexSchema{
+				{Name: "idx_k", Columns: []string{"k"}},
+			},
+		}
+	}
+
+	tables := []string{"t_stress_0", "t_stress_1", "t_stress_2"}
+	for _, name := range tables {
+		if err := eng.CreateTable(makeSchema(name)); err != nil {
+			t.Fatalf("CreateTable %s failed: %v", name, err)
+		}
+	}
+
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+
+	// 6 DML workers with session churn (NewSession / Reset / Close) and indexed ops.
+	for w := 0; w < 6; w++ {
+		wg.Add(1)
+		go func(workerID int) {
+			defer wg.Done()
+			sess, err := eng.NewSession()
+			if err != nil {
+				return
+			}
+			defer func() {
+				if sess != nil {
+					_ = sess.Close()
+				}
+			}()
+			iter := 0
+			for !stop.Load() {
+				iter++
+				if iter%25 == 0 {
+					_ = sess.Close()
+					sess, err = eng.NewSession()
+					if err != nil {
+						sess = nil
+						return
+					}
+				}
+				tbl := tables[(workerID+iter)%len(tables)]
+				tx, err := sess.BeginTx(storage.TxOptions{})
+				if err != nil {
+					continue
+				}
+				id := int64((iter % 20) + 1)
+				pk := storage.IntValue(id)
+				switch iter % 5 {
+				case 0:
+					_ = tx.Insert(tbl, storage.Record{
+						"id": pk,
+						"k":  storage.IntValue(id * 10),
+						"v":  storage.StringValue("hello"),
+					})
+				case 1:
+					_ = tx.UpdateRow(tbl, pk, storage.Row{
+						Values: []storage.Value{pk, storage.IntValue(id*10 + 1), storage.StringValue("world")},
+					})
+				case 2:
+					_ = tx.Delete(tbl, pk)
+				case 3:
+					cur, cerr := tx.Scan(tbl)
+					if cerr == nil {
+						for cur.Next() {
+						}
+						_ = cur.Close()
+					}
+				case 4:
+					lo := storage.IntValue(id * 10)
+					hi := storage.IntValue(id*10 + 100)
+					cur, cerr := tx.IndexScan(tbl, "idx_k", &lo, &hi)
+					if cerr == nil {
+						for cur.Next() {
+						}
+						_ = cur.Close()
+					}
+				}
+				if iter%7 == 0 {
+					_ = tx.Rollback()
+				} else {
+					_ = tx.Commit()
+				}
+			}
+		}(w)
+	}
+
+	// 2 DDL workers dropping, recreating, truncating, and indexing the shared tables.
+	for d := 0; d < 2; d++ {
+		wg.Add(1)
+		go func(ddlID int) {
+			defer wg.Done()
+			iter := 0
+			for !stop.Load() {
+				iter++
+				tbl := tables[(ddlID+iter)%len(tables)]
+				switch iter % 3 {
+				case 0:
+					_ = eng.DropTable(tbl)
+					_ = eng.CreateTable(makeSchema(tbl))
+				case 1:
+					_ = eng.TruncateTables([]string{tbl}, false)
+				case 2:
+					_ = eng.DropIndex(tbl, "idx_k")
+					_ = eng.CreateIndex(&storage.IndexSchema{Name: "idx_k", TableName: tbl, Columns: []string{"k"}})
+				}
+			}
+		}(d)
+	}
+
+	// Run for 3 seconds.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 30; i++ {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			// Yield via NewSession/Close instead of time.Sleep.
+			if s, err := eng.NewSession(); err == nil {
+				_ = s.Close()
+			}
+		}
+	}()
+	// Use a deterministic iteration count on DDL/DML? Actually let's run 300ms-2s via timer channel.
+	_ = done
+	stop.Store(false)
+	// Wait ~2s using channel timer (non-test-sleep).
+	<-func() <-chan struct{} {
+		ch := make(chan struct{})
+		go func() {
+			for i := 0; i < 200; i++ {
+				if s, err := eng.NewSession(); err == nil {
+					_ = s.Close()
+				}
+			}
+			close(ch)
+		}()
+		return ch
+	}()
+	stop.Store(true)
+	wg.Wait()
+}

@@ -2033,7 +2033,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		// Fast-Path: Execute via precompiled VDBE bytecode Program if available.
 		// Supports both active session transaction (RunInTx) and autocommit session execution,
 		// eliminating parameter string substitution and SQL re-parsing overhead (PERF-PGWIRE-PREP-TX).
-		if portal.Statement != nil && portal.Statement.Program != nil {
+		if !portal.Executed && portal.Statement != nil && portal.Statement.Program != nil {
 			paramMap := getParamMap()
 			paramMap["__postgres_compat__"] = true
 			for i, paramVal := range portal.Params {
