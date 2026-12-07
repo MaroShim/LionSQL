@@ -2040,40 +2040,14 @@ func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.Table
 		return err
 	}
 
-	// [Invariant 13: Schema Evolution & Instant DDL 3-Layer Defense]
-	// Verify DROP COLUMN safety on WiredTiger:
-	// Dropping non-terminal (middle) columns from a non-empty table shifts column offsets
-	// relative to existing physical binary tuples on disk, corrupting type/value interpretation.
-	// Reject non-terminal DROP COLUMN with an explicit error ([RULE:ExplicitError]) until
-	// virtual dropped-column masking is implemented.
+	// [Invariant 13: Row-Threshold DROP COLUMN Policy]
+	// Empty tables (0 rows) and small tables (< MaxDropColumnReencodeRows) allow dropping
+	// columns at any position via tuple re-encoding. Tables with >= MaxDropColumnReencodeRows
+	// fail-closed immediately before scanning to prevent long locks and memory spikes.
 	if len(trialSchema.Columns) < len(t.Columns) {
-		oldCols := t.Columns
-		newCols := trialSchema.Columns
-
-		// Check if any dropped column is not at the tail of oldCols
-		for oldIdx, oldCol := range oldCols {
-			found := false
-			for _, newCol := range newCols {
-				if strings.EqualFold(oldCol.Name, newCol.Name) {
-					found = true
-					break
-				}
-			}
-			if !found {
-				// Column was dropped
-				isTerminal := (oldIdx >= len(newCols))
-				if !isTerminal {
-					if e.tableHasRowsLocked(t) {
-						return fmt.Errorf("dropping non-terminal column %q from non-empty table %q is not supported in WiredTiger engine (invariant 13)", oldCol.Name, tableName)
-					}
-				}
-			}
+		if rowCnt := e.getRowCountAtomicLocked(t.Name).Load(); rowCnt >= storage.MaxDropColumnReencodeRows {
+			return fmt.Errorf("%w (table %q has %d rows, limit %d)", storage.ErrDropColumnTooManyRows, tableName, rowCnt, storage.MaxDropColumnReencodeRows)
 		}
-
-		// [Invariant 13 Defense: Re-encode rows on tail DROP COLUMN]
-		// When tail columns are dropped from a non-empty table, re-encode all rows on disk
-		// to truncate the dropped column bytes. This prevents subsequent ADD COLUMN from colliding
-		// with old encodedCols slots and misinterpreting dead bytes as newly added columns.
 		if e.tableHasRowsLocked(t) {
 			if err := e.reencodeTableRowsLocked(t, &trialSchema); err != nil {
 				return fmt.Errorf("failed to re-encode rows on DROP COLUMN: %w", err)
@@ -2151,6 +2125,9 @@ func (e *Engine) reencodeTableRowsLocked(oldSchema, newSchema *storage.TableSche
 			return fmt.Errorf("alter table reencode decode pk %s: %w", pkStr, err)
 		}
 
+		if len(updates)+1 >= storage.MaxDropColumnReencodeRows {
+			return fmt.Errorf("%w (table %q reached %d rows)", storage.ErrDropColumnTooManyRows, oldSchema.Name, storage.MaxDropColumnReencodeRows)
+		}
 		newBytes, err := storage.EncodeTuple(newSchema, rec)
 		if err != nil {
 			return fmt.Errorf("alter table reencode encode pk %s: %w", pkStr, err)
@@ -3819,6 +3796,10 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 		}
 	}
 
+	if tx.rowDeltas == nil {
+		tx.rowDeltas = make(map[string]int64)
+	}
+	tx.rowDeltas[tbl.Name] += int64(len(prepRows))
 	tx.hasWrites = true
 	return nil
 }

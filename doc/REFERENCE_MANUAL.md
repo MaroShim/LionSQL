@@ -916,7 +916,7 @@ Appends new columns to existing tables, drops deprecated columns, and prunes exp
   ```
 * **DDL Constraints & Semantics**:
   - `ADD COLUMN`: Operates as an instant $O(1)$ DDL without rewriting existing table tuples, updating metadata alone.
-  - `DROP COLUMN`: Instant $O(1)$ deletion is fully supported on the terminal (tail) column of a table. Dropping non-terminal (middle) columns on populated tables is strictly rejected with an explicit error (`ErrDropColumnNotTail`, fail-closed) to prevent runtime latency spikes and decoding hot-path regressions.
+  - `DROP COLUMN`: Empty tables (0 rows) and small tables (< 10,000 rows) allow dropping columns at any position via tuple re-encoding. On large tables (>= 10,000 rows), `DROP COLUMN` is strictly rejected at any position (`ErrDropColumnTooManyRows`, fail-closed) to prevent runtime latency spikes and exclusive lock stalls.
   - For middle column removal and structural reorganizations, refer to the **[`ONLINE_SCHEMA_REORGANIZATION_GUIDE.md`](ONLINE_SCHEMA_REORGANIZATION_GUIDE.md)** for the canonical zero-downtime Copy-and-Switch procedure.
 * **Execution Examples**:
   ```sql

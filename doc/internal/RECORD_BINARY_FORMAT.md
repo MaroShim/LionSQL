@@ -48,7 +48,7 @@ A LionSQL binary tuple (V2) is a contiguous byte slice structured with a 4-byte 
 * **Instant Schema Evolution ($O(1)$)**:
   * **Tail ADD COLUMN**: When a table schema has $N > \text{encodedCols}$ columns, columns $0 \sim \text{encodedCols}-1$ are decoded from the tuple bytes, and newly added columns $\text{encodedCols} \sim N-1$ are instantly padded from the schema default (`col.Default`) or `NULL` without rewriting the table or reading past buffer boundaries.
   * **Tail DROP COLUMN**: When the terminal column is dropped ($N < \text{encodedCols}$), decoders process columns $0 \sim N-1$ and cleanly ignore trailing bytes.
-  * **Middle DROP Safety**: Dropping non-terminal (middle) columns on non-empty tables is strictly rejected with an explicit error (`ErrDropColumnNotTail`) to prevent silent column-offset misalignment.
+  * **Row-Threshold `DROP COLUMN` Safety**: Empty tables (0 rows) and small tables (< 10,000 rows) permit dropping columns at any position by re-encoding existing tuples to the new column layout. Tables with >= 10,000 rows reject `DROP COLUMN` at any position with `ErrDropColumnTooManyRows` to prevent prolonged lock stalls and memory spikes.
 
 ### 2.4. Null Bitmap ($\lceil N / 8 \rceil$ Bytes)
 * **Length Calculation**: For a tuple with `encodedCols` columns, the bitmap consumes `(encodedCols + 7) / 8` bytes.

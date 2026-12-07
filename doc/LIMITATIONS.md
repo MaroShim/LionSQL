@@ -67,11 +67,11 @@ In accordance with `[Invariant 13: Single Canonical V2 Binary Tuple Codec]` and 
 | **Max Total Record Size** | **16 MB** | DML (`INSERT`/`UPDATE`) | `54000` / Msg 511 (`ErrRowTooLarge`) |
 | **Max Single LOB Column** | **16 MB** | Storage Encoder | Applies to `VARCHAR(MAX)`, `NVARCHAR(MAX)`, `VARBINARY(MAX)`, `JSON`. |
 | **Max Identifier Length** | **UTF-8 128 Characters** | DDL Parser & Catalog | `42622` / Msg 103 (`ErrIdentifierTooLong`) |
-| **DROP COLUMN Constraint** | **Tail Columns Only**<br>(Middle DROP Fail-Closed) | DDL Executor | `54000` / `ErrDropColumnNotTail` |
+| **DROP COLUMN Constraint** | **Any Position (< 10,000 Rows)**<br>(>= 10,000 Rows Fail-Closed) | DDL Executor | `54000` / `ErrDropColumnTooManyRows` |
 
 > [!IMPORTANT]
-> **Middle DROP COLUMN Invariant & Best Practice (`Invariant 13`)**:
-> Dropping non-terminal (middle) columns on populated tables is an operational anti-pattern that impairs online availability. To prevent locking stalls or decoding overhead from logical skip masks, LionSQL rejects middle-column drops with `ErrDropColumnNotTail`. Use the industry-standard **Copy-and-Switch** pattern (`CREATE TABLE new AS SELECT ...` followed by atomic rename).
+> **Row-Threshold DROP COLUMN Invariant & Best Practice (`Invariant 13`)**:
+> Empty tables (0 rows) and small tables (< 10,000 rows) allow dropping columns at any position via tuple re-encoding. On large tables (>= 10,000 rows), inline table rewrites threaten online OLTP availability, so LionSQL rejects `DROP COLUMN` at any position with `ErrDropColumnTooManyRows`. Use the industry-standard **Copy-and-Switch** pattern (`CREATE TABLE new AS SELECT ...` followed by atomic rename).
 
 ---
 

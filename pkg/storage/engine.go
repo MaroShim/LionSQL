@@ -37,6 +37,11 @@ const MaxIndexesPerTable = 999
 // MaxSavepointsPerTx is the maximum number of nested savepoints allowed per transaction (128, [RULE:BoundedBuffers]).
 const MaxSavepointsPerTx = 128
 
+// MaxDropColumnReencodeRows is the maximum table row count allowing inline DROP COLUMN
+// re-encoding regardless of column position. Tables at or above this threshold reject
+// DROP COLUMN fail-closed and require copy-and-switch reorganization.
+const MaxDropColumnReencodeRows = 10000
+
 var (
 	ErrTableNotFound         = errors.New("table not found")
 	ErrTableExists           = errors.New("table already exists")
@@ -71,6 +76,7 @@ var (
 	ErrIndexKeyTooLarge      = errors.New("index key exceeds maximum size limit (1700 bytes, SQLSTATE 54000, Msg 1946)")
 	ErrTooManyIndexes        = errors.New("table exceeds maximum index limit (999 indexes, SQLSTATE 54000, Msg 1905)")
 	ErrTooManySavepoints     = errors.New("maximum number of savepoints per transaction exceeded (limit: 128, SQLSTATE 54000, Msg 3950)")
+	ErrDropColumnTooManyRows = errors.New("cannot drop column on table with >= 10000 rows; use CREATE TABLE ... AS SELECT copy-and-switch")
 )
 
 // ValidateIdentifier verifies that an identifier does not exceed MaxIdentifierLength (128 characters).

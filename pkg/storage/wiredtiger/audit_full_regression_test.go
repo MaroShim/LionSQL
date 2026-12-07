@@ -3,9 +3,9 @@
 package wiredtiger
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 
@@ -300,10 +300,10 @@ func TestRegression_AUDIT_FULL_012_InstantAddColumn(t *testing.T) {
 	}
 }
 
-// TestRegression_DROP_COLUMN_FailClosedMiddle verifies that WiredTiger rejects dropping
-// non-terminal (middle) columns from non-empty tables to prevent record corruption (Invariant 13 / [RULE:ExplicitError]),
-// while permitting dropping terminal columns and dropping any column on empty tables.
-func TestRegression_DROP_COLUMN_FailClosedMiddle(t *testing.T) {
+// TestRegression_DROP_COLUMN_RowThreshold verifies that WiredTiger permits dropping
+// columns at any position on empty tables and small tables (< MaxDropColumnReencodeRows),
+// and rejects dropping any column at or above MaxDropColumnReencodeRows with ErrDropColumnTooManyRows.
+func TestRegression_DROP_COLUMN_RowThreshold(t *testing.T) {
 	tmpDir, err := os.MkdirTemp("", "wt_drop_col_*")
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
@@ -359,7 +359,7 @@ func TestRegression_DROP_COLUMN_FailClosedMiddle(t *testing.T) {
 		t.Fatalf("restoring columns failed: %v", err)
 	}
 
-	// Insert a row to make table non-empty
+	// Insert a row (< 10000) to make table non-empty
 	tx, err := sess.BeginTx(storage.TxOptions{})
 	if err != nil {
 		t.Fatalf("BeginTx failed: %v", err)
@@ -375,7 +375,7 @@ func TestRegression_DROP_COLUMN_FailClosedMiddle(t *testing.T) {
 		t.Fatalf("Commit failed: %v", err)
 	}
 
-	// 2. On non-empty table: dropping middle column must fail-closed with explicit error
+	// 2. On small non-empty table (< 10000 rows): dropping middle column must succeed via re-encoding
 	err = eng.AlterTable("test_drop", func(sch *storage.TableSchema) error {
 		sch.Columns = []storage.Column{
 			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
@@ -383,41 +383,53 @@ func TestRegression_DROP_COLUMN_FailClosedMiddle(t *testing.T) {
 		}
 		return nil
 	})
-	if err == nil {
-		t.Fatalf("expected error dropping middle column on non-empty table, but got nil")
-	}
-	if !strings.Contains(err.Error(), "dropping non-terminal column") {
-		t.Fatalf("unexpected error message: %v", err)
-	}
-
-	// 3. Dropping terminal (tail) column col_tail must succeed
-	err = eng.AlterTable("test_drop", func(sch *storage.TableSchema) error {
-		sch.Columns = []storage.Column{
-			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
-			{Name: "col_mid", Type: storage.TypeVarChar},
-		}
-		return nil
-	})
 	if err != nil {
-		t.Fatalf("dropping tail column should succeed, got: %v", err)
+		t.Fatalf("dropping middle column on 1-row table should succeed, got: %v", err)
 	}
 
-	// Verify reading row after dropping tail column succeeds
-	tx2, err := sess.BeginTx(storage.TxOptions{})
+	tx2, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
 	if err != nil {
 		t.Fatalf("BeginTx 2 failed: %v", err)
 	}
-	defer tx2.Rollback()
-
 	rec, err := tx2.Get("test_drop", storage.IntValue(1))
+	_ = tx2.Rollback()
 	if err != nil {
-		t.Fatalf("Get failed after dropping tail column: %v", err)
+		t.Fatalf("Get failed after dropping middle column: %v", err)
 	}
-	if rec["col_mid"].SVal != "middle_val" {
-		t.Fatalf("col_mid value mismatch: %+v", rec)
+	if _, hasMid := rec["col_mid"]; hasMid {
+		t.Fatalf("col_mid should not exist in record: %+v", rec)
 	}
-	if _, hasTail := rec["col_tail"]; hasTail {
-		t.Fatalf("col_tail should not exist in record: %+v", rec)
+	if rec["col_tail"].FVal != 123.45 {
+		t.Fatalf("col_tail value mismatch after middle drop: %+v", rec)
+	}
+
+	// 3. Seed up to MaxDropColumnReencodeRows (10,000) rows and verify both middle and tail drops are rejected
+	tx3, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx 3 failed: %v", err)
+	}
+	batch := make([]storage.Record, 0, storage.MaxDropColumnReencodeRows-1)
+	for i := 2; i <= storage.MaxDropColumnReencodeRows; i++ {
+		batch = append(batch, storage.Record{
+			"id":       storage.IntValue(int64(i)),
+			"col_tail": storage.FloatValue(float64(i)),
+		})
+	}
+	if err := tx3.BatchInsert("test_drop", batch); err != nil {
+		t.Fatalf("BatchInsert failed: %v", err)
+	}
+	if err := tx3.Commit(); err != nil {
+		t.Fatalf("Commit 3 failed: %v", err)
+	}
+
+	err = eng.AlterTable("test_drop", func(sch *storage.TableSchema) error {
+		sch.Columns = []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+		}
+		return nil
+	})
+	if !errors.Is(err, storage.ErrDropColumnTooManyRows) {
+		t.Fatalf("expected ErrDropColumnTooManyRows at %d rows, got: %v", storage.MaxDropColumnReencodeRows, err)
 	}
 }
 

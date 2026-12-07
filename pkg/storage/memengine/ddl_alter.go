@@ -26,6 +26,19 @@ func (e *Engine) applySchemaMigrationLocked(td *TableData, trialSchema *storage.
 
 	diff := computeSchemaMigrationDiff(&oldSchema, &nextSchema)
 
+	if len(diff.droppedCols) > 0 {
+		totalRows := 0
+		for i := 0; i < numTableShards; i++ {
+			sh := &td.shards[i]
+			sh.mu.RLock()
+			totalRows += len(sh.entries)
+			sh.mu.RUnlock()
+		}
+		if totalRows >= storage.MaxDropColumnReencodeRows {
+			return fmt.Errorf("%w (table %q has %d rows, limit %d)", storage.ErrDropColumnTooManyRows, oldSchema.Name, totalRows, storage.MaxDropColumnReencodeRows)
+		}
+	}
+
 	if err := validateDropDependenciesLocked(e, &oldSchema, &nextSchema, diff.droppedCols); err != nil {
 		return err
 	}
