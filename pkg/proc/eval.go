@@ -1746,6 +1746,23 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		if left == nil || right == nil {
 			return nil, nil
 		}
+		if i1, isInt1 := isInteger(left); isInt1 {
+			if i2, isInt2 := isInteger(right); isInt2 {
+				if i2 == 0 {
+					if arithAbortOff {
+						return nil, nil
+					}
+					return nil, fmt.Errorf("division by zero: divide by zero error encountered")
+				}
+				if i1 == math.MinInt64 && i2 == -1 {
+					if arithAbortOff {
+						return nil, nil
+					}
+					return nil, fmt.Errorf("arithmetic overflow error encountered")
+				}
+				return i1 / i2, nil
+			}
+		}
 		n1, isNum1 := toArithmeticFloat(left)
 		n2, isNum2 := toArithmeticFloat(right)
 		if isNum1 && isNum2 {
@@ -1769,6 +1786,20 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 	case TokenPercent:
 		if left == nil || right == nil {
 			return nil, nil
+		}
+		if i1, isInt1 := isInteger(left); isInt1 {
+			if i2, isInt2 := isInteger(right); isInt2 {
+				if i2 == 0 {
+					if arithAbortOff {
+						return nil, nil
+					}
+					return nil, ErrDivisionByZero
+				}
+				if i1 == math.MinInt64 && i2 == -1 {
+					return int64(0), nil
+				}
+				return i1 % i2, nil
+			}
 		}
 		n1, isNum1 := toArithmeticFloat(left)
 		n2, isNum2 := toArithmeticFloat(right)
