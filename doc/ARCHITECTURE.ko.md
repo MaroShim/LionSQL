@@ -1,9 +1,10 @@
 # LionSQL 시스템 아키텍처 및 기술 명세서 (`doc/ARCHITECTURE.ko.md`)
 
 > - **최초 작성일**: 2026-09-22
-> - **최종 갱신일**: 2026-11-18
+> - **최종 갱신일**: 2026-12-07 (v0.96.0+)
 > - **상태**: 최신 프로덕션 아키텍처 반영 (SSOT, V2 Tuple Codec, Multiplexed Secondary Index, Unified TxManager)
 > - **English**: [doc/ARCHITECTURE.md](ARCHITECTURE.md)
+> - **심화 내부 구조**: [doc/INTERNALS.ko.md](INTERNALS.ko.md)
 
 ---
 
@@ -228,6 +229,12 @@ LionSQL은 분산된 상태 플래그를 완전히 배제하고 단일 진실원
 4. **Windows 플랫폼 MSVC DLL 및 자가 추출(Self-Extracting) 런타임**:
    - MinGW C 런타임 심볼 충돌을 방지하기 위해 GitHub Actions 윈도우 러너에서 MSVC `/MT` (정적 CRT)로 `wiredtiger.dll`을 빌드하여 외부 런타임 의존성을 제거합니다.
    - `dlltool` 기반의 MinGW 임포트 라이브러리(`libwiredtiger.dll.a`)를 바인딩하고, 단일 실행 파일 원칙(`[RULE:StaticBinary]`)을 지키기 위해 기동 시 DLL 부재 시 `%LOCALAPPDATA%\LionSQL\bin\`으로 자동 원자 추출 및 `SetDllDirectoryW` 등록을 수행합니다.
+5. **고동시성 락 큐, 방언 합집합 및 통합 Collation 비교기 (v0.96+)**:
+   - **수동적 `RowLockQueue` 및 경합 히트맵**: 스핀 대기(backoff)를 채널 기반 FIFO 대기자 큐(`WaitOrTrack`)와 64-스트라이프 경합 히트맵(200ms TTL)으로 대체하여 핫스팟 경합을 격리합니다(`pkg/storage/memengine`).
+   - **`PG ∪ T-SQL` 합집합 방언 및 PGWire 스트리밍**: PostgreSQL/T-SQL 런타임 헬퍼를 통합(`pkg/engine/dialect`)하고, 32KB `bufio.Writer` 배칭 및 `ColumnTypes` 메타데이터 추론을 PGWire/TDS/HTTP 전반에 적용합니다.
+   - **통합 `ValueComparator` 주입**: CBO 정렬/조인과 스토리지/보조 인덱스 스캔 전반의 Collation 인식 스칼라 비교를 `storage.ValueComparator`로 일원화합니다(`pkg/engine/cbo`).
+
+코드 수준의 상세 데이터 구조, 실행 파이프라인 및 내부 메커니즘은 [LionSQL Internals (한국어)](INTERNALS.ko.md) 문서를 참고하십시오.
 
 ---
 
@@ -239,9 +246,16 @@ lionsql/
 ├── cmd/
 │   ├── lionsql/               # 단일 정적 통합 실행 바이너리 진입점
 │   ├── bench/                 # 고동시성 OLTP 벤치마크 도구
-│   └── crashtest/             # kill -9 크래시 복구 무결성 검증 도구
+│   ├── crashtest/             # kill -9 크래시 복구 무결성 검증 도구
+│   ├── tpcc_kernel/           # 임베디드 TPC-C 스토리지 커널 벤치마크
+│   ├── tpcc_runtime/          # TPC-C 저장 프로시저 VDBE 런타임 벤치마크
+│   ├── tpcc_client/           # 다중 프로토콜(PGWire/TDS) TPC-C 클라이언트 벤치마크
+│   └── speckit_oracle/        # 차등 오라클 테스트 러너 (SQLite / PostgreSQL)
 ├── doc/
 │   ├── ARCHITECTURE.ko.md     # 시스템 아키텍처 및 기술 명세서 (본 문서)
+│   ├── ARCHITECTURE.md        # 영문 시스템 아키텍처 명세서
+│   ├── INTERNALS.ko.md        # 엔진 코어 심화 내부 구조 가이드
+│   ├── INTERNALS.md           # 영문 엔진 코어 심화 내부 구조 가이드
 │   ├── internal/              # 코어 엔진 내부 상세 기술 명세 (VDBE, CBO, 물리 포맷 등)
 │   └── ...                    # 사용자 매뉴얼, 가이드 및 프로토콜 규격
 ├── notes/                     # 아키텍처 설계 계획서(*_PLAN.ko.md) 및 리포트

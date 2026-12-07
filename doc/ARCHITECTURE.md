@@ -1,9 +1,10 @@
 # LionSQL System Architecture & Technical Specification (`doc/ARCHITECTURE.md`)
 
 > - **Created**: 2026-09-22
-> - **Last Updated**: 2026-11-21
+> - **Last Updated**: 2026-12-07 (v0.96.0+)
 > - **Status**: Production Architecture Baseline (SSOT, V2 Tuple Codec, Multiplexed Secondary Index, Unified TxManager)
 > - **Korean**: [doc/ARCHITECTURE.ko.md](ARCHITECTURE.ko.md)
+> - **Deep Internals**: [doc/INTERNALS.md](INTERNALS.md)
 
 ---
 
@@ -229,6 +230,12 @@ LionSQL enforces a Single Source of Truth (SSOT) architecture, eradicating distr
 4. **Windows Platform MSVC DLL & Self-Extracting Runtime**:
    - To prevent MinGW C-runtime symbol conflicts, `wiredtiger.dll` is compiled on GitHub Actions Windows runners with MSVC `/MT` (Static CRT), completely eliminating external Visual C++ runtime dependencies (`vcruntime140.dll`).
    - Binds the MinGW import library (`libwiredtiger.dll.a`) for Cgo compilation, and preserves the single-binary principle (`[RULE:StaticBinary]`) by dynamically extracting embedded DLLs to `%LOCALAPPDATA%\LionSQL\bin\` and registering search paths via `SetDllDirectoryW` at startup.
+5. **High-Concurrency Lock Queue, Superset Dialect & Unified Collation (v0.96+)**:
+   - **Passive `RowLockQueue` & Contention Heatmap**: Replaces spin-wait backoff with a channel-based FIFO waiter queue (`WaitOrTrack`) and a 64-stripe contention heatmap (200ms TTL) to isolate hotspots (`pkg/storage/memengine`).
+   - **Superset `PG ∪ T-SQL` & PGWire Streaming**: Unifies PostgreSQL and T-SQL runtime helpers (`pkg/engine/dialect`), adds 32KB `bufio.Writer` batching, and expands `ColumnTypes` metadata inference across PGWire/TDS/HTTP.
+   - **Unified `ValueComparator` Injection**: Consolidates collation-aware scalar comparisons across CBO sorting/joins and storage/secondary-index scans via `storage.ValueComparator` (`pkg/engine/cbo`).
+
+For deeper code-level implementation details, data structures, and execution pipelines, see [LionSQL Internals](INTERNALS.md).
 
 ---
 
@@ -240,10 +247,16 @@ lionsql/
 ├── cmd/
 │   ├── lionsql/               # Single standalone static executable entry point
 │   ├── bench/                 # High-concurrency OLTP benchmark suite
-│   └── crashtest/             # kill -9 crash recovery durability test suite
+│   ├── crashtest/             # kill -9 crash recovery durability test suite
+│   ├── tpcc_kernel/           # Embedded TPC-C storage kernel benchmark
+│   ├── tpcc_runtime/          # TPC-C stored procedure VDBE runtime benchmark
+│   ├── tpcc_client/           # Multi-protocol TPC-C client benchmark (PGWire/TDS)
+│   └── speckit_oracle/        # Differential oracle test runner (SQLite / PostgreSQL)
 ├── doc/
 │   ├── ARCHITECTURE.md        # System Architecture & Technical Specification (this document)
 │   ├── ARCHITECTURE.ko.md     # Korean System Architecture Specification
+│   ├── INTERNALS.md           # Deep Engine Internals & Implementation Guide
+│   ├── INTERNALS.ko.md        # Korean Deep Engine Internals Guide
 │   ├── internal/              # Internal specifications (VDBE, CBO, physical formats, etc.)
 │   └── ...                    # User manuals, integration guides, and wire protocols
 ├── notes/                     # Architectural design plans (*_PLAN.ko.md) and technical reports
