@@ -22,6 +22,13 @@ func (m *mockConflictTx) Get(tableName string, pk storage.Value) (storage.Record
 	return m.Transaction.Get(tableName, pk)
 }
 
+func (m *mockConflictTx) GetRow(tableName string, pk storage.Value) (storage.Row, error) {
+	if m.failOnGet {
+		return storage.Row{}, storage.ErrSerializationFailure
+	}
+	return m.Transaction.GetRow(tableName, pk)
+}
+
 func TestVM_ExecUpdateWhere_PropagatesGetError(t *testing.T) {
 	eng := memengine.New()
 	defer eng.Close()

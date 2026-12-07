@@ -397,6 +397,33 @@ type RaiserrorData struct {
 	ArgRegs []int32
 }
 
+// FastAssignOp represents a zero-map fast-path column assignment operation.
+type FastAssignOp uint8
+
+const (
+	FastAssignDirect FastAssignOp = iota
+	FastAssignAdd
+	FastAssignSub
+)
+
+// FastUpdateAssign stores pre-resolved column metadata for zero-map PK UPDATE execution.
+type FastUpdateAssign struct {
+	ColIdx  int
+	ColType storage.DataType
+	Op      FastAssignOp
+	RHS     Expr
+}
+
+// UpdateFastPlan caches schema-validated column offsets for zero-map PK UPDATE fast-path.
+type UpdateFastPlan struct {
+	SchemaGen uint64
+	NumCols   int
+	Supported bool
+	PKColIdx  int
+	PKExpr    Expr
+	Assigns   []FastUpdateAssign
+}
+
 // DMLData holds metadata for DML instructions.
 type DMLData struct {
 	Table         string
@@ -412,6 +439,7 @@ type DMLData struct {
 	IntoVars      []string
 	IntoTable     string
 	IntoTableCols []string
+	FastUpdate    atomic.Pointer[UpdateFastPlan]
 }
 
 // TableVarData holds metadata for table variable declaration.

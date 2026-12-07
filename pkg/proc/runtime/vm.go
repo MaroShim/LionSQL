@@ -2725,15 +2725,215 @@ func (f *VMFrame) validateExprCols(e proc.Expr, schema *storage.TableSchema) err
 	return nil
 }
 
+func (f *VMFrame) evalFastLeafValue(expr proc.Expr) (storage.Value, bool) {
+	switch e := expr.(type) {
+	case *proc.VariableExpr:
+		return f.getVar(e.Name)
+	case *proc.LiteralExpr:
+		return e.Val, true
+	default:
+		return storage.Value{}, false
+	}
+}
+
+func cleanColRefName(name string) string {
+	if dot := strings.LastIndexByte(name, '.'); dot != -1 {
+		name = name[dot+1:]
+	}
+	return strings.Trim(name, "[]\"`")
+}
+
+func buildUpdateFastPlan(data *proc.DMLData, schema *storage.TableSchema) *proc.UpdateFastPlan {
+	plan := &proc.UpdateFastPlan{SchemaGen: schema.Generation, NumCols: len(schema.Columns)}
+	if len(data.OutputCols) > 0 || len(data.Assignments) == 0 || len(data.Assignments) > 16 {
+		return plan
+	}
+	if schema.IsCompositePK() || schema.HasCheckConstraints() {
+		return plan
+	}
+	pkCol, pkErr := schema.PrimaryKeyColumn()
+	if pkErr != nil || pkCol == nil {
+		return plan
+	}
+	_, pkIdx, pkOK := schema.FindColumn(pkCol.Name)
+	if !pkOK {
+		return plan
+	}
+	whereCol, whereVal, eqOK := extractSimpleEq(data.WhereExpr)
+	if !eqOK || !sqlutil.EqualFoldIdent(whereCol, pkCol.Name) {
+		return plan
+	}
+	switch whereVal.(type) {
+	case *proc.VariableExpr, *proc.LiteralExpr:
+	default:
+		return plan
+	}
+
+	assigns := make([]proc.FastUpdateAssign, 0, len(data.Assignments))
+	for _, a := range data.Assignments {
+		colSchema, colIdx, ok := schema.FindColumn(a.Column)
+		if !ok || colIdx == pkIdx {
+			return plan
+		}
+		switch v := a.Value.(type) {
+		case *proc.VariableExpr, *proc.LiteralExpr:
+			assigns = append(assigns, proc.FastUpdateAssign{
+				ColIdx:  colIdx,
+				ColType: colSchema.Type,
+				Op:      proc.FastAssignDirect,
+				RHS:     v,
+			})
+		case *proc.BinaryExpr:
+			var op proc.FastAssignOp
+			switch v.Op {
+			case proc.TokenPlus:
+				op = proc.FastAssignAdd
+			case proc.TokenMinus:
+				op = proc.FastAssignSub
+			default:
+				return plan
+			}
+			if colSchema.Type != storage.TypeInt && colSchema.Type != storage.TypeFloat {
+				return plan
+			}
+			colRef, isCol := v.Left.(*proc.ColumnRefExpr)
+			if !isCol || !sqlutil.EqualFoldIdent(cleanColRefName(colRef.Name), colSchema.Name) {
+				return plan
+			}
+			switch v.Right.(type) {
+			case *proc.VariableExpr, *proc.LiteralExpr:
+			default:
+				return plan
+			}
+			assigns = append(assigns, proc.FastUpdateAssign{
+				ColIdx:  colIdx,
+				ColType: colSchema.Type,
+				Op:      op,
+				RHS:     v.Right,
+			})
+		default:
+			return plan
+		}
+	}
+
+	plan.Supported = true
+	plan.PKColIdx = pkIdx
+	plan.PKExpr = whereVal
+	plan.Assigns = assigns
+	return plan
+}
+
+func (f *VMFrame) execUpdateWhereFast(targetTable string, schema *storage.TableSchema, plan *proc.UpdateFastPlan) (int64, bool, error) {
+	pkVal, ok := f.evalFastLeafValue(plan.PKExpr)
+	if !ok {
+		return 0, false, nil
+	}
+	row, err := f.tx.GetRow(targetTable, pkVal)
+	if err != nil {
+		if errors.Is(err, storage.ErrKeyNotFound) {
+			return 0, true, nil
+		}
+		return 0, true, err
+	}
+	if len(row.Values) < len(schema.Columns) {
+		return 0, false, nil
+	}
+
+	var computed [16]storage.Value
+	for i, a := range plan.Assigns {
+		if a.ColIdx < 0 || a.ColIdx >= len(row.Values) {
+			return 0, false, nil
+		}
+		rhs, rhsOK := f.evalFastLeafValue(a.RHS)
+		if !rhsOK {
+			return 0, false, nil
+		}
+		switch a.Op {
+		case proc.FastAssignDirect:
+			if rhs.IsNull {
+				computed[i] = storage.NullValue(a.ColType)
+			} else if a.ColType == storage.TypeBinary && rhs.Type == storage.TypeVarChar {
+				computed[i] = storage.BinaryValueFromString(rhs.SVal)
+			} else if a.ColType == storage.TypeFloat && rhs.Type == storage.TypeInt {
+				computed[i] = storage.FloatValue(float64(rhs.IVal))
+			} else if a.ColType == rhs.Type {
+				computed[i] = rhs
+			} else {
+				return 0, false, nil
+			}
+		case proc.FastAssignAdd, proc.FastAssignSub:
+			cur := row.Values[a.ColIdx]
+			if cur.IsNull || rhs.IsNull {
+				computed[i] = storage.NullValue(a.ColType)
+				continue
+			}
+			if a.ColType == storage.TypeInt && rhs.Type == storage.TypeInt {
+				var res int64
+				if a.Op == proc.FastAssignAdd {
+					if (rhs.IVal > 0 && cur.IVal > math.MaxInt64-rhs.IVal) || (rhs.IVal < 0 && cur.IVal < math.MinInt64-rhs.IVal) {
+						return 0, false, nil
+					}
+					res = cur.IVal + rhs.IVal
+				} else {
+					if (rhs.IVal < 0 && cur.IVal > math.MaxInt64+rhs.IVal) || (rhs.IVal > 0 && cur.IVal < math.MinInt64+rhs.IVal) {
+						return 0, false, nil
+					}
+					res = cur.IVal - rhs.IVal
+				}
+				computed[i] = storage.IntValue(res)
+			} else if a.ColType == storage.TypeFloat && (rhs.Type == storage.TypeFloat || rhs.Type == storage.TypeInt) {
+				var rhsF float64
+				if rhs.Type == storage.TypeFloat {
+					rhsF = rhs.FVal
+				} else {
+					rhsF = float64(rhs.IVal)
+				}
+				if a.Op == proc.FastAssignAdd {
+					computed[i] = storage.FloatValue(cur.FVal + rhsF)
+				} else {
+					computed[i] = storage.FloatValue(cur.FVal - rhsF)
+				}
+			} else {
+				return 0, false, nil
+			}
+		default:
+			return 0, false, nil
+		}
+	}
+
+	for i, a := range plan.Assigns {
+		row.Values[a.ColIdx] = computed[i]
+	}
+	f.recordWriteTarget(targetTable, pkVal)
+	if err := f.tx.UpdateRow(targetTable, pkVal, row); err != nil {
+		return 0, true, fmt.Errorf("update error on %s: %w", targetTable, err)
+	}
+	return 1, true, nil
+}
+
 func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 	targetTable := f.resolveTable(data.Table)
-	if schema, err := f.getTableSchema(targetTable); err == nil && schema != nil {
-		for _, a := range data.Assignments {
-			if _, _, ok := schema.FindColumn(a.Column); !ok {
-				return 0, fmt.Errorf("column %q does not exist in table %q", a.Column, targetTable)
+	tableSchema, schemaErr := f.getTableSchema(targetTable)
+	hasTriggers := f.executor != nil && f.executor.HasTriggers(targetTable, "UPDATE")
+
+	if schemaErr == nil && tableSchema != nil {
+		plan := data.FastUpdate.Load()
+		if plan == nil || plan.SchemaGen != tableSchema.Generation || plan.NumCols != len(tableSchema.Columns) {
+			// Validate assignments when schema changes or on first execution.
+			for _, a := range data.Assignments {
+				if _, _, ok := tableSchema.FindColumn(a.Column); !ok {
+					return 0, fmt.Errorf("column %q does not exist in table %q", a.Column, targetTable)
+				}
+				if err := f.validateExprCols(a.Value, tableSchema); err != nil {
+					return 0, err
+				}
 			}
-			if err := f.validateExprCols(a.Value, schema); err != nil {
-				return 0, err
+			plan = buildUpdateFastPlan(data, tableSchema)
+			data.FastUpdate.Store(plan)
+		}
+		if !hasTriggers && plan.Supported {
+			if n, handled, err := f.execUpdateWhereFast(targetTable, tableSchema, plan); handled {
+				return n, err
 			}
 		}
 	}
@@ -2752,9 +2952,14 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 	}
 
 	if pkValExpr != nil {
-		evalCtx := f.buildRowEvalMap(nil)
-		pkAny, _ := proc.EvalRowExpr(pkValExpr, evalCtx, nil)
-		pkVal := toStorageValue(pkAny)
+		var pkVal storage.Value
+		if fastPK, ok := f.evalFastLeafValue(pkValExpr); ok {
+			pkVal = fastPK
+		} else {
+			evalCtx := f.buildRowEvalMap(nil)
+			pkAny, _ := proc.EvalRowExpr(pkValExpr, evalCtx, nil)
+			pkVal = toStorageValue(pkAny)
+		}
 		oldRec, err := f.tx.Get(targetTable, pkVal)
 		if err != nil {
 			if errors.Is(err, storage.ErrKeyNotFound) {
@@ -2769,11 +2974,13 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 				return 0, nil
 			}
 			recUpdates := make(storage.Record, len(data.Assignments))
-			newRowMap := make(map[string]any, len(oldRowMap))
-			for k, v := range oldRowMap {
-				newRowMap[k] = v
+			var newRowMap map[string]any
+			if hasTriggers {
+				newRowMap = make(map[string]any, len(oldRowMap))
+				for k, v := range oldRowMap {
+					newRowMap[k] = v
+				}
 			}
-			tableSchema, _ := f.getTableSchema(targetTable)
 			for _, a := range data.Assignments {
 				vAny, err := proc.EvalUpdateRowExpr(a.Value, rowCtx, nil)
 				if err != nil {
@@ -2797,7 +3004,9 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 					}
 				}
 				recUpdates.Set(colName, stVal)
-				newRowMap[colName] = valToAny(stVal)
+				if newRowMap != nil {
+					newRowMap[colName] = valToAny(stVal)
+				}
 			}
 			if tableSchema != nil && tableSchema.HasCheckConstraints() {
 				merged := make(storage.Record, len(oldRec)+len(recUpdates))
@@ -2827,8 +3036,10 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 					return 0, err
 				}
 			}
-			if err := f.fireTriggers(targetTable, "UPDATE", []map[string]any{newRowMap}, []map[string]any{oldRowMap}); err != nil {
-				return 0, fmt.Errorf("trigger error on %s: %w", targetTable, err)
+			if hasTriggers {
+				if err := f.fireTriggers(targetTable, "UPDATE", []map[string]any{newRowMap}, []map[string]any{oldRowMap}); err != nil {
+					return 0, fmt.Errorf("trigger error on %s: %w", targetTable, err)
+				}
 			}
 			return 1, nil
 		}
@@ -2850,8 +3061,8 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 	}
 	defer cursor.Close()
 
-	tableSchema, _ := f.getTableSchema(targetTable)
-	hasTriggers := f.executor != nil && f.executor.HasTriggers(targetTable, "UPDATE")
+	tableSchema, _ = f.getTableSchema(targetTable)
+	hasTriggers = f.executor != nil && f.executor.HasTriggers(targetTable, "UPDATE")
 
 	type updateItem struct {
 		pk      storage.Value
