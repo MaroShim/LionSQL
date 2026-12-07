@@ -829,7 +829,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 	statements := NewPreparedStatementCache(s.getMaxPreparedPerSession())
 	portals := make(map[string]*Portal)
 
-	pgConn := &pgWireConn{Conn: conn}
+	pgConn := newPgWireConn(conn)
 
 	// 3. Message Loop
 	msgHeader := make([]byte, 5)
@@ -843,6 +843,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 		if msgLen < 4 || msgLen > MaxPGMessageSize {
 			_ = WriteErrorWithCode(pgConn, "message length exceeds maximum limit", "54000")
+			_ = pgConn.Flush()
 			return
 		}
 		payload := make([]byte, msgLen-4)
@@ -860,6 +861,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 			} else {
 				s.handleSimpleQuery(pgConn, query, sessID, statements, portals)
 			}
+			_ = pgConn.Flush()
 
 		case 'P': // Parse
 			if pgConn.hasError {
@@ -888,6 +890,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 		case 'S': // Sync
 			pgConn.hasError = false
 			_ = WriteReadyForQueryStatus(pgConn, s.coordinator.GetSessionTxStatus(sessID))
+			_ = pgConn.Flush()
 
 		case 'C': // Close
 			if pgConn.hasError {
@@ -896,7 +899,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 			s.handleClose(pgConn, payload, statements, portals)
 
 		case 'H': // Flush
-			// No-op
+			_ = pgConn.Flush()
 
 		case 'X': // Terminate
 			return
@@ -907,20 +910,42 @@ func (s *Server) handleConnection(conn net.Conn) {
 			}
 			// Stay ready
 			_ = WriteReadyForQueryStatus(pgConn, s.coordinator.GetSessionTxStatus(sessID))
+			_ = pgConn.Flush()
 		}
 	}
 }
 
 type pgWireConn struct {
 	net.Conn
+	br       *bufio.Reader
+	bw       *bufio.Writer
 	hasError bool
+}
+
+func newPgWireConn(conn net.Conn) *pgWireConn {
+	return &pgWireConn{
+		Conn: conn,
+		br:   bufio.NewReaderSize(conn, 32*1024),
+		bw:   bufio.NewWriterSize(conn, 32*1024),
+	}
+}
+
+func (c *pgWireConn) Read(p []byte) (int, error) {
+	if c.br.Buffered() == 0 && c.bw.Buffered() > 0 {
+		_ = c.bw.Flush()
+	}
+	return c.br.Read(p)
 }
 
 func (c *pgWireConn) Write(p []byte) (int, error) {
 	if len(p) > 0 && p[0] == MsgErrorResponse {
 		c.hasError = true
 	}
-	return c.Conn.Write(p)
+	return c.bw.Write(p)
+}
+
+func (c *pgWireConn) Flush() error {
+	return c.bw.Flush()
 }
 
 func (s *Server) handleSimpleQuery(conn net.Conn, query string, sessID string, statements *PreparedStatementCache, portals map[string]*Portal) {

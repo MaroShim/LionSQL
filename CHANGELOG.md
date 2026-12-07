@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Performance
+- add 32KB bufio.Reader/Writer buffering and batched flush to PGWire connection loop
+
 ## [0.96.0] - 2026-12-07
 
 ### Added
