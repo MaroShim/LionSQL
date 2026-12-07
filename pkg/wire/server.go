@@ -861,6 +861,8 @@ func (s *Server) handleConnection(conn net.Conn) {
 			} else {
 				s.handleSimpleQuery(pgConn, query, sessID, statements, portals)
 			}
+			// SimpleQuery always emits ReadyForQuery; never leave Extended-Query error-skip state armed.
+			pgConn.hasError = false
 			_ = pgConn.Flush()
 
 		case 'P': // Parse

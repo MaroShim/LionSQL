@@ -1212,8 +1212,8 @@ func (e *Engine) DropTable(tableName string) error {
 	uri := C.CString(tbl.TableURI())
 	defer C.free(unsafe.Pointer(uri))
 
-	// [AUDIT-FULL-007 / RULE:ExplicitError] Fail closed on drop failure to prevent orphan physical files.
-	// Retry on transient EBUSY (code 16) with checkpoint to flush dirty cache/dhandles as recommended by WiredTiger docs.
+	// Retry on transient EBUSY (code 16): evict cached cursors and run a single
+	// checkpoint on the first EBUSY to flush dirty dhandles without stalling queries.
 	var dropRet C.int
 	for attempt := 0; attempt < 10; attempt++ {
 		dropRet = C.go_wt_session_drop(sess, uri)
@@ -1221,8 +1221,14 @@ func (e *Engine) DropTable(tableName string) error {
 			break
 		}
 		if dropRet == 16 { // EBUSY
-			_ = C.go_wt_session_checkpoint(sess)
-			time.Sleep(15 * time.Millisecond)
+			e.evictAllCursors(tbl.Name)
+			if tbl.PhysicalName != "" && tbl.PhysicalName != tbl.Name {
+				e.evictAllCursors(tbl.PhysicalName)
+			}
+			if attempt == 0 {
+				_ = C.go_wt_session_checkpoint(sess)
+			}
+			time.Sleep(10 * time.Millisecond)
 			continue
 		}
 		break
@@ -2758,6 +2764,9 @@ func (s *WTSession) acquireCursor(uri string) (*C.WT_CURSOR, error) {
 	cURI := C.CString(uri)
 	defer C.free(unsafe.Pointer(cURI))
 
+	// Resolve index URI before locking s.mu to preserve strict e.mu -> s.mu lock hierarchy ([RULE:LockHierarchy]).
+	isIdx := s.engine != nil && s.engine.isIndexFileURI(uri)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -2767,7 +2776,7 @@ func (s *WTSession) acquireCursor(uri string) (*C.WT_CURSOR, error) {
 
 	var cur *C.WT_CURSOR
 	var ret C.int
-	if s.engine != nil && s.engine.isIndexFileURI(uri) {
+	if isIdx {
 		cConfig := C.CString("overwrite=false")
 		ret = C.go_wt_open_cursor_config(s.sess, cURI, cConfig, &cur)
 		C.free(unsafe.Pointer(cConfig))
