@@ -967,60 +967,82 @@ func (e *Executor) RunContext(ctx context.Context, prog *proc.Program, procName 
 }
 
 // RunContextWithOptions executes a precompiled bytecode program with ambient transaction and explicit transaction options.
-// If the program is marked RetrySafe at compile time and encounters a transient write-write conflict,
-// it performs bounded zero-sleep micro-yield retries (runtime.Gosched) with a fresh transaction snapshot.
-func (e *Executor) extractAmbientDMLKey(prog *proc.Program, params map[string]any) (string, []byte, bool) {
-	if prog == nil || len(params) == 0 {
+// extractDMLKeyFromInst extracts the target table name and primary-key bytes from a single
+// DML instruction when its WHERE clause binds a non-null literal or parameter PK value.
+func (e *Executor) extractDMLKeyFromInst(inst *proc.Instruction, prog *proc.Program, params map[string]any) (string, []byte, bool) {
+	if int(inst.Aux) <= 0 || int(inst.Aux) >= len(prog.AuxData) {
 		return "", nil, false
 	}
-	for i := range prog.Instructions {
-		inst := &prog.Instructions[i]
-		if inst.Op == proc.OpUpdateWhere || inst.Op == proc.OpUpdate || inst.Op == proc.OpDelete {
-			if int(inst.Aux) > 0 && int(inst.Aux) < len(prog.AuxData) {
-				if data, ok := prog.AuxData[inst.Aux].(*proc.DMLData); ok && data != nil {
-					tblName := strings.Trim(data.Table, "[]\"`")
-					var valExpr proc.Expr
-					if data.WhereVal != nil {
-						valExpr = data.WhereVal
-					} else if data.WhereExpr != nil {
-						if _, ve, eqOK := extractSimpleEq(data.WhereExpr); eqOK {
-							valExpr = ve
-						} else {
-							eqs := extractAllEqConditions(data.WhereExpr)
-							if len(eqs) > 0 {
-								if tg := e.getTableGetter(); tg != nil {
-									if schema, sErr := tg(tblName); sErr == nil && schema != nil && !schema.IsCompositePK() {
-										if pkCol, pkErr := schema.PrimaryKeyColumn(); pkErr == nil && pkCol != nil {
-											if ve, found := eqs[strings.ToLower(pkCol.Name)]; found {
-												valExpr = ve
-											}
-										}
-									}
-								}
+	data, ok := prog.AuxData[inst.Aux].(*proc.DMLData)
+	if !ok || data == nil {
+		return "", nil, false
+	}
+	tblName := strings.Trim(data.Table, "[]\"`")
+	var valExpr proc.Expr
+	if data.WhereVal != nil {
+		valExpr = data.WhereVal
+	} else if data.WhereExpr != nil {
+		if _, ve, eqOK := extractSimpleEq(data.WhereExpr); eqOK {
+			valExpr = ve
+		} else {
+			eqs := extractAllEqConditions(data.WhereExpr)
+			if len(eqs) > 0 {
+				if tg := e.getTableGetter(); tg != nil {
+					if schema, sErr := tg(tblName); sErr == nil && schema != nil && !schema.IsCompositePK() {
+						if pkCol, pkErr := schema.PrimaryKeyColumn(); pkErr == nil && pkCol != nil {
+							if ve, found := eqs[strings.ToLower(pkCol.Name)]; found {
+								valExpr = ve
 							}
-						}
-					}
-					if valExpr != nil {
-						if v, isVar := valExpr.(*proc.VariableExpr); isVar {
-							clean := strings.TrimPrefix(v.Name, "@")
-							for _, key := range []string{v.Name, "@" + clean, clean, strings.ToLower(clean), strings.ToLower("@" + clean)} {
-								if raw, exists := params[key]; exists && raw != nil {
-									sv := toStorageValue(raw)
-									if !sv.IsNull {
-										return tblName, []byte(sv.String()), true
-									}
-								}
-							}
-						} else if lit, isLit := valExpr.(*proc.LiteralExpr); isLit && !lit.Val.IsNull {
-							return tblName, []byte(lit.Val.String()), true
 						}
 					}
 				}
 			}
-			break
 		}
 	}
+	if valExpr == nil {
+		return "", nil, false
+	}
+	if v, isVar := valExpr.(*proc.VariableExpr); isVar {
+		clean := strings.TrimPrefix(v.Name, "@")
+		for _, key := range []string{v.Name, "@" + clean, clean, strings.ToLower(clean), strings.ToLower("@" + clean)} {
+			if raw, exists := params[key]; exists && raw != nil {
+				sv := toStorageValue(raw)
+				if !sv.IsNull {
+					return tblName, []byte(sv.String()), true
+				}
+			}
+		}
+	} else if lit, isLit := valExpr.(*proc.LiteralExpr); isLit && !lit.Val.IsNull {
+		return tblName, []byte(lit.Val.String()), true
+	}
 	return "", nil, false
+}
+
+// acquireAmbientHotspotLock scans all DML instructions in prog and proactively acquires
+// the RowLockQueue stripe lock for the first key that is currently contended or hot.
+// Cold keys are skipped immediately without blocking or acquiring locks.
+func (e *Executor) acquireAmbientHotspotLock(ctx context.Context, prog *proc.Program, params map[string]any) (storage.RowLockToken, error) {
+	if prog == nil || e.rowLockQueue == nil {
+		return storage.RowLockToken{}, nil
+	}
+	for i := range prog.Instructions {
+		inst := &prog.Instructions[i]
+		if inst.Op != proc.OpUpdateWhere && inst.Op != proc.OpUpdate && inst.Op != proc.OpDelete {
+			continue
+		}
+		tbl, pkBytes, ok := e.extractDMLKeyFromInst(inst, prog, params)
+		if !ok {
+			continue
+		}
+		tok, err := e.rowLockQueue.AcquireIfContended(ctx, tbl, pkBytes, storage.DefaultRowLockTimeout)
+		if err != nil {
+			return storage.RowLockToken{}, err
+		}
+		if tok.Acquired() {
+			return tok, nil
+		}
+	}
+	return storage.RowLockToken{}, nil
 }
 
 func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program, procName string, params map[string]any, session storage.Session, opts storage.TxOptions) (*ExecutionResult, error) {
@@ -1042,13 +1064,11 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 	commitsAtStart := e.commitSeq.Load()
 	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
 		if attempt == 0 && maxRetries > 0 && e.rowLockQueue != nil && e.rowLockQueue.HasActiveOrHot() {
-			if tbl, pkBytes, ok := e.extractAmbientDMLKey(prog, params); ok {
-				tok, lockErr := e.rowLockQueue.AcquireIfContended(ctx, tbl, pkBytes, storage.DefaultRowLockTimeout)
-				if lockErr != nil {
-					return nil, lockErr
-				}
-				heldLock = tok
+			tok, lockErr := e.acquireAmbientHotspotLock(ctx, prog, params)
+			if lockErr != nil {
+				return nil, lockErr
 			}
+			heldLock = tok
 		}
 		if attempt > 0 {
 			if ctx != nil && ctx.Err() != nil {
