@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - propagate ColumnTypes from engine QueryResult and PreparedPlan to PGWire resolveColumnOIDsWithTypes
 
 ### Fixed
+- eliminate WiredTiger DropTable EBUSY stalls via generational PhysicalName separation, lock-free deferred physical drop worker, and startup orphan .wt GC
+- reset PGWire hasError after SimpleQuery and fix WiredTiger acquireCursor lock hierarchy (s.mu vs e.mu)
 - preserve CASE WHEN and MIN/MAX/SUM nested expression OIDs in PGWire inferExprPgOID (BUG-PG-WINDOW-AGG-DECIMAL-PRECISION-1)
 - enforce T-SQL Msg 245 numeric coercion parity in CASE WHEN branches matching COALESCE (BUG-CASE-WHEN-TSQL-MSG245-PARITY-1)
 - fix MSSQL composite ORDER BY collation tie-breaking skipping subsequent sort keys (BUG-MSSQL-COMPOSITE-SORT-ORDER-1)

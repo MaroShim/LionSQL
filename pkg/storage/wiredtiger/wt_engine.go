@@ -359,6 +359,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -397,6 +398,12 @@ func hashWTLockKey(key string) int {
 	return int(h & (numWTLockShards - 1))
 }
 
+type wtDropTask struct {
+	physBase   string
+	tableURI   string
+	idxFileURI string
+}
+
 // Engine implements storage.Engine via the WiredTiger C API, routing
 // session-scoped temporary tables and table variables transparently to an
 // embedded ephemeral in-memory OCC engine ([PERF-HYBRID-TEMPMEM-1]).
@@ -408,7 +415,11 @@ type Engine struct {
 	tables          map[string]*storage.TableSchema
 	tablesSnap      atomic.Pointer[[]*storage.TableSchema]
 	schemaEpoch     atomic.Uint64
-	tempEng     *memengine.Engine
+	nextPhysicalGen atomic.Uint64
+	dropMu          sync.Mutex
+	pendingDrops    map[string]struct{}
+	dropCh          chan wtDropTask
+	tempEng         *memengine.Engine
 	nextLSN     atomic.Int64
 	nextTxID    atomic.Uint64
 	lockShards  [numWTLockShards]wtLockShard
@@ -779,12 +790,82 @@ func (e *Engine) Open(dir string) error {
 		return fmt.Errorf("secondary index file migration failed: %w", err)
 	}
 
+	e.cleanupOrphanTableFiles()
+
+	e.dropMu.Lock()
+	e.pendingDrops = make(map[string]struct{})
+	e.dropMu.Unlock()
+
 	stopCh := make(chan struct{})
+	dropCh := make(chan wtDropTask, 256)
 	e.stopCh = stopCh
-	e.bgWg.Add(1)
+	e.dropCh = dropCh
+	e.bgWg.Add(2)
 	go e.startPeriodicSync(stopCh)
+	go e.runDropWorker(stopCh, dropCh)
 
 	return nil
+}
+
+// cleanupOrphanTableFiles drops unreferenced table/index .wt files left behind by
+// deferred async drops interrupted by an abrupt crash or kill -9.
+func (e *Engine) cleanupOrphanTableFiles() {
+	if e.homeDir == "" || e.conn == nil {
+		return
+	}
+	keep := make(map[string]struct{}, len(e.tables)*2)
+	var maxGen uint64
+	for _, t := range e.tables {
+		base := t.PhysicalTableName()
+		keep[base+".wt"] = struct{}{}
+		keep["_idx_"+base+".wt"] = struct{}{}
+		if idx := strings.LastIndex(base, "__g"); idx != -1 {
+			if g, err := strconv.ParseUint(base[idx+3:], 10, 64); err == nil && g > maxGen {
+				maxGen = g
+			}
+		}
+	}
+	if maxGen > 0 {
+		e.nextPhysicalGen.Store(maxGen)
+	}
+
+	entries, err := os.ReadDir(e.homeDir)
+	if err != nil {
+		return
+	}
+	var orphans []string
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		name := ent.Name()
+		if !strings.HasSuffix(name, ".wt") {
+			continue
+		}
+		if strings.HasPrefix(name, "WiredTiger") || strings.HasPrefix(name, "#__dt_") {
+			continue
+		}
+		if _, ok := keep[name]; ok {
+			continue
+		}
+		orphans = append(orphans, "table:"+strings.TrimSuffix(name, ".wt"))
+	}
+	if len(orphans) == 0 {
+		return
+	}
+	var sess *C.WT_SESSION
+	if ret := C.go_wt_open_session(e.conn, &sess); ret != 0 {
+		return
+	}
+	defer C.go_wt_session_close(sess)
+	for _, uri := range orphans {
+		cURI := C.CString(uri)
+		ret := C.go_wt_session_drop(sess, cURI)
+		C.free(unsafe.Pointer(cURI))
+		if ret != 16 {
+			_ = os.Remove(filepath.Join(e.homeDir, strings.TrimPrefix(uri, "table:")+".wt"))
+		}
+	}
 }
 
 // cleanupOrphanTempFiles removes unclosed temporary table files (#__dt_*.wt) left over
@@ -1091,11 +1172,8 @@ func (e *Engine) CreateTable(schema *storage.TableSchema) error {
 
 	if schema.PhysicalName == "" {
 		phys := schema.Name
-		for _, existing := range e.tables {
-			if strings.EqualFold(existing.PhysicalName, phys) || (existing.PhysicalName == "" && strings.EqualFold(existing.Name, phys)) {
-				phys = fmt.Sprintf("%s_v%d", schema.Name, time.Now().UnixNano())
-				break
-			}
+		for e.isPhysicalNameInUse(phys) {
+			phys = fmt.Sprintf("%s__g%d", schema.Name, e.nextPhysicalGen.Add(1))
 		}
 		schema.PhysicalName = phys
 	}
@@ -1152,9 +1230,14 @@ func (e *Engine) DropTable(tableName string) error {
 	}
 
 	e.schemaEpochLock.Lock()
-	defer e.schemaEpochLock.Unlock()
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	locked := true
+	defer func() {
+		if locked {
+			e.mu.Unlock()
+			e.schemaEpochLock.Unlock()
+		}
+	}()
 
 	targetName := tableName
 	tbl, exists := sqlutil.MapGetFold(e.tables, targetName)
@@ -1198,50 +1281,19 @@ func (e *Engine) DropTable(tableName string) error {
 		}
 	}
 
-	e.evictAllCursors(tbl.Name)
-	if tbl.PhysicalName != "" && tbl.PhysicalName != tbl.Name {
-		e.evictAllCursors(tbl.PhysicalName)
-	}
-
-	var sess *C.WT_SESSION
-	if ret := C.go_wt_open_session(e.conn, &sess); ret != 0 {
-		return fmt.Errorf("open_session failed: code %d", ret)
-	}
-	defer C.go_wt_session_close(sess)
-
-	uri := C.CString(tbl.TableURI())
-	defer C.free(unsafe.Pointer(uri))
-
-	// Retry on transient EBUSY (code 16): evict cached cursors and run a single
-	// checkpoint on the first EBUSY to flush dirty dhandles without stalling queries.
-	var dropRet C.int
-	for attempt := 0; attempt < 10; attempt++ {
-		dropRet = C.go_wt_session_drop(sess, uri)
-		if dropRet == 0 {
-			break
-		}
-		if dropRet == 16 { // EBUSY
-			e.evictAllCursors(tbl.Name)
-			if tbl.PhysicalName != "" && tbl.PhysicalName != tbl.Name {
-				e.evictAllCursors(tbl.PhysicalName)
-			}
-			if attempt == 0 {
-				_ = C.go_wt_session_checkpoint(sess)
-			}
-			time.Sleep(10 * time.Millisecond)
-			continue
-		}
-		break
-	}
-	if dropRet != 0 {
-		return fmt.Errorf("wiredtiger drop table %q (%s) failed with code %d", tableName, tbl.TableURI(), dropRet)
-	}
-
+	physBase := tbl.PhysicalTableName()
+	tableURI := tbl.TableURI()
 	idxFileURI := tbl.IndexFileURI()
+
+	e.evictAllCursors(tbl.Name)
+	if physBase != tbl.Name {
+		e.evictAllCursors(physBase)
+	}
 	e.evictAllCursors(idxFileURI)
-	cIdxURI := C.CString(idxFileURI)
-	_ = C.go_wt_session_drop(sess, cIdxURI)
-	C.free(unsafe.Pointer(cIdxURI))
+
+	// Mark physical name as pending drop before releasing locks so concurrent CREATE TABLE
+	// with the same logical name immediately allocates a new generational PhysicalName.
+	e.markPendingDrop(physBase)
 
 	tbl.Generation++
 	sqlutil.MapDeleteFold(e.tables, targetName)
@@ -1249,13 +1301,170 @@ func (e *Engine) DropTable(tableName string) error {
 	e.schemaEpoch.Add(1)
 	e.refreshTablesSnapLocked()
 	if err := e.saveCatalog(); err != nil {
+		e.clearPendingDrop(physBase)
 		return err
 	}
 	e.recordWALLocked([]memengine.WALOp{{
 		Type:  memengine.OpDropTable,
 		Table: tbl.Name,
 	}})
+
+	// Release catalog locks before physical WiredTiger drop so EBUSY never stalls other queries.
+	locked = false
+	e.mu.Unlock()
+	e.schemaEpochLock.Unlock()
+
+	task := wtDropTask{
+		physBase:   physBase,
+		tableURI:   tableURI,
+		idxFileURI: idxFileURI,
+	}
+
+	var sess *C.WT_SESSION
+	if ret := C.go_wt_open_session(e.conn, &sess); ret == 0 {
+		uri := C.CString(task.tableURI)
+		dropRet := C.go_wt_session_drop(sess, uri)
+		C.free(unsafe.Pointer(uri))
+		if dropRet == 0 {
+			cIdxURI := C.CString(task.idxFileURI)
+			_ = C.go_wt_session_drop(sess, cIdxURI)
+			C.free(unsafe.Pointer(cIdxURI))
+			C.go_wt_session_close(sess)
+			e.clearPendingDrop(physBase)
+			return nil
+		}
+		C.go_wt_session_close(sess)
+		if dropRet != 16 { // non-EBUSY
+			e.clearPendingDrop(physBase)
+			if dropRet == 2 { // ENOENT
+				return nil
+			}
+			return fmt.Errorf("wiredtiger drop table %q (%s) failed with code %d", tableName, task.tableURI, dropRet)
+		}
+	}
+
+	// EBUSY (code 16) or transient session contention: defer physical drop to background worker.
+	if e.dropCh != nil {
+		select {
+		case e.dropCh <- task:
+			return nil
+		default:
+		}
+	}
+	e.executeDropTask(task, nil)
 	return nil
+}
+
+func (e *Engine) isPhysicalNameInUse(phys string) bool {
+	for _, existing := range e.tables {
+		if strings.EqualFold(existing.PhysicalTableName(), phys) {
+			return true
+		}
+	}
+	e.dropMu.Lock()
+	_, pending := e.pendingDrops[strings.ToLower(phys)]
+	e.dropMu.Unlock()
+	if pending {
+		return true
+	}
+	if e.homeDir != "" {
+		if _, err := os.Stat(filepath.Join(e.homeDir, phys+".wt")); err == nil {
+			return true
+		}
+		if _, err := os.Stat(filepath.Join(e.homeDir, "_idx_"+phys+".wt")); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) markPendingDrop(physBase string) {
+	e.dropMu.Lock()
+	if e.pendingDrops == nil {
+		e.pendingDrops = make(map[string]struct{})
+	}
+	e.pendingDrops[strings.ToLower(physBase)] = struct{}{}
+	e.dropMu.Unlock()
+}
+
+func (e *Engine) clearPendingDrop(physBase string) {
+	e.dropMu.Lock()
+	delete(e.pendingDrops, strings.ToLower(physBase))
+	e.dropMu.Unlock()
+}
+
+func (e *Engine) runDropWorker(stopCh <-chan struct{}, dropCh <-chan wtDropTask) {
+	defer e.bgWg.Done()
+	for {
+		select {
+		case task := <-dropCh:
+			e.executeDropTask(task, stopCh)
+		case <-stopCh:
+			for {
+				select {
+				case task := <-dropCh:
+					e.executeDropTask(task, nil)
+				default:
+					return
+				}
+			}
+		}
+	}
+}
+
+func (e *Engine) executeDropTask(task wtDropTask, stopCh <-chan struct{}) {
+	defer e.clearPendingDrop(task.physBase)
+	if e.connClosed.Load() || e.conn == nil {
+		return
+	}
+
+	var sess *C.WT_SESSION
+	if ret := C.go_wt_open_session(e.conn, &sess); ret != 0 {
+		return
+	}
+	defer C.go_wt_session_close(sess)
+
+	uri := C.CString(task.tableURI)
+	defer C.free(unsafe.Pointer(uri))
+
+	for attempt := 0; attempt < 60; attempt++ {
+		if e.connClosed.Load() {
+			return
+		}
+		e.evictAllCursors(task.physBase)
+		e.evictAllCursors(task.idxFileURI)
+		dropRet := C.go_wt_session_drop(sess, uri)
+		if dropRet == 0 || dropRet == 2 {
+			cIdxURI := C.CString(task.idxFileURI)
+			_ = C.go_wt_session_drop(sess, cIdxURI)
+			C.free(unsafe.Pointer(cIdxURI))
+			return
+		}
+		if dropRet != 16 {
+			return
+		}
+		if attempt%10 == 0 {
+			_ = C.go_wt_session_checkpoint(sess)
+		}
+		if stopCh == nil {
+			time.Sleep(15 * time.Millisecond)
+			continue
+		}
+		timer := time.NewTimer(25 * time.Millisecond)
+		select {
+		case <-stopCh:
+			timer.Stop()
+			// One final best-effort drop before engine shutdown.
+			e.evictAllCursors(task.physBase)
+			if C.go_wt_session_drop(sess, uri) == 0 {
+				cIdxURI := C.CString(task.idxFileURI)
+				_ = C.go_wt_session_drop(sess, cIdxURI)
+				C.free(unsafe.Pointer(cIdxURI))
+			}
+			return
+		case <-timer.C:
+		}
+	}
 }
 
 func (e *Engine) TruncateTables(tableNames []string, cascade bool) error {
