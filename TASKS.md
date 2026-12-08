@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-07
+> - **Last Synced**: 2026-12-08
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -324,7 +324,9 @@
 | `DONE` | **`DURA-SOAK-1`** | `v0.95.0` | Durability | P2 | 24h ~ 72h 장기 소크 테스트 |  |  |
 | `COMPLETED` | **`ELLE-WRITER-TEMPORAL-INTERVAL-1`** | `v0.97.0` | Tx | P1 | Elle 다중 Writer 시간 간격 기반 버전 해결 및 History 불변 복사 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `PENDING` | **`EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1`** | `Post-1.0` | Execution | P2 | Simplified Spill Hash Join (Fixed 16-Bucket Out-of-Core Spill Join) | [`notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md`](notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md) |  |
+| `PENDING` | **`EXT-LIONORM-INTEGRATION-1`** |  | ORM | P2 | Post-1.0 (FEAT-ATOMIC-PRIMITIVES-1 이후): LionORM Phase 2~3 구현 및 E2E 연동 (/Users/maro/Projects/LionORM) | [`notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md`](notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-ALTER-COLUMN-ONLINE-EXPANSION-1`** | `v0.95.0` | Storage | P2 | ALTER TABLE ALTER COLUMN 가변길이 컬럼 온라인 확장 지원 |  |  |
+| `PENDING` | **`FEAT-ATOMIC-PRIMITIVES-1`** |  | Engine | P2 | Post-1.0: 6.3 원자적 비즈니스 프리미티브 7종 구현 (atomic_consume/produce/compare_swap/swap/bit_set/touch/transfer) | [`notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md`](notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-CDC-DUCKDB-INITIAL-SNAPSHOT-CHECKPOINT-1`** | `1.0-GA` | Ecosystem | P2 | CDC 및 DuckDB 연동 최초 스냅샷 적재, LSN 체크포인트 영속화 및 자동 재연결 파이프라인 | [`guide/DUCKDB_INTEGRATION_GUIDE.ko.md`](guide/DUCKDB_INTEGRATION_GUIDE.ko.md) |  |
 | `DONE` | **`FEAT-CLI-INTERACTIVE-ENTRYPOINT-1`** | `1.0-GA` | CLI | P2 | lionsql -i 및 lionsql cli 동시 지원 대화형 SQL 프롬프트 및 헤드리스 쿼리 실행 엔트리포인트 | [`doc/USER_MANUAL.ko.md`](doc/USER_MANUAL.ko.md) |  |
 | `DONE` | **`FEAT-DATABASE-MAIL-EXTERNAL-WORKER-1`** | `1.0-GA` | Mail | P2 | SQL Server DatabaseMail 외부 워커 프로세스 분리 및 sp_send_dbmail 지원 | [`notes/DATABASE_MAIL_EXTERNAL_WORKER_PLAN.ko.md`](notes/DATABASE_MAIL_EXTERNAL_WORKER_PLAN.ko.md) |  |
@@ -3752,9 +3754,21 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
+### [PENDING] Post-1.0 (FEAT-ATOMIC-PRIMITIVES-1 이후): LionORM Phase 2~3 구현 및 E2E 연동 (/Users/maro/Projects/LionORM) `EXT-LIONORM-INTEGRATION-1`
+- **Domain**: ORM | **Priority**: P2 | **Updated**: 2026-12-08 03:48:04
+- **Plan Doc**: [`notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md`](notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md)
+
+---
+
 ### [DONE] ALTER TABLE ALTER COLUMN 가변길이 컬럼 온라인 확장 지원 `FEAT-ALTER-COLUMN-ONLINE-EXPANSION-1`
 - **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-11-23 15:21:31
 - **Milestone**: `v0.95.0`
+
+---
+
+### [PENDING] Post-1.0: 6.3 원자적 비즈니스 프리미티브 7종 구현 (atomic_consume/produce/compare_swap/swap/bit_set/touch/transfer) `FEAT-ATOMIC-PRIMITIVES-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-08 03:48:04
+- **Plan Doc**: [`notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md`](notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md)
 
 ---
 

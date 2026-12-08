@@ -235,6 +235,19 @@ LionSQL 내부의 In-Memory OCC 엔진은 현재 WAL 및 스냅샷 직렬화에 
   LIMIT 100;
   ```
   - 수백만 명 중 특정 1명의 정확한 실시간 등수(`ZRANK`)를 $O(\log N)$으로 계산하는 연산은 실제 서비스에서 티어/구간 집계나 주기적 랭킹 갱신으로 대체 가능하므로 전용 엔진 기능을 두지 않습니다.
+- **[원안 보존] 네이티브 `ZSET` 초안 (참고용)**:
+  - **개념**: Redis의 `ZSET`을 스토리지 엔진 내부의 B+Tree 복합 인덱스(`[Score IEEE754 Hex][Member_ID]`, `Invariant 15`)로 직접 매핑.
+  - **주요 프리미티브**:
+    - `ZADD(key, score, member)`: B+Tree 인덱스에 $O(\log N)$으로 즉시 삽입/갱신.
+    - `ZRANK(key, member)` / `ZREVRANK`: 특정 유저의 실시간 순위 조회.
+    - `ZRANGE(key, start, stop)` / `ZREVRANGE`: 상위 N명 랭킹 리스트 조회.
+  - **RDBMS 테이블과의 하이브리드 로컬 조인 구상**:
+    ```sql
+    SELECT r.rank, u.nickname, g.guild_name, r.score
+    FROM ZSET_RANGE('pvp_leaderboard', 1, 100) r
+    JOIN Users u ON u.id = r.member
+    JOIN Guilds g ON g.id = u.guild_id;
+    ```
 
 ### 6.2 TTL (Time-To-Live) 자동 만료 테이블 (Auto-Expiring Tuples) [구현 완료]
 - **구현 상태**: **COMPLETED** (`bc87bad5`) — `pkg/ast/ast.go`, `pkg/storage/engine.go`, `pkg/proc/parser_ddl.go`, `pkg/engine/ttl.go`, `pkg/engine/session.go`, `pkg/engine/coordinator_impl.go` (`-race` 검증 완료)
@@ -264,6 +277,30 @@ LionSQL 내부의 In-Memory OCC 엔진은 현재 WAL 및 스냅샷 직렬화에 
 7. **`AtomicTransfer(src_queue, dest_queue)` (Zero-Loss Queue Move)**:
    - 우편함에서 인벤토리로의 아이템 수령, 대기열 큐에서 룸(Room)으로의 참가자 이동 등 큐 간 원자적 이동 (수령 중 서버 크래시 시 아이템 유실/복사 방지).
 
+#### 6.3.1 SQL 구체화 규격 (`target` 매핑, 반환값 및 호출 인터페이스)
+기존 T-SQL/PGWire 파서 및 클라이언트 도구(`ANTLR4` fallback 포함)와의 충돌을 피하기 위해, 전용 키워드 대신 **표준 SQL 내장 함수(`atomic_*`)** 인터페이스로 구체화합니다:
+- **`target` 매핑 규칙**: 개념 시그니처의 `target`은 SQL에서 `(table_name, pk_value, column_name)` 3요소로 지정합니다.
+- **반환값 규약 (`BOOLEAN` 통일)**:
+  - `atomic_consume`, `atomic_produce`, `atomic_compare_swap`, `atomic_bit_set`, `atomic_touch`, `atomic_transfer`는 모두 `BOOLEAN`을 반환합니다 (`true` = 조건 충족 및 갱신/이동 성공, `false` = 잔액 부족·상한 초과·CAS 불일치·이미 설정된 비트·미존재/만료 행 등 비즈니스 조건 불충족).
+  - 단, `atomic_swap`은 교체 전 이전 값(`old_val`, 행 미존재 시 `NULL`)을 반환합니다.
+  - 테이블/컬럼 미존재, 타입 불일치, `ReadOnly` 트랜잭션 또는 Replica 노드에서의 호출은 명시적 SQL `ERROR`로 차단합니다 (`[RULE:ExplicitError]`).
+- **기본값 지원 (4인자 / 5인자)**:
+  - `atomic_consume(table, pk, col, amount [, min_bound=0])`
+  - `atomic_produce(table, pk, col, amount [, max_bound=9223372036854775807])`
+- **`AtomicTouch` `ttl` 인자**: `6.2`(`TTL_COLUMN`)가 `DATETIME`/`TIMESTAMP`/`DATE` 컬럼을 사용하므로, `ttl_seconds` 정수(`BIGINT`, 예: `1800` ➔ `NOW_UTC() + 1800s`)로 전달하며 테이블에 설정된 `TTL_COLUMN`을 자동 갱신합니다. (이미 만료된 행은 Read-time filter에 의해 `false` 반환)
+- **`AtomicTransfer` 범위 한정**: **동일 스키마를 가진 두 테이블 간 행 이동(`src_table, dest_table, pk_value`)**으로 한정하여 단일 ACID 트랜잭션 내에서 삭제+삽입을 원자적으로 수행합니다. (스키마가 다른 이기종 테이블 간 이동은 표준 SQL 트랜잭션 사용)
+
+```sql
+SELECT atomic_consume('users', 12345, 'gold', 500);             -- min_bound=0 기본값, BOOLEAN 반환
+SELECT atomic_consume('users', 12345, 'gold', 500, 100);        -- min_bound=100 지정, BOOLEAN 반환
+SELECT atomic_produce('users', 12345, 'gold', 500, 2000000000); -- max_bound 지정, BOOLEAN 반환
+SELECT atomic_compare_swap('users', 12345, 'state', 1, 2);      -- BOOLEAN 반환
+SELECT atomic_swap('users', 12345, 'daily_dmg', 0);             -- 이전 값(old_val) 반환
+SELECT atomic_bit_set('users', 12345, 'quest_flags', 42);       -- BOOLEAN 반환
+SELECT atomic_touch('user_sessions', 'sess_1', 1800);           -- BOOLEAN 반환
+SELECT atomic_transfer('mailbox', 'inventory', 'item_991');     -- 동일 스키마 한정, BOOLEAN 반환
+```
+
 ### 6.4 추가 검토 항목 (Redis 완전 대체를 위한 확장 후보)
 기존 `6.1`~`6.3` 스펙에 더해, 실제 게임/웹 백엔드에서 외부 Redis를 완전히 제거하기 위해 추가로 검토할 3가지 경량 확장 항목입니다:
 
@@ -279,15 +316,24 @@ LionSQL 내부의 In-Memory OCC 엔진은 현재 WAL 및 스냅샷 직렬화에 
 
 ---
 
-## 7. 게임 서버 인프로세스 직접 임베딩 아키텍처 (Zero-Socket In-Memory Direct FFI)
+## 7. 게임 서버 인프로세스 직접 임베딩 아키텍처 (Zero-Socket In-Memory Direct FFI) [Spec-Out]
 
-네트워크 루프백(TCP Loopback)조차 생략하고 게임 서버의 틱(Tick) 주기 내에서 나노초(ns) 단위로 데이터베이스 연산을 실행하기 위한 **인프로세스 임베딩(In-Process Embedding)** 아키텍처를 정의합니다.
+> - **결정 (`[RULE:RadicalKISS]`, 장애 격리 우선)**: Go 기반 LionSQL을 `-buildmode=c-shared` + C# `P/Invoke`로 호스트(게임/앱) 프로세스 내부에 직접 임베딩하는 방식은 **Spec-Out**합니다.
+> - **배경 및 사유**:
+>   1. **이중 GC 및 CGO 마샬링 복잡도**: .NET CLR GC와 Go GC가 서로 다른 힙을 사용하므로 비관리 버퍼 고정·수명 관리 비용이 크고, CGO 호출 경계 비용이 발생합니다.
+>   2. **장애 격리 불가**: DB 엔진 패닉이나 메모리 오류가 발생하면 호스트(게임 서버) 프로세스까지 함께 종료됩니다.
+>   3. **플랫폼별 네이티브 바이너리 배포 부담**: `.dll`/`.so`/`.dylib` 교차 빌드·배포 대신 Pure-Go 단일 바이너리(`Invariant 4`)의 단순성을 유지합니다.
+> - **표준 대체안**: LionSQL을 독립 프로세스로 실행하고 **PGWire(`:5433`) / TDS(`:1433`)** 또는 **Unix Domain Socket / Named Pipe**로 연결하여 프로세스 장애 격리와 높은 처리량을 동시에 확보합니다.
 
-### 7.1 C-Shared / C-Archive 라이브러리 인터페이스 (`liblionsql.so` / `lionsql.dll` / `liblionsql.a`)
-Go의 `-buildmode=c-shared` / `-buildmode=c-archive` 기능을 통해 단일 헤더(`lionsql.h`)와 라이브러리를 빌드하여 C++, C#, Rust 게임 서버에 직접 정적/동적 링크합니다:
+### [원안 보존] 인프로세스 임베딩 설계 초안 (참고용)
+
+네트워크 루프백(TCP Loopback)조차 생략하고 게임 서버의 틱(Tick) 주기 내에서 나노초(ns) 단위로 데이터베이스 연산을 실행하기 위한 **인프로세스 임베딩(In-Process Embedding)** 아키텍처 초안입니다.
+
+#### 7.1 C-Shared / C-Archive 라이브러리 인터페이스 (`liblionsql.so` / `lionsql.dll` / `liblionsql.a`)
+Go의 `-buildmode=c-shared` / `-buildmode=c-archive` 기능을 통해 단일 헤더(`lionsql.h`)와 라이브러리를 빌드하여 C++, C#, Rust 게임 서버에 직접 정적/동적 링크하는 구상:
 
 ```c
-// lionsql.h : 게임 서버용 표준 C-API
+// lionsql.h : 게임 서버용 표준 C-API (초안)
 
 // 1. 엔진 인스턴스 라이프사이클
 typedef void* lionsql_engine_t;
@@ -295,25 +341,24 @@ lionsql_engine_t lionsql_open(const char* data_dir, const char* options_json);
 void             lionsql_close(lionsql_engine_t engine);
 
 // 2. FlatBuffers 고속 Direct FFI (Zero-Copy 버퍼 포인터 직접 전달)
-int lionsql_dispatch_flatbuf(lionsql_engine_t engine, 
+int lionsql_dispatch_flatbuf(lionsql_engine_t engine,
                             const uint8_t* in_buf, size_t in_len,
                             uint8_t** out_buf, size_t* out_len);
 
-// 3. 네이티브 원자적 프리미티브 직접 호출 (< 50ns)
-int64_t lionsql_atomic_consume(lionsql_engine_t engine, uint16_t table_id, 
+// 3. 네이티브 원자적 프리미티브 직접 호출
+int64_t lionsql_atomic_consume(lionsql_engine_t engine, uint16_t table_id,
                               uint64_t key, int64_t amount, int64_t min_bound);
-int     lionsql_atomic_cas(lionsql_engine_t engine, uint16_t table_id, 
+int     lionsql_atomic_cas(lionsql_engine_t engine, uint16_t table_id,
                           uint64_t key, uint64_t expected_old, uint64_t new_val);
 ```
 
-### 7.2 게임 엔진/서버 생태계별 연동 매핑
+#### 7.2 게임 엔진/서버 생태계별 연동 매핑 (초안)
 1. **C# / .NET Core 게임 서버 (Unity, Photon, 자체 데디케이티드 서버)**:
-   - `[LibraryImport("lionsql")]` 또는 `[DllImport]` (P/Invoke) 단 몇 줄로 바인딩.
-   - GC 부담 없이 언매니지드 버퍼 포인터를 직접 전달하여 **100ns 미만의 In-Memory 연산** 달성.
+   - `[LibraryImport("lionsql")]` 또는 `[DllImport]` (P/Invoke) 바인딩, 언매니지드 버퍼 포인터 직접 전달.
 2. **C++ 게임 서버 (Unreal Engine Dedicated Server)**:
-   - `liblionsql.a`를 정적 링크하여 외부 DLL 종속성 없이 **단 1개의 단일 실행 바이너리(`GameServer.exe`)**로 패키징.
+   - `liblionsql.a` 정적 링크로 단일 실행 바이너리(`GameServer.exe`) 패키징.
 3. **프로세스 격리가 필요한 경우 (Sidecar IPC)**:
-   - 게임 서버 크래시와 DB 프로세스를 분리해야 하는 경우, TCP 대신 **Unix Domain Socket (`/tmp/lionsql.sock`)** 또는 **Windows Named Pipe (`\\.\pipe\lionsql`)**에 FlatBuffers를 직통 연결하여 < 5µs 초저지연 유지.
+   - TCP 대신 **Unix Domain Socket (`/tmp/lionsql.sock`)** 또는 **Windows Named Pipe (`\\.\pipe\lionsql`)**에 FlatBuffers 직통 연결.
 
 ---
 
@@ -363,74 +408,64 @@ CREATE TABLE world_chat_buffer (
 
 ---
 
-## 9. 게임 서버 특화 Zero-Reflection ORM (LionORM) & 멀티 DB 확장 전략
+## 9. 게임 서버 특화 Zero-Reflection ORM (LionORM, 별도 프로젝트) & 멀티 DB 확장 전략
 
-전통적인 웹 ORM(Hibernate, Entity Framework, Prisma)은 런타임 리플렉션, 비대한 객체 할당, 무거운 변경 감지(Dirty Checking)로 인해 게임 서버 틱 레이트(Tick Rate)를 파괴합니다.
-**LionORM**은 컴파일 타임 코드 생성기(Roslyn Source Generator / C++ CodeGen) 기반의 **"Zero-Reflection, Zero-Allocation, Dirty Bitmask"** 게임 전용 데이터 바인딩 프레임워크로 설계됩니다.
+전통적인 웹 ORM(Hibernate, Entity Framework, Prisma)은 런타임 리플렉션, 비대한 객체 할당, 무거운 변경 감지(Dirty Checking)로 인해 게임 서버 틱 레이트(Tick Rate)와 서버 레이턴시를 저하시킵니다.
+**LionORM**은 Go DB 서버(`LionSQL`)와 분리된 **독립 C#/.NET(및 확장 언어) 프로젝트**로 유지하며, 컴파일 타임 코드 생성기(Roslyn `IIncrementalGenerator`) 기반의 **"Zero-Reflection + 64-bit Dirty Bitmask"** 데이터 바인딩 프레임워크로 설계됩니다.
 
-### 9.1 타 DB(PostgreSQL, MySQL, Redis) 지원 vs. LionSQL에서의 압도적 성능 우위
-LionORM은 드라이버 SPI 추상화를 통해 **다른 상용 DB(PostgreSQL, MySQL, Redis)도 지원 가능**하도록 설계하되, **LionSQL과 결합했을 때 독보적인 초격차 성능**을 발휘합니다:
+### 9.1 타 DB(PostgreSQL, MySQL) 지원 vs. LionSQL 연동 강점
+LionORM은 트랜스포트/드라이버 추상화(`ILionTable`)를 통해 **타 DB(PostgreSQL, MySQL)도 지원 가능**하도록 설계하되, LionSQL의 테이블 단위 내구성 및 TTL 기능과 결합할 때 가장 간결한 운영 구조를 제공합니다:
 
-| 비교 항목 | 타 DB 연동 시 (PostgreSQL / MySQL) | **LionSQL / Lioness 연동 시 (LionORM Native)** |
+| 비교 항목 | 타 DB 연동 시 (PostgreSQL / MySQL) | **LionSQL / Lioness 연동 시** |
 |---|---|---|
-| **통신 경로** | TCP 루프백 네트워크 소켓 + Wire 프로토콜 | **인프로세스 C-FFI / P-Invoke 직접 호출 (< 100ns)** |
-| **직렬화 비용** | SQL 문자열 포맷팅 / 파라미터 직렬화 | **FlatBuffers 바이트 포인터 Zero-Copy 즉시 전달** |
-| **원자적 수량 제어** | 복잡한 트랜잭션 락 or 무거운 Lua 스크립트 | **`AtomicConsume` 네이티브 Opcode (0나노초 언더플로우 방어)** |
-| **부분 갱신 (Partial)** | `UPDATE table SET col1=val1...` SQL 재생성 | **64-bit Dirty Bitmask 기반 변경 바이트만 초고속 스트리밍** |
+| **통신 경로** | TCP 소켓 + Wire 프로토콜 | **PGWire(`:5433`) / TDS(`:1433`) 또는 UDS(선택)로 프로세스 장애 격리 유지** |
+| **객체 바인딩** | 런타임 리플렉션 / 프록시 객체 할당 | **Roslyn Source Generator 기반 컴파일 타임 무리플렉션 바인딩** |
+| **부분 갱신 (Partial)** | 전체 컬럼 `UPDATE` 또는 무거운 스냅샷 비교 | **64-bit `DirtyMask` 기반 변경 컬럼만 델타 전송** |
 | **내구성 제어** | DB 인스턴스 전체 일괄 `fsync`에 종속 | **테이블별 `SYNC_ALWAYS` / `SYNC_EVERY_SEC` / `MEMORY_ONLY` 3단계 제어** |
+| **세션/만료 관리** | 외부 Redis 또는 별도 `DELETE` 배치 필요 | **`TTL_COLUMN` 네이티브 자동 만료 매핑** |
 
-### 9.2 핵심 아키텍처 및 게임 개발자 API
+### 9.2 핵심 아키텍처 및 개발자 API
 1. **컴파일 타임 무할당 코드 생성 (Roslyn Source Generator)**:
-   - 런타임 리플렉션 0%. 빌드 시점에 C#/C++ 구조체의 필드 오프셋과 FlatBuffers 바인딩 코드가 100% 자동 생성.
+   - 런타임 리플렉션 없이 빌드 시점에 C# `partial struct`/`class` 엔티티의 컬럼 메타데이터와 `DirtyMask` 헬퍼를 자동 생성합니다.
 2. **더티 비트마스크(Dirty Bitmask) 기반 델타 플러시**:
-   - 객체 내 수십 개 필드 중 바뀐 필드만 64비트 정수 비트(`dirtyMask |= (1 << colIdx)`)로 추적하여, 네트워크/IPC 대역폭을 95% 절감.
-3. **네이티브 원자적 비즈니스 메서드 바인딩**:
+   - 엔티티 내 최대 64개 필드 중 바뀐 필드만 `ulong` 비트(`1UL << fieldIndex`)로 추적하여 `SaveDirtyAsync` 시 변경된 컬럼만 전송합니다.
+3. **원자적 비즈니스 메서드 계약 (`ILionTable<TEntity, TKey>`)**:
    ```csharp
-   // 재화 차감: 잔액 부족(0 미만) 시 자동 실패 및 언더플로우 원천 차단
-   bool success = await player.Gold.AtomicConsumeAsync(amount: 500);
-   if (!success) {
-       // 잔액 부족 에러 처리 (복사 버그 100% 방지)
-   }
-
-   // 퀘스트 1회성 보상 달성: 비트 연산으로 중복 수령 방지
-   bool isFirst = await player.Quests.AtomicBitSetAsync(questId: 101);
-
-   // 상태 머신 전이: 무거운 트랜잭션 락 없이 원자적 상태 변경
-   bool ok = await player.State.AtomicCompareSwapAsync(PlayerState.Matching, PlayerState.InGame);
+   bool success = await lion.Users.AtomicConsumeAsync(user.UserId, u => u.Gold, amount: 500, minBound: 0);
+   bool isFirst = await lion.Users.AtomicBitSetAsync(user.UserId, u => u.QuestFlags, bitIndex: 101);
+   bool ok = await lion.Users.AtomicCompareSwapAsync(user.UserId, u => u.State, expected: 1, next: 2);
    ```
-4. **Auto-Write-Behind 캐시 동기화**:
-   - 메모리 상의 플레이어 객체를 게임 루프 방해 없이 10초 인터벌 테이블(`SYNC_INTERVAL = '10s'`)로 백그라운드 자동 플러시.
+4. **3-Tier 내구성 & TTL 선언 매핑**:
+   - `[LionTable("users", Durability = LionDurability.SyncAlways)]` / `[LionTable("user_sessions", Durability = LionDurability.MemoryOnly, TtlColumn = "expire_at")]`로 LionSQL DDL과 1:1 대응합니다.
 
-### 9.3 단일 물리 공간 공유 (Single Physical WT B+Tree) & C# 실무 코드 예제
-LionORM과 표준 SQL(T-SQL/PGWire)은 별도의 복제본이나 메모리 복제 없이 **완전히 동일한 단일 물리 B+Tree 테이블(`table:<TableName>`)을 공유**합니다.
+### 9.3 단일 저장소 공유 (LionORM & 표준 SQL 동시 접근)
+LionORM과 표준 SQL(T-SQL/PGWire)은 별도의 캐시 복제본 없이 **동일한 LionSQL 테이블**을 공유합니다:
 
 ```
                   ┌───────────────────────────────┐
-                  │      LionSQL Database         │
+                  │        LionSQL Server         │
                   └──────────────┬────────────────┘
                                  │
          ┌───────────────────────┴───────────────────────┐
-         │ (1번 문: 게임 서버 직통 고속 통로)             │ (2번 문: 표준 SQL 통로)
+         │ (1번 문: 애플리케이션 / 게임 서버)            │ (2번 문: 표준 SQL 통로)
          ▼                                               ▼
- [ LionORM (Direct B+Tree) ]                      [ SQL (SSMS, DBeaver, Web Studio) ]
- - C-FFI / FlatBuffers                            - TDS :1433 / PGWire :5433
- - SQL 파서/플래너 완전 바이패스                  - SELECT / UPDATE / JOIN
- - 100나노초 초극저지연                             - 통계 분석, 운영툴, CS 복구 툴
+ [ LionORM (C# / .NET) ]                         [ SQL (SSMS, DBeaver, Web Studio) ]
+ - PGWire(:5433) / UDS                           - TDS :1433 / PGWire :5433
+ - Roslyn SourceGen + 64-bit DirtyMask           - SELECT / UPDATE / JOIN
+ - 장애 격리 유지 (별도 프로세스)                - 통계 분석, 운영툴, CS 복구 툴
          │                                               │
          └───────────────────────┬───────────────────────┘
                                  │
                                  ▼
          ┌───────────────────────────────────────────────┐
-         │     WiredTiger Table: "users.wt" (B+Tree)     │
-         │  - 동일한 LionSQL V2 튜플 바이너리 레코드        │
-         │  - 동일한 기본 키 (Primary Key: user_id)       │
-         │  - 동일한 트랜잭션 MVCC & 스냅샷 격리성        │
+         │   LionSQL Storage (WiredTiger / MemEngine)    │
+         │  - 동일한 V2 튜플, 기본 키, MVCC/OCC 격리성   │
          └───────────────────────────────────────────────┘
 ```
 
 #### 1. C# Entity 선언 (Roslyn Source Generator 적용)
 ```csharp
-[LionTable("users", Durability = Durability.Sync10s)]
+[LionTable("users", Durability = LionDurability.SyncAlways)]
 public partial struct UserEntity
 {
     [LionKey] public long UserId { get; set; }
@@ -446,30 +481,29 @@ public partial struct UserEntity
 
 #### 2. 게임 런타임 비즈니스 로직 실행 (LionORM C#)
 ```csharp
-var lion = LionDatabase.GetEngine(); // 인프로세스 C-FFI 직접 바인딩
+// 조회: 기본 키 기반 포인트 룩업
+UserEntity? user = await users.FindAsync(12345);
 
-// [조회]: SQL 파싱 없이 B+Tree 커널 직접 Seek (< 100ns)
-UserEntity user = await lion.Users.FindAsync(userId: 12345);
-
-// [재화 소비]: 0 미만 언더플로우를 나노초 단위로 100% 원자적 방어 (선착순/상점 구매)
-bool success = await lion.Users.AtomicConsumeAsync(user.UserId, u => u.Gold, amount: 5000, minBound: 0);
+// 재화 소비: 0 미만 언더플로우 방어
+bool success = await users.AtomicConsumeAsync(12345, u => u.Gold, amount: 5000, minBound: 0);
 if (!success) return ErrorCode.InsufficientGold;
 
-// [퀘스트 최초 달성]: 비트마스크 연산으로 중복 보상 수령 차단
-bool isFirst = await lion.Users.AtomicBitSetAsync(user.UserId, u => u.QuestFlags, bitIndex: 42);
-if (isFirst) GiveReward(user.UserId);
+// 퀘스트 최초 달성: 비트마스크 연산으로 중복 보상 수령 차단
+bool isFirst = await users.AtomicBitSetAsync(12345, u => u.QuestFlags, bitIndex: 42);
+if (isFirst) GiveReward(12345);
 
-// [이동 좌표 갱신]: 64-bit Dirty Bitmask로 바뀐 8바이트(PosX, PosY)만 초고속 스트리밍
-user.PosX = 120.5f; user.PosY = 340.2f;
-lion.Users.SaveDirty(ref user); // 10s 인터벌 플러시로 틱 레이트 렉(Stall) 0
+// 이동 좌표 갱신: 64-bit DirtyMask로 변경된 필드만 델타 저장
+var u = user!.Value;
+u.PosX = 120.5f; u.MarkDirty_PosX();
+u.PosY = 340.2f; u.MarkDirty_PosY();
+await users.SaveDirtyAsync(u);
 ```
 
 #### 3. 운영/CS 툴 실시간 조회 (표준 SQL 동시 접근)
-게임 서버가 위 C# 코드로 수량을 깎고 좌표를 이동시키는 바로 그 순간, 운영팀이나 기획자가 SSMS/DBeaver에서 표준 SQL을 실행하면 **0초의 지연도 없이 최신 변경 상태가 실시간으로 일관되게 조회**됩니다:
+게임 서버가 위 C# 코드로 수량을 깎고 좌표를 이동시키는 바로 그 순간, 운영팀이나 기획자가 SSMS/DBeaver에서 표준 SQL을 실행하면 동일한 LionSQL 테이블에서 최신 변경 상태가 일관되게 조회됩니다:
 ```sql
--- 게임 서버 런타임과 100% 동일한 WiredTiger B+Tree를 실시간 조회
-SELECT user_id, nickname, gold, pos_x, pos_y 
-FROM users 
+SELECT user_id, nickname, gold, pos_x, pos_y
+FROM users
 WHERE user_id = 12345;
 ```
 
