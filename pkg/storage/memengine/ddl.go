@@ -184,6 +184,9 @@ func (e *Engine) CreateIndex(index *storage.IndexSchema) error {
 	// Populate index from existing rows
 	var insertErr error
 	scanErr := td.forEachRowLocked(func(pk string, row storage.Row) bool {
+		if !storage.MatchPartialIndexRow(&td.Schema, index, row) {
+			return true
+		}
 		keyVal := extractIndexKeyFromRowWithSchema(&td.Schema, row, index)
 		incVals := extractIncludeValuesFromRow(&td.Schema, row, index.IncludeCols)
 		if err := idxData.Insert(keyVal, pk, incVals); err != nil {

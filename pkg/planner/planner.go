@@ -1562,7 +1562,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 						var singleIdx *storage.IndexSchema
 						for i := range schema.Indexes {
 							cand := &schema.Indexes[i]
-							if cand.Disabled {
+							if cand.Disabled || cand.WhereClause != "" {
 								continue
 							}
 							if len(cand.Columns) == 1 && strings.EqualFold(cand.Columns[0], colName) {
@@ -1752,6 +1752,9 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 			colClean := strings.ToLower(cleanIdent(bareCol(orderItems[0].Column)))
 			for i := range schema.Indexes {
 				idx := &schema.Indexes[i]
+				if idx.Disabled || idx.WhereClause != "" {
+					continue
+				}
 				if len(idx.Columns) > 0 && strings.EqualFold(cleanIdent(idx.Columns[0]), colClean) {
 					chosenIndex = idx
 					chosenCond = ""

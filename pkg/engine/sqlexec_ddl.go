@@ -244,12 +244,21 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 		return nil, fmt.Errorf("no columns defined for table %s", tableName)
 	}
 
+	checkConstraints := make([]string, len(stmt.CheckConstraints))
+	for i, chk := range stmt.CheckConstraints {
+		if i < len(stmt.CheckConstraintNames) && stmt.CheckConstraintNames[i] != "" {
+			checkConstraints[i] = stmt.CheckConstraintNames[i] + ":" + chk
+		} else {
+			checkConstraints[i] = chk
+		}
+	}
+
 	schema := &storage.TableSchema{
 		Name:             tableName,
 		Columns:          make([]storage.Column, 0, len(stmt.Columns)),
 		ForeignKeys:      stmt.ForeignKeys,
 		Indexes:          stmt.UniqueIndexes,
-		CheckConstraints: stmt.CheckConstraints,
+		CheckConstraints: checkConstraints,
 		Durability:       stmt.Durability,
 		MemoryOptimized:  stmt.MemoryOptimized,
 	}
@@ -371,6 +380,17 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 				tombstone := fmt.Sprintf("__tombstone_%s_%d_%s", cs.ID, time.Now().UnixNano(), tableName)
 				if renameErr := s.engine.RenameTable(tableName, tombstone); renameErr == nil {
 					s.recordDDLRestoreDroppedTable(cs, tableName, tombstone)
+					shadow.UnmarkTableDropped(tableName)
+					if cs.TxMgr != nil && cs.TxMgr.Current() != nil {
+						cs.TxMgr.Current().AddDeferredAction(func() error {
+							err := s.engine.DropTable(tombstone)
+							s.InvalidatePKBypassCache()
+							if err != nil && !errors.Is(err, storage.ErrTableNotFound) {
+								return err
+							}
+							return nil
+						})
+					}
 					if retryErr := s.engine.CreateTable(schema); retryErr == nil {
 						err = nil
 					}
@@ -526,6 +546,9 @@ func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt
 		if cs.TxMgr != nil && cs.TxMgr.Current() != nil {
 			txCtx := cs.TxMgr.Current()
 			txCtx.AddDeferredAction(func() error {
+				if shadow := txCtx.ShadowCatalog; shadow != nil && !shadow.IsTableDropped(canonicalName) {
+					return nil
+				}
 				err := s.engine.DropTable(canonicalName)
 				s.InvalidatePKBypassCache()
 				if err != nil && !errors.Is(err, storage.ErrTableNotFound) {
@@ -775,6 +798,7 @@ func (s *Coordinator) execCreateIndex(query string, start time.Time, cs *ClientS
 			Columns:     stmt.Columns,
 			IncludeCols: stmt.IncludeCols,
 			Unique:      stmt.Unique,
+			WhereClause: stmt.WhereClause,
 			Expression:  stmt.Expression,
 			ExprColumn:  stmt.ExprColumn,
 			ExprPath:    stmt.ExprPath,
@@ -1432,7 +1456,8 @@ func (s *Coordinator) execAlterTableAddColumns(tableName string, actions []proc.
 			Type:              c.Type,
 			RawType:           c.RawType,
 			IsFixed:           c.IsFixed,
-			Nullable:          c.Nullable,
+			Nullable:          c.Nullable && !c.PrimaryKey,
+			PrimaryKey:        c.PrimaryKey,
 			Identity:          c.Identity,
 			IdentitySeed:      seed,
 			IdentityIncrement: incr,
@@ -1632,6 +1657,18 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 
 	case proc.AlterAddPrimaryKey:
 		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+			cols := act.ConstraintCols
+			if len(cols) == 0 && act.UsingIndex != "" {
+				for _, idx := range sch.Indexes {
+					if strings.EqualFold(idx.Name, act.UsingIndex) {
+						cols = append([]string(nil), idx.Columns...)
+						break
+					}
+				}
+				if len(cols) == 0 {
+					return fmt.Errorf("index %q for table %q does not exist", act.UsingIndex, tableName)
+				}
+			}
 			// If table currently has a synthetic PK (e.g. _row_id), remove it now that explicit PK is added
 			if sch.HasSyntheticPK() {
 				filtered := make([]storage.Column, 0, len(sch.Columns))
@@ -1645,7 +1682,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			for i := range sch.Columns {
 				sch.Columns[i].PrimaryKey = false
 			}
-			for _, col := range act.ConstraintCols {
+			for _, col := range cols {
 				for i := range sch.Columns {
 					if strings.EqualFold(sch.Columns[i].Name, col) {
 						sch.Columns[i].PrimaryKey = true
@@ -1675,7 +1712,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 	case proc.AlterDropConstraint:
 		cName := act.ConstraintName
 		clean := strings.ToLower(strings.TrimSpace(cName))
-		isPK := strings.HasSuffix(clean, "_pkey") || sqlutil.ContainsKeyword(rawQuery, "PRIMARY KEY", false)
+		isPK := strings.HasSuffix(clean, "_pkey") || strings.HasPrefix(clean, "pk_") || sqlutil.ContainsKeyword(rawQuery, "PRIMARY KEY", false)
 		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
 			if isPK {
 				for i := range sch.Columns {
@@ -1829,6 +1866,26 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 
 	case proc.AlterRenameTable:
 		newName := act.NewName
+		if cs != nil {
+			if shadow := cs.GetShadowCatalog(); shadow != nil && shadow.IsTableDropped(newName) {
+				tombstone := fmt.Sprintf("__tombstone_%s_%d_%s", cs.ID, time.Now().UnixNano(), newName)
+				if err := s.engine.RenameTable(newName, tombstone); err != nil {
+					return nil, err
+				}
+				s.recordDDLRestoreDroppedTable(cs, newName, tombstone)
+				shadow.UnmarkTableDropped(newName)
+				if cs.TxMgr != nil && cs.TxMgr.Current() != nil {
+					cs.TxMgr.Current().AddDeferredAction(func() error {
+						err := s.engine.DropTable(tombstone)
+						s.InvalidatePKBypassCache()
+						if err != nil && !errors.Is(err, storage.ErrTableNotFound) {
+							return err
+						}
+						return nil
+					})
+				}
+			}
+		}
 		if err := s.engine.RenameTable(tableName, newName); err != nil {
 			return nil, err
 		}
@@ -2011,14 +2068,17 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			if sch.TTLColumn != "" && dropSet[strings.ToLower(sch.TTLColumn)] {
 				return fmt.Errorf("cannot drop TTL_COLUMN %q from table %q", sch.TTLColumn, tableName)
 			}
-			if act.Cascade && len(sch.ForeignKeys) > 0 {
+			isPG := cs != nil && cs.Dialect == DialectPostgres
+			if (act.Cascade || isPG) && len(sch.ForeignKeys) > 0 {
 				keptFKs := make([]storage.ForeignKeySchema, 0, len(sch.ForeignKeys))
 				for _, fk := range sch.ForeignKeys {
 					usesDropped := false
-					for _, cc := range fk.ChildColumns {
-						if dropSet[strings.ToLower(cc)] {
-							usesDropped = true
-							break
+					if act.Cascade || (isPG && len(fk.ChildColumns) == 1) {
+						for _, cc := range fk.ChildColumns {
+							if dropSet[strings.ToLower(cc)] {
+								usesDropped = true
+								break
+							}
 						}
 					}
 					if !usesDropped {

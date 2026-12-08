@@ -33,7 +33,7 @@ func ValidateBuiltinArity(name string, argc int) error {
 		}
 
 	// 0 to 1 arguments
-	case "RAND", "RANDOM", "GEN_RANDOM_UUID", "NOW", "CURRENT_TIMESTAMP", "CURRENT_DATE", "CURRENT_TIME",
+	case "RAND", "RANDOM", "GEN_RANDOM_UUID", "GEN_UUID_V7", "NOW", "CURRENT_TIMESTAMP", "CURRENT_DATE", "CURRENT_TIME",
 		"DB_NAME", "DB_ID", "SCHEMA_NAME", "SCHEMA_ID", "SUSER_NAME", "SUSER_SNAME", "USER_NAME", "USER_ID", "SUSER_ID",
 		"CURRENT_SCHEMA", "CURRENT_SCHEMAS", "CURRENT_DATABASE", "CURRENT_CATALOG", "PERMISSIONS":
 		if argc > 1 {
@@ -67,7 +67,8 @@ func ValidateBuiltinArity(name string, argc int) error {
 		"ISJSON", "JSON_QUERY", "TRUNC", "TRUNCATE",
 		"OBJECT_ID", "OBJECT_NAME", "OBJECT_SCHEMA_NAME", "IS_SRVROLEMEMBER", "IS_MEMBER", "CURRENT_SETTING",
 		"TO_DATE", "TO_TIMESTAMP", "GROUP_CONCAT",
-		"TO_TSVECTOR", "TO_TSQUERY", "PLAINTO_TSQUERY", "PHRASETO_TSQUERY", "WEBSEARCH_TO_TSQUERY":
+		"TO_TSVECTOR", "TO_TSQUERY", "PLAINTO_TSQUERY", "PHRASETO_TSQUERY", "WEBSEARCH_TO_TSQUERY",
+		"UNACCENT", "F_UNACCENT":
 		if argc < 1 || argc > 2 {
 			return fmt.Errorf("The %s function requires 1 to 2 arguments.", lower)
 		}
@@ -93,6 +94,12 @@ func ValidateBuiltinArity(name string, argc int) error {
 		"SETWEIGHT", "ARRAY_TO_STRING":
 		if argc != 2 {
 			return fmt.Errorf("The %s function requires 2 argument(s).", lower)
+		}
+
+	// 2 to 4 arguments
+	case "TS_HEADLINE":
+		if argc < 2 || argc > 4 {
+			return fmt.Errorf("The %s function requires 2 to 4 arguments.", lower)
 		}
 
 	// 2 to 3 arguments

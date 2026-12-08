@@ -522,6 +522,15 @@ var catalogRouteTable = []RouteRule{
 		},
 	},
 	{
+		Name: "PG_ConstraintsTypeORM",
+		Match: func(upper string, qc *proc.QueryCharacteristics) bool {
+			return strings.Contains(upper, "PG_CONSTRAINT") && strings.Contains(upper, "PG_GET_CONSTRAINTDEF") && strings.Contains(upper, "CONSTRAINT_TYPE")
+		},
+		Handler: func(src Source, sql string) (*Result, error) {
+			return execTypeORMConstraintSelect(src, sql)
+		},
+	},
+	{
 		Name: "PG_ConstraintsPrimary",
 		Match: func(upper string, qc *proc.QueryCharacteristics) bool {
 			return strings.Contains(upper, "PG_CONSTRAINT") && (!strings.Contains(upper, "PG_ATTRIBUTE") || (strings.Contains(upper, "KEY_SEQ") && strings.Contains(upper, "PK_NAME")))

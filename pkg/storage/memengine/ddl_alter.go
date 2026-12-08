@@ -201,7 +201,7 @@ func validateDropDependenciesLocked(e *Engine, oldSchema, nextSchema *storage.Ta
 	for _, fk := range nextSchema.ForeignKeys {
 		for _, cc := range fk.ChildColumns {
 			if droppedCols[strings.ToLower(cc)] {
-				return fmt.Errorf("%w: cannot drop column %q referenced by foreign key %q on table %q",
+				return fmt.Errorf("%w: cannot drop column %q used by foreign key %q on table %q",
 					storage.ErrDependentObjectsExist, cc, fk.Name, oldSchema.Name)
 			}
 		}
@@ -272,14 +272,30 @@ func cascadeDropAndRenameMetadata(nextSchema *storage.TableSchema, diff *schemaM
 		nextSchema.Indexes = kept
 	}
 
-	if len(diff.renamedCols) > 0 {
-		for k := range nextSchema.ForeignKeys {
-			for m, c := range nextSchema.ForeignKeys[k].ChildColumns {
-				if newName, ok := diff.renamedCols[strings.ToLower(c)]; ok {
-					nextSchema.ForeignKeys[k].ChildColumns[m] = newName
+	if len(nextSchema.ForeignKeys) > 0 && (len(diff.droppedCols) > 0 || len(diff.renamedCols) > 0) {
+		keptFKs := make([]storage.ForeignKeySchema, 0, len(nextSchema.ForeignKeys))
+		for _, fk := range nextSchema.ForeignKeys {
+			dropFK := false
+			for _, c := range fk.ChildColumns {
+				if diff.droppedCols[strings.ToLower(c)] {
+					dropFK = true
+					break
 				}
 			}
+			if dropFK {
+				continue
+			}
+			for m, c := range fk.ChildColumns {
+				if newName, ok := diff.renamedCols[strings.ToLower(c)]; ok {
+					fk.ChildColumns[m] = newName
+				}
+			}
+			keptFKs = append(keptFKs, fk)
 		}
+		nextSchema.ForeignKeys = keptFKs
+	}
+
+	if len(diff.renamedCols) > 0 {
 		if nextSchema.Partition != nil && nextSchema.Partition.Column != "" {
 			if newName, ok := diff.renamedCols[strings.ToLower(nextSchema.Partition.Column)]; ok {
 				nextSchema.Partition.Column = newName

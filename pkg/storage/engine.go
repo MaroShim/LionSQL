@@ -28,8 +28,8 @@ const MaxIdentifierLength = 128
 // MaxIndexColumns is the maximum number of key columns allowed in a single index (32).
 const MaxIndexColumns = 32
 
-// MaxIndexKeyBytes is the maximum byte size of an index key in a B-Tree index (1,700 bytes).
-const MaxIndexKeyBytes = 1700
+// MaxIndexKeyBytes is the maximum byte size of an index key in a B-Tree index (PostgreSQL standard ~2,704 bytes).
+const MaxIndexKeyBytes = 2704
 
 // MaxIndexesPerTable is the maximum number of non-clustered indexes allowed per table (999).
 const MaxIndexesPerTable = 999
@@ -73,7 +73,7 @@ var (
 	ErrRowTooLarge           = errors.New("row size exceeds maximum limit (16MB)")
 	ErrIdentifierTooLong     = errors.New("identifier exceeds maximum length limit (128 characters, SQLSTATE 42622, Msg 103)")
 	ErrTooManyIndexColumns   = errors.New("index exceeds maximum column limit (32 columns, SQLSTATE 54011, Msg 1904)")
-	ErrIndexKeyTooLarge      = errors.New("index key exceeds maximum size limit (1700 bytes, SQLSTATE 54000, Msg 1946)")
+	ErrIndexKeyTooLarge      = errors.New("index key exceeds maximum size limit (2704 bytes, SQLSTATE 54000, Msg 1946)")
 	ErrTooManyIndexes        = errors.New("table exceeds maximum index limit (999 indexes, SQLSTATE 54000, Msg 1905)")
 	ErrTooManySavepoints     = errors.New("maximum number of savepoints per transaction exceeded (limit: 128, SQLSTATE 54000, Msg 3950)")
 	ErrDropColumnTooManyRows = errors.New("cannot drop column on table with >= 10000 rows; use CREATE TABLE ... AS SELECT copy-and-switch")
@@ -241,6 +241,7 @@ type IndexSchema struct {
 	Columns     []string `json:"columns"`
 	IncludeCols []string `json:"include_cols,omitempty"`
 	Unique      bool     `json:"unique"`
+	WhereClause string   `json:"where_clause,omitempty" msgpack:"where_clause,omitempty"`
 	Expression  string   `json:"expression,omitempty" msgpack:"expression,omitempty"`
 	ExprColumn  string   `json:"expr_column,omitempty" msgpack:"expr_column,omitempty"`
 	ExprPath    string   `json:"expr_path,omitempty" msgpack:"expr_path,omitempty"`
@@ -1064,7 +1065,7 @@ func (s *TableSchema) FindIndex(name string) (*IndexSchema, int, bool) {
 // FindActiveIndex finds a non-disabled index by name.
 func (s *TableSchema) FindActiveIndex(name string) (*IndexSchema, int, bool) {
 	for i := range s.Indexes {
-		if s.Indexes[i].Disabled {
+		if s.Indexes[i].Disabled || s.Indexes[i].WhereClause != "" {
 			continue
 		}
 		if sqlutil.EqualFoldIdent(s.Indexes[i].Name, name) {
@@ -1077,7 +1078,7 @@ func (s *TableSchema) FindActiveIndex(name string) (*IndexSchema, int, bool) {
 // FindIndexByColumn finds an index whose leading indexed column matches colName.
 func (s *TableSchema) FindIndexByColumn(colName string) (*IndexSchema, bool) {
 	for i := range s.Indexes {
-		if s.Indexes[i].Disabled {
+		if s.Indexes[i].Disabled || s.Indexes[i].WhereClause != "" {
 			continue
 		}
 		if len(s.Indexes[i].Columns) > 0 && strings.EqualFold(s.Indexes[i].Columns[0], colName) {
@@ -1099,7 +1100,7 @@ func (s *TableSchema) FindExpressionIndex(colName, jsonPath string) (*IndexSchem
 	}
 	for i := range s.Indexes {
 		idx := &s.Indexes[i]
-		if idx.Disabled || !idx.IsExpression() {
+		if idx.Disabled || idx.WhereClause != "" || !idx.IsExpression() {
 			continue
 		}
 		targetCol := idx.ExprColumn
@@ -1134,7 +1135,7 @@ func (s *TableSchema) FindBestCompositeIndex(eqCols map[string]bool) (*IndexSche
 	bestPrefixLen := 0
 	for i := range s.Indexes {
 		idx := &s.Indexes[i]
-		if idx.Disabled {
+		if idx.Disabled || idx.WhereClause != "" {
 			continue
 		}
 		prefixLen := 0

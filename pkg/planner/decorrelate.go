@@ -315,8 +315,27 @@ func extractBalancedParen(s string, matchStart int, openParenIdx int) (int, int,
 
 func findExistsSubqueryParen(s string) (matchStart int, matchEnd int, prefixStr string, innerSQL string, found bool) {
 	tokens := tokenizeForSubqueryScan(s)
+	subqueryDepth := 0
+	var isSubParen []bool
 	for i := 0; i < len(tokens); i++ {
-		if strings.EqualFold(tokens[i].text, "EXISTS") && i+1 < len(tokens) && tokens[i+1].text == "(" {
+		if tokens[i].text == "(" {
+			isSub := i+1 < len(tokens) && (strings.EqualFold(tokens[i+1].text, "SELECT") || strings.EqualFold(tokens[i+1].text, "WITH"))
+			isSubParen = append(isSubParen, isSub)
+			if isSub {
+				subqueryDepth++
+			}
+			continue
+		}
+		if tokens[i].text == ")" {
+			if len(isSubParen) > 0 {
+				if isSubParen[len(isSubParen)-1] && subqueryDepth > 0 {
+					subqueryDepth--
+				}
+				isSubParen = isSubParen[:len(isSubParen)-1]
+			}
+			continue
+		}
+		if subqueryDepth == 0 && strings.EqualFold(tokens[i].text, "EXISTS") && i+1 < len(tokens) && tokens[i+1].text == "(" {
 			startIdx := tokens[i].start
 			if i > 0 && strings.EqualFold(tokens[i-1].text, "NOT") {
 				startIdx = tokens[i-1].start
@@ -329,8 +348,27 @@ func findExistsSubqueryParen(s string) (matchStart int, matchEnd int, prefixStr 
 
 func findInSubqueryParen(s string) (matchStart int, matchEnd int, prefixStr string, innerSQL string, found bool) {
 	tokens := tokenizeForSubqueryScan(s)
+	subqueryDepth := 0
+	var isSubParen []bool
 	for i := 0; i < len(tokens); i++ {
-		if strings.EqualFold(tokens[i].text, "IN") && i+1 < len(tokens) && tokens[i+1].text == "(" {
+		if tokens[i].text == "(" {
+			isSub := i+1 < len(tokens) && (strings.EqualFold(tokens[i+1].text, "SELECT") || strings.EqualFold(tokens[i+1].text, "WITH"))
+			isSubParen = append(isSubParen, isSub)
+			if isSub {
+				subqueryDepth++
+			}
+			continue
+		}
+		if tokens[i].text == ")" {
+			if len(isSubParen) > 0 {
+				if isSubParen[len(isSubParen)-1] && subqueryDepth > 0 {
+					subqueryDepth--
+				}
+				isSubParen = isSubParen[:len(isSubParen)-1]
+			}
+			continue
+		}
+		if subqueryDepth == 0 && strings.EqualFold(tokens[i].text, "IN") && i+1 < len(tokens) && tokens[i+1].text == "(" {
 			colTokIdx := i - 1
 			hasPostNot := false
 			if colTokIdx >= 0 && strings.EqualFold(tokens[colTokIdx].text, "NOT") {

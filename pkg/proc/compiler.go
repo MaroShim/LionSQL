@@ -1823,6 +1823,9 @@ func (c *Compiler) compileExpr(expr Expr) (int32, error) {
 		if err := ValidateBuiltinArity(fnName, len(e.Args)); err != nil {
 			return 0, err
 		}
+		if IsAggregateFunctionName(fnName) {
+			return 0, fmt.Errorf("aggregate function %s is not supported in scalar VDBE expression", fnName)
+		}
 		if fnName == "IIF" && len(e.Args) == 3 {
 			if lit, ok := e.Args[0].(*LiteralExpr); ok && lit.Val.IsNull {
 				return 0, fmt.Errorf("An expression of non-boolean type specified in a context where a condition is expected, near ','.")

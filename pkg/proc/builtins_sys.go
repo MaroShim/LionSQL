@@ -203,7 +203,7 @@ func parseObjectPieces(s string) []string {
 func isSysBuiltin(name string) bool {
 	switch name {
 	case "ISNULL", "COALESCE", "NULLIF", "IFNULL", "NVL", "ISNUMERIC", "IIF", "CHOOSE", "GREATEST", "LEAST",
-		"NEWID", "NEWID7", "UUIDV7", "UUID_GENERATE_V7", "NEWSEQUENTIALID", "GEN_RANDOM_UUID", "SETVAL", "NEXTVAL", "CURRVAL", "LASTVAL", "TO_REGCLASS",
+		"NEWID", "NEWID7", "UUIDV7", "UUID_GENERATE_V7", "GEN_UUID_V7", "NEWSEQUENTIALID", "GEN_RANDOM_UUID", "SETVAL", "NEXTVAL", "CURRVAL", "LASTVAL", "TO_REGCLASS",
 		"SCOPE_IDENTITY", "SERVERPROPERTY", "SESSIONPROPERTY", "CONNECTIONPROPERTY", "COLLATIONPROPERTY", "SESSION_CONTEXT",
 		"ERROR_NUMBER", "ERROR_MESSAGE", "ERROR_LINE", "ERROR_SEVERITY", "ERROR_STATE", "ERROR_PROCEDURE", "@@ERROR",
 		"XACT_STATE", "CONTEXT_INFO",
@@ -514,14 +514,14 @@ func evalSysBuiltin(upper string, args []storage.Value) storage.Value {
 	case "NEWID":
 		return storage.StringValue(generateUUIDv4())
 
-	case "NEWID7", "UUIDV7", "UUID_GENERATE_V7", "NEWSEQUENTIALID":
-		return storage.Value{Type: storage.TypeUUID, SVal: generateUUIDv7()}
+	case "NEWID7", "UUIDV7", "UUID_GENERATE_V7", "GEN_UUID_V7", "NEWSEQUENTIALID":
+		return storage.UUIDValue(generateUUIDv7())
 
 	case "GEN_RANDOM_UUID":
 		if len(args) > 0 && (args[0].IVal == 7 || args[0].SVal == "7") {
-			return storage.Value{Type: storage.TypeUUID, SVal: generateUUIDv7()}
+			return storage.UUIDValue(generateUUIDv7())
 		}
-		return storage.Value{Type: storage.TypeUUID, SVal: generateUUIDv4()}
+		return storage.UUIDValue(generateUUIDv4())
 
 	case "SETVAL", "NEXTVAL", "CURRVAL", "LASTVAL":
 		if res, err := evalSysBuiltinWithErrAndSession(upper, args, ""); err == nil {

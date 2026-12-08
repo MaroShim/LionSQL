@@ -122,6 +122,89 @@ func pgTypeMod(t storage.DataType, maxLen int) int {
 	return -1
 }
 
+func execTypeORMConstraintSelect(src Source, sql string) (*Result, error) {
+	targetRel, hasTargetRel := sqlutil.ExtractEqualityFilterDeep(sql, "t.relname", "relname")
+	columns := []string{"table_schema", "table_name", "constraint_name", "expression", "constraint_type", "column_name"}
+	var rows []map[string]any
+	tables, _ := src.ListTables()
+	for _, t := range tables {
+		if hasTargetRel && !strings.EqualFold(t.Name, targetRel) {
+			continue
+		}
+		var pkCols []string
+		for _, c := range t.Columns {
+			if c.PrimaryKey && !storage.IsSyntheticPKName(c.Name) {
+				pkCols = append(pkCols, c.Name)
+			}
+		}
+		if len(pkCols) > 0 {
+			pkExpr := fmt.Sprintf("PRIMARY KEY (%s)", strings.Join(pkCols, ", "))
+			for _, col := range pkCols {
+				rows = append(rows, map[string]any{
+					"table_schema":    "public",
+					"table_name":      t.Name,
+					"constraint_name": "PK_" + t.Name,
+					"expression":      pkExpr,
+					"constraint_type": "PRIMARY",
+					"column_name":     col,
+				})
+			}
+		}
+		for cIdx, chk := range t.CheckConstraints {
+			chkName := fmt.Sprintf("chk_%s_%d", t.Name, cIdx+1)
+			chkExpr := chk
+			if colonIdx := strings.IndexByte(chk, ':'); colonIdx > 0 {
+				candName := strings.TrimSpace(chk[:colonIdx])
+				if candName != "" && !strings.ContainsAny(candName, " ()'\"") {
+					chkName = candName
+					chkExpr = strings.TrimSpace(chk[colonIdx+1:])
+				}
+			}
+			var chkCol any
+			for _, col := range t.Columns {
+				if sqlutil.ContainsIdentifier(chkExpr, col.Name) {
+					chkCol = col.Name
+					break
+				}
+			}
+			rows = append(rows, map[string]any{
+				"table_schema":    "public",
+				"table_name":      t.Name,
+				"constraint_name": chkName,
+				"expression":      fmt.Sprintf("CHECK (%s)", chkExpr),
+				"constraint_type": "CHECK",
+				"column_name":     chkCol,
+			})
+		}
+		for _, col := range t.Columns {
+			if col.CheckExpr == "" {
+				continue
+			}
+			chkName := fmt.Sprintf("CHK_%s_%s", t.Name, col.Name)
+			chkExpr := col.CheckExpr
+			if colonIdx := strings.IndexByte(col.CheckExpr, ':'); colonIdx > 0 {
+				candName := strings.TrimSpace(col.CheckExpr[:colonIdx])
+				if candName != "" && !strings.ContainsAny(candName, " ()'\"") {
+					chkName = candName
+					chkExpr = strings.TrimSpace(col.CheckExpr[colonIdx+1:])
+				}
+			}
+			rows = append(rows, map[string]any{
+				"table_schema":    "public",
+				"table_name":      t.Name,
+				"constraint_name": chkName,
+				"expression":      fmt.Sprintf("CHECK (%s)", chkExpr),
+				"constraint_type": "CHECK",
+				"column_name":     col.Name,
+			})
+		}
+	}
+	return &Result{
+		Columns: columns,
+		Rows:    rows,
+	}, nil
+}
+
 func execPgConstraintPrimaryKeySelect(src Source, sql string) (*Result, error) {
 	upper := strings.ToUpper(sql)
 	targetSchema := "public"
@@ -308,6 +391,48 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 		sort.Slice(rows, func(i, j int) bool {
 			return rows[i]["indexname"].(string) < rows[j]["indexname"].(string)
 		})
+		return &Result{
+			Columns: columns,
+			Rows:    rows,
+		}, nil
+	}
+
+	if strings.Contains(upper, "CONSTRAINT_NAME") && strings.Contains(upper, "IS_UNIQUE") && strings.Contains(upper, "INDEX_TYPE") {
+		targetRel, hasTargetRel := sqlutil.ExtractEqualityFilterDeep(sql, "t.relname", "relname")
+		columns := []string{"table_schema", "table_name", "constraint_name", "column_name", "is_unique", "condition", "type_name", "index_type"}
+		var rows []map[string]any
+		tables, _ := src.ListTables()
+		for _, t := range tables {
+			if hasTargetRel && !strings.EqualFold(t.Name, targetRel) {
+				continue
+			}
+			for _, idx := range t.Indexes {
+				isUnique := "FALSE"
+				if idx.Unique {
+					isUnique = "TRUE"
+				}
+				var cond any
+				if idx.WhereClause != "" {
+					cond = idx.WhereClause
+				}
+				for _, colName := range idx.Columns {
+					typName := "text"
+					if col, _, ok := t.FindColumn(colName); ok {
+						typName = pgTypeName(col.Type)
+					}
+					rows = append(rows, map[string]any{
+						"table_schema":    "public",
+						"table_name":      t.Name,
+						"constraint_name": idx.Name,
+						"column_name":     colName,
+						"is_unique":       isUnique,
+						"condition":       cond,
+						"type_name":       typName,
+						"index_type":      "btree",
+					})
+				}
+			}
+		}
 		return &Result{
 			Columns: columns,
 			Rows:    rows,
@@ -902,9 +1027,9 @@ func execColumnMetadataSelect(src Source, sql string) (*Result, error) {
 		"nspname", "relname", "attname", "attnotnull", "attlen",
 		"typtype", "typbasetype", "typtypmod", "adsrc", "collname",
 		"attidentity", "attgenerated", "attisdropped",
-		"schema_name", "pure_name", "table_name",
-		"postgres_table_id", "column_name", "postgres_column_id",
-		"attnum", "atttypid", "atttypmod", "data_type", "typname", "udt_name", "is_nullable",
+		"table_catalog", "table_schema", "schema_name", "pure_name", "table_name",
+		"postgres_table_id", "column_name", "ordinal_position", "postgres_column_id",
+		"attnum", "atttypid", "atttypmod", "data_type", "typname", "udt_schema", "udt_name", "is_nullable",
 		"char_max_length", "character_maximum_length",
 		"numeric_precision", "numeric_scale",
 		"default_value", "column_default", "column_comment", "description",
@@ -961,11 +1086,13 @@ func execColumnMetadataSelect(src Source, sql string) (*Result, error) {
 				"c.relkind":                "r",
 				"nspname":                  targetSchema,
 				"n.nspname":                targetSchema,
+				"table_catalog":            "lionsql",
 				"table_schema":             targetSchema,
 				"s.table_schema":           targetSchema,
 				"s.table_name":             t.Name,
 				"postgres_table_id":        toid,
 				"column_name":              c.Name,
+				"ordinal_position":         int64(i + 1),
 				"attname":                  c.Name,
 				"a.attname":                c.Name,
 				"f.attname":                c.Name,
@@ -987,6 +1114,7 @@ func execColumnMetadataSelect(src Source, sql string) (*Result, error) {
 				"atttypmod":                pgTypeMod(c.Type, c.Precision),
 				"data_type":                dtName,
 				"typname":                  typName,
+				"udt_schema":               "pg_catalog",
 				"udt_name":                 typName,
 				"is_nullable":              isNullable,
 				"char_max_length":          maxLen,
@@ -1021,7 +1149,64 @@ func pgFKActionCode(action storage.ForeignKeyAction) string {
 	}
 }
 
+func pgFKActionName(action storage.ForeignKeyAction) string {
+	switch action {
+	case storage.ActionCascade:
+		return "CASCADE"
+	case storage.ActionSetNull:
+		return "SET NULL"
+	case storage.ActionSetDefault:
+		return "SET DEFAULT"
+	case storage.ActionRestrict:
+		return "RESTRICT"
+	default:
+		return "NO ACTION"
+	}
+}
+
 func execPgConstraintTableDetailFKSelect(src Source, sql string) (*Result, error) {
+	upper := strings.ToUpper(sql)
+	if strings.Contains(upper, "REFERENCED_TABLE_NAME") && strings.Contains(upper, "REFERENCED_COLUMN_NAME") {
+		targetChild, hasTargetChild := sqlutil.ExtractEqualityFilterDeep(sql, "cl.relname", "relname")
+		columns := []string{
+			"constraint_name", "table_schema", "table_name", "column_name",
+			"referenced_table_schema", "referenced_table_name", "referenced_column_name",
+			"on_delete", "on_update", "deferrable", "deferred",
+		}
+		var rows []map[string]any
+		tables, _ := src.ListTables()
+		for _, t := range tables {
+			if hasTargetChild && !strings.EqualFold(t.Name, targetChild) {
+				continue
+			}
+			for _, fk := range t.ForeignKeys {
+				for i, cc := range fk.ChildColumns {
+					pc := ""
+					if i < len(fk.ParentColumns) {
+						pc = fk.ParentColumns[i]
+					}
+					rows = append(rows, map[string]any{
+						"constraint_name":        fk.Name,
+						"table_schema":           "public",
+						"table_name":             t.Name,
+						"column_name":            cc,
+						"referenced_table_schema": "public",
+						"referenced_table_name":  fk.ParentTable,
+						"referenced_column_name": pc,
+						"on_delete":              pgFKActionName(fk.OnDelete),
+						"on_update":              pgFKActionName(fk.OnUpdate),
+						"deferrable":             false,
+						"deferred":               "INITIALLY IMMEDIATE",
+					})
+				}
+			}
+		}
+		return &Result{
+			Columns: columns,
+			Rows:    rows,
+		}, nil
+	}
+
 	if sqlutil.ContainsIdentifier(sql, "TO_TABLE") && sqlutil.ContainsIdentifier(sql, "CONKEY_NAMES") {
 		targetChild, hasTargetChild := sqlutil.ExtractEqualityFilterDeep(sql, "t1.relname", "c.relname", "relname")
 		columns := []string{"to_table", "name", "on_update", "on_delete", "valid", "deferrable", "deferred", "conrelid", "confrelid", "conkey_names", "confkey_names"}
@@ -1738,6 +1923,51 @@ func generatePgConstraint(src Source, whereClause string) ([]string, []map[strin
 				"conffeqop":     nil,
 				"conexclop":     nil,
 				"conbin":        nil,
+			})
+			conOID++
+		}
+		for cIdx, chk := range t.CheckConstraints {
+			chkName := fmt.Sprintf("chk_%s_%d", t.Name, cIdx+1)
+			chkExpr := chk
+			if colonIdx := strings.IndexByte(chk, ':'); colonIdx > 0 {
+				candName := strings.TrimSpace(chk[:colonIdx])
+				if candName != "" && !strings.ContainsAny(candName, " ()'\"") {
+					chkName = candName
+					chkExpr = strings.TrimSpace(chk[colonIdx+1:])
+				}
+			}
+			var chkCols []int64
+			for colIdx, col := range t.Columns {
+				if sqlutil.ContainsIdentifier(chkExpr, col.Name) {
+					chkCols = append(chkCols, int64(colIdx+1))
+				}
+			}
+			allRows = append(allRows, map[string]any{
+				"oid":           conOID,
+				"conname":       chkName,
+				"connamespace":  2200,
+				"contype":       "c",
+				"condeferrable": false,
+				"condeferred":   false,
+				"convalidated":  true,
+				"conrelid":      toid,
+				"contypid":      0,
+				"conindid":      0,
+				"conparentid":   0,
+				"confrelid":     0,
+				"confupdtype":   " ",
+				"confdeltype":   " ",
+				"confmatchtype": " ",
+				"conislocal":    true,
+				"coninhcount":   0,
+				"connoinherit":  false,
+				"conkey":        chkCols,
+				"confkey":       nil,
+				"conpfeqop":     nil,
+				"conppeqop":     nil,
+				"conffeqop":     nil,
+				"conexclop":     nil,
+				"conbin":        chkExpr,
 			})
 			conOID++
 		}

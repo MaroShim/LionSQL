@@ -2673,6 +2673,7 @@ func ReplaceCorrelatedTokens(s string, replacements map[string]string) string {
 	inSingleQuote := false
 	inLineComment := false
 	inBlockComment := false
+	prevUpper := ""
 
 	i := 0
 	for i < n {
@@ -2773,13 +2774,19 @@ func ReplaceCorrelatedTokens(s string, replacements map[string]string) string {
 			}
 			ident := s[start:i]
 			cleanLower := strings.ToLower(CleanIdentifierParts(ident))
-			if repl, ok := replacements[cleanLower]; ok {
-				sb.WriteString(repl)
-			} else if repl, ok := replacements[strings.ToLower(ident)]; ok {
-				sb.WriteString(repl)
+			isTableRef := prevUpper == "FROM" || prevUpper == "JOIN" || prevUpper == "INTO" || prevUpper == "UPDATE" || prevUpper == "TABLE"
+			if !isTableRef {
+				if repl, ok := replacements[cleanLower]; ok {
+					sb.WriteString(repl)
+				} else if repl, ok := replacements[strings.ToLower(ident)]; ok {
+					sb.WriteString(repl)
+				} else {
+					sb.WriteString(ident)
+				}
 			} else {
 				sb.WriteString(ident)
 			}
+			prevUpper = strings.ToUpper(cleanLower)
 			continue
 		}
 
@@ -3089,6 +3096,7 @@ var volatileFuncs = map[string]bool{
 	"UUIDV7":              true,
 	"UUID_GENERATE_V7":    true,
 	"GEN_RANDOM_UUID":     true,
+	"GEN_UUID_V7":         true,
 	"GETDATE":             true,
 	"GETUTCDATE":          true,
 	"SYSDATETIME":         true,

@@ -451,7 +451,7 @@ func parsePointLookupProjections(projStr string) ([]string, bool) {
 			i = skipBracketIdent(projStr, i)
 			continue
 		case '(':
-			parenDepth++
+			return nil, false
 		case ')':
 			if parenDepth > 0 {
 				parenDepth--
@@ -498,6 +498,10 @@ func parsePointLookupProjections(projStr string) ([]string, bool) {
 		if atEnd || (projStr[i] == ',' && parenDepth == 0) {
 			pt := trimASCIISpace(projStr[segStart:i])
 			if pt != "" {
+				if (pt[0] >= '0' && pt[0] <= '9') || pt[0] == '\'' || pt[0] == '-' || pt[0] == '+' ||
+					strings.EqualFold(pt, "TRUE") || strings.EqualFold(pt, "FALSE") || strings.EqualFold(pt, "NULL") {
+					return nil, false
+				}
 				if openParen := strings.IndexByte(pt, '('); openParen != -1 {
 					fnName := trimASCIISpace(pt[:openParen])
 					if proc.IsAggregateFunctionName(fnName) {

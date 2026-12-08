@@ -523,7 +523,7 @@ func (a *AggregateIterator) parseFields() {
 						a.initErr = err
 					}
 				}
-				if fnName == "STRING_AGG" || fnName == "GROUP_CONCAT" {
+				if fnName == "STRING_AGG" || fnName == "GROUP_CONCAT" || fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" || fnName == "ARRAY_AGG" {
 					rawCall := e.String()
 					already := false
 					for _, ef := range a.fields {
@@ -544,11 +544,18 @@ func (a *AggregateIterator) parseFields() {
 						parsedArg := e.Function.Args[0]
 						argCol := strings.Trim(strings.TrimSpace(parsedArg.String()), "\"`[]")
 						sep := ","
-						if len(e.Function.Args) > 1 {
+						fnType := aggGroupConcat
+						switch fnName {
+						case "JSONB_AGG", "JSON_AGG", "JSON_ARRAYAGG":
+							fnType = aggJsonArrayAgg
+						case "ARRAY_AGG":
+							fnType = aggArrayAgg
+						}
+						if fnType == aggGroupConcat && len(e.Function.Args) > 1 {
 							sep = strings.Trim(e.Function.Args[1].String(), "'\"")
 						}
 						auxAggFields = append(auxAggFields, aggField{
-							fnType:      aggGroupConcat,
+							fnType:      fnType,
 							argCol:      argCol,
 							separator:   sep,
 							alias:       rawCall,
@@ -556,6 +563,7 @@ func (a *AggregateIterator) parseFields() {
 							rawExpr:     rawCall,
 							origExpr:    rawCall,
 							parsed:      parsedArg,
+							fnExpr:      e,
 							orderByExpr: e.OrderBy,
 							orderByDesc: e.Desc,
 						})

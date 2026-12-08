@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -137,6 +138,8 @@ func (s *TableSchema) RowToRecord(row Row) Record {
 	for i, col := range s.Columns {
 		if i < len(row.Values) {
 			rec[col.Name] = row.Values[i]
+		} else if strings.TrimSpace(col.Default) != "" {
+			rec[col.Name] = ParseLiteralDefault(col.Default, col.Type)
 		} else {
 			rec[col.Name] = NullValue(col.Type)
 		}

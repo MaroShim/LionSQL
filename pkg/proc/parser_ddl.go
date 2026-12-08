@@ -52,21 +52,42 @@ func (p *Parser) ParseProcedure() (*CreateProcStmt, error) {
 	}
 
 	// Parse parameter list if any (starts with @)
-	for p.curTokenIs(TokenVariable) {
-		paramName := p.curToken.Literal
-		p.nextToken()
-
-		// Optional 'AS' keyword e.g. @param AS VARCHAR(40)
-		if p.curTokenIs(TokenAs) {
+	for p.curTokenIs(TokenVariable) || (hasParen && p.curTokenIs(TokenIdent)) {
+		var paramName string
+		paramType := parseDataType("")
+		if p.curTokenIs(TokenVariable) {
+			paramName = p.curToken.Literal
 			p.nextToken()
-		}
 
-		if !p.curTokenIs(TokenIdent) {
-			return nil, fmt.Errorf("expected type for parameter %s, got %s", paramName, p.curToken.Literal)
+			// Optional 'AS' keyword e.g. @param AS VARCHAR(40)
+			if p.curTokenIs(TokenAs) {
+				p.nextToken()
+			}
+
+			if !p.curTokenIs(TokenIdent) {
+				return nil, fmt.Errorf("expected type for parameter %s, got %s", paramName, p.curToken.Literal)
+			}
+			paramType = parseDataType(p.curToken.Literal)
+			p.nextToken()
+		} else {
+			if p.peekTokenIs(TokenAs) || p.peekTokenIs(TokenIdent) {
+				paramName = p.curToken.Literal
+				p.nextToken()
+				if p.curTokenIs(TokenAs) {
+					p.nextToken()
+				}
+				if !p.curTokenIs(TokenIdent) {
+					return nil, fmt.Errorf("expected type for parameter %s, got %s", paramName, p.curToken.Literal)
+				}
+				paramType = parseDataType(p.curToken.Literal)
+				p.nextToken()
+			} else {
+				paramName = fmt.Sprintf("$%d", len(params)+1)
+				paramType = parseDataType(p.curToken.Literal)
+				p.nextToken()
+			}
 		}
-		paramType := parseDataType(p.curToken.Literal)
 		params = append(params, ParamDef{Name: paramName, Type: paramType})
-		p.nextToken()
 
 		// Skip optional (length/precision, scale) e.g. VARCHAR(50), DECIMAL(15, 2)
 		if p.curTokenIs(TokenLParen) {
@@ -220,21 +241,42 @@ func (p *Parser) ParseFunction() (*CreateFunctionStmt, error) {
 		p.nextToken()
 	}
 
-	for p.curTokenIs(TokenVariable) {
-		paramName := p.curToken.Literal
-		p.nextToken()
-
-		// Optional 'AS' keyword e.g. @param AS VARCHAR(40)
-		if p.curTokenIs(TokenAs) {
+	for p.curTokenIs(TokenVariable) || (hasParen && p.curTokenIs(TokenIdent)) {
+		var paramName string
+		paramType := parseDataType("")
+		if p.curTokenIs(TokenVariable) {
+			paramName = p.curToken.Literal
 			p.nextToken()
-		}
 
-		if !p.curTokenIs(TokenIdent) {
-			return nil, fmt.Errorf("expected type for parameter %s, got %s", paramName, p.curToken.Literal)
+			// Optional 'AS' keyword e.g. @param AS VARCHAR(40)
+			if p.curTokenIs(TokenAs) {
+				p.nextToken()
+			}
+
+			if !p.curTokenIs(TokenIdent) {
+				return nil, fmt.Errorf("expected type for parameter %s, got %s", paramName, p.curToken.Literal)
+			}
+			paramType = parseDataType(p.curToken.Literal)
+			p.nextToken()
+		} else {
+			if p.peekTokenIs(TokenAs) || p.peekTokenIs(TokenIdent) {
+				paramName = p.curToken.Literal
+				p.nextToken()
+				if p.curTokenIs(TokenAs) {
+					p.nextToken()
+				}
+				if !p.curTokenIs(TokenIdent) {
+					return nil, fmt.Errorf("expected type for parameter %s, got %s", paramName, p.curToken.Literal)
+				}
+				paramType = parseDataType(p.curToken.Literal)
+				p.nextToken()
+			} else {
+				paramName = fmt.Sprintf("$%d", len(params)+1)
+				paramType = parseDataType(p.curToken.Literal)
+				p.nextToken()
+			}
 		}
-		paramType := parseDataType(p.curToken.Literal)
 		params = append(params, ParamDef{Name: paramName, Type: paramType})
-		p.nextToken()
 
 		// Skip optional (length/precision, scale) e.g. VARCHAR(50), DECIMAL(15, 2)
 		if p.curTokenIs(TokenLParen) {
@@ -459,6 +501,14 @@ func (p *Parser) ParseTrigger() (*CreateTriggerStmt, error) {
 			case TokenDelete:
 				events = append(events, "DELETE")
 				p.nextToken()
+			case TokenTruncate:
+				events = append(events, "TRUNCATE")
+				p.nextToken()
+			default:
+				if strings.EqualFold(p.curToken.Literal, "TRUNCATE") {
+					events = append(events, "TRUNCATE")
+					p.nextToken()
+				}
 			}
 
 			if p.curTokenIs(TokenComma) || p.curTokenIs(TokenOr) {
@@ -510,6 +560,14 @@ func (p *Parser) ParseTrigger() (*CreateTriggerStmt, error) {
 			case TokenDelete:
 				events = append(events, "DELETE")
 				p.nextToken()
+			case TokenTruncate:
+				events = append(events, "TRUNCATE")
+				p.nextToken()
+			default:
+				if strings.EqualFold(p.curToken.Literal, "TRUNCATE") {
+					events = append(events, "TRUNCATE")
+					p.nextToken()
+				}
 			}
 
 			if p.curTokenIs(TokenComma) || p.curTokenIs(TokenOr) {
@@ -943,6 +1001,16 @@ func (p *Parser) parseTableLevelConstraintAfterName(stmt *CreateTableStmt, cName
 		if strings.EqualFold(p.curToken.Literal, "CLUSTERED") || strings.EqualFold(p.curToken.Literal, "NONCLUSTERED") {
 			p.nextToken()
 		}
+		if strings.EqualFold(p.curToken.Literal, "USING") {
+			p.nextToken() // eat USING
+			if strings.EqualFold(p.curToken.Literal, "INDEX") {
+				p.nextToken() // eat INDEX
+			}
+			stmt.PrimaryKeyUsingIndex = cleanSchemaPrefix(p.curToken.Literal)
+			p.nextToken()
+			p.skipConstraintTrailingOptions()
+			return nil
+		}
 		cols := p.parseIdentListInParens()
 		stmt.PrimaryKeyCols = append(stmt.PrimaryKeyCols, cols...)
 		p.skipConstraintTrailingOptions()
@@ -993,6 +1061,7 @@ func (p *Parser) parseTableLevelConstraintAfterName(stmt *CreateTableStmt, cName
 			return fmt.Errorf("invalid CHECK constraint: %s", chkExpr)
 		}
 		stmt.CheckConstraints = append(stmt.CheckConstraints, chkExpr)
+		stmt.CheckConstraintNames = append(stmt.CheckConstraintNames, cName)
 		return nil
 
 	default:
@@ -1928,10 +1997,12 @@ func (p *Parser) parseAlterTableAction(tableName string) ([]AlterTableAction, er
 					if err := p.parseTableLevelConstraintAfterName(tmpStmt, cName); err != nil {
 						return nil, err
 					}
-					if len(tmpStmt.PrimaryKeyCols) > 0 {
+					if len(tmpStmt.PrimaryKeyCols) > 0 || tmpStmt.PrimaryKeyUsingIndex != "" {
 						actions = append(actions, AlterTableAction{
 							Type:           AlterAddPrimaryKey,
+							ConstraintName: cName,
 							ConstraintCols: tmpStmt.PrimaryKeyCols,
+							UsingIndex:     tmpStmt.PrimaryKeyUsingIndex,
 						})
 					}
 					for _, uq := range tmpStmt.UniqueIndexes {
@@ -1962,10 +2033,11 @@ func (p *Parser) parseAlterTableAction(tableName string) ([]AlterTableAction, er
 				if err := p.parseTableLevelConstraint(tmpStmt); err != nil {
 					return nil, err
 				}
-				if len(tmpStmt.PrimaryKeyCols) > 0 {
+				if len(tmpStmt.PrimaryKeyCols) > 0 || tmpStmt.PrimaryKeyUsingIndex != "" {
 					actions = append(actions, AlterTableAction{
 						Type:           AlterAddPrimaryKey,
 						ConstraintCols: tmpStmt.PrimaryKeyCols,
+						UsingIndex:     tmpStmt.PrimaryKeyUsingIndex,
 					})
 				}
 				for _, uq := range tmpStmt.UniqueIndexes {
@@ -2205,7 +2277,33 @@ func (p *Parser) ParseCreateIndex() (*CreateIndexStmt, error) {
 		}
 	} else {
 		for !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenEOF) {
-			if p.curTokenIs(TokenIdent) || p.curToken.Literal != "" {
+			if p.curTokenIs(TokenLParen) || p.peekTokenIs(TokenLParen) {
+				if !p.curTokenIs(TokenLParen) {
+					p.nextToken() // eat function name (e.g. COALESCE, LOWER)
+				}
+				depth := 0
+				firstCol := ""
+				for !p.curTokenIs(TokenEOF) {
+					if p.curTokenIs(TokenLParen) {
+						depth++
+					} else if p.curTokenIs(TokenRParen) {
+						depth--
+						if depth <= 0 {
+							p.nextToken()
+							break
+						}
+					} else if firstCol == "" && p.curTokenIs(TokenIdent) && !p.peekTokenIs(TokenLParen) {
+						firstCol = cleanSchemaPrefix(p.curToken.Literal)
+					}
+					p.nextToken()
+				}
+				if firstCol != "" {
+					cols = append(cols, firstCol)
+				}
+				if p.curTokenIs(TokenAsc) || p.curTokenIs(TokenDesc) || strings.EqualFold(p.curToken.Literal, "ASC") || strings.EqualFold(p.curToken.Literal, "DESC") {
+					p.nextToken()
+				}
+			} else if p.curTokenIs(TokenIdent) || p.curToken.Literal != "" {
 				cols = append(cols, cleanSchemaPrefix(p.curToken.Literal))
 				p.nextToken()
 				if p.curTokenIs(TokenAsc) || p.curTokenIs(TokenDesc) || strings.EqualFold(p.curToken.Literal, "ASC") || strings.EqualFold(p.curToken.Literal, "DESC") {
@@ -2234,12 +2332,23 @@ func (p *Parser) ParseCreateIndex() (*CreateIndexStmt, error) {
 	whereClause := ""
 	if p.curTokenIs(TokenWhere) || strings.EqualFold(p.curToken.Literal, "WHERE") {
 		p.nextToken()
-		var whereTokens []string
+		var whereSb strings.Builder
+		prevDot := false
 		for !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEOF) {
-			whereTokens = append(whereTokens, p.curToken.Literal)
+			tok := p.curToken
+			part := tok.Literal
+			if tok.Type == TokenString {
+				part = "'" + strings.ReplaceAll(tok.Literal, "'", "''") + "'"
+			}
+			isDot := part == "."
+			if whereSb.Len() > 0 && !prevDot && !isDot {
+				whereSb.WriteByte(' ')
+			}
+			whereSb.WriteString(part)
+			prevDot = isDot
 			p.nextToken()
 		}
-		whereClause = strings.Join(whereTokens, " ")
+		whereClause = whereSb.String()
 	}
 
 	if p.curTokenIs(TokenSemicolon) {

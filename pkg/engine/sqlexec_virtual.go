@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"sort"
 	"time"
 
@@ -153,6 +154,34 @@ type sessionSource struct {
 	virtual.Source
 	currDb string
 	cs     *ClientSession
+}
+
+func (ss *sessionSource) ListTables() ([]*storage.TableSchema, error) {
+	tables, err := ss.Source.ListTables()
+	if err != nil || ss.cs == nil {
+		return tables, err
+	}
+	shadow := ss.cs.GetShadowCatalog()
+	if shadow == nil {
+		return tables, nil
+	}
+	filtered := make([]*storage.TableSchema, 0, len(tables))
+	for _, t := range tables {
+		if shadow.IsTableDropped(t.Name) {
+			continue
+		}
+		filtered = append(filtered, t)
+	}
+	return filtered, nil
+}
+
+func (ss *sessionSource) GetTable(name string) (*storage.TableSchema, error) {
+	if ss.cs != nil {
+		if shadow := ss.cs.GetShadowCatalog(); shadow != nil && shadow.IsTableDropped(name) {
+			return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, name)
+		}
+	}
+	return ss.Source.GetTable(name)
 }
 
 func (ss *sessionSource) ListSessionCursors() []virtual.CursorInfo {

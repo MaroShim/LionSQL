@@ -1351,6 +1351,7 @@ vmLoop:
 						Columns:     stmt.Columns,
 						IncludeCols: stmt.IncludeCols,
 						Unique:      stmt.Unique,
+						WhereClause: stmt.WhereClause,
 						Expression:  stmt.Expression,
 						ExprColumn:  stmt.ExprColumn,
 						ExprPath:    stmt.ExprPath,

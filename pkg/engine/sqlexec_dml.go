@@ -1882,6 +1882,31 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 					}
 				}
 				paramSQL := sqlutil.ParameterizeSubquery(rawSubSQL, evalMap)
+				unqualified := make(map[string]any, len(rec))
+				for k, v := range rec {
+					if !strings.Contains(k, ".") {
+						unqualified[k] = formatStorageValue(v)
+					}
+				}
+				if fromIdx := sqlutil.FindTopLevelKeyword(rawSubSQL, "FROM"); fromIdx != -1 {
+					rest := strings.TrimSpace(rawSubSQL[fromIdx+4:])
+					fields := strings.Fields(rest)
+					if len(fields) > 0 {
+						innerTbl := cleanIdentifier(fields[0])
+						if innerSch, schErr := s.getTable(cs, innerTbl); schErr == nil && innerSch != nil {
+							for _, col := range innerSch.Columns {
+								for k := range unqualified {
+									if strings.EqualFold(k, col.Name) {
+										delete(unqualified, k)
+									}
+								}
+							}
+						}
+					}
+				}
+				if len(unqualified) > 0 {
+					paramSQL = sqlutil.ParameterizeSubquery(paramSQL, unqualified)
+				}
 				return subExec(paramSQL)
 			}
 		}
@@ -2240,6 +2265,31 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 					}
 				}
 				paramSQL := sqlutil.ParameterizeSubquery(rawSubSQL, evalMap)
+				unqualified := make(map[string]any, len(rec))
+				for k, v := range rec {
+					if !strings.Contains(k, ".") {
+						unqualified[k] = formatStorageValue(v)
+					}
+				}
+				if fromIdx := sqlutil.FindTopLevelKeyword(rawSubSQL, "FROM"); fromIdx != -1 {
+					rest := strings.TrimSpace(rawSubSQL[fromIdx+4:])
+					fields := strings.Fields(rest)
+					if len(fields) > 0 {
+						innerTbl := cleanIdentifier(fields[0])
+						if innerSch, schErr := s.getTable(cs, innerTbl); schErr == nil && innerSch != nil {
+							for _, col := range innerSch.Columns {
+								for k := range unqualified {
+									if strings.EqualFold(k, col.Name) {
+										delete(unqualified, k)
+									}
+								}
+							}
+						}
+					}
+				}
+				if len(unqualified) > 0 {
+					paramSQL = sqlutil.ParameterizeSubquery(paramSQL, unqualified)
+				}
 				return subExec(paramSQL)
 			}
 		}

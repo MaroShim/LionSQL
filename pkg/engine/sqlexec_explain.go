@@ -1783,7 +1783,9 @@ func (s *Coordinator) execCTEOnce(query string, ctes []planner.CTEInfo, mainSQL 
 
 	for i := range ctes {
 		cte := ctes[i]
-		isRecursive := sqlutil.ContainsKeyword(cte.InnerSQL, cte.Name, false)
+		cleanCTEName := cleanIdentifier(cte.Name)
+		isRecursive := sqlutil.ContainsKeyword(cte.InnerSQL, cleanCTEName, false) ||
+			replaceIdentOutsideQuotes(cte.InnerSQL, cleanCTEName, "__lionsql_cte_rec_probe__") != cte.InnerSQL
 
 		var res *QueryResult
 		var recSQL string
@@ -2125,6 +2127,7 @@ func formatSQLLiteralValue(v any) string {
 }
 
 func replaceIdentOutsideQuotes(sqlStr, oldIdent, newIdent string) string {
+	oldIdent = cleanIdentifier(oldIdent)
 	n := len(sqlStr)
 	oldLen := len(oldIdent)
 	if n == 0 || oldLen == 0 {
@@ -2133,7 +2136,6 @@ func replaceIdentOutsideQuotes(sqlStr, oldIdent, newIdent string) string {
 	var sb strings.Builder
 	sb.Grow(n)
 	inSingle := false
-	inDouble := false
 	for i := 0; i < n; {
 		ch := sqlStr[i]
 		if inSingle {
@@ -2149,22 +2151,52 @@ func replaceIdentOutsideQuotes(sqlStr, oldIdent, newIdent string) string {
 			i++
 			continue
 		}
-		if inDouble {
-			sb.WriteByte(ch)
-			if ch == '"' {
-				inDouble = false
-			}
+		if ch == '"' {
+			start := i
 			i++
+			for i < n {
+				if sqlStr[i] == '"' {
+					if i+1 < n && sqlStr[i+1] == '"' {
+						i += 2
+						continue
+					}
+					i++
+					break
+				}
+				i++
+			}
+			quoted := sqlStr[start:i]
+			inner := cleanIdentifier(quoted)
+			if strings.EqualFold(inner, oldIdent) && !isPrecededByAs(sqlStr[:start]) {
+				sb.WriteString(newIdent)
+			} else {
+				sb.WriteString(quoted)
+			}
+			continue
+		}
+		if ch == '-' && i+1 < n && sqlStr[i+1] == '-' {
+			for i < n && sqlStr[i] != '\n' {
+				sb.WriteByte(sqlStr[i])
+				i++
+			}
+			continue
+		}
+		if ch == '/' && i+1 < n && sqlStr[i+1] == '*' {
+			sb.WriteString("/*")
+			i += 2
+			for i < n {
+				if sqlStr[i] == '*' && i+1 < n && sqlStr[i+1] == '/' {
+					sb.WriteString("*/")
+					i += 2
+					break
+				}
+				sb.WriteByte(sqlStr[i])
+				i++
+			}
 			continue
 		}
 		if ch == '\'' {
 			inSingle = true
-			sb.WriteByte(ch)
-			i++
-			continue
-		}
-		if ch == '"' {
-			inDouble = true
 			sb.WriteByte(ch)
 			i++
 			continue

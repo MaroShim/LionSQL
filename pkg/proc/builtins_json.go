@@ -240,7 +240,8 @@ func encodeJSONElement(sb *strings.Builder, v storage.Value) {
 func isJSONBuiltin(name string) bool {
 	switch strings.ToUpper(name) {
 	case "ISJSON", "JSON_VALUE", "JSON_EXTRACT", "JSON_QUERY", "JSON_MODIFY", "JSON_OBJECT", "JSON_ARRAY", "JSON_PATH_EXISTS", "JSON_OBJECTAGG", "JSON_ARRAYAGG",
-		"JSON_BUILD_OBJECT", "JSONB_BUILD_OBJECT", "JSON_ARRAY_LENGTH", "JSONB_ARRAY_LENGTH", "JSON_TYPEOF", "JSONB_TYPEOF", "JSON_SET", "JSONB_SET":
+		"JSON_BUILD_OBJECT", "JSONB_BUILD_OBJECT", "JSON_ARRAY_LENGTH", "JSONB_ARRAY_LENGTH", "JSON_TYPEOF", "JSONB_TYPEOF", "JSON_SET", "JSONB_SET",
+		"TO_JSON", "TO_JSONB", "ROW_TO_JSON", "ARRAY_ELEMENT_AT":
 		return true
 	default:
 		return false
@@ -249,6 +250,55 @@ func isJSONBuiltin(name string) bool {
 
 func evalJSONBuiltin(upper string, args []storage.Value) storage.Value {
 	switch upper {
+	case "TO_JSON", "TO_JSONB", "ROW_TO_JSON":
+		if len(args) == 0 || args[0].IsNull {
+			return storage.NullValue(storage.TypeJSON)
+		}
+		if args[0].Type == storage.TypeJSON && strings.TrimSpace(args[0].SVal) != "" {
+			return args[0]
+		}
+		var sb strings.Builder
+		encodeJSONElement(&sb, args[0])
+		return storage.JSONValue(sb.String())
+
+	case "ARRAY_ELEMENT_AT":
+		if len(args) < 2 || args[0].IsNull || args[1].IsNull {
+			return storage.NullValue(storage.TypeVarChar)
+		}
+		idx := int(args[1].IVal)
+		if idx < 1 {
+			return storage.NullValue(storage.TypeVarChar)
+		}
+		raw := strings.TrimSpace(args[0].String())
+		if len(raw) >= 2 && raw[0] == '[' && raw[len(raw)-1] == ']' {
+			var elems []any
+			if json.Unmarshal([]byte(raw), &elems) == nil && idx-1 < len(elems) {
+				if elems[idx-1] == nil {
+					return storage.NullValue(storage.TypeVarChar)
+				}
+				return storage.StringValue(fmt.Sprintf("%v", elems[idx-1]))
+			}
+			return storage.NullValue(storage.TypeVarChar)
+		}
+		if len(raw) >= 2 && raw[0] == '{' && raw[len(raw)-1] == '}' {
+			inner := raw[1 : len(raw)-1]
+			if inner == "" {
+				return storage.NullValue(storage.TypeVarChar)
+			}
+			parts := strings.Split(inner, ",")
+			if idx-1 < len(parts) {
+				item := strings.TrimSpace(parts[idx-1])
+				if strings.EqualFold(item, "NULL") {
+					return storage.NullValue(storage.TypeVarChar)
+				}
+				if len(item) >= 2 && item[0] == '"' && item[len(item)-1] == '"' {
+					item = item[1 : len(item)-1]
+				}
+				return storage.StringValue(item)
+			}
+		}
+		return storage.NullValue(storage.TypeVarChar)
+
 	case "JSON_OBJECT", "JSON_BUILD_OBJECT", "JSONB_BUILD_OBJECT":
 		nullOption := "ABSENT" // default ABSENT ON NULL
 		effectiveArgs := args
@@ -480,6 +530,11 @@ func evalJSONBuiltin(upper string, args []storage.Value) storage.Value {
 		rawPath := valToString(args[1])
 		jsonPath := postgresPathToJSONPath(rawPath)
 		newVal := args[2]
+		if upper == "JSONB_SET" && newVal.Type != storage.TypeJSON && !newVal.IsNull {
+			if trimmed := strings.TrimSpace(valToString(newVal)); trimmed != "" && json.Valid([]byte(trimmed)) {
+				newVal = storage.JSONValue(trimmed)
+			}
+		}
 		res, err := modifyJSONByPath(doc, jsonPath, newVal)
 		if err != nil {
 			return storage.JSONValue(doc)

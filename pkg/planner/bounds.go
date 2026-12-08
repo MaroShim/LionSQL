@@ -544,7 +544,7 @@ func FindIndexAndBounds(schema *storage.TableSchema, whereClause string) (*stora
 	// 2. Try single-column index
 	for i := range schema.Indexes {
 		candIdx := &schema.Indexes[i]
-		if candIdx.Disabled || len(candIdx.Columns) != 1 {
+		if candIdx.Disabled || candIdx.WhereClause != "" || len(candIdx.Columns) != 1 {
 			continue
 		}
 		colName := strings.ToLower(candIdx.Columns[0])
@@ -575,7 +575,7 @@ func FindIndexAndBounds(schema *storage.TableSchema, whereClause string) (*stora
 	// 3. Try functional expression index
 	for i := range schema.Indexes {
 		candIdx := &schema.Indexes[i]
-		if candIdx.Disabled || !candIdx.IsExpression() {
+		if candIdx.Disabled || candIdx.WhereClause != "" || !candIdx.IsExpression() {
 			continue
 		}
 		targetCol := candIdx.ExprColumn
@@ -870,7 +870,7 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 	// B. If schema has indexes, prioritize columns belonging to indexes
 	if schema != nil && len(schema.Indexes) > 0 {
 		for i := range schema.Indexes {
-			if schema.Indexes[i].Disabled {
+			if schema.Indexes[i].Disabled || schema.Indexes[i].WhereClause != "" {
 				continue
 			}
 			for _, col := range schema.Indexes[i].Columns {

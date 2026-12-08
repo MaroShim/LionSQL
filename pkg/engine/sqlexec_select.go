@@ -139,6 +139,7 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 	if cs != nil && cs.IsPostgres() {
 		qInfo.IsPostgres = true
 	}
+	expandRowToJSONProjections(qInfo, allVolcanoSchemas)
 	if err := ValidateSelectScope(qInfo, allVolcanoSchemas, allJoinSchemas); err != nil {
 		return nil, err
 	}
@@ -589,7 +590,11 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		if err != nil {
 			return fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanSeq), "setval"
 		}
-		newVal, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
+		valStr := strings.TrimSpace(parts[1])
+		if strings.EqualFold(valStr, "NULL") {
+			return nil, "setval"
+		}
+		newVal, err := strconv.ParseInt(valStr, 10, 64)
 		if err != nil {
 			return fmt.Errorf("invalid setval value: %w", err), "setval"
 		}
@@ -2649,12 +2654,13 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		if cs != nil && cs.IsPostgres() {
 			qInfo.IsPostgres = true
 		}
+		rowToJSONExpanded := expandRowToJSONProjections(qInfo, schemas)
 		if err := ValidateSelectScope(qInfo, schemas, allJoinSchemas); err != nil {
 			return nil, err
 		}
 
-		// If query has joins, table/query hints, DISTINCT ON, or subqueries, execute via Volcano CBO Engine
-		if len(qInfo.Joins) > 0 || qInfo.Join != nil || len(qInfo.TableHints) > 0 || len(qInfo.QueryHints) > 0 || len(qInfo.DistinctOn) > 0 {
+		// If query has joins, table/query hints, DISTINCT ON, or row-to-json expansions, execute via Volcano CBO Engine
+		if rowToJSONExpanded || len(qInfo.Joins) > 0 || qInfo.Join != nil || len(qInfo.TableHints) > 0 || len(qInfo.QueryHints) > 0 || len(qInfo.DistinctOn) > 0 {
 			return s.execVolcanoSelect(qInfo, start, cs)
 		}
 
@@ -3847,5 +3853,185 @@ func replaceTVFParams(sqlStr string, replacements map[string]string) string {
 	}
 	return sb.String()
 }
+
+// expandRowToJSONProjections expands PostgreSQL row-serialization calls such as
+// `to_json(obj)`, `to_jsonb(obj)`, or `row_to_json(obj)` (where `obj` is a table
+// or derived-subquery alias in the FROM/JOIN list) into `JSON_BUILD_OBJECT(..., '__OPT:NULL')`
+// so that NULL fields are preserved and all column references resolve cleanly.
+func expandRowToJSONProjections(qInfo *planner.QueryInfo, schemas []*storage.TableSchema) bool {
+	if qInfo == nil || len(qInfo.Projections) == 0 || len(schemas) == 0 {
+		return false
+	}
+	aliasSchemas := make(map[string]*storage.TableSchema, len(schemas)*2)
+	register := func(tblName, alias string, sch *storage.TableSchema) {
+		if sch == nil {
+			return
+		}
+		if alias != "" {
+			aliasSchemas[strings.ToLower(sqlutil.CleanIdentifier(alias))] = sch
+		}
+		if tblName != "" {
+			aliasSchemas[strings.ToLower(sqlutil.CleanIdentifier(tblName))] = sch
+			aliasSchemas[strings.ToLower(proc.CleanSchemaPrefix(tblName))] = sch
+		}
+	}
+	if qInfo.TableName != "" {
+		var priSch *storage.TableSchema
+		cleanPri := strings.ToLower(proc.CleanSchemaPrefix(qInfo.TableName))
+		for _, sch := range schemas {
+			if sch != nil && (strings.EqualFold(sch.Name, qInfo.TableName) || strings.EqualFold(proc.CleanSchemaPrefix(sch.Name), cleanPri)) {
+				priSch = sch
+				break
+			}
+		}
+		if priSch == nil && len(schemas) == 1 && len(qInfo.Joins) == 0 && qInfo.Join == nil {
+			priSch = schemas[0]
+		}
+		register(qInfo.TableName, qInfo.TableAlias, priSch)
+	} else if qInfo.TableAlias != "" && len(schemas) == 1 {
+		register("", qInfo.TableAlias, schemas[0])
+	}
+	findJoinSchema := func(tbl string) *storage.TableSchema {
+		cleanJ := strings.ToLower(proc.CleanSchemaPrefix(tbl))
+		for _, sch := range schemas {
+			if sch != nil && (strings.EqualFold(sch.Name, tbl) || strings.EqualFold(proc.CleanSchemaPrefix(sch.Name), cleanJ)) {
+				return sch
+			}
+		}
+		return nil
+	}
+	for _, j := range qInfo.Joins {
+		if j == nil || strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") || strings.EqualFold(j.Type, "ANTI_NULL_AWARE") {
+			continue
+		}
+		register(j.Table, j.Alias, findJoinSchema(j.Table))
+	}
+	if qInfo.Join != nil && !strings.EqualFold(qInfo.Join.Type, "SEMI") && !strings.EqualFold(qInfo.Join.Type, "ANTI") && !strings.EqualFold(qInfo.Join.Type, "ANTI_NULL_AWARE") {
+		register(qInfo.Join.Table, qInfo.Join.Alias, findJoinSchema(qInfo.Join.Table))
+	}
+	if len(aliasSchemas) == 0 {
+		return false
+	}
+
+	buildObjExpr := func(qualIdent string, sch *storage.TableSchema) proc.Expr {
+		args := make([]proc.Expr, 0, len(sch.Columns)*2+1)
+		for _, col := range sch.Columns {
+			args = append(args,
+				&proc.LiteralExpr{Val: storage.StringValue(col.Name)},
+				&proc.ColumnRefExpr{Name: `"` + strings.ReplaceAll(qualIdent, `"`, `""`) + `"."` + strings.ReplaceAll(col.Name, `"`, `""`) + `"`},
+			)
+		}
+		args = append(args, &proc.LiteralExpr{Val: storage.StringValue("__OPT:NULL")})
+		return &proc.FunctionCallExpr{
+			Name: "JSON_BUILD_OBJECT",
+			Args: args,
+		}
+	}
+
+	var rewriteExpr func(e proc.Expr) (proc.Expr, bool, string)
+	rewriteExpr = func(e proc.Expr) (proc.Expr, bool, string) {
+		if e == nil {
+			return nil, false, ""
+		}
+		switch node := e.(type) {
+		case *proc.FunctionCallExpr:
+			upperFn := strings.ToUpper(node.Name)
+			isRowToJSON := upperFn == "TO_JSON" || upperFn == "TO_JSONB" || upperFn == "ROW_TO_JSON"
+			isAggToJSON := upperFn == "JSON_AGG" || upperFn == "JSONB_AGG" || upperFn == "JSON_ARRAYAGG"
+			if (isRowToJSON || isAggToJSON) && len(node.Args) == 1 {
+				if colRef, ok := node.Args[0].(*proc.ColumnRefExpr); ok {
+					cleanArg := strings.ToLower(sqlutil.CleanIdentifier(colRef.Name))
+					if sch, found := aliasSchemas[cleanArg]; found && sch != nil && len(sch.Columns) > 0 {
+						if _, _, colExists := sch.FindColumn(cleanArg); !colExists {
+							objExpr := buildObjExpr(sqlutil.CleanIdentifier(colRef.Name), sch)
+							if isRowToJSON {
+								return objExpr, true, strings.ToLower(node.Name)
+							}
+							cloned := *node
+							cloned.Args = []proc.Expr{objExpr}
+							return &cloned, true, strings.ToLower(node.Name)
+						}
+					}
+				}
+			}
+			changed := false
+			newArgs := make([]proc.Expr, len(node.Args))
+			for idx, arg := range node.Args {
+				if na, ok, _ := rewriteExpr(arg); ok {
+					newArgs[idx] = na
+					changed = true
+				} else {
+					newArgs[idx] = arg
+				}
+			}
+			if changed {
+				cloned := *node
+				cloned.Args = newArgs
+				return &cloned, true, ""
+			}
+		case *proc.BinaryExpr:
+			nl, cl, _ := rewriteExpr(node.Left)
+			nr, cr, _ := rewriteExpr(node.Right)
+			if cl || cr {
+				cloned := *node
+				if cl {
+					cloned.Left = nl
+				}
+				if cr {
+					cloned.Right = nr
+				}
+				return &cloned, true, ""
+			}
+		case *proc.CastExpr:
+			if ni, ci, _ := rewriteExpr(node.Expr); ci {
+				cloned := *node
+				cloned.Expr = ni
+				return &cloned, true, ""
+			}
+		case *proc.WithinGroupExpr:
+			if node.Function != nil {
+				if nf, cf, fnAlias := rewriteExpr(node.Function); cf {
+					if fnCall, ok := nf.(*proc.FunctionCallExpr); ok {
+						cloned := *node
+						cloned.Function = fnCall
+						return &cloned, true, fnAlias
+					}
+				}
+			}
+		}
+		return e, false, ""
+	}
+
+	expandedAny := false
+	for i, proj := range qInfo.Projections {
+		exprPart, aliasPart, hasAlias := sqlutil.SplitProjectionAlias(proj)
+		parsed, ok := proc.ParseExpr(exprPart)
+		if !ok {
+			continue
+		}
+		rewritten, changed, defaultAlias := rewriteExpr(parsed)
+		if !changed {
+			continue
+		}
+		expandedAny = true
+		newExprStr := rewritten.String()
+		if hasAlias && aliasPart != "" {
+			outAlias := sqlutil.CleanIdentifier(aliasPart)
+			qInfo.Projections[i] = newExprStr + ` AS "` + strings.ReplaceAll(outAlias, `"`, `""`) + `"`
+		} else if defaultAlias != "" {
+			qInfo.Projections[i] = newExprStr + ` AS "` + strings.ReplaceAll(defaultAlias, `"`, `""`) + `"`
+		} else {
+			qInfo.Projections[i] = newExprStr
+		}
+		if qInfo.AST != nil && i < len(qInfo.AST.Projections) {
+			qInfo.AST.Projections[i].Expr = rewritten
+			if qInfo.AST.Projections[i].Alias == "" && defaultAlias != "" {
+				qInfo.AST.Projections[i].Alias = defaultAlias
+			}
+		}
+	}
+	return expandedAny
+}
+
 
 

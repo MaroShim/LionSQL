@@ -187,7 +187,7 @@ func scanDMLHead(sql string) (*DMLStatement, *dmlScanner, bool) {
 }
 
 func (sc *dmlScanner) scanTableAlias(kind dmlKind) string {
-	if kind != dmlUpdate && kind != dmlDelete {
+	if kind != dmlUpdate && kind != dmlDelete && kind != dmlInsert {
 		return ""
 	}
 	save := sc.pos
@@ -198,6 +198,10 @@ func (sc *dmlScanner) scanTableAlias(kind dmlKind) string {
 	if sc.keyword("AS") && sc.skipSpace() > 0 {
 		alias := sc.ident()
 		return cleanIdentifier(alias)
+	}
+	if kind == dmlInsert {
+		sc.pos = save
+		return ""
 	}
 	sc.pos = save
 	_ = sc.skipSpace()

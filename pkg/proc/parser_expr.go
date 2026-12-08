@@ -68,7 +68,18 @@ func (p *Parser) parseExpression(precedence int) Expr {
 
 	leftExp := prefix
 
-	for !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenComma) && !p.curTokenIs(TokenRParen) && precedence < p.curPrecedence() {
+	for !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenComma) && !p.curTokenIs(TokenRParen) &&
+		(precedence < p.curPrecedence() || (p.curTokenIs(TokenIdent) && isNumericBracketSubscript(p.curToken.Literal) && precedence < precPrefix)) {
+		if p.curTokenIs(TokenIdent) {
+			if idxVal, ok := parseNumericBracketSubscript(p.curToken.Literal); ok {
+				p.nextToken() // eat [N]
+				leftExp = &FunctionCallExpr{
+					Name: "ARRAY_ELEMENT_AT",
+					Args: []Expr{leftExp, &LiteralExpr{Val: storage.IntValue(idxVal)}},
+				}
+				continue
+			}
+		}
 		if p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "AT") && strings.EqualFold(p.peekToken.Literal, "TIME") {
 			p.nextToken() // eat AT
 			p.nextToken() // eat TIME
@@ -1351,12 +1362,24 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 		} else if p.curTokenIs(TokenAsc) {
 			p.nextToken()
 		}
+		if strings.EqualFold(p.curToken.Literal, "NULLS") {
+			p.nextToken()
+			if strings.EqualFold(p.curToken.Literal, "FIRST") || strings.EqualFold(p.curToken.Literal, "LAST") {
+				p.nextToken()
+			}
+		}
 		// Consume any secondary ORDER BY expressions cleanly if present
 		for p.curTokenIs(TokenComma) {
 			p.nextToken()
 			_ = p.parseExpression(precLowest)
 			if p.curTokenIs(TokenDesc) || p.curTokenIs(TokenAsc) {
 				p.nextToken()
+			}
+			if strings.EqualFold(p.curToken.Literal, "NULLS") {
+				p.nextToken()
+				if strings.EqualFold(p.curToken.Literal, "FIRST") || strings.EqualFold(p.curToken.Literal, "LAST") {
+					p.nextToken()
+				}
 			}
 		}
 	}
@@ -1597,4 +1620,27 @@ func ExtractJSONExprInfo(expr Expr) (colName, jsonPath string, ok bool) {
 	}
 	return "", "", false
 }
+
+func isNumericBracketSubscript(lit string) bool {
+	_, ok := parseNumericBracketSubscript(lit)
+	return ok
+}
+
+func parseNumericBracketSubscript(lit string) (int64, bool) {
+	if len(lit) < 3 || lit[0] != '[' || lit[len(lit)-1] != ']' {
+		return 0, false
+	}
+	inner := lit[1 : len(lit)-1]
+	for i := 0; i < len(inner); i++ {
+		if inner[i] < '0' || inner[i] > '9' {
+			return 0, false
+		}
+	}
+	v, err := strconv.ParseInt(inner, 10, 64)
+	if err != nil || v < 1 {
+		return 0, false
+	}
+	return v, true
+}
+
 

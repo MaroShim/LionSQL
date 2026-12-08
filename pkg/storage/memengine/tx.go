@@ -531,7 +531,10 @@ func (tx *Transaction) SetReadOnly(ro bool) {
 // getTableLocked retrieves a *TableData, caching it per-transaction using an atomic snapshot to eliminate engine.mu RLock contention.
 func (tx *Transaction) getTableLocked(tableName string) (*TableData, error) {
 	if td, cached := sqlutil.MapGetFold(tx.tableCache, tableName); cached {
-		return td, nil
+		if strings.EqualFold(td.SnapshotSchema().Name, tableName) {
+			return td, nil
+		}
+		sqlutil.MapDeleteFold(tx.tableCache, tableName)
 	}
 	snap := tx.snapTables
 	if snap == nil && tx.engine != nil {
@@ -539,8 +542,10 @@ func (tx *Transaction) getTableLocked(tableName string) (*TableData, error) {
 	}
 	if snap != nil {
 		if td, exists := sqlutil.MapGetFold(*snap, tableName); exists {
-			tx.tableCache[tableName] = td
-			return td, nil
+			if strings.EqualFold(td.SnapshotSchema().Name, tableName) {
+				tx.tableCache[tableName] = td
+				return td, nil
+			}
 		}
 	}
 	// Fallback for tables created dynamically during this transaction (e.g. temporary derived tables #__dt_*,
@@ -819,7 +824,7 @@ func (tx *Transaction) insertLocked(tableName string, record storage.Record) err
 		if idxData.Schema.Disabled {
 			continue
 		}
-		if idxData.Schema.Unique {
+		if idxData.Schema.Unique && storage.MatchPartialIndexRecord(&idxData.Schema, record) {
 			keyVal := extractIndexKeyFromRecord(record, &idxData.Schema)
 			if !keyVal.ContainsNull() {
 				existing := idxData.ScanRange(&keyVal, &keyVal)
@@ -853,7 +858,7 @@ func (tx *Transaction) insertLocked(tableName string, record storage.Record) err
 		}
 
 		for _, idx := range schema.Indexes {
-			if idx.Disabled || !idx.Unique {
+			if idx.Disabled || !idx.Unique || !storage.MatchPartialIndexRecord(&idx, record) {
 				continue
 			}
 			keyVal := extractIndexKeyFromRecord(record, &idx)
@@ -1213,7 +1218,7 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 		if idxData.Schema.Disabled {
 			continue
 		}
-		if idxData.Schema.Unique {
+		if idxData.Schema.Unique && storage.MatchPartialIndexRecord(&idxData.Schema, updated) {
 			keyVal := extractIndexKeyFromRecord(updated, &idxData.Schema)
 			if !keyVal.ContainsNull() {
 				existing := idxData.ScanRange(&keyVal, &keyVal)
@@ -1247,7 +1252,7 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 		}
 
 		for _, idx := range schema.Indexes {
-			if idx.Disabled || !idx.Unique {
+			if idx.Disabled || !idx.Unique || !storage.MatchPartialIndexRecord(&idx, updated) {
 				continue
 			}
 			keyVal := extractIndexKeyFromRecord(updated, &idx)
@@ -1813,6 +1818,9 @@ func (tx *Transaction) getRowAndVerUnderLock(tableName, pkKey string, clone bool
 
 		if row, found := tx.getLocal(tableName, pkKey); found {
 			ver := tx.getBaseVer(tableName, pkKey)
+			if td, err := tx.getTableLocked(tableName); err == nil {
+				row = tx.remapLocalRowToSchema(tableName, pkKey, row, td.SnapshotSchema())
+			}
 			if clone {
 				return cloneRow(row), ver, nil
 			}
@@ -1908,7 +1916,8 @@ func (tx *Transaction) Scan(tableName string) (storage.Cursor, error) {
 		if locRow, ok := tx.getLocal(tableName, k); ok {
 			var flatBuf []byte
 			if snapLayout != nil && snapSchema != nil {
-				flatBuf, _ = snapLayout.EncodeRowToFlat(snapSchema, locRow)
+				remapped := tx.remapLocalRowToSchema(tableName, k, locRow, snapSchema)
+				flatBuf, _ = snapLayout.EncodeRowToFlat(snapSchema, remapped)
 			}
 			itemMap[k] = shardEntry{flatBuf: flatBuf}
 		} else {
@@ -1920,7 +1929,8 @@ func (tx *Transaction) Scan(tableName string) (storage.Cursor, error) {
 			if !tx.isLocallyDeleted(tableName, k) {
 				var flatBuf []byte
 				if snapLayout != nil && snapSchema != nil {
-					flatBuf, _ = snapLayout.EncodeRowToFlat(snapSchema, r)
+					remapped := tx.remapLocalRowToSchema(tableName, k, r, snapSchema)
+					flatBuf, _ = snapLayout.EncodeRowToFlat(snapSchema, remapped)
 				}
 				itemMap[k] = shardEntry{flatBuf: flatBuf}
 			}
@@ -2528,7 +2538,7 @@ func (tx *Transaction) verifyOCCAndConstraintsLocked() error {
 				if idxData.Schema.Disabled {
 					continue
 				}
-				if idxData.Schema.Unique {
+				if idxData.Schema.Unique && storage.MatchPartialIndexRow(&td.Schema, &idxData.Schema, ch.row) {
 					keyVal := extractIndexKeyFromRowWithSchema(&td.Schema, ch.row, &idxData.Schema)
 					if !keyVal.ContainsNull() {
 						if seenUniqueKeys == nil {
@@ -2562,7 +2572,7 @@ func (tx *Transaction) verifyOCCAndConstraintsLocked() error {
 					if idxData.Schema.Disabled {
 						continue
 					}
-					if idxData.Schema.Unique {
+					if idxData.Schema.Unique && storage.MatchPartialIndexRow(&td.Schema, &idxData.Schema, ch.row) {
 						keyVal := extractIndexKeyFromRowWithSchema(&td.Schema, ch.row, &idxData.Schema)
 						if !keyVal.ContainsNull() {
 							if seenUniqueKeys == nil {
@@ -3021,7 +3031,7 @@ func (tx *Transaction) Commit() error {
 	for _, item := range items {
 		if (item.ch.kind == changeUpdate || item.ch.kind == changeDelete) && item.hadOld {
 			for _, idxData := range item.td.Indexes {
-				if idxData.Schema.Disabled {
+				if idxData.Schema.Disabled || !storage.MatchPartialIndexRow(&item.td.Schema, &idxData.Schema, item.oldRow) {
 					continue
 				}
 				oldKey := extractIndexKeyFromRowWithSchema(&item.td.Schema, item.oldRow, &idxData.Schema)
@@ -3066,7 +3076,7 @@ func (tx *Transaction) Commit() error {
 			}
 
 			for _, idxData := range td.Indexes {
-				if idxData.Schema.Disabled {
+				if idxData.Schema.Disabled || !storage.MatchPartialIndexRow(&td.Schema, &idxData.Schema, ch.row) {
 					continue
 				}
 				newKey := extractIndexKeyFromRowWithSchema(&td.Schema, ch.row, &idxData.Schema)
@@ -3113,7 +3123,7 @@ func (tx *Transaction) Commit() error {
 			}
 
 			for _, idxData := range td.Indexes {
-				if idxData.Schema.Disabled {
+				if idxData.Schema.Disabled || !storage.MatchPartialIndexRow(&td.Schema, &idxData.Schema, ch.row) {
 					continue
 				}
 				newKey := extractIndexKeyFromRowWithSchema(&td.Schema, ch.row, &idxData.Schema)
@@ -3240,7 +3250,7 @@ func (tx *Transaction) commitTableVariablesLocked() error {
 				errs = append(errs, fmt.Errorf("table variable %q encode flat row failed: %w", td.Schema.Name, err))
 			}
 			for _, idxData := range td.Indexes {
-				if idxData.Schema.Disabled {
+				if idxData.Schema.Disabled || !storage.MatchPartialIndexRow(&td.Schema, &idxData.Schema, ch.row) {
 					continue
 				}
 				newKey := extractIndexKeyFromRowWithSchema(&td.Schema, ch.row, &idxData.Schema)
@@ -3260,21 +3270,23 @@ func (tx *Transaction) commitTableVariablesLocked() error {
 				if idxData.Schema.Disabled {
 					continue
 				}
-				if hadOld {
+				if hadOld && storage.MatchPartialIndexRow(&td.Schema, &idxData.Schema, oldRow) {
 					oldKey := extractIndexKeyFromRowWithSchema(&td.Schema, oldRow, &idxData.Schema)
 					idxData.Delete(oldKey, ch.key)
 				}
-				newKey := extractIndexKeyFromRowWithSchema(&td.Schema, ch.row, &idxData.Schema)
-				incVals := extractIncludeValuesFromRow(&td.Schema, ch.row, idxData.Schema.IncludeCols)
-				if err := idxData.Insert(newKey, ch.key, incVals); err != nil {
-					errs = append(errs, fmt.Errorf("table variable %q index %q update insert failed: %w", td.Schema.Name, idxData.Schema.Name, err))
+				if storage.MatchPartialIndexRow(&td.Schema, &idxData.Schema, ch.row) {
+					newKey := extractIndexKeyFromRowWithSchema(&td.Schema, ch.row, &idxData.Schema)
+					incVals := extractIncludeValuesFromRow(&td.Schema, ch.row, idxData.Schema.IncludeCols)
+					if err := idxData.Insert(newKey, ch.key, incVals); err != nil {
+						errs = append(errs, fmt.Errorf("table variable %q index %q update insert failed: %w", td.Schema.Name, idxData.Schema.Name, err))
+					}
 				}
 			}
 		case changeDelete:
 			delete(sh.entries, ch.key)
 			if hadOld {
 				for _, idxData := range td.Indexes {
-					if idxData.Schema.Disabled {
+					if idxData.Schema.Disabled || !storage.MatchPartialIndexRow(&td.Schema, &idxData.Schema, oldRow) {
 						continue
 					}
 					oldKey := extractIndexKeyFromRowWithSchema(&td.Schema, oldRow, &idxData.Schema)
@@ -3811,7 +3823,11 @@ func remapRowToSchema(row storage.Row, srcSchema, dstSchema *storage.TableSchema
 	remapped := make([]storage.Value, len(dstSchema.Columns))
 	for j, dstCol := range dstSchema.Columns {
 		if _, srcIdx, found := srcSchema.FindColumn(dstCol.Name); found && srcIdx < len(row.Values) {
-			remapped[j] = row.Values[srcIdx]
+			val := row.Values[srcIdx]
+			if conv, err := storage.ConvertValueToColumn(val, dstCol); err == nil {
+				val = conv
+			}
+			remapped[j] = val
 		} else if strings.TrimSpace(dstCol.Default) != "" {
 			remapped[j] = storage.ParseLiteralDefault(dstCol.Default, dstCol.Type)
 		} else {
@@ -3819,5 +3835,29 @@ func remapRowToSchema(row storage.Row, srcSchema, dstSchema *storage.TableSchema
 		}
 	}
 	return storage.Row{Values: remapped}
+}
+
+func (tx *Transaction) remapLocalRowToSchema(tableName, pkKey string, row storage.Row, dstSchema *storage.TableSchema) storage.Row {
+	if ch, ok := tx.changes[tableName+":"+pkKey]; ok && ch.schema != nil {
+		return remapRowToSchema(row, ch.schema, dstSchema)
+	}
+	return padLocalRowToSchema(row, dstSchema)
+}
+
+func padLocalRowToSchema(row storage.Row, schema *storage.TableSchema) storage.Row {
+	if schema == nil || len(row.Values) >= len(schema.Columns) {
+		return row
+	}
+	padded := make([]storage.Value, len(schema.Columns))
+	copy(padded, row.Values)
+	for i := len(row.Values); i < len(schema.Columns); i++ {
+		col := schema.Columns[i]
+		if strings.TrimSpace(col.Default) != "" {
+			padded[i] = storage.ParseLiteralDefault(col.Default, col.Type)
+		} else {
+			padded[i] = storage.NullValue(col.Type)
+		}
+	}
+	return storage.Row{Values: padded}
 }
 

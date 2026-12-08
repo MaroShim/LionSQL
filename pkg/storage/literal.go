@@ -81,6 +81,19 @@ func stripOuterParens(s string) string {
 	return s
 }
 
+func isCurrentTimestampExpr(upper string) bool {
+	switch upper {
+	case "GETDATE()", "NOW()", "CURRENT_TIMESTAMP", "LOCALTIMESTAMP", "CLOCK_TIMESTAMP()", "TRANSACTION_TIMESTAMP()":
+		return true
+	}
+	for _, prefix := range []string{"CURRENT_TIMESTAMP(", "NOW(", "LOCALTIMESTAMP("} {
+		if strings.HasPrefix(upper, prefix) && strings.HasSuffix(upper, ")") {
+			return true
+		}
+	}
+	return false
+}
+
 // IsDynamicDefault returns true if the default value expression represents a volatile,
 // non-deterministic runtime function (such as NEWID or GETDATE) that must be re-evaluated
 // per row rather than evaluated once at parse time.
@@ -92,8 +105,11 @@ func IsDynamicDefault(s string) bool {
 	s = stripOuterParens(s)
 	upper := strings.ToUpper(s)
 	switch upper {
-	case "NEWID7()", "UUIDV7()", "UUID_GENERATE_V7()", "NEWID()", "GEN_RANDOM_UUID()",
-		"GETDATE()", "NOW()", "CURRENT_TIMESTAMP", "GETUTCDATE()", "SYSDATETIME()":
+	case "NEWID7()", "UUIDV7()", "UUID_GENERATE_V7()", "GEN_UUID_V7()", "NEWID()", "GEN_RANDOM_UUID()",
+		"GETUTCDATE()", "SYSDATETIME()":
+		return true
+	}
+	if isCurrentTimestampExpr(upper) {
 		return true
 	}
 	if (strings.HasPrefix(upper, "NOW()") || strings.HasPrefix(upper, "CURRENT_TIMESTAMP") || strings.HasPrefix(upper, "GETDATE()")) && strings.Contains(upper, "AT TIME ZONE") {
@@ -116,14 +132,15 @@ func ParseLiteralDefault(s string, targetType DataType) Value {
 
 	upper := strings.ToUpper(s)
 	switch upper {
-	case "NEWID7()", "UUIDV7()", "UUID_GENERATE_V7()":
+	case "NEWID7()", "UUIDV7()", "UUID_GENERATE_V7()", "GEN_UUID_V7()":
 		return UUIDValue(generateUUIDv7())
 	case "NEWID()", "GEN_RANDOM_UUID()":
 		return UUIDValue(generateUUIDv4())
-	case "GETDATE()", "NOW()", "CURRENT_TIMESTAMP":
-		return DateTimeValue(time.Now())
 	case "GETUTCDATE()", "SYSDATETIME()":
 		return DateTimeValue(time.Now().UTC())
+	}
+	if isCurrentTimestampExpr(upper) {
+		return DateTimeValue(time.Now())
 	}
 
 	if (strings.HasPrefix(upper, "NOW()") || strings.HasPrefix(upper, "CURRENT_TIMESTAMP") || strings.HasPrefix(upper, "GETDATE()")) && strings.Contains(upper, "AT TIME ZONE") {

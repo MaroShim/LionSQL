@@ -2,6 +2,7 @@ package proc
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
@@ -2137,8 +2138,11 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 		}
 		rawArgs := strings.Join(argStrs, ", ")
 		var candidates []string
-		if fn != nil && fn.Filter != nil {
+		if fn != nil {
 			candidates = append(candidates, fn.String())
+		}
+		if fn != nil && fn.Filter != nil {
+			// fn.String() already includes FILTER
 		} else {
 			if fn != nil && fn.Distinct {
 				candidates = append(candidates, fmt.Sprintf("%s(DISTINCT %s)", uName, rawArgs))
@@ -2379,6 +2383,11 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 			}
 		}
 		stArgs[i] = anyToStorageVal(v)
+		if (uName == "JSON_BUILD_OBJECT" || uName == "JSONB_BUILD_OBJECT" || uName == "JSON_OBJECT" || uName == "JSON_ARRAY") &&
+			stArgs[i].Type == storage.TypeVarChar && !stArgs[i].IsNull &&
+			isJSONProducingExpr(args[i]) && json.Valid([]byte(stArgs[i].SVal)) {
+			stArgs[i].Type = storage.TypeJSON
+		}
 	}
 
 	if !IsBuiltinFunction(name) && !isAggFn && uName != "ISNULL" && uName != "COALESCE" && uName != "NULLIF" {
@@ -3119,6 +3128,31 @@ func IsLiteralNull(expr Expr) bool {
 		case TokenPlus, TokenMinus, TokenAsterisk, TokenSlash, TokenDiv, TokenPercent,
 			TokenBitwiseAnd, TokenBitwiseOr, TokenBitwiseXor:
 			return IsLiteralNull(b.Left) || IsLiteralNull(b.Right)
+		}
+	}
+	return false
+}
+
+func isJSONProducingExpr(expr Expr) bool {
+	if expr == nil {
+		return false
+	}
+	switch e := expr.(type) {
+	case *CastExpr:
+		return e.TargetType == storage.TypeJSON
+	case *FunctionCallExpr:
+		switch strings.ToUpper(strings.TrimSpace(e.Name)) {
+		case "JSON_OBJECT", "JSON_BUILD_OBJECT", "JSONB_BUILD_OBJECT",
+			"JSON_ARRAY", "TO_JSON", "TO_JSONB", "ROW_TO_JSON",
+			"JSON_AGG", "JSONB_AGG", "JSON_ARRAYAGG", "JSON_OBJECTAGG",
+			"JSON_SET", "JSONB_SET", "JSON_QUERY":
+			return true
+		case "COALESCE", "IFNULL", "NULLIF":
+			for _, a := range e.Args {
+				if isJSONProducingExpr(a) {
+					return true
+				}
+			}
 		}
 	}
 	return false

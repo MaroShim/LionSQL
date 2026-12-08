@@ -1346,11 +1346,13 @@ type CreateTableStmt struct {
 	Name             string
 	IfNotExists      bool
 	Temporary        bool
-	Columns          []ColumnDef
-	PrimaryKeyCols   []string
-	ForeignKeys      []storage.ForeignKeySchema
+	Columns              []ColumnDef
+	PrimaryKeyCols       []string
+	PrimaryKeyUsingIndex string
+	ForeignKeys          []storage.ForeignKeySchema
 	UniqueIndexes    []storage.IndexSchema
-	CheckConstraints []string
+	CheckConstraints     []string
+	CheckConstraintNames []string
 	Partition        *storage.PartitionDef
 	Durability       string
 	MemoryOptimized  bool
@@ -1398,6 +1400,7 @@ type AlterTableAction struct {
 	DefaultExpr    string
 	ConstraintName string
 	ConstraintCols []string
+	UsingIndex     string
 	ForeignKey     *storage.ForeignKeySchema
 	CheckExpr      string
 	PartitionName  string

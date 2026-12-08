@@ -1878,6 +1878,8 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 				}
 				rawCols := sqlutil.SplitTopLevel(sPart, ',')
 				var cols []ColumnMeta
+				var colNames []string
+				var exprParts []string
 				for _, rawCol := range rawCols {
 					rawCol = strings.TrimSpace(rawCol)
 					if rawCol == "" {
@@ -1891,13 +1893,29 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 					} else {
 						outColName = cleanColumnIdentifier(rawCol)
 					}
-					oid := inferExprPgOID(exprPart, outColName, nil, nil, 0)
-					cols = append(cols, ColumnMeta{
-						Name:     outColName,
-						DataType: oid,
-					})
+					colNames = append(colNames, outColName)
+					exprParts = append(exprParts, exprPart)
 				}
-				if len(cols) > 0 {
+				if len(colNames) > 0 {
+					resolvedOIDs := s.resolveColumnOIDs(analysisSQL, colNames, nil)
+					for idx, outColName := range colNames {
+						var oid int32
+						if idx < len(resolvedOIDs) {
+							oid = resolvedOIDs[idx]
+						}
+						if oid == 0 || oid == 25 {
+							if exprOID := inferExprPgOID(exprParts[idx], outColName, nil, nil, 0); exprOID != 25 {
+								oid = exprOID
+							}
+						}
+						if oid == 0 {
+							oid = 25
+						}
+						cols = append(cols, ColumnMeta{
+							Name:     outColName,
+							DataType: oid,
+						})
+					}
 					recordCols(cols)
 					applyFormats(cols)
 					_ = WriteRowDescription(conn, cols)
@@ -2918,7 +2936,13 @@ func (s *Server) resolveColumnOIDsWithTypes(query string, colNames []string, col
 	aliasMap := s.buildQueryTableAliasMap(query)
 	for i, colName := range colNames {
 		if i < len(colTypes) && colTypes[i] != storage.TypeUnknown {
-			oids[i] = typeToPgOID(colTypes[i])
+			oid := typeToPgOID(colTypes[i])
+			if (oid == 25 || oid == 1043) && len(rawProjExprs) == len(colNames) && i < len(rawProjExprs) {
+				if exprOID := inferExprPgOID(rawProjExprs[i], cleanColumnIdentifier(colName), nil, tables, 0); exprOID == 114 || exprOID == 3802 {
+					oid = exprOID
+				}
+			}
+			oids[i] = oid
 			continue
 		}
 		var oid int32 = 0
@@ -3708,6 +3732,33 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 		return oid
 	}
 
+	if strings.HasSuffix(upperRaw, "::JSONB") {
+		return 3802
+	}
+	if strings.HasSuffix(upperRaw, "::JSON") {
+		return 114
+	}
+	if strings.HasPrefix(trimmed, "(") && strings.HasSuffix(trimmed, ")") && sqlutil.FindMatchingParen(trimmed, 0) == len(trimmed)-1 {
+		inner := strings.TrimSpace(trimmed[1 : len(trimmed)-1])
+		if sqlutil.HasPrefixKeyword(inner, "SELECT") {
+			rest := strings.TrimSpace(inner[6:])
+			if sqlutil.HasPrefixKeyword(rest, "DISTINCT") {
+				rest = strings.TrimSpace(rest[8:])
+			}
+			if fromIdx := sqlutil.FindTopLevelKeyword(rest, "FROM"); fromIdx > 0 {
+				rest = strings.TrimSpace(rest[:fromIdx])
+			}
+			projs := sqlutil.SplitTopLevel(rest, ',')
+			if len(projs) == 1 {
+				projExpr := strings.TrimSpace(projs[0])
+				if e, _, hasAs := sqlutil.SplitAsAlias(projExpr); hasAs {
+					projExpr = strings.TrimSpace(e)
+				}
+				return inferExprPgOID(projExpr, lookupName, tbl, extraTables, depth+1)
+			}
+		}
+		return inferExprPgOID(inner, lookupName, tbl, extraTables, depth+1)
+	}
 	if strings.HasSuffix(upperRaw, "::BIGINT") || strings.HasSuffix(upperRaw, "::INT8") {
 		return 20
 	}
@@ -3743,10 +3794,14 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	if strings.HasPrefix(upperRaw, "BOOL_AND(") || strings.HasPrefix(upperRaw, "BOOL_OR(") || strings.HasPrefix(upperRaw, "EVERY(") {
 		return 16
 	}
-	if strings.HasPrefix(upperRaw, "JSONB_AGG(") {
+	if strings.HasPrefix(upperRaw, "JSONB_AGG(") || strings.HasPrefix(upperRaw, "TO_JSONB(") ||
+		strings.HasPrefix(upperRaw, "JSONB_BUILD_OBJECT(") || strings.HasPrefix(upperRaw, "JSONB_OBJECT(") ||
+		strings.HasPrefix(upperRaw, "JSONB_ARRAY(") {
 		return 3802
 	}
-	if strings.HasPrefix(upperRaw, "JSON_AGG(") {
+	if strings.HasPrefix(upperRaw, "JSON_AGG(") || strings.HasPrefix(upperRaw, "TO_JSON(") ||
+		strings.HasPrefix(upperRaw, "ROW_TO_JSON(") || strings.HasPrefix(upperRaw, "JSON_BUILD_OBJECT(") ||
+		strings.HasPrefix(upperRaw, "JSON_OBJECT(") || strings.HasPrefix(upperRaw, "JSON_ARRAY(") {
 		return 114
 	}
 	if strings.HasPrefix(upperRaw, "ARRAY_AGG(") && strings.HasSuffix(upperRaw, ")") {

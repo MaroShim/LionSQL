@@ -702,6 +702,9 @@ func (p *Parser) parseGeneralSelect() (*GeneralSelectStmt, error) {
 			p.nextToken() // eat AS
 			if !isReservedAfterProjection(p.curToken.Type) && !isSetOpIdent(p.curToken) {
 				alias = sqlutil.CleanIdentifier(p.curToken.Literal)
+				if p.curToken.Type != TokenIdent && p.curToken.Type != TokenString && alias == strings.ToUpper(alias) {
+					alias = strings.ToLower(alias)
+				}
 				p.nextToken()
 			}
 		} else if (p.curTokenIs(TokenIdent) || p.curTokenIs(TokenString)) && !isReservedAfterProjection(p.curToken.Type) && !isSetOpIdent(p.curToken) {
@@ -1697,6 +1700,12 @@ func (p *Parser) parseGeneralInsert() (Statement, error) {
 	}
 	tblName := cleanSchemaPrefix(p.curToken.Literal)
 	p.nextToken()
+	if p.curTokenIs(TokenAs) {
+		p.nextToken() // eat AS
+		if p.curTokenIs(TokenIdent) {
+			p.nextToken() // eat alias
+		}
+	}
 
 	var cols []string
 	if p.curTokenIs(TokenLParen) {

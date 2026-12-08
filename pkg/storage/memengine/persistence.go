@@ -213,6 +213,9 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 			}
 			var insertErr error
 			scanErr := td.forEachRowLocked(func(pk string, row storage.Row) bool {
+				if !storage.MatchPartialIndexRow(&td.Schema, op.IndexSchema, row) {
+					return true
+				}
 				keyVal := extractIndexKeyFromRowWithSchema(&td.Schema, row, op.IndexSchema)
 				incVals := extractIncludeValuesFromRow(&td.Schema, row, op.IndexSchema.IncludeCols)
 				if err := idxData.Insert(keyVal, pk, incVals); err != nil {
@@ -326,7 +329,7 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 				}
 			})
 			for _, idxData := range td.Indexes {
-				if idxData.Schema.Disabled {
+				if idxData.Schema.Disabled || !storage.MatchPartialIndexRow(&td.Schema, &idxData.Schema, row) {
 					continue
 				}
 				newKey := extractIndexKeyFromRowWithSchema(&td.Schema, row, &idxData.Schema)
@@ -407,7 +410,7 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 				if idxData.Schema.Disabled {
 					continue
 				}
-				if hadOld {
+				if hadOld && storage.MatchPartialIndexRow(&td.Schema, &idxData.Schema, oldRow) {
 					oldKey := extractIndexKeyFromRowWithSchema(&td.Schema, oldRow, &idxData.Schema)
 					incVals := extractIncludeValuesFromRow(&td.Schema, oldRow, idxData.Schema.IncludeCols)
 					idxData.Delete(oldKey, op.Key)
@@ -418,16 +421,18 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 						_ = curIdx.Insert(curOldK, pkVal, curInc)
 					})
 				}
-				newKey := extractIndexKeyFromRowWithSchema(&td.Schema, row, &idxData.Schema)
-				incVals := extractIncludeValuesFromRow(&td.Schema, row, idxData.Schema.IncludeCols)
-				if err := idxData.Insert(newKey, op.Key, incVals); err != nil {
-					return rollback(fmt.Errorf("memengine: wal replay update index %q on table %q failed (pk=%s): %w", idxData.Schema.Name, td.Schema.Name, op.Key, err))
+				if storage.MatchPartialIndexRow(&td.Schema, &idxData.Schema, row) {
+					newKey := extractIndexKeyFromRowWithSchema(&td.Schema, row, &idxData.Schema)
+					incVals := extractIncludeValuesFromRow(&td.Schema, row, idxData.Schema.IncludeCols)
+					if err := idxData.Insert(newKey, op.Key, incVals); err != nil {
+						return rollback(fmt.Errorf("memengine: wal replay update index %q on table %q failed (pk=%s): %w", idxData.Schema.Name, td.Schema.Name, op.Key, err))
+					}
+					curIdx := idxData
+					curNewK := newKey
+					undos = append(undos, func() {
+						curIdx.Delete(curNewK, pkVal)
+					})
 				}
-				curIdx := idxData
-				curNewK := newKey
-				undos = append(undos, func() {
-					curIdx.Delete(curNewK, pkVal)
-				})
 			}
 		case OpDelete:
 			td, exists := sqlutil.MapGetFold(e.tables, op.Table)
@@ -461,7 +466,7 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 					}
 				})
 				for _, idxData := range td.Indexes {
-					if idxData.Schema.Disabled {
+					if idxData.Schema.Disabled || !storage.MatchPartialIndexRow(&td.Schema, &idxData.Schema, oldRow) {
 						continue
 					}
 					oldKey := extractIndexKeyFromRowWithSchema(&td.Schema, oldRow, &idxData.Schema)
