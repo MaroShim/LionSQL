@@ -326,7 +326,7 @@
 | `PENDING` | **`EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1`** | `Post-1.0` | Execution | P2 | Simplified Spill Hash Join (Fixed 16-Bucket Out-of-Core Spill Join) | [`notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md`](notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md) |  |
 | `PENDING` | **`EXT-LIONORM-INTEGRATION-1`** |  | ORM | P2 | Post-1.0 (FEAT-ATOMIC-PRIMITIVES-1 이후): LionORM Phase 2~3 구현 및 E2E 연동 (/Users/maro/Projects/LionORM) | [`notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md`](notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-ALTER-COLUMN-ONLINE-EXPANSION-1`** | `v0.95.0` | Storage | P2 | ALTER TABLE ALTER COLUMN 가변길이 컬럼 온라인 확장 지원 |  |  |
-| `PENDING` | **`FEAT-ALTER-TABLE-DURABILITY-TTL-1`** | `v0.97.0` | Engine | P2 | ALTER TABLE SET (DURABILITY / TTL_COLUMN) 사후 운영 튜닝 지원 | [`notes/ALTER_TABLE_DURABILITY_TTL_PLAN.ko.md`](notes/ALTER_TABLE_DURABILITY_TTL_PLAN.ko.md) |  |
+| `DONE` | **`FEAT-ALTER-TABLE-DURABILITY-TTL-1`** | `v0.97.0` | Engine | P2 | ALTER TABLE SET (DURABILITY / TTL_COLUMN) 사후 운영 튜닝 지원 | [`notes/ALTER_TABLE_DURABILITY_TTL_PLAN.ko.md`](notes/ALTER_TABLE_DURABILITY_TTL_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-ATOMIC-PRIMITIVES-1`** |  | Engine | P2 | Post-1.0: 6.3 원자적 비즈니스 프리미티브 7종 구현 (atomic_consume/produce/compare_swap/swap/bit_set/touch/transfer) | [`notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md`](notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-CDC-DUCKDB-INITIAL-SNAPSHOT-CHECKPOINT-1`** | `1.0-GA` | Ecosystem | P2 | CDC 및 DuckDB 연동 최초 스냅샷 적재, LSN 체크포인트 영속화 및 자동 재연결 파이프라인 | [`guide/DUCKDB_INTEGRATION_GUIDE.ko.md`](guide/DUCKDB_INTEGRATION_GUIDE.ko.md) |  |
 | `DONE` | **`FEAT-CLI-INTERACTIVE-ENTRYPOINT-1`** | `1.0-GA` | CLI | P2 | lionsql -i 및 lionsql cli 동시 지원 대화형 SQL 프롬프트 및 헤드리스 쿼리 실행 엔트리포인트 | [`doc/USER_MANUAL.ko.md`](doc/USER_MANUAL.ko.md) |  |
@@ -3773,8 +3773,8 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
-### [PENDING] ALTER TABLE SET (DURABILITY / TTL_COLUMN) 사후 운영 튜닝 지원 `FEAT-ALTER-TABLE-DURABILITY-TTL-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-08 14:43:46
+### [DONE] ALTER TABLE SET (DURABILITY / TTL_COLUMN) 사후 운영 튜닝 지원 `FEAT-ALTER-TABLE-DURABILITY-TTL-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-08 15:18:27
 - **Milestone**: `v0.97.0`
 - **Plan Doc**: [`notes/ALTER_TABLE_DURABILITY_TTL_PLAN.ko.md`](notes/ALTER_TABLE_DURABILITY_TTL_PLAN.ko.md)
 

@@ -358,14 +358,11 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 	}
 
 	if stmt.TTLColumn != "" {
-		ttlCol, _, found := schema.FindColumn(stmt.TTLColumn)
-		if !found || ttlCol == nil {
-			return nil, fmt.Errorf("TTL_COLUMN %q not found in table %q", stmt.TTLColumn, tableName)
+		canonicalTTL, err := validateTTLColumn(schema, stmt.TTLColumn)
+		if err != nil {
+			return nil, err
 		}
-		if ttlCol.Type != storage.TypeDateTime && ttlCol.Type != storage.TypeDate {
-			return nil, fmt.Errorf("TTL_COLUMN %q must be a DATETIME/TIMESTAMP/DATE column (got %s)", ttlCol.Name, ttlCol.Type.String())
-		}
-		schema.TTLColumn = ttlCol.Name
+		schema.TTLColumn = canonicalTTL
 	}
 
 	if err := s.engine.CreateTable(schema); err != nil {
@@ -2132,11 +2129,45 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		}, nil
 
 	case proc.AlterSetStorageParams:
+		if !act.SetDurability && !act.SetTTLColumn {
+			return &QueryResult{
+				Success:    true,
+				Command:    "ALTER TABLE",
+				DurationUS: time.Since(start).Microseconds(),
+				Messages:   []string{fmt.Sprintf("Table %q storage parameters updated (no-op)", tableName)},
+			}, nil
+		}
+		if err := s.checkTableAccess(cs, tableName, auth.PrivUpdate); err != nil {
+			return nil, err
+		}
+		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+			if act.SetDurability {
+				if sch.MemoryOptimized && !storage.IsMemoryOnlyDurability(act.Durability) && !sch.HasPrimaryKey() {
+					return fmt.Errorf("the memory optimized table %q with DURABILITY = SCHEMA_AND_DATA must have a primary key", tableName)
+				}
+				sch.Durability = act.Durability
+			}
+			if act.SetTTLColumn {
+				if act.TTLColumn == "" {
+					sch.TTLColumn = ""
+				} else {
+					canonicalTTL, err := validateTTLColumn(sch, act.TTLColumn)
+					if err != nil {
+						return err
+					}
+					sch.TTLColumn = canonicalTTL
+				}
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		s.InvalidatePKBypassCache()
 		return &QueryResult{
 			Success:    true,
 			Command:    "ALTER TABLE",
 			DurationUS: time.Since(start).Microseconds(),
-			Messages:   []string{fmt.Sprintf("Table %q storage parameters updated (no-op)", tableName)},
+			Messages:   []string{fmt.Sprintf("Table %q storage parameters updated", tableName)},
 		}, nil
 
 	default:
@@ -2416,4 +2447,15 @@ func (s *Coordinator) validateColumnLengthUnderLimit(tableName string, colIdx in
 		return err
 	}
 	return nil
+}
+
+func validateTTLColumn(schema *storage.TableSchema, ttlColName string) (string, error) {
+	ttlCol, _, found := schema.FindColumn(ttlColName)
+	if !found || ttlCol == nil {
+		return "", fmt.Errorf("TTL_COLUMN %q not found in table %q", ttlColName, schema.Name)
+	}
+	if ttlCol.Type != storage.TypeDateTime && ttlCol.Type != storage.TypeDate {
+		return "", fmt.Errorf("TTL_COLUMN %q must be a DATETIME/TIMESTAMP/DATE column (got %s)", ttlCol.Name, ttlCol.Type.String())
+	}
+	return ttlCol.Name, nil
 }

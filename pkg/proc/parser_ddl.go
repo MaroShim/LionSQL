@@ -813,20 +813,11 @@ func (p *Parser) ParseCreateTable() (*CreateTableStmt, error) {
 						p.nextToken()
 						switch key {
 						case "DURABILITY":
-							switch val {
-							case "SCHEMA_ONLY":
-								stmt.Durability = storage.DurabilitySchemaOnly
-							case "MEMORY_ONLY":
-								stmt.Durability = storage.DurabilityMemoryOnly
-							case "SCHEMA_AND_DATA":
-								stmt.Durability = storage.DurabilitySchemaAndData
-							case "SYNC_EVERY_SEC", "EVERY_SEC":
-								stmt.Durability = storage.DurabilitySyncEverySec
-							case "SYNC_ALWAYS", "ALWAYS":
-								stmt.Durability = storage.DurabilitySyncAlways
-							default:
-								return nil, fmt.Errorf("invalid DURABILITY option %q: expected SYNC_ALWAYS, SYNC_EVERY_SEC, MEMORY_ONLY, SCHEMA_AND_DATA, or SCHEMA_ONLY", val)
+							mode, err := parseDurabilityMode(val)
+							if err != nil {
+								return nil, err
 							}
+							stmt.Durability = mode
 						case "MEMORY_OPTIMIZED":
 							if val == "ON" || val == "TRUE" || val == "1" {
 								stmt.MemoryOptimized = true
@@ -1682,6 +1673,23 @@ func (p *Parser) ParseColumnDefs() ([]ColumnDef, error) {
 	return p.parseColumnDefs()
 }
 
+func parseDurabilityMode(val string) (string, error) {
+	switch strings.ToUpper(strings.TrimSpace(val)) {
+	case "SCHEMA_ONLY":
+		return storage.DurabilitySchemaOnly, nil
+	case "MEMORY_ONLY":
+		return storage.DurabilityMemoryOnly, nil
+	case "SCHEMA_AND_DATA":
+		return storage.DurabilitySchemaAndData, nil
+	case "SYNC_EVERY_SEC", "EVERY_SEC":
+		return storage.DurabilitySyncEverySec, nil
+	case "SYNC_ALWAYS", "ALWAYS":
+		return storage.DurabilitySyncAlways, nil
+	default:
+		return "", fmt.Errorf("invalid DURABILITY option %q: expected SYNC_ALWAYS, SYNC_EVERY_SEC, MEMORY_ONLY, SCHEMA_AND_DATA, or SCHEMA_ONLY", val)
+	}
+}
+
 // ParseAlterTable parses an ALTER TABLE statement into an AlterTableStmt AST.
 func (p *Parser) ParseAlterTable() (*AlterTableStmt, error) {
 	if !p.curTokenIs(TokenAlter) {
@@ -1867,14 +1875,52 @@ func (p *Parser) parseAlterTableAction(tableName string) ([]AlterTableAction, er
 
 	case "SET":
 		p.nextToken() // eat SET
+		act := AlterTableAction{
+			Type: AlterSetStorageParams,
+		}
 		if p.curTokenIs(TokenLParen) {
-			_ = p.parseRawParenContent()
+			p.nextToken() // eat '('
+			for !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenEOF) {
+				key := strings.ToUpper(p.curToken.Literal)
+				p.nextToken()
+				if p.curTokenIs(TokenAssign) || p.curTokenIs(TokenEq) {
+					p.nextToken()
+					isNullTok := p.curTokenIs(TokenNull)
+					isIdentOrKeyword := p.curTokenIs(TokenIdent) || (!p.curTokenIs(TokenString) && strings.EqualFold(p.curToken.Literal, "NULL"))
+					rawVal := strings.TrimSpace(p.curToken.Literal)
+					val := strings.ToUpper(rawVal)
+					p.nextToken()
+					switch key {
+					case "DURABILITY":
+						mode, err := parseDurabilityMode(val)
+						if err != nil {
+							return nil, err
+						}
+						act.SetDurability = true
+						act.Durability = mode
+					case "TTL_COLUMN":
+						if isNullTok || (isIdentOrKeyword && val == "NULL") {
+							act.SetTTLColumn = true
+							act.TTLColumn = ""
+						} else if rawVal == "" {
+							return nil, fmt.Errorf("TTL_COLUMN option cannot be empty")
+						} else {
+							act.SetTTLColumn = true
+							act.TTLColumn = rawVal
+						}
+					}
+				}
+				if p.curTokenIs(TokenComma) {
+					p.nextToken()
+				}
+			}
+			if p.curTokenIs(TokenRParen) {
+				p.nextToken() // eat ')'
+			}
 		} else {
 			p.skipUntilCommaOrRParen()
 		}
-		return []AlterTableAction{{
-			Type: AlterSetStorageParams,
-		}}, nil
+		return []AlterTableAction{act}, nil
 
 	case "ALTER":
 		p.nextToken() // eat ALTER

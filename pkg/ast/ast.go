@@ -1405,6 +1405,10 @@ type AlterTableAction struct {
 	CheckExpr      string
 	PartitionName  string
 	Cascade        bool
+	SetDurability  bool
+	Durability     string
+	SetTTLColumn   bool
+	TTLColumn      string
 }
 
 func (a AlterTableAction) String() string {
@@ -1460,6 +1464,22 @@ func (a AlterTableAction) String() string {
 		return fmt.Sprintf("DROP CONSTRAINT %s", a.ConstraintName)
 	case AlterDropPartition:
 		return fmt.Sprintf("DROP PARTITION %s", a.PartitionName)
+	case AlterSetStorageParams:
+		var parts []string
+		if a.SetDurability {
+			parts = append(parts, fmt.Sprintf("DURABILITY = %s", a.Durability))
+		}
+		if a.SetTTLColumn {
+			if a.TTLColumn == "" {
+				parts = append(parts, "TTL_COLUMN = NULL")
+			} else {
+				parts = append(parts, fmt.Sprintf("TTL_COLUMN = '%s'", a.TTLColumn))
+			}
+		}
+		if len(parts) > 0 {
+			return fmt.Sprintf("SET (%s)", strings.Join(parts, ", "))
+		}
+		return "SET ()"
 	default:
 		return ""
 	}
