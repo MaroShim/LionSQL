@@ -236,7 +236,8 @@ LionSQL 내부의 In-Memory OCC 엔진은 현재 WAL 및 스냅샷 직렬화에 
   ```
   - 수백만 명 중 특정 1명의 정확한 실시간 등수(`ZRANK`)를 $O(\log N)$으로 계산하는 연산은 실제 서비스에서 티어/구간 집계나 주기적 랭킹 갱신으로 대체 가능하므로 전용 엔진 기능을 두지 않습니다.
 
-### 6.2 TTL (Time-To-Live) 자동 만료 테이블 (Auto-Expiring Tuples)
+### 6.2 TTL (Time-To-Live) 자동 만료 테이블 (Auto-Expiring Tuples) [구현 완료]
+- **구현 상태**: **COMPLETED** (`bc87bad5`) — `pkg/ast/ast.go`, `pkg/storage/engine.go`, `pkg/proc/parser_ddl.go`, `pkg/engine/ttl.go`, `pkg/engine/session.go`, `pkg/engine/coordinator_impl.go` (`-race` 검증 완료)
 - **개념**: 세션 토큰, 버프/디버프 지속시간, 일일 퀘스트, 이벤트 우편함 등 기간 한정 데이터의 자동 소멸.
 - **동작**:
   - DDL 수준에서 `CREATE TABLE user_buffs (...) WITH (TTL_COLUMN = 'expire_at')` 지정.

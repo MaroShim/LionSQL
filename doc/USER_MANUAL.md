@@ -705,6 +705,22 @@ CREATE TABLE dbo.WebSession (
 > - If a single transaction modifies both a `SYNC_ALWAYS` table and a `SYNC_EVERY_SEC` table, the commit automatically escalates to immediate `fsync` to preserve single-WAL ACID atomicity.
 > - Tables created with `WITH (DURABILITY = 'MEMORY_ONLY')` or `SCHEMA_ONLY` preserve their schema definitions (`TableSchema`) and secondary indexes across server restarts, preventing `table not found` exceptions in client applications while resetting volatile row data to zero rows. (Volatile testing is performed via `-dir ""`.)
 
+#### Row-Level Auto-Expiring Tables: `WITH (TTL_COLUMN = ...)`
+
+Short-lived data such as login sessions, OTP tokens, idempotency keys, and temporary caches can expire automatically without external Redis or cron `DELETE` jobs:
+
+```sql
+CREATE TABLE dbo.UserSessions (
+    SessionID VARCHAR(64) NOT NULL PRIMARY KEY,
+    UserID    BIGINT NOT NULL,
+    ExpireAt  DATETIME
+) WITH (TTL_COLUMN = 'ExpireAt', DURABILITY = 'MEMORY_ONLY');
+```
+
+- **Expiration Semantics**: Rows with `ExpireAt IS NOT NULL AND ExpireAt <= NOW_UTC()` are immediately filtered out on reads (`SELECT`, `UPDATE`, `DELETE`); `NULL` values never expire.
+- **Background Sweeper**: The `Coordinator` background sweeper (default `5s` interval, bounded to `1,000` rows per table per sweep) physically deletes expired rows (automatically skipped on replica nodes).
+- **Constraints**: `TTL_COLUMN` must reference an existing `DATETIME`/`TIMESTAMP`/`DATE` column, and cannot be removed via `ALTER TABLE ... DROP COLUMN`.
+
 #### The Four Production Workload Recipes
 
 For an in-depth analysis, refer to [`TRANSACTION_PERFORMANCE_GUIDE.md`](TRANSACTION_PERFORMANCE_GUIDE.md):

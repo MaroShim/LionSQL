@@ -710,6 +710,22 @@ CREATE TABLE dbo.WebSession (
 > - `SYNC_ALWAYS` 테이블과 일반(`SYNC_EVERY_SEC`) 테이블을 한 트랜잭션에서 동시에 수정하면, 커밋 시 자동으로 `SYNC_ALWAYS`(즉시 `fsync`)로 승격되어 단일 WAL / LSN 원자성을 유지합니다.
 > - `WITH (DURABILITY = 'MEMORY_ONLY')` 또는 `SCHEMA_ONLY`로 생성된 테이블은 서버가 재시작되어도 스키마 정의(`TableSchema`)와 인덱스 구조가 온전히 복원되므로, 클라이언트 애플리케이션에서 `table not found` 에러가 발생하지 않습니다. 로우 데이터만 0행으로 초기화되어 캐시/작업 큐/세션 저장소에 최적화된 성능을 제공합니다. (1회성 인메모리 테스트는 `-dir ""`를 지정합니다.)
 
+#### 행 단위 자동 만료 테이블: `WITH (TTL_COLUMN = ...)`
+
+수명이 정해진 세션, OTP/인증 토큰, 멱등성 키, 임시 캐시는 별도의 외부 Redis나 배치 `DELETE` 없이 `TTL_COLUMN`으로 자동 만료시킬 수 있습니다:
+
+```sql
+CREATE TABLE dbo.UserSessions (
+    SessionID VARCHAR(64) NOT NULL PRIMARY KEY,
+    UserID    BIGINT NOT NULL,
+    ExpireAt  DATETIME
+) WITH (TTL_COLUMN = 'ExpireAt', DURABILITY = 'MEMORY_ONLY');
+```
+
+- **만료 규칙**: `ExpireAt IS NOT NULL AND ExpireAt <= NOW_UTC()`인 행은 읽기(`SELECT`, `UPDATE`, `DELETE`) 시 즉시 필터링되어 보이지 않으며, `NULL` 값은 만료되지 않습니다.
+- **백그라운드 스위퍼**: `Coordinator` 백그라운드 스위퍼(기본 `5s` 주기, 테이블당 회당 최대 `1,000`행 배치)가 만료 행을 안전하게 물리 삭제합니다(Replica 노드에서는 자동 비활성화).
+- **제약**: `TTL_COLUMN`은 `DATETIME`/`TIMESTAMP`/`DATE` 타입 컬럼만 지정 가능하며, 지정된 컬럼은 `ALTER TABLE ... DROP COLUMN`으로 삭제할 수 없습니다.
+
 #### 실무 4대 실행 레시피
 
 자세한 분석은 [`TRANSACTION_PERFORMANCE_GUIDE.ko.md`](TRANSACTION_PERFORMANCE_GUIDE.ko.md) 문서를 참조하십시오:

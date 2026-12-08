@@ -82,6 +82,20 @@ CREATE TABLE web_sessions (
 - `DURABILITY = 'SYNC_EVERY_SEC'` (or `SCHEMA_AND_DATA`, default): Schema and all row mutations follow the engine's standard 1-second background group commit (`FsyncEverySec`) and are persisted across restarts.
 - `DURABILITY = 'MEMORY_ONLY'` (or `SCHEMA_ONLY`): Schema, columns, constraints, and secondary index structures are permanently stored in the catalog. In `memengine`, DML operations bypass WAL logging and snapshot row dumps for zero-I/O memory speed; rows are safely reset to zero upon server restart.
 
+#### Row-Level TTL Expiration (`WITH (TTL_COLUMN = ...)`)
+
+```sql
+CREATE TABLE user_sessions (
+    session_id VARCHAR(64) PRIMARY KEY,
+    user_id    BIGINT NOT NULL,
+    expire_at  DATETIME
+) WITH (TTL_COLUMN = 'expire_at', DURABILITY = 'MEMORY_ONLY');
+```
+
+- `TTL_COLUMN = '<col_name>'` (quoted or unquoted) designates an existing `DATETIME`, `TIMESTAMP`, or `DATE` column as the expiration timestamp.
+- Rows where the column value is `<= NOW_UTC()` are immediately hidden across `SELECT`, point lookups, `UPDATE`, and `DELETE`, and are periodically purged by the background sweeper. `NULL` values never expire.
+- Dropping the designated `TTL_COLUMN` via `ALTER TABLE ... DROP COLUMN` is rejected.
+
 ### 2.2. Dropping Tables
 
 ```sql

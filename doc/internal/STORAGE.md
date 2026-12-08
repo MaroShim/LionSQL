@@ -239,6 +239,13 @@ To support mixed-criticality workloads within a single WAL / LSN stream, LionSQL
   - Tables persist schema metadata, column types, and secondary index definitions permanently in `catalog.json` / `tables.mpk`.
   - In `memengine`, transaction commits bypass AOF/WAL frame writing (`tx.go`) and snapshot row serialization (`persistence.go`) for pure RAM execution speed with zero disk write amplification.
   - On engine restart, the table definition is restored cleanly with 0 rows (preventing `table not found` client errors).
+
+### 4.5. Row-Level TTL Expiration (`TTL_COLUMN` & Background Sweeper)
+
+LionSQL supports declarative per-table row expiration via `WITH (TTL_COLUMN = '<col>')`, stored in `storage.TableSchema.TTLColumn`:
+- **Read-Time Expiration Filter**: `sessionTxWrapper` (`pkg/engine/session.go`), `pk_bypass.go`, `sqlexec_pointlookup.go`, `prepared_dml.go`, `openDMLScanCursor`, and `execVBDEDML` filter out rows where `TTLColumn` is non-NULL and `<= NOW_UTC()` before returning results or applying `UPDATE`/`DELETE`.
+- **Coordinator Background Sweeper (`pkg/engine/ttl.go`)**: Runs on a `5s` ticker bound to `Coordinator.stopCh` and `bgWg`, deleting up to `1,000` expired rows per table per sweep in standard transactions (automatically disabled on `RoleReplica` nodes).
+- **DDL Guards**: Rejects non-existent or non-date/time `TTL_COLUMN` definitions on `CREATE TABLE`, and blocks `ALTER TABLE ... DROP COLUMN` on the active `TTL_COLUMN`.
 - **Server-Wide Mode**:
   - Legacy `--ephemeral` flag is deprecated in v1.0 in favor of granular DDL table durability.
   - Volatile testing is achieved simply by specifying an empty or temporary data directory (`-dir ""`).
