@@ -195,6 +195,125 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 	upper := strings.ToUpper(sql)
 	targetSchema := "public"
 
+	if sqlutil.ContainsIdentifier(sql, "PG_GET_INDEXDEF") && (sqlutil.ContainsIdentifier(sql, "COLUMN_NAMES") || sqlutil.ContainsIdentifier(sql, "DEFINITION")) {
+		targetRel, hasRelFilter := sqlutil.ExtractEqualityFilterDeep(sql, "t.relname", "c.relname", "relname")
+		columns := []string{"name", "primary", "unique", "indkey", "column_indexes", "column_names", "definition"}
+		var rows []map[string]any
+		tables, _ := src.ListTables()
+		for _, t := range tables {
+			if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
+				continue
+			}
+			var pkCols []string
+			var pkNums []string
+			for cIdx, c := range t.Columns {
+				if c.PrimaryKey && c.Name != "_row_id" {
+					pkCols = append(pkCols, c.Name)
+					pkNums = append(pkNums, fmt.Sprintf("%d", cIdx+1))
+				}
+			}
+			if len(pkCols) > 0 {
+				pkName := t.Name + "_pkey"
+				rows = append(rows, map[string]any{
+					"name":           pkName,
+					"primary":        true,
+					"unique":         true,
+					"indkey":         strings.Join(pkNums, " "),
+					"column_indexes": fmt.Sprintf("{%s}", strings.Join(pkNums, ",")),
+					"column_names":   fmt.Sprintf("{%s}", strings.Join(pkCols, ",")),
+					"definition":     fmt.Sprintf("CREATE UNIQUE INDEX \"%s\" ON public.\"%s\" USING btree (%s)", pkName, t.Name, strings.Join(pkCols, ", ")),
+				})
+			}
+			for _, idx := range t.Indexes {
+				var indkeyParts []string
+				for _, idxCol := range idx.Columns {
+					for cIdx, c := range t.Columns {
+						if strings.EqualFold(c.Name, idxCol) {
+							indkeyParts = append(indkeyParts, fmt.Sprintf("%d", cIdx+1))
+							break
+						}
+					}
+				}
+				uniqueKw := ""
+				if idx.Unique {
+					uniqueKw = "UNIQUE "
+				}
+				rows = append(rows, map[string]any{
+					"name":           idx.Name,
+					"primary":        false,
+					"unique":         idx.Unique,
+					"indkey":         strings.Join(indkeyParts, " "),
+					"column_indexes": fmt.Sprintf("{%s}", strings.Join(indkeyParts, ",")),
+					"column_names":   fmt.Sprintf("{%s}", strings.Join(idx.Columns, ",")),
+					"definition":     fmt.Sprintf("CREATE %sINDEX \"%s\" ON public.\"%s\" USING btree (%s)", uniqueKw, idx.Name, t.Name, strings.Join(idx.Columns, ", ")),
+				})
+			}
+		}
+		sort.Slice(rows, func(i, j int) bool {
+			return rows[i]["name"].(string) < rows[j]["name"].(string)
+		})
+		return &Result{
+			Columns: columns,
+			Rows:    rows,
+		}, nil
+	}
+
+	// Django DatabaseIntrospection.get_constraints() index query
+	if sqlutil.ContainsIdentifier(sql, "INDEXNAME") && sqlutil.ContainsIdentifier(sql, "AMNAME") {
+		targetRel, hasRelFilter := sqlutil.ExtractEqualityFilterDeep(sql, "c.relname", "t.relname", "relname")
+		columns := []string{"indexname", "columns", "indisunique", "indisprimary", "orders", "amname", "exprdef", "attoptions"}
+		var rows []map[string]any
+		tables, _ := src.ListTables()
+		for _, t := range tables {
+			if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
+				continue
+			}
+			var pkCols []string
+			var pkOrders []string
+			for _, c := range t.Columns {
+				if c.PrimaryKey && c.Name != "_row_id" {
+					pkCols = append(pkCols, c.Name)
+					pkOrders = append(pkOrders, "ASC")
+				}
+			}
+			if len(pkCols) > 0 {
+				rows = append(rows, map[string]any{
+					"indexname":    t.Name + "_pkey",
+					"columns":      fmt.Sprintf("{%s}", strings.Join(pkCols, ",")),
+					"indisunique":  true,
+					"indisprimary": true,
+					"orders":       fmt.Sprintf("{%s}", strings.Join(pkOrders, ",")),
+					"amname":       "btree",
+					"exprdef":      nil,
+					"attoptions":   nil,
+				})
+			}
+			for _, idx := range t.Indexes {
+				idxOrders := make([]string, len(idx.Columns))
+				for i := range idxOrders {
+					idxOrders[i] = "ASC"
+				}
+				rows = append(rows, map[string]any{
+					"indexname":    idx.Name,
+					"columns":      fmt.Sprintf("{%s}", strings.Join(idx.Columns, ",")),
+					"indisunique":  idx.Unique,
+					"indisprimary": false,
+					"orders":       fmt.Sprintf("{%s}", strings.Join(idxOrders, ",")),
+					"amname":       "btree",
+					"exprdef":      nil,
+					"attoptions":   nil,
+				})
+			}
+		}
+		sort.Slice(rows, func(i, j int) bool {
+			return rows[i]["indexname"].(string) < rows[j]["indexname"].(string)
+		})
+		return &Result{
+			Columns: columns,
+			Rows:    rows,
+		}, nil
+	}
+
 	if strings.Contains(upper, "ATTNAME") && strings.Contains(upper, "ATTNUM") {
 		primaryOnly := sqlutil.ContainsIdentifier(sql, "INDISPRIMARY")
 		targetRel, hasTargetRel := sqlutil.ExtractRegclassCall(sql)
@@ -546,6 +665,31 @@ func execProcSelect(src Source, sql string) (*Result, error) {
 
 func execClassSelect(src Source, sql string) (*Result, error) {
 	upper := strings.ToUpper(sql)
+
+	// Django DatabaseIntrospection.get_table_list(cursor)
+	if strings.Contains(upper, "PG_TABLE_IS_VISIBLE") && strings.Contains(upper, "OBJ_DESCRIPTION") {
+		columns := []string{"relname", "type", "obj_description"}
+		var rows []map[string]any
+		for _, t := range src.GetSortedTables() {
+			rows = append(rows, map[string]any{
+				"relname":         t.Name,
+				"type":            "t",
+				"obj_description": nil,
+			})
+		}
+		for _, v := range src.GetSortedViews() {
+			rows = append(rows, map[string]any{
+				"relname":         v.Name,
+				"type":            "v",
+				"obj_description": nil,
+			})
+		}
+		return &Result{
+			Columns: columns,
+			Rows:    rows,
+		}, nil
+	}
+
 	projStr, whereClause := parseVirtualSelectClauses(sql)
 
 	columns := []string{
@@ -1184,6 +1328,7 @@ func init() {
 	regPG("pg_stat_user_indexes", generatePgStatUserIndexes)
 	regPG("pg_statio_user_tables", generatePgStatioUserTables)
 	regPG("pg_locks", generatePgLocks)
+	regPG("pg_cursors", generatePgCursors)
 	regPG("pg_stat_activity", generatePgStatActivity)
 	regPG("pg_sequences", generatePgSequences)
 	regPG("pg_views", generatePgViews)
@@ -2034,6 +2179,34 @@ func generatePgLocks(src Source, whereClause string) ([]string, []map[string]any
 		"objsubid", "virtualtransaction", "pid", "mode", "granted", "fastpath",
 	}
 	return columns, []map[string]any{}
+}
+
+// CursorInfo describes an active session cursor exposed through pg_catalog.pg_cursors.
+type CursorInfo struct {
+	Name         string
+	Statement    string
+	IsHoldable   bool
+	IsBinary     bool
+	IsScrollable bool
+	CreationTime time.Time
+}
+
+func generatePgCursors(src Source, whereClause string) ([]string, []map[string]any) {
+	columns := []string{"name", "statement", "is_holdable", "is_binary", "is_scrollable", "creation_time"}
+	var rows []map[string]any
+	if cp, ok := src.(interface{ ListSessionCursors() []CursorInfo }); ok {
+		for _, c := range cp.ListSessionCursors() {
+			rows = append(rows, map[string]any{
+				"name":          c.Name,
+				"statement":     c.Statement,
+				"is_holdable":   c.IsHoldable,
+				"is_binary":     c.IsBinary,
+				"is_scrollable": c.IsScrollable,
+				"creation_time": c.CreationTime,
+			})
+		}
+	}
+	return columns, rows
 }
 
 func generatePgStatActivity(src Source, whereClause string) ([]string, []map[string]any) {

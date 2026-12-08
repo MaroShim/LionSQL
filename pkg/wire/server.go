@@ -1457,6 +1457,14 @@ func (s *Server) handleDescribe(conn net.Conn, payload []byte, statements *Prepa
 	} else if targetType == 'P' {
 		portal, exists := portals[targetName]
 		if !exists {
+			if cp, ok := s.coordinator.(interface {
+				GetSessionCursorQuery(string, string) (string, bool)
+			}); ok {
+				if curQuery, found := cp.GetSessionCursorQuery(sessID, targetName); found {
+					s.writeSchemaDescription(conn, curQuery, nil, nil, nil, sessID)
+					return
+				}
+			}
 			_ = WriteError(conn, fmt.Sprintf("portal %q does not exist", targetName))
 			return
 		}
@@ -3747,6 +3755,9 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 		case 16:
 			return 1000 // _bool
 		default:
+			if strings.EqualFold(cleanColumnIdentifier(inner), "attname") {
+				return 1003 // _name (pg_attribute.attname[])
+			}
 			return 1009 // _text
 		}
 	}

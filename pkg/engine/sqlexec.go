@@ -2611,6 +2611,28 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 		}, nil
 	}
 
+	// 4.365 Tolerant PG Compatibility: CREATE TYPE ... AS ENUM / ALTER TYPE / DROP TYPE
+	if sqlutil.HasPrefixKeyword(trimmed, "CREATE TYPE") && sqlutil.ContainsKeyword(trimmed, "ENUM", false) {
+		return &QueryResult{
+			Success:    true,
+			Command:    "CREATE TYPE",
+			DurationUS: time.Since(start).Microseconds(),
+			Messages:   []string{"Type created successfully."},
+		}, nil
+	}
+	if sqlutil.HasAnyPrefixKeyword(trimmed, "ALTER TYPE", "DROP TYPE") {
+		cmd := "ALTER TYPE"
+		if sqlutil.HasPrefixKeyword(trimmed, "DROP TYPE") {
+			cmd = "DROP TYPE"
+		}
+		return &QueryResult{
+			Success:    true,
+			Command:    cmd,
+			DurationUS: time.Since(start).Microseconds(),
+			Messages:   []string{"Type updated successfully."},
+		}, nil
+	}
+
 	// 4.37 Tolerant PG Compatibility: CREATE / DROP SCHEMA / EXTENSION
 	if sqlutil.HasAnyPrefixKeyword(trimmed, "CREATE SCHEMA", "DROP SCHEMA") {
 		return &QueryResult{

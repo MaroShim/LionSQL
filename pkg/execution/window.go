@@ -760,6 +760,10 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 				}
 			}
 			finalVal := acc.value()
+			if acc.err != nil {
+				w.evalErr = acc.err
+				return
+			}
 			for _, rowIdx := range indices {
 				winValues[rowIdx] = finalVal
 			}
@@ -890,6 +894,10 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 				}
 			}
 			winValues[rowIdx] = acc.value()
+			if acc.err != nil {
+				w.evalErr = acc.err
+				return
+			}
 
 		case "AVG":
 			sum := float64(0)
@@ -1190,16 +1198,45 @@ func coerceDefaultValue(sampleVal any, defVal any) any {
 }
 
 type sumAccumulator struct {
-	intSum   int64
-	floatSum float64
-	decSum   storage.Decimal
-	hasInt   bool
-	hasFloat bool
-	hasDec   bool
-	hasVal   bool
-	isPG     bool
-	isInt32  bool
-	err      error
+	intSum        int64
+	floatSum      float64
+	decSum        storage.Decimal
+	hasInt        bool
+	hasFloat      bool
+	hasDec        bool
+	intOverflowed bool
+	hasVal        bool
+	isPG          bool
+	isInt32       bool
+	err           error
+}
+
+// finalizeTsqlIntSum validates and normalizes integer SUM accumulators at finalization time
+// so intermediate scan order never triggers spurious T-SQL Msg 8115 arithmetic overflows.
+func finalizeTsqlIntSum(intSum int64, decSum storage.Decimal, hasInt, isDecimal, intOverflowed, isPG, isInt32 bool) (any, error) {
+	if isDecimal {
+		if intOverflowed && !isPG {
+			if !decSum.IsInt64() {
+				if isInt32 {
+					return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
+				}
+				return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type bigint.")
+			}
+			iv := decSum.Int64()
+			if isInt32 && (iv > math.MaxInt32 || iv < math.MinInt32) {
+				return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
+			}
+			return iv, nil
+		}
+		return storage.DecimalValueFromDecimal(decSum), nil
+	}
+	if hasInt {
+		if !isPG && isInt32 && (intSum > math.MaxInt32 || intSum < math.MinInt32) {
+			return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
+		}
+		return intSum, nil
+	}
+	return int64(0), nil
 }
 
 func (s *sumAccumulator) addInt(iv int64) {
@@ -1212,22 +1249,15 @@ func (s *sumAccumulator) addInt(iv int64) {
 		return
 	}
 	if (iv > 0 && s.intSum > math.MaxInt64-iv) || (iv < 0 && s.intSum < math.MinInt64-iv) {
-		if s.isPG {
-			s.decSum = storage.NewDecimalFromInt(s.intSum, 0).Add(storage.NewDecimalFromInt(iv, 0))
-			s.hasDec = true
-			s.intSum = 0
-			s.hasInt = false
-			s.hasVal = true
-			return
-		}
-		s.err = fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type bigint.")
+		s.decSum = storage.NewDecimalFromInt(s.intSum, 0).Add(storage.NewDecimalFromInt(iv, 0))
+		s.hasDec = true
+		s.intOverflowed = true
+		s.intSum = 0
+		s.hasInt = false
+		s.hasVal = true
 		return
 	}
 	s.intSum += iv
-	if s.isInt32 && (s.intSum > math.MaxInt32 || s.intSum < math.MinInt32) {
-		s.err = fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
-		return
-	}
 	s.hasInt = true
 	s.hasVal = true
 }
@@ -1283,7 +1313,24 @@ func (s *sumAccumulator) value() any {
 			return s.decSum.Float64() + s.floatSum
 		}
 		if s.hasInt {
-			return s.decSum.Add(storage.NewDecimalFromInt(s.intSum, 0))
+			combined := s.decSum.Add(storage.NewDecimalFromInt(s.intSum, 0))
+			if s.intOverflowed && !s.isPG {
+				v, err := finalizeTsqlIntSum(0, combined, false, true, true, s.isPG, s.isInt32)
+				if err != nil {
+					s.err = err
+					return nil
+				}
+				return v
+			}
+			return combined
+		}
+		if s.intOverflowed && !s.isPG {
+			v, err := finalizeTsqlIntSum(0, s.decSum, false, true, true, s.isPG, s.isInt32)
+			if err != nil {
+				s.err = err
+				return nil
+			}
+			return v
 		}
 		return s.decSum
 	}
@@ -1291,7 +1338,12 @@ func (s *sumAccumulator) value() any {
 		return s.floatSum + float64(s.intSum)
 	}
 	if s.hasInt {
-		return s.intSum
+		v, err := finalizeTsqlIntSum(s.intSum, storage.Decimal{}, true, false, false, s.isPG, s.isInt32)
+		if err != nil {
+			s.err = err
+			return nil
+		}
+		return v
 	}
 	return s.floatSum
 }

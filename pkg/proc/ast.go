@@ -120,7 +120,8 @@ const (
 	AlterAddUnique         = ast.AlterAddUnique
 	AlterAddForeignKey     = ast.AlterAddForeignKey
 	AlterAddCheck          = ast.AlterAddCheck
-	AlterDropConstraint    = ast.AlterDropConstraint
+	AlterDropConstraint     = ast.AlterDropConstraint
+	AlterValidateConstraint = ast.AlterValidateConstraint
 	AlterDropPartition     = ast.AlterDropPartition
 	AlterSetStorageParams  = ast.AlterSetStorageParams
 )

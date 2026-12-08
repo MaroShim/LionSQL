@@ -112,6 +112,26 @@ func (p *Parser) ParseProcedure() (*CreateProcStmt, error) {
 		p.nextToken()
 	}
 
+	// Skip optional PostgreSQL function attributes before AS (e.g. LANGUAGE plpgsql, IMMUTABLE, STRICT)
+	for !p.curTokenIs(TokenAs) && !p.curTokenIs(TokenEOF) {
+		switch strings.ToUpper(p.curToken.Literal) {
+		case "LANGUAGE", "COST", "ROWS":
+			p.nextToken()
+			if !p.curTokenIs(TokenAs) && !p.curTokenIs(TokenEOF) {
+				p.nextToken()
+			}
+		case "SECURITY", "PARALLEL":
+			p.nextToken()
+			if !p.curTokenIs(TokenAs) && !p.curTokenIs(TokenEOF) {
+				p.nextToken()
+			}
+		case "IMMUTABLE", "STABLE", "VOLATILE", "STRICT", "NOT":
+			p.nextToken()
+		default:
+			goto checkAs
+		}
+	}
+checkAs:
 	if !p.curTokenIs(TokenAs) {
 		return nil, fmt.Errorf("expected AS, got %s", p.curToken.Literal)
 	}
@@ -279,6 +299,26 @@ func (p *Parser) ParseFunction() (*CreateFunctionStmt, error) {
 		}
 	}
 
+	// Skip optional PostgreSQL function attributes before AS (e.g. LANGUAGE plpgsql, IMMUTABLE, STRICT)
+	for !p.curTokenIs(TokenAs) && !p.curTokenIs(TokenEOF) {
+		switch strings.ToUpper(p.curToken.Literal) {
+		case "LANGUAGE", "COST", "ROWS":
+			p.nextToken()
+			if !p.curTokenIs(TokenAs) && !p.curTokenIs(TokenEOF) {
+				p.nextToken()
+			}
+		case "SECURITY", "PARALLEL":
+			p.nextToken()
+			if !p.curTokenIs(TokenAs) && !p.curTokenIs(TokenEOF) {
+				p.nextToken()
+			}
+		case "IMMUTABLE", "STABLE", "VOLATILE", "STRICT", "NOT":
+			p.nextToken()
+		default:
+			goto checkAs
+		}
+	}
+checkAs:
 	if !p.curTokenIs(TokenAs) {
 		return nil, fmt.Errorf("expected AS, got %s", p.curToken.Literal)
 	}
@@ -1714,10 +1754,18 @@ func (p *Parser) parseAlterTableAction(tableName string) ([]AlterTableAction, er
 					break
 				}
 			}
+			cascade := false
+			if p.curTokenIs(TokenCascade) || strings.EqualFold(p.curToken.Literal, "CASCADE") {
+				cascade = true
+				p.nextToken()
+			} else if p.curTokenIs(TokenRestrict) || strings.EqualFold(p.curToken.Literal, "RESTRICT") {
+				p.nextToken()
+			}
 			return []AlterTableAction{{
 				Type:        AlterDropColumn,
 				IfExists:    dropIfExists,
 				DropColumns: dropCols,
+				Cascade:     cascade,
 			}}, nil
 		}
 
@@ -1979,6 +2027,18 @@ func (p *Parser) parseAlterTableAction(tableName string) ([]AlterTableAction, er
 		}
 		return actions, nil
 
+	case "VALIDATE":
+		p.nextToken() // eat VALIDATE
+		if strings.EqualFold(p.curToken.Literal, "CONSTRAINT") {
+			p.nextToken() // eat CONSTRAINT
+		}
+		cName := cleanSchemaPrefix(p.curToken.Literal)
+		p.nextToken()
+		return []AlterTableAction{{
+			Type:           AlterValidateConstraint,
+			ConstraintName: cName,
+		}}, nil
+
 	default:
 		return nil, fmt.Errorf("unsupported ALTER TABLE action: %s", p.curToken.Literal)
 	}
@@ -2069,6 +2129,10 @@ func (p *Parser) ParseCreateIndex() (*CreateIndexStmt, error) {
 		return nil, fmt.Errorf("expected INDEX after CREATE [UNIQUE]")
 	}
 	p.nextToken()
+
+	if strings.EqualFold(p.curToken.Literal, "CONCURRENTLY") {
+		p.nextToken()
+	}
 
 	ifNotExists := false
 	if p.curTokenIs(TokenIf) || strings.EqualFold(p.curToken.Literal, "IF") {

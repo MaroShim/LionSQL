@@ -18,6 +18,27 @@ func isDeclareCursorQuery(query string) bool {
 	return sqlutil.ContainsKeyword(trimmed, "CURSOR", false)
 }
 
+// GetSessionCursorQuery returns the SQL query for an active session cursor by name.
+func (s *Coordinator) GetSessionCursorQuery(sessID, name string) (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	cs := s.GetSession(sessID)
+	if cs == nil {
+		return "", false
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	if cs.Cursors == nil {
+		return "", false
+	}
+	cur, exists := cs.Cursors[strings.ToLower(strings.Trim(name, "\""))]
+	if !exists || cur == nil || cur.IsClosed {
+		return "", false
+	}
+	return cur.Query, true
+}
+
 // execDeclareCursor handles DECLARE <name> [BINARY] [INSENSITIVE] [NO SCROLL|SCROLL] CURSOR [WITH|WITHOUT HOLD] FOR <query>.
 func (s *Coordinator) execDeclareCursor(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	if cs == nil {

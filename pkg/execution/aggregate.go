@@ -127,8 +127,9 @@ type groupAccumulator struct {
 	sums       []float64
 	intSums    []int64
 	hasIntSum  []bool
-	decSums    []storage.Decimal
-	isDecimal  []bool
+	decSums       []storage.Decimal
+	isDecimal     []bool
+	intOverflowed []bool
 	mins       []any
 	maxs       []any
 	values     [][]float64
@@ -189,22 +190,15 @@ func (a *AggregateIterator) addIntSum(acc *groupAccumulator, fIdx int, iv int64,
 			acc.counts[fIdx]++
 			return nil
 		}
-		if isPostgresCompat(a.sessionVars) || fnType == aggAvg {
-			acc.decSums[fIdx] = storage.NewDecimalFromInt(cur, 0).Add(storage.NewDecimalFromInt(iv, 0))
-			acc.isDecimal[fIdx] = true
-			acc.intSums[fIdx] = 0
-			acc.hasIntSum[fIdx] = false
-			acc.counts[fIdx]++
-			return nil
-		}
-		return fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type bigint.")
+		acc.decSums[fIdx] = storage.NewDecimalFromInt(cur, 0).Add(storage.NewDecimalFromInt(iv, 0))
+		acc.isDecimal[fIdx] = true
+		acc.intOverflowed[fIdx] = true
+		acc.intSums[fIdx] = 0
+		acc.hasIntSum[fIdx] = false
+		acc.counts[fIdx]++
+		return nil
 	}
 	acc.intSums[fIdx] += iv
-	if fnType == aggSum && fIdx < len(a.fields) && a.fields[fIdx].isInt32Sum {
-		if acc.intSums[fIdx] > math.MaxInt32 || acc.intSums[fIdx] < math.MinInt32 {
-			return fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
-		}
-	}
 	acc.hasIntSum[fIdx] = true
 	acc.counts[fIdx]++
 	return nil
@@ -269,6 +263,7 @@ func (a *AggregateIterator) newGroupAccumulator(tuple Tuple, mask uint64) *group
 		acc.hasIntSum = make([]bool, n)
 		acc.decSums = make([]storage.Decimal, n)
 		acc.isDecimal = make([]bool, n)
+		acc.intOverflowed = make([]bool, n)
 	}
 	if a.needMins {
 		acc.mins = make([]any, n)
@@ -1954,10 +1949,20 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 			case aggSum:
 				if acc.counts[fIdx] == 0 {
 					val = nil
-				} else if acc.isDecimal[fIdx] {
-					val = storage.DecimalValueFromDecimal(acc.decSums[fIdx])
-				} else if acc.hasIntSum[fIdx] {
-					val = acc.intSums[fIdx]
+				} else if acc.isDecimal[fIdx] || acc.hasIntSum[fIdx] {
+					var sumErr error
+					val, sumErr = finalizeTsqlIntSum(
+						acc.intSums[fIdx],
+						acc.decSums[fIdx],
+						acc.hasIntSum[fIdx],
+						acc.isDecimal[fIdx],
+						acc.intOverflowed[fIdx],
+						isPostgresCompat(a.sessionVars),
+						f.isInt32Sum,
+					)
+					if sumErr != nil {
+						return sumErr
+					}
 				} else {
 					s := acc.sums[fIdx]
 					if s == math.Trunc(s) && s >= float64(math.MinInt64) && s <= float64(math.MaxInt64) {

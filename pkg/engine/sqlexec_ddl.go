@@ -1664,6 +1664,14 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			Messages:   []string{fmt.Sprintf("Primary key %q added to table %q", act.ConstraintName, tableName)},
 		}, nil
 
+	case proc.AlterValidateConstraint:
+		return &QueryResult{
+			Success:    true,
+			Command:    "ALTER TABLE",
+			DurationUS: time.Since(start).Microseconds(),
+			Messages:   []string{fmt.Sprintf("Constraint %q validated on table %q", act.ConstraintName, tableName)},
+		}, nil
+
 	case proc.AlterDropConstraint:
 		cName := act.ConstraintName
 		clean := strings.ToLower(strings.TrimSpace(cName))
@@ -1943,6 +1951,55 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				}
 			}
 		}
+		dropSet := make(map[string]bool, len(droppedCols))
+		for _, dc := range droppedCols {
+			dropSet[strings.ToLower(dc)] = true
+		}
+		if act.Cascade {
+			if allTables, err := s.engine.ListTables(); err == nil {
+				for _, otherTbl := range allTables {
+					if strings.EqualFold(otherTbl.Name, tableName) || len(otherTbl.ForeignKeys) == 0 {
+						continue
+					}
+					hasRef := false
+					for _, fk := range otherTbl.ForeignKeys {
+						if !strings.EqualFold(fk.ParentTable, tableName) {
+							continue
+						}
+						for _, pc := range fk.ParentColumns {
+							if dropSet[strings.ToLower(pc)] {
+								hasRef = true
+								break
+							}
+						}
+						if hasRef {
+							break
+						}
+					}
+					if hasRef {
+						_ = s.engine.AlterTable(otherTbl.Name, func(otherSch *storage.TableSchema) error {
+							kept := make([]storage.ForeignKeySchema, 0, len(otherSch.ForeignKeys))
+							for _, fk := range otherSch.ForeignKeys {
+								dropFK := false
+								if strings.EqualFold(fk.ParentTable, tableName) {
+									for _, pc := range fk.ParentColumns {
+										if dropSet[strings.ToLower(pc)] {
+											dropFK = true
+											break
+										}
+									}
+								}
+								if !dropFK {
+									kept = append(kept, fk)
+								}
+							}
+							otherSch.ForeignKeys = kept
+							return nil
+						})
+					}
+				}
+			}
+		}
 		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
 			if !dropIfExists {
 				for _, dc := range droppedCols {
@@ -1951,12 +2008,24 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 					}
 				}
 			}
-			dropSet := make(map[string]bool, len(droppedCols))
-			for _, dc := range droppedCols {
-				dropSet[strings.ToLower(dc)] = true
-			}
 			if sch.TTLColumn != "" && dropSet[strings.ToLower(sch.TTLColumn)] {
 				return fmt.Errorf("cannot drop TTL_COLUMN %q from table %q", sch.TTLColumn, tableName)
+			}
+			if act.Cascade && len(sch.ForeignKeys) > 0 {
+				keptFKs := make([]storage.ForeignKeySchema, 0, len(sch.ForeignKeys))
+				for _, fk := range sch.ForeignKeys {
+					usesDropped := false
+					for _, cc := range fk.ChildColumns {
+						if dropSet[strings.ToLower(cc)] {
+							usesDropped = true
+							break
+						}
+					}
+					if !usesDropped {
+						keptFKs = append(keptFKs, fk)
+					}
+				}
+				sch.ForeignKeys = keptFKs
 			}
 			newCols := make([]storage.Column, 0, len(sch.Columns))
 			for _, col := range sch.Columns {

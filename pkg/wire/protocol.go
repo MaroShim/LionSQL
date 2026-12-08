@@ -549,6 +549,10 @@ func WriteError(w io.Writer, message string) error {
 		code = "25P02" // in_failed_sql_transaction
 	} else if strings.Contains(upper, "TIMEOUT") || strings.Contains(upper, "CANCEL") {
 		code = "57014" // query_canceled
+	} else if strings.Contains(upper, "DUPLICATE KEY") || strings.Contains(upper, "UNIQUE CONSTRAINT") || strings.Contains(upper, "PRIMARY KEY") || strings.Contains(upper, "KEY ALREADY EXISTS") {
+		code = "23505" // unique_violation
+	} else if strings.Contains(upper, "TABLE ALREADY EXISTS") || strings.Contains(upper, "INDEX ALREADY EXISTS") || (strings.Contains(upper, "RELATION") && strings.Contains(upper, "ALREADY EXISTS")) {
+		code = "42P07" // duplicate_table
 	} else if strings.Contains(upper, "DUPLICATE") || strings.Contains(upper, "UNIQUE") || strings.Contains(upper, "ALREADY EXISTS") {
 		code = "23505" // unique_violation
 	}

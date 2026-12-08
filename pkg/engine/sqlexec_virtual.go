@@ -152,6 +152,33 @@ func (s *Coordinator) ListTableStats() map[string]*planner.TableStats {
 type sessionSource struct {
 	virtual.Source
 	currDb string
+	cs     *ClientSession
+}
+
+func (ss *sessionSource) ListSessionCursors() []virtual.CursorInfo {
+	if ss.cs == nil {
+		return nil
+	}
+	ss.cs.Mu.Lock()
+	defer ss.cs.Mu.Unlock()
+	if len(ss.cs.Cursors) == 0 {
+		return nil
+	}
+	out := make([]virtual.CursorInfo, 0, len(ss.cs.Cursors))
+	for _, c := range ss.cs.Cursors {
+		if c == nil || c.IsClosed {
+			continue
+		}
+		out = append(out, virtual.CursorInfo{
+			Name:         c.Name,
+			Statement:    c.Query,
+			IsHoldable:   c.WithHold,
+			IsBinary:     c.Binary,
+			IsScrollable: c.Scroll,
+			CreationTime: c.DeclaredAt,
+		})
+	}
+	return out
 }
 
 func (ss *sessionSource) GetCurrentDatabase() string {
@@ -178,7 +205,7 @@ func (s *Coordinator) execVirtualCatalogJoinSelect(sql string, start time.Time, 
 		}
 		cs.Mu.Unlock()
 	}
-	src := &sessionSource{Source: s, currDb: currDb}
+	src := &sessionSource{Source: s, currDb: currDb, cs: cs}
 	res, err := virtual.Execute(src, sql)
 	if err != nil {
 		return nil, err

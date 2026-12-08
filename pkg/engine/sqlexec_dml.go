@@ -2378,19 +2378,23 @@ func resolveTargetTableAndRef(dmlTable, dmlTableAlias, dmlFrom string, eng stora
 		tokens := strings.Fields(item)
 		if len(tokens) > 0 {
 			firstTok := cleanIdentifier(tokens[0])
-			if strings.EqualFold(firstTok, targetTable) || strings.EqualFold(firstTok, targetRef) {
-				foundInFrom = true
-				break
-			}
+			aliasTok := ""
 			if len(tokens) > 1 {
-				secondTok := cleanIdentifier(tokens[1])
-				if strings.EqualFold(secondTok, "AS") && len(tokens) > 2 {
-					secondTok = cleanIdentifier(tokens[2])
+				cand := cleanIdentifier(tokens[1])
+				if strings.EqualFold(cand, "AS") && len(tokens) > 2 {
+					aliasTok = cleanIdentifier(tokens[2])
+				} else if !strings.EqualFold(cand, "JOIN") && !strings.EqualFold(cand, "INNER") && !strings.EqualFold(cand, "LEFT") && !strings.EqualFold(cand, "RIGHT") && !strings.EqualFold(cand, "CROSS") && !strings.EqualFold(cand, "ON") {
+					aliasTok = cand
 				}
-				if strings.EqualFold(secondTok, targetRef) {
+			}
+			if aliasTok != "" {
+				if strings.EqualFold(aliasTok, targetRef) {
 					foundInFrom = true
 					break
 				}
+			} else if strings.EqualFold(firstTok, targetRef) {
+				foundInFrom = true
+				break
 			}
 		}
 	}
@@ -2720,14 +2724,24 @@ func (s *Coordinator) evalDMLValueExpr(sVal string, targetType storage.DataType,
 		}
 	}
 	if val, _ := s.evalScalarExprCore(sVal, cs); val != nil {
-		if err, isErr := val.(error); isErr {
-			return storage.Value{}, err
-		}
-		if n, ok := val.(int64); ok {
-			return storage.IntValue(n), nil
-		}
-		if n, ok := val.(int); ok {
-			return storage.IntValue(int64(n)), nil
+		switch v := val.(type) {
+		case error:
+			return storage.Value{}, v
+		case storage.Value:
+			return v, nil
+		case int64:
+			return storage.IntValue(v), nil
+		case int:
+			return storage.IntValue(int64(v)), nil
+		case time.Time:
+			switch targetType {
+			case storage.TypeDate:
+				return storage.DateValue(v), nil
+			case storage.TypeTime:
+				return storage.TimeValue(v), nil
+			default:
+				return storage.DateTimeValue(v), nil
+			}
 		}
 	}
 	if targetType == storage.TypeDate {

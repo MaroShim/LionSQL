@@ -1363,7 +1363,8 @@ const (
 	AlterAddUnique         AlterActionType = "ADD_UNIQUE"
 	AlterAddForeignKey     AlterActionType = "ADD_FOREIGN_KEY"
 	AlterAddCheck          AlterActionType = "ADD_CHECK"
-	AlterDropConstraint    AlterActionType = "DROP_CONSTRAINT"
+	AlterDropConstraint     AlterActionType = "DROP_CONSTRAINT"
+	AlterValidateConstraint AlterActionType = "VALIDATE_CONSTRAINT"
 	AlterDropPartition     AlterActionType = "DROP_PARTITION"
 	AlterSetStorageParams  AlterActionType = "SET_STORAGE_PARAMS"
 )
@@ -1383,6 +1384,7 @@ type AlterTableAction struct {
 	ForeignKey     *storage.ForeignKeySchema
 	CheckExpr      string
 	PartitionName  string
+	Cascade        bool
 }
 
 func (a AlterTableAction) String() string {
