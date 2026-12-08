@@ -95,6 +95,7 @@ CREATE TABLE user_sessions (
 - `TTL_COLUMN = '<col_name>'` (quoted or unquoted) designates an existing `DATETIME`, `TIMESTAMP`, or `DATE` column as the expiration timestamp.
 - Rows where the column value is `<= NOW_UTC()` are immediately hidden across `SELECT`, point lookups, `UPDATE`, and `DELETE`, and are periodically purged by the background sweeper. `NULL` values never expire.
 - Dropping the designated `TTL_COLUMN` via `ALTER TABLE ... DROP COLUMN` is rejected.
+- Both `DURABILITY` and `TTL_COLUMN` can also be modified post-hoc via `ALTER TABLE <table> SET (DURABILITY = ..., TTL_COLUMN = ...)`, and TTL can be disabled via `ALTER TABLE <table> SET (TTL_COLUMN = NULL)`.
 
 ### 2.2. Dropping Tables
 

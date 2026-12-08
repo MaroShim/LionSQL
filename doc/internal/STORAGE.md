@@ -245,7 +245,8 @@ To support mixed-criticality workloads within a single WAL / LSN stream, LionSQL
 LionSQL supports declarative per-table row expiration via `WITH (TTL_COLUMN = '<col>')`, stored in `storage.TableSchema.TTLColumn`:
 - **Read-Time Expiration Filter**: `sessionTxWrapper` (`pkg/engine/session.go`), `pk_bypass.go`, `sqlexec_pointlookup.go`, `prepared_dml.go`, `openDMLScanCursor`, and `execVBDEDML` filter out rows where `TTLColumn` is non-NULL and `<= NOW_UTC()` before returning results or applying `UPDATE`/`DELETE`.
 - **Coordinator Background Sweeper (`pkg/engine/ttl.go`)**: Runs on a `5s` ticker bound to `Coordinator.stopCh` and `bgWg`, deleting up to `1,000` expired rows per table per sweep in standard transactions (automatically disabled on `RoleReplica` nodes).
-- **DDL Guards**: Rejects non-existent or non-date/time `TTL_COLUMN` definitions on `CREATE TABLE`, and blocks `ALTER TABLE ... DROP COLUMN` on the active `TTL_COLUMN`.
+- **DDL Guards**: Rejects non-existent or non-date/time `TTL_COLUMN` definitions on `CREATE TABLE` and `ALTER TABLE ... SET (TTL_COLUMN = ...)`, and blocks `ALTER TABLE ... DROP COLUMN` on the active `TTL_COLUMN`.
+- **Post-Hoc Tuning (`ALTER TABLE ... SET (...)`)**: `AlterSetStorageParams` parses `DURABILITY` and `TTL_COLUMN` (including `TTL_COLUMN = NULL` to disable expiration) and persists updates atomically via `engine.AlterTable` into WAL/`catalog.json`; dynamic expression defaults such as `ADD COLUMN ... DEFAULT (NOW() + INTERVAL '30 days')` are evaluated via `proc.ParseLiteralDefault` on `INSERT`.
 - **Server-Wide Mode**:
   - Legacy `--ephemeral` flag is deprecated in v1.0 in favor of granular DDL table durability.
   - Volatile testing is achieved simply by specifying an empty or temporary data directory (`-dir ""`).

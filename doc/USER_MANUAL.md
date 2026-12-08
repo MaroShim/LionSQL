@@ -721,6 +721,22 @@ CREATE TABLE dbo.UserSessions (
 - **Background Sweeper**: The `Coordinator` background sweeper (default `5s` interval, bounded to `1,000` rows per table per sweep) physically deletes expired rows (automatically skipped on replica nodes).
 - **Constraints**: `TTL_COLUMN` must reference an existing `DATETIME`/`TIMESTAMP`/`DATE` column, and cannot be removed via `ALTER TABLE ... DROP COLUMN`.
 
+#### Post-Hoc Operational Tuning: `ALTER TABLE ... SET (DURABILITY = ..., TTL_COLUMN = ...)`
+
+When an external application or ORM creates tables without LionSQL-specific `WITH (...)` options, you can tune durability and row-level TTL after creation without modifying application code:
+
+```sql
+-- Update durability and bind an existing expiration column
+ALTER TABLE execution_entity SET (DURABILITY = 'SYNC_EVERY_SEC', TTL_COLUMN = 'expires_at');
+
+-- Add a dynamic-default TTL column post-hoc (existing ORM INSERTs require no changes)
+ALTER TABLE app_events ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '30 days');
+ALTER TABLE app_events SET (DURABILITY = 'MEMORY_ONLY', TTL_COLUMN = 'ttl_expires_at');
+
+-- Disable TTL on a table
+ALTER TABLE execution_entity SET (TTL_COLUMN = NULL);
+```
+
 #### The Four Production Workload Recipes
 
 For an in-depth analysis, refer to [`TRANSACTION_PERFORMANCE_GUIDE.md`](TRANSACTION_PERFORMANCE_GUIDE.md):

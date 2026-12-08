@@ -726,6 +726,22 @@ CREATE TABLE dbo.UserSessions (
 - **백그라운드 스위퍼**: `Coordinator` 백그라운드 스위퍼(기본 `5s` 주기, 테이블당 회당 최대 `1,000`행 배치)가 만료 행을 안전하게 물리 삭제합니다(Replica 노드에서는 자동 비활성화).
 - **제약**: `TTL_COLUMN`은 `DATETIME`/`TIMESTAMP`/`DATE` 타입 컬럼만 지정 가능하며, 지정된 컬럼은 `ALTER TABLE ... DROP COLUMN`으로 삭제할 수 없습니다.
 
+#### 사후 운영 튜닝: `ALTER TABLE ... SET (DURABILITY = ..., TTL_COLUMN = ...)`
+
+ORM이나 외부 앱이 `CREATE TABLE`을 직접 실행해 초기 옵션을 넣을 수 없는 경우에도, 테이블 생성 후 `ALTER TABLE`로 내구성과 TTL을 무중단 변경할 수 있습니다:
+
+```sql
+-- 기존 테이블의 내구성 변경 및 기존 만료 컬럼 연결
+ALTER TABLE execution_entity SET (DURABILITY = 'SYNC_EVERY_SEC', TTL_COLUMN = 'expires_at');
+
+-- 만료 컬럼이 없는 기존 테이블에 사후 TTL 추가 (앱 INSERT 수정 불필요)
+ALTER TABLE app_events ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '30 days');
+ALTER TABLE app_events SET (DURABILITY = 'MEMORY_ONLY', TTL_COLUMN = 'ttl_expires_at');
+
+-- TTL 비활성화
+ALTER TABLE execution_entity SET (TTL_COLUMN = NULL);
+```
+
 #### 실무 4대 실행 레시피
 
 자세한 분석은 [`TRANSACTION_PERFORMANCE_GUIDE.ko.md`](TRANSACTION_PERFORMANCE_GUIDE.ko.md) 문서를 참조하십시오:
