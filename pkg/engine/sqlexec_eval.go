@@ -590,10 +590,13 @@ func ValidateSelectScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchem
 					matched = true
 					break
 				}
-				parts := strings.Split(strings.ToLower(proj), " as ")
-				if len(parts) == 2 && strings.TrimSpace(parts[1]) == cleanOrderCol {
-					matched = true
-					break
+				if exprPart, aliasPart, hasAlias := sqlutil.SplitProjectionAlias(proj); hasAlias {
+					cleanExpr := strings.ToLower(cleanIdentifier(exprPart))
+					cleanAlias := strings.ToLower(sqlutil.CleanIdentifier(aliasPart))
+					if cleanExpr == cleanOrderCol || strings.HasSuffix(cleanExpr, "."+cleanOrderCol) || cleanAlias == cleanOrderCol {
+						matched = true
+						break
+					}
 				}
 			}
 			if !matched {

@@ -444,7 +444,8 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 	hasOutput := (dml != nil && dml.Output != "") || sqlutil.ContainsKeyword(cleaned, "OUTPUT", false) || sqlutil.ContainsKeyword(cleaned, "RETURNING", false)
 	hasConflict := sqlutil.ContainsKeyword(cleaned, "ON CONFLICT", false) || isUpsert
 	isDefaultValues := dml != nil && strings.EqualFold(strings.TrimSpace(dml.Values), "DEFAULT VALUES")
-	if !hasOutput && !hasConflict && !isDefaultValues && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "INSERT") {
+	hasSubquery := sqlutil.ContainsKeyword(cleaned, "SELECT", true) || sqlutil.ContainsKeyword(cleaned, "EXISTS", true)
+	if !hasOutput && !hasConflict && !isDefaultValues && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "INSERT") {
 		if res, err := s.execVBDEDML("INSERT", cleaned, start, cs); err == nil {
 			return res, nil
 		} else if isRuntimeDMLError(err) || strings.Contains(err.Error(), "IDENTITY_INSERT") || (dml != nil && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(dml.Values)), "EXEC")) {
@@ -2728,16 +2729,41 @@ func (s *Coordinator) evalDMLValueExpr(sVal string, targetType storage.DataType,
 			return storage.IntValue(n), nil
 		}
 	}
-	if val, _ := s.evalScalarExprCore(sVal, cs); val != nil {
+	// Scalar subquery in INSERT ... VALUES (..., (SELECT ...), ...)
+	trimmedVal := strings.TrimSpace(sVal)
+	if strings.HasPrefix(trimmedVal, "(") && strings.HasSuffix(trimmedVal, ")") {
+		inner := strings.TrimSpace(sqlutil.UnwrapOuterParens(trimmedVal))
+		if sqlutil.HasPrefixKeyword(inner, "SELECT") {
+			subRes, subErr := s.execSelect(inner, time.Now(), cs)
+			if subErr != nil {
+				return storage.Value{}, subErr
+			}
+			if subRes == nil || len(subRes.Rows) == 0 || len(subRes.Columns) == 0 {
+				return storage.NullValue(targetType), nil
+			}
+			raw := subRes.Rows[0][subRes.Columns[0]]
+			if raw == nil {
+				return storage.NullValue(targetType), nil
+			}
+			return storage.ValueFromAny(raw, targetType), nil
+		}
+	}
+	if val, _ := s.evalScalarExpr(sVal, cs); val != nil {
 		switch v := val.(type) {
 		case error:
 			return storage.Value{}, v
 		case storage.Value:
 			return v, nil
+		case string:
+			return storage.ValueFromAny(v, targetType), nil
 		case int64:
 			return storage.IntValue(v), nil
 		case int:
 			return storage.IntValue(int64(v)), nil
+		case bool:
+			return storage.BoolValue(v), nil
+		case float64:
+			return storage.FloatValue(v), nil
 		case time.Time:
 			switch targetType {
 			case storage.TypeDate:
