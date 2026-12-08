@@ -222,20 +222,19 @@ LionSQL 내부의 In-Memory OCC 엔진은 현재 WAL 및 스냅샷 직렬화에 
 
 게임 서버 아키텍처에서 외산 캐시(Redis)를 완전히 제거하고, 캐시-DB 동기화 버그 없이 **순수 ACID 내구성과 수 마이크로초(µs) 미만 응답성을 동시에 달성**하기 위한 내장 프리미티브를 제공합니다.
 
-### 6.1 네이티브 Sorted Set (B+Tree 기반 Zero-Cost 실시간 리더보드)
-- **개념**: Redis의 `ZSET`을 스토리지 엔진 내부의 B+Tree 복합 인덱스(`[Score IEEE754 Hex][Member_ID]`, `Invariant 15`)로 직접 매핑.
-- **주요 프리미티브**:
-  - `ZADD(key, score, member)`: B+Tree 인덱스에 $O(\log N)$으로 즉시 삽입/갱신.
-  - `ZRANK(key, member)` / `ZREVRANK`: 특정 유저의 실시간 순위 조회.
-  - `ZRANGE(key, start, stop)` / `ZREVRANGE`: 상위 N명 랭킹 리스트 조회.
-- **혁신: RDBMS 테이블과의 Zero-Cost 하이브리드 로컬 조인**:
-  - Redis 사용 시 불가피했던 'Redis 랭킹 조회 ➔ RDB 프로필 N+1 조회' 병목을 제거하고, 단일 SQL 쿼리로 0.1ms 만에 조인 완료:
+### 6.1 네이티브 Sorted Set (`ZSET` / `ZSET_RANGE` TVF) [Spec-Out]
+- **결정 (`[RULE:RadicalKISS]`, YAGNI)**: 전용 `ZSET` 자료구조, `ZADD`/`ZRANK`/`ZRANGE` 문법, `ZSET_RANGE(...)` TVF는 **Spec-Out**합니다.
+- **표준 SQL 대체 패턴**:
+  - LionSQL의 세컨더리 인덱스(`Invariant 15`)가 이미 부호 있는 정수 및 IEEE 754 `FLOAT`를 순서 보존 바이너리 B+Tree 키로 저장하므로, 일반 테이블에 `(score DESC, member_id)` 복합 인덱스를 생성하면 Top-N 조회와 RDB 조인을 표준 SQL만으로 $O(\log N + K)$에 처리할 수 있습니다:
   ```sql
-  SELECT r.rank, u.nickname, g.guild_name, r.score
-  FROM ZSET_RANGE('pvp_leaderboard', 1, 100) r
-  JOIN Users u ON u.id = r.member
-  JOIN Guilds g ON g.id = u.guild_id;
+  SELECT l.member_id, l.score, u.nickname, g.guild_name
+  FROM leaderboard l
+  JOIN Users u ON u.id = l.member_id
+  JOIN Guilds g ON g.id = u.guild_id
+  ORDER BY l.score DESC, l.member_id ASC
+  LIMIT 100;
   ```
+  - 수백만 명 중 특정 1명의 정확한 실시간 등수(`ZRANK`)를 $O(\log N)$으로 계산하는 연산은 실제 서비스에서 티어/구간 집계나 주기적 랭킹 갱신으로 대체 가능하므로 전용 엔진 기능을 두지 않습니다.
 
 ### 6.2 TTL (Time-To-Live) 자동 만료 테이블 (Auto-Expiring Tuples)
 - **개념**: 세션 토큰, 버프/디버프 지속시간, 일일 퀘스트, 이벤트 우편함 등 기간 한정 데이터의 자동 소멸.
@@ -497,9 +496,9 @@ WHERE user_id = 12345;
 ### Phase 3: 게임 서버용 Redis-Style 내장 자료구조 & Auto-TTL 지원
 - **태스크 ID**: `FEAT-REDIS-PRIMITIVES-AND-TTL-1`
 - **구현 범위**:
-  1. B+Tree 기반 `ZSET` 네이티브 테이블 및 TVF(`ZSET_RANGE`, `ZSET_RANK`) 구현.
+  1. (`6.1` `ZSET` 전용 자료구조/TVF는 Spec-Out — 표준 SQL 복합 인덱스 `ORDER BY score DESC LIMIT N` 활용)
   2. 테이블 수준 `TTL_COLUMN` 스펙 및 In-Memory / WT 백그라운드 스위퍼 구현.
-  3. 초경량 원자적 카운터(`INCRBY`) 및 키 점유(`SETNX`) 바이너리 Opcode 추가.
+  3. 초경량 원자적 카운터/프리미티브 및 경량 Redis 대체 기능(`LISTEN`/`NOTIFY`, `TryAcquireLock` 등) 구현.
 
 ### Phase 4: Scatter-Gather 및 부분 집계(Partial Aggregation) 파이프라인
 - **태스크 ID**: `DIST-LIONESS-SCATTER-GATHER-1`
