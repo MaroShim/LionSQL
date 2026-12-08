@@ -18,8 +18,8 @@ LionSQL은 외부 검색 데몬(Elasticsearch, Meilisearch 등) 없이 단일 �
 | 단계 | 핵심 목표 | 대상 규모 / 효과 | 상태 |
 | :--- | :--- | :--- | :--- |
 | **1단계 (1a)** | `tsquery` 사전 컴파일 캐시 + 제로 할당 스트리밍 스캐너 | 중소 규모(수천~수만 건), 행당 CPU/GC 비용 5~10배 절감 | **완료** |
-| **1단계 (1b)** | `ToTSVector`/`TSHeadline` 할당 절감 및 `@@` + `ts_rank` 중복 평가 제거 | 대량 입력 및 랭킹 쿼리 CPU/GC 추가 절감 | **1.0 이후 검토** |
-| **2단계** | 기존 B+Tree 기반 경량 역인덱스 (`USING GIN`) | 대규모(수십만~수백만 건), $O(\log N + K)$ 인덱스 조회 | **1.0 이후 검토** |
+| **1단계 (1b)** | `ToTSVector`/`TSHeadline` 할당 절감 및 `@@` + `ts_rank` 중복 평가 제거 | 대량 입력 및 랭킹 쿼리 CPU/GC 추가 절감 | **보류 (실측 병목 시 검토)** |
+| **2단계** | 기존 B+Tree 기반 경량 역인덱스 (`USING GIN`) | 대규모(수십만~수백만 건), $O(\log N + K)$ 인덱스 조회 | **Spec-Out (영구 기각)** |
 | **3단계** | 다국어 토큰화(어간 추출·한국어 2-gram) 및 `<->` 위치 근접 매칭 | 검색 재현율(Recall) 및 구문 정확도 향상 | **1.0 이후 검토** |
 
 ---
@@ -44,10 +44,9 @@ LionSQL은 외부 검색 데몬(Elasticsearch, Meilisearch 등) 없이 단일 �
 
 ---
 
-### 2단계: 기존 B+Tree 기반 경량 역인덱스 (`USING GIN` 에뮬레이션)
+### 2단계: 기존 B+Tree 기반 경량 역인덱스 (`USING GIN` 에뮬레이션) — Spec-Out (영구 기각)
 
-수십만 건 이상의 문서에서 $O(N)$ 스캔을 제거하기 위해 외부 엔진 없이 LionSQL의 기존 보조 인덱스 인프라(`_idx_<PhysicalTableName>.wt`, [GEMINI.md](file:///Users/maro/Projects/SQLion/GEMINI.md) Invariant 15) 위에 역인덱스를 구현한다.
-> 참고: JSON 인덱싱에서도 동일한 쓰기 증폭 및 B+Tree 정렬 키 정합성 사유로 `USING gin (data)`를 1.0 이후 과제로 보류하고 표현식 B+Tree 인덱스를 채택했다([JSON_INDEXING_GUIDE.md](../doc/JSON_INDEXING_GUIDE.md)).
+> **Spec-Out 결정**: 문서당 $W$-키 쓰기 증폭(Write Amplification) 및 OLTP 응답성 저하로 인해 영구 기각되었습니다. 상세 사유와 표준 대체안(1a 제로 할당 스트리밍 스캔 + 표현식 B+Tree)은 [`doc/SPEC_OUT_DECISIONS.ko.md`](../doc/SPEC_OUT_DECISIONS.ko.md) 25번 항목과 [`doc/JSON_INDEXING_GUIDE.md`](../doc/JSON_INDEXING_GUIDE.md)를 참조하세요.
 
 #### 2.1 DDL 및 카탈로그 확장
 - `CREATE INDEX <idx> ON <table> USING GIN (<tsv_col>)` 구문 파싱 및 `IndexSchema`에 인덱스 타입(`btree` / `gin`) 메타데이터 추가.

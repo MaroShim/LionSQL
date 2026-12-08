@@ -199,3 +199,14 @@ LionSQL은 `[RULE:RadicalKISS]` 원칙에 입각하여 다음 21개 항목을 �
   1. REST JSON API, Web Studio, 저장 프로시저 내부 결과 소비, 수천 개의 통합 테스트가 `res.Rows`와 `res.Values` 단일 계약을 기반으로 동작하고 있습니다.
   2. 호출자별 힌트 플래그(`WantTypedRows`)나 지연 변환 계층을 도입하면 엔진 전역의 API 계약이 파편화되고 `nil` 참조 회귀 버그 위험이 급증합니다 (`[RULE:RadicalKISS]`).
 - **표준 대체안 (What We Do)**: 현행 `QueryResult` (`Rows` + `Values`) 단일 표준 계약을 유지하고, 와이어 계층은 이미 구현된 포지셔널 `res.Values` 직접 인덱싱(`PERF-WIRE-ZEROALLOC-1`)을 사용합니다.
+
+---
+
+### 25. 범용 역인덱스 (`USING GIN` / 문서당 $W$-키 쓰기 증폭) 기각 (`ARCH-GIN-INVERTED-INDEX-1`)
+- **제안 내용**: `JSONB` 및 `tsvector` 전문 검색을 위해 전용 포스팅 리스트 기반 GIN 엔진을 도입하거나 기존 B+Tree(`_idx_<Table>.wt`) 위에 단어별(`lexeme`당 1키) 역인덱스를 구축.
+- **기각 사유 (Why Not)**:
+  1. **극심한 쓰기 증폭 (Write Amplification)**: 행 1건 `INSERT` 또는 문서 편집 자동 저장(`UPDATE`) 시 문서 내 고유 단어 수 $W$(수백~수천 개)만큼 B+Tree 엔트리를 삽입·diff 삭제하고 WAL을 기록해야 하므로, LionSQL의 핵심 가치인 고동시성 단건 OLTP 응답성과 20,000+ TPS 처리량을 훼손합니다.
+  2. **스토리지 엔진 정합성**: LionSQL의 WiredTiger B+Tree와 memengine SkipList는 정렬된 스칼라 키에 최적화되어 있으며, 2개 스토리지 엔진 + 미커밋 트랜잭션 로컬 버퍼(`tx.local`)까지 $W$-키 역인덱스로 동기화하는 것은 `[RULE:RadicalKISS]`에 어긋납니다.
+- **표준 대체안 (What We Do)**:
+  1. **JSON 조회**: 표현식 B+Tree 인덱스(`CREATE INDEX ... ((data->>'key'))`)를 표준으로 사용합니다 ([`JSON_INDEXING_GUIDE.md`](JSON_INDEXING_GUIDE.md)).
+  2. **PostgreSQL 전문 검색(`tsvector` / `tsquery`)**: `USING GIN` DDL 구문은 무해하게 수용하되, 검색은 사전 컴파일 캐시(`tsqCache`) + 0-alloc 스트리밍 스캔(`evalTSVector` / `TSRank`, [`FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md`](../notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md) 1a단계)으로 처리하며, 수십만 건 이상 대규모 검색은 외부 전용 검색 엔진(Meilisearch 등) 연동을 권장합니다.
