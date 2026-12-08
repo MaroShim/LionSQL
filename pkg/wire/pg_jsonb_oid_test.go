@@ -18,6 +18,9 @@ func TestPGWire_JSONAndJSONBOIDs(t *testing.T) {
 	if got := columnToPgOID(storage.Column{Name: "meta", Type: storage.TypeJSON, RawType: "JSON"}); got != 114 {
 		t.Fatalf("expected columnToPgOID(JSON) = 114, got %d", got)
 	}
+	if got := inferExprPgOID("array_agg(a.attname)", "column_names", nil, nil, 0); got != 1003 {
+		t.Fatalf("expected inferExprPgOID(array_agg(a.attname)) = 1003 (_name), got %d", got)
+	}
 }
 
 func TestPGWire_ResolveColumnOIDs_WildcardWithJoinAliases(t *testing.T) {
