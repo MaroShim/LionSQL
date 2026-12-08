@@ -145,3 +145,47 @@ func TestOutline_DerivedNotExistsSubquery(t *testing.T) {
 		t.Fatalf("derived NOT EXISTS query failed: %v", err)
 	}
 }
+
+func TestOutline_DerivedWildcardWithLeftJoins(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	ddls := []string{
+		`CREATE TABLE "documents" ("id" VARCHAR(64) PRIMARY KEY, "title" VARCHAR(64), "createdById" VARCHAR(64), "collectionId" VARCHAR(64), "createdAt" VARCHAR(64), "updatedAt" VARCHAR(64))`,
+		`CREATE TABLE "users" ("id" VARCHAR(64) PRIMARY KEY, "name" VARCHAR(64), "createdAt" VARCHAR(64), "updatedAt" VARCHAR(64))`,
+		`CREATE TABLE "collections" ("id" VARCHAR(64) PRIMARY KEY, "name" VARCHAR(64), "createdAt" VARCHAR(64), "updatedAt" VARCHAR(64))`,
+		`CREATE TABLE "user_permissions" ("id" VARCHAR(64) PRIMARY KEY, "collectionId" VARCHAR(64), "createdAt" VARCHAR(64), "updatedAt" VARCHAR(64))`,
+	}
+	for _, ddl := range ddls {
+		if _, err := coord.ExecuteSQL(ddl); err != nil {
+			t.Fatalf("DDL failed: %v", err)
+		}
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO "users" VALUES ('u1', 'maro', '2026-01-01', '2026-01-01')`); err != nil {
+		t.Fatalf("INSERT users: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO "documents" VALUES ('doc1', 'hello', 'u1', NULL, '2026-02-02', '2026-02-02')`); err != nil {
+		t.Fatalf("INSERT documents: %v", err)
+	}
+
+	sql := `SELECT "document".*, "createdBy"."id" AS "createdBy.id", "collection"."id" AS "collection.id", "collection->memberships"."id" AS "collection.memberships.id", "collection->memberships"."createdAt" AS "collection.memberships.createdAt", "collection->memberships"."updatedAt" AS "collection.memberships.updatedAt" FROM (SELECT "document"."id", "document"."title", "document"."createdById", "document"."collectionId", "document"."createdAt", "document"."updatedAt" FROM "documents" AS "document") AS "document" LEFT OUTER JOIN "users" AS "createdBy" ON "document"."createdById" = "createdBy"."id" LEFT OUTER JOIN "collections" AS "collection" ON "document"."collectionId" = "collection"."id" LEFT OUTER JOIN "user_permissions" AS "collection->memberships" ON "collection"."id" = "collection->memberships"."collectionId";`
+	res, err := coord.ExecuteSQL(sql)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(res.Rows) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(res.Rows))
+	}
+	if _, hasAlias := res.Rows[0]["collection.memberships.id"]; !hasAlias {
+		t.Fatalf("expected dotted alias 'collection.memberships.id' in columns %v", res.Columns)
+	}
+	if res.Rows[0]["id"] != "doc1" {
+		t.Fatalf("expected document id 'doc1', got %v (row=%+v)", res.Rows[0]["id"], res.Rows[0])
+	}
+	if res.Rows[0]["createdAt"] != "2026-02-02" {
+		t.Fatalf("expected document createdAt '2026-02-02', got %v (row=%+v)", res.Rows[0]["createdAt"], res.Rows[0])
+	}
+}

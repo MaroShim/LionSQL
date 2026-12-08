@@ -2,6 +2,7 @@ package proc
 
 import (
 	"fmt"
+	"lionsql/pkg/sqlutil"
 	"strconv"
 	"strings"
 )
@@ -700,11 +701,11 @@ func (p *Parser) parseGeneralSelect() (*GeneralSelectStmt, error) {
 		if p.curTokenIs(TokenAs) {
 			p.nextToken() // eat AS
 			if !isReservedAfterProjection(p.curToken.Type) && !isSetOpIdent(p.curToken) {
-				alias = cleanSchemaPrefix(p.curToken.Literal)
+				alias = sqlutil.CleanIdentifier(p.curToken.Literal)
 				p.nextToken()
 			}
 		} else if (p.curTokenIs(TokenIdent) || p.curTokenIs(TokenString)) && !isReservedAfterProjection(p.curToken.Type) && !isSetOpIdent(p.curToken) {
-			alias = cleanSchemaPrefix(p.curToken.Literal)
+			alias = sqlutil.CleanIdentifier(p.curToken.Literal)
 			p.nextToken()
 		}
 
@@ -784,11 +785,11 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 			if p.curTokenIs(TokenAs) {
 				p.nextToken() // eat AS
 				if p.curTokenIs(TokenIdent) {
-					alias = cleanSchemaPrefix(p.curToken.Literal)
+					alias = sqlutil.CleanIdentifier(p.curToken.Literal)
 					p.nextToken()
 				}
 			} else if p.curTokenIs(TokenIdent) && !isReservedAfterFromOrJoin(p.curToken.Type) && !isSetOpIdent(p.curToken) {
-				alias = cleanSchemaPrefix(p.curToken.Literal)
+				alias = sqlutil.CleanIdentifier(p.curToken.Literal)
 				p.nextToken()
 			}
 			if alias == "" {
@@ -840,14 +841,14 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 			if p.curTokenIs(TokenAs) {
 				p.nextToken() // eat AS
 				if p.curTokenIs(TokenIdent) {
-					alias = cleanSchemaPrefix(p.curToken.Literal)
+					alias = sqlutil.CleanIdentifier(p.curToken.Literal)
 					p.nextToken()
 				}
 			} else if (p.curTokenIs(TokenIdent) || p.curTokenIs(TokenMerge)) && !isReservedAfterFromOrJoin(p.curToken.Type) && !isSetOpIdent(p.curToken) {
 				if p.isJoinHint() && p.peekToken.Type == TokenJoin {
 					// Do not consume HASH/LOOP/MERGE as alias when followed by JOIN
 				} else {
-					alias = cleanSchemaPrefix(p.curToken.Literal)
+					alias = sqlutil.CleanIdentifier(p.curToken.Literal)
 					p.nextToken()
 				}
 			}
@@ -1035,14 +1036,14 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 			if p.curTokenIs(TokenAs) {
 				p.nextToken()
 				if p.curTokenIs(TokenIdent) {
-					jAlias = cleanSchemaPrefix(p.curToken.Literal)
+					jAlias = sqlutil.CleanIdentifier(p.curToken.Literal)
 					p.nextToken()
 				}
 			} else if (p.curTokenIs(TokenIdent) || p.curTokenIs(TokenMerge)) && !isReservedAfterFromOrJoin(p.curToken.Type) && !isSetOpIdent(p.curToken) {
 				if p.isJoinHint() && p.peekToken.Type == TokenJoin {
 					// Do not consume HASH/LOOP/MERGE as alias when followed by JOIN
 				} else {
-					jAlias = cleanSchemaPrefix(p.curToken.Literal)
+					jAlias = sqlutil.CleanIdentifier(p.curToken.Literal)
 					p.nextToken()
 				}
 			}
@@ -1121,14 +1122,14 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 			if p.curTokenIs(TokenAs) {
 				p.nextToken()
 				if p.curTokenIs(TokenIdent) {
-					jAlias = cleanSchemaPrefix(p.curToken.Literal)
+					jAlias = sqlutil.CleanIdentifier(p.curToken.Literal)
 					p.nextToken()
 				}
 			} else if (p.curTokenIs(TokenIdent) || p.curTokenIs(TokenMerge)) && !isReservedAfterFromOrJoin(p.curToken.Type) && !isSetOpIdent(p.curToken) {
 				if p.isJoinHint() && p.peekToken.Type == TokenJoin {
 					// Do not consume HASH/LOOP/MERGE as alias when followed by JOIN
 				} else {
-					jAlias = cleanSchemaPrefix(p.curToken.Literal)
+					jAlias = sqlutil.CleanIdentifier(p.curToken.Literal)
 					p.nextToken()
 				}
 			}
@@ -1200,11 +1201,11 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				if p.curTokenIs(TokenAs) {
 					p.nextToken()
 					if p.curTokenIs(TokenIdent) {
-						nAlias = cleanSchemaPrefix(p.curToken.Literal)
+						nAlias = sqlutil.CleanIdentifier(p.curToken.Literal)
 						p.nextToken()
 					}
 				} else if (p.curTokenIs(TokenIdent) || p.curTokenIs(TokenMerge)) && !isReservedAfterFromOrJoin(p.curToken.Type) && !isSetOpIdent(p.curToken) {
-					nAlias = cleanSchemaPrefix(p.curToken.Literal)
+					nAlias = sqlutil.CleanIdentifier(p.curToken.Literal)
 					p.nextToken()
 				}
 				var nOn Expr
