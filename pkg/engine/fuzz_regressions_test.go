@@ -117,3 +117,42 @@ func TestFuzz_DualEngine1_ExistsHashJoin(t *testing.T) {
 		t.Fatalf("mismatch: r1=%v vs r2=%v", r1.Rows, r2.Rows)
 	}
 }
+
+func TestFuzz_NoREC_TrailingSpace(t *testing.T) {
+	eng := memengine.New()
+	_ = eng.Open("")
+	defer eng.Close()
+	coord := NewCoordinator(catalog.New(eng), eng, Config{})
+	defer coord.Close()
+
+	for _, dialect := range []Dialect{DialectTSQL, DialectPostgres} {
+		sessID := fmt.Sprintf("norec_space_%d", dialect)
+		cs, _ := coord.GetOrCreateSession(sessID)
+		cs.Dialect = dialect
+		tbl := fmt.Sprintf("t_space_%d", dialect)
+		if _, err := coord.ExecuteSessionSQL(sessID, fmt.Sprintf("CREATE TABLE %s (id INT PRIMARY KEY, c1 VARCHAR(50), c3 INT);", tbl)); err != nil {
+			t.Fatalf("ddl: %v", err)
+		}
+		if _, err := coord.ExecuteSessionSQL(sessID, fmt.Sprintf("CREATE INDEX idx_%s_c1 ON %s(c1);", tbl, tbl)); err != nil {
+			t.Fatalf("idx: %v", err)
+		}
+		if _, err := coord.ExecuteSessionSQL(sessID, fmt.Sprintf("INSERT INTO %s VALUES (1, '', 1), (2, ' ', 2), (3, 'a', 3), (4, 'A', 4), (5, 'hello', 5), (6, NULL, 6);", tbl)); err != nil {
+			t.Fatalf("ins: %v", err)
+		}
+		rExp, _ := coord.ExecuteSessionSQL(sessID, fmt.Sprintf("EXPLAIN SELECT COUNT(*) AS total FROM %s WHERE (c1 IN ('', ' ', 'a'));", tbl))
+		rRows, _ := coord.ExecuteSessionSQL(sessID, fmt.Sprintf("SELECT id, c1 FROM %s WHERE (c1 IN ('', ' ', 'a')) ORDER BY id;", tbl))
+		t.Logf("dialect=%d explain=%v rows=%v", dialect, rExp.Rows, rRows.Rows)
+		rWhere, err := coord.ExecuteSessionSQL(sessID, fmt.Sprintf("SELECT COUNT(*) AS total FROM %s WHERE (c1 IN ('', ' ', 'a'));", tbl))
+		if err != nil {
+			t.Fatalf("where: %v", err)
+		}
+		rSum, err := coord.ExecuteSessionSQL(sessID, fmt.Sprintf("SELECT COALESCE(SUM(CASE WHEN (c1 IN ('', ' ', 'a')) THEN 1 ELSE 0 END), 0) AS total FROM %s;", tbl))
+		if err != nil {
+			t.Fatalf("sum: %v", err)
+		}
+		t.Logf("dialect=%d where=%v sum=%v", dialect, rWhere.Rows[0]["total"], rSum.Rows[0]["total"])
+		if fmt.Sprintf("%v", rWhere.Rows[0]["total"]) != fmt.Sprintf("%v", rSum.Rows[0]["total"]) {
+			t.Fatalf("dialect=%d NoREC mismatch: where=%v vs sum=%v", dialect, rWhere.Rows[0]["total"], rSum.Rows[0]["total"])
+		}
+	}
+}

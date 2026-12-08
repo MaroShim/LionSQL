@@ -35,6 +35,8 @@ type SeqScanIterator struct {
 	multiSeek    bool
 	seekKeys     []storage.Value
 	seekIdx      int
+	pkColIdxs    []int
+	seenPKs      map[string]struct{}
 }
 
 // SetArena configures an optional memory arena for zero-GC tuple allocation.
@@ -178,7 +180,48 @@ func (s *SeqScanIterator) ForEachRawTuple(ctx context.Context, fn func(raw []byt
 	return true, nil
 }
 
-func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.TableSchema, alias string, colMap *ColumnIndexMap, arena *storage.Arena, requiredCols []int, filterExpr proc.Expr, sessionVars map[string]any, eof *bool, dest *Chunk) error {
+func isDuplicatePKRow(pkColIdxs []int, row storage.Row, seenPKs map[string]struct{}) bool {
+	if seenPKs == nil || len(pkColIdxs) == 0 {
+		return false
+	}
+	var key string
+	if len(pkColIdxs) == 1 {
+		idx := pkColIdxs[0]
+		if idx < 0 || idx >= len(row.Values) {
+			return false
+		}
+		key = row.Values[idx].String()
+	} else {
+		var sb strings.Builder
+		for i, idx := range pkColIdxs {
+			if i > 0 {
+				sb.WriteByte(0)
+			}
+			if idx >= 0 && idx < len(row.Values) {
+				sb.WriteString(row.Values[idx].String())
+			}
+		}
+		key = sb.String()
+	}
+	if _, dup := seenPKs[key]; dup {
+		return true
+	}
+	seenPKs[key] = struct{}{}
+	return false
+}
+
+func isDuplicatePKRaw(schema *storage.TableSchema, pkColIdxs []int, raw []byte, arena *storage.Arena, seenPKs map[string]struct{}) bool {
+	if seenPKs == nil || len(pkColIdxs) == 0 || schema == nil {
+		return false
+	}
+	row, err := storage.DecodeTupleSelectedWithArena(schema, raw, pkColIdxs, arena)
+	if err != nil {
+		return false
+	}
+	return isDuplicatePKRow(pkColIdxs, row, seenPKs)
+}
+
+func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.TableSchema, alias string, colMap *ColumnIndexMap, arena *storage.Arena, requiredCols []int, filterExpr proc.Expr, sessionVars map[string]any, pkColIdxs []int, seenPKs map[string]struct{}, eof *bool, dest *Chunk) error {
 	if cursor == nil || *eof {
 		return io.EOF
 	}
@@ -210,6 +253,9 @@ func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.T
 
 		if hasRaw {
 			if rawCur.RawTupleBuffer(bufPtr) {
+				if isDuplicatePKRaw(schema, pkColIdxs, *bufPtr, arena, seenPKs) {
+					continue
+				}
 				// Scan-Filter Fusion: early predicate evaluation before heap allocations
 				if filterExpr != nil {
 					rawTuple := Tuple{
@@ -254,6 +300,9 @@ func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.T
 					continue
 				}
 			} else if rawData, ok := rawCur.RawTuple(); ok {
+				if isDuplicatePKRaw(schema, pkColIdxs, rawData, arena, seenPKs) {
+					continue
+				}
 				if filterExpr != nil {
 					rawTuple := Tuple{
 						Raw:    rawData,
@@ -293,6 +342,9 @@ func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.T
 
 		if hasArena && arena != nil {
 			if row, err := arenaCur.RowWithArena(arena); err == nil {
+				if isDuplicatePKRow(pkColIdxs, row, seenPKs) {
+					continue
+				}
 				var t Tuple
 				if hasSelection {
 					t = FormatRowWithSelectedCols(row, schema, alias, colMap, requiredCols, arena)
@@ -314,6 +366,9 @@ func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.T
 		}
 
 		if row, err := cursor.Row(); err == nil {
+			if isDuplicatePKRow(pkColIdxs, row, seenPKs) {
+				continue
+			}
 			var t Tuple
 			if hasSelection {
 				t = FormatRowWithSelectedCols(row, schema, alias, colMap, requiredCols, arena)
@@ -410,7 +465,7 @@ func FormatRowWithSelectedCols(row storage.Row, schema *storage.TableSchema, ali
 }
 
 func (s *SeqScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
-	return fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, &s.eof, dest)
+	return fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, nil, nil, &s.eof, dest)
 }
 
 func (s *SeqScanIterator) Next(ctx context.Context) (Tuple, error) {
@@ -495,6 +550,8 @@ type IndexScanIterator struct {
 	multiSeek    bool
 	seekKeys     []storage.Value
 	seekIdx      int
+	pkColIdxs    []int
+	seenPKs      map[string]struct{}
 }
 
 // SetArena configures an optional memory arena for zero-GC tuple allocation.
@@ -579,6 +636,8 @@ func (s *IndexScanIterator) Open(ctx context.Context) error {
 	s.pkMode = false
 	s.pkHasRow = false
 	s.seekIdx = 0
+	s.pkColIdxs = nil
+	s.seenPKs = nil
 	if s.multiSeek {
 		if len(s.seekKeys) == 0 {
 			s.eof = true
@@ -587,6 +646,19 @@ func (s *IndexScanIterator) Open(ctx context.Context) error {
 		if s.indexName == "__pk__" {
 			s.pkMode = true
 			return nil
+		}
+		if len(s.seekKeys) > 1 && s.schema != nil {
+			s.seenPKs = make(map[string]struct{}, len(s.seekKeys))
+			for i, col := range s.schema.Columns {
+				if col.PrimaryKey {
+					s.pkColIdxs = append(s.pkColIdxs, i)
+				}
+			}
+			if len(s.pkColIdxs) == 0 {
+				if _, idx, ok := s.schema.FindColumn("_row_id"); ok {
+					s.pkColIdxs = append(s.pkColIdxs, idx)
+				}
+			}
 		}
 		return s.openNextSecondarySeekCursor()
 	}
@@ -700,7 +772,7 @@ func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
 				}
 			}
 			var subEOF bool
-			err := fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, &subEOF, dest)
+			err := fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, s.pkColIdxs, s.seenPKs, &subEOF, dest)
 			if err != nil && !errors.Is(err, io.EOF) {
 				return err
 			}
@@ -741,7 +813,7 @@ func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
 		dest.Tuples = append(dest.Tuples, tuple)
 		return nil
 	}
-	return fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, &s.eof, dest)
+	return fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, nil, nil, &s.eof, dest)
 }
 
 func (s *IndexScanIterator) Next(ctx context.Context) (Tuple, error) {
