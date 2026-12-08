@@ -490,8 +490,8 @@ func GenerateWindowFunctionDualityPair(rng *rand.Rand, table TableSchema) Algebr
 			numCol = pk // use pk as numeric sum target
 		}
 
-		qA := fmt.Sprintf("SELECT %s, %s, SUM(%s) OVER (PARTITION BY %s) AS win_sum FROM %s WHERE %s IS NOT NULL AND %s IS NOT NULL ORDER BY %s ASC;",
-			pk.Name, grpCol.Name, numCol.Name, grpCol.Name, table.Name, grpCol.Name, numCol.Name, pk.Name)
+		qA := fmt.Sprintf("SELECT %s, %s, SUM(%s) OVER (PARTITION BY %s) AS win_sum FROM %s WHERE %s IS NOT NULL AND %s IS NOT NULL ORDER BY %s.%s ASC;",
+			pk.Name, grpCol.Name, numCol.Name, grpCol.Name, table.Name, grpCol.Name, numCol.Name, table.Name, pk.Name)
 		qB := fmt.Sprintf("SELECT t1.%s, t1.%s, agg.win_sum FROM %s t1 JOIN (SELECT %s, SUM(%s) AS win_sum FROM %s WHERE %s IS NOT NULL AND %s IS NOT NULL GROUP BY %s) agg ON agg.%s = t1.%s WHERE t1.%s IS NOT NULL AND t1.%s IS NOT NULL ORDER BY t1.%s ASC;",
 			pk.Name, grpCol.Name, table.Name, grpCol.Name, numCol.Name, table.Name, grpCol.Name, numCol.Name, grpCol.Name, grpCol.Name, grpCol.Name, grpCol.Name, numCol.Name, pk.Name)
 		return AlgebraicDualityPair{

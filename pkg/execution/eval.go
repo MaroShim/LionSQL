@@ -40,6 +40,13 @@ func tsqlDatetimeIntEqual(v1, v2 any) bool {
 	return false
 }
 
+func tsqlValuesEqual(v1, v2 any, isCS bool) bool {
+	if CompareValuesCS(v1, v2, isCS) == 0 {
+		return true
+	}
+	return !isCS && tsqlDatetimeIntEqual(v1, v2)
+}
+
 func isNullVal(v any) bool {
 	if v == nil {
 		return true
@@ -792,7 +799,7 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 				if err, isErr := condVal.(error); isErr {
 					return err, true
 				}
-				if okC && !isNullVal(condVal) && CompareValuesCS(opVal, condVal, isPostgresCompat(sessionVars)) == 0 {
+				if okC && !isNullVal(condVal) && tsqlValuesEqual(opVal, condVal, isPostgresCompat(sessionVars)) {
 					return evalCaseResult(w.Result)
 				}
 			}
@@ -895,10 +902,7 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 				}
 			}
 			if ok2 && !isNullVal(v2) {
-				if CompareValuesCS(v1, v2, isPostgresCompat(sessionVars)) == 0 {
-					return nil, true
-				}
-				if !isPostgresCompat(sessionVars) && tsqlDatetimeIntEqual(v1, v2) {
+				if tsqlValuesEqual(v1, v2, isPostgresCompat(sessionVars)) {
 					return nil, true
 				}
 			}
@@ -1352,9 +1356,9 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		cmp := CompareValuesCS(left, right, isCS)
 		switch e.Op {
 		case proc.TokenEq:
-			return cmp == 0, true
+			return cmp == 0 || (!isCS && tsqlDatetimeIntEqual(left, right)), true
 		case proc.TokenNeq:
-			return cmp != 0, true
+			return cmp != 0 && (isCS || !tsqlDatetimeIntEqual(left, right)), true
 		case proc.TokenLt:
 			return cmp < 0, true
 		case proc.TokenLte:
