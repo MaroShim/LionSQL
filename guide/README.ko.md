@@ -1,10 +1,10 @@
 # LionSQL 공식 오픈소스 앱 연동 가이드 (`guide/`)
 
-> - **문서 버전**: v1.2.0
+> - **문서 버전**: v1.3.0
 > - **최초 작성일**: 2026-11-02
 > - **최종 업데이트**: 2026-12-08
 > - **대상 릴리즈**: LionSQL v0.93.0+
-> - **검증 서비스**: 15대 엔터프라이즈 오픈소스 애플리케이션
+> - **검증 서비스**: 18대 엔터프라이즈 오픈소스 애플리케이션
 > - **English Guide**: [`guide/README.md`](README.md)
 
 이 디렉토리는 주요 오픈소스 애플리케이션 및 엔터프라이즈 서비스를 소스 코드 수정 없이(Zero-Modification) **LionSQL** 위에서 구동하기 위한 공식 구축·마이그레이션·운영 가이드를 모아둔 곳입니다.
@@ -16,7 +16,7 @@
 
 ---
 
-## 검증 완료 애플리케이션 일람표 (13대 서비스)
+## 검증 완료 애플리케이션 일람표 (18대 서비스)
 
 > [!NOTE]
 > **듀얼 스토리지 엔진 100% 검증 완료**:
@@ -38,6 +38,9 @@
 | **Vikunja** | 프로젝트 및 칸반 관리 | Go + XORM | PGWire (`:5433`) | Compact & WiredTiger | [`VIKUNJA_INTEGRATION_GUIDE.ko.md`](VIKUNJA_INTEGRATION_GUIDE.ko.md) | [`VIKUNJA_INTEGRATION_GUIDE.md`](VIKUNJA_INTEGRATION_GUIDE.md) |
 | **IOTA-SDK ERP** | 엔터프라이즈 ERP 프레임워크 | Go + `pgx/v5` + `goose` | PGWire (`:5433`) | Compact & WiredTiger | [`IOTA_ERP_INTEGRATION_GUIDE.ko.md`](IOTA_ERP_INTEGRATION_GUIDE.ko.md) | [`IOTA_ERP_INTEGRATION_GUIDE.md`](IOTA_ERP_INTEGRATION_GUIDE.md) |
 | **Redmine** | 프로젝트 및 이슈 관리 | Ruby on Rails 8 + ActiveRecord (`pg`) | PGWire (`:5433`) | In-Memory OCC (`memory`) | [`REDMINE_INTEGRATION_GUIDE.ko.md`](REDMINE_INTEGRATION_GUIDE.ko.md) | [`REDMINE_INTEGRATION_GUIDE.md`](REDMINE_INTEGRATION_GUIDE.md) |
+| **Outline** | 팀 위키 및 지식베이스 | Node.js / TypeScript + Sequelize | PGWire (`:5433`) | In-Memory OCC (`compact`) | [`OUTLINE_INTEGRATION_GUIDE.ko.md`](OUTLINE_INTEGRATION_GUIDE.ko.md) | [`OUTLINE_INTEGRATION_GUIDE.md`](OUTLINE_INTEGRATION_GUIDE.md) |
+| **Plane** | 프로젝트 및 이슈 관리 | Python / Django ORM | PGWire (`:5433`) | In-Memory OCC (`compact`) | [`PLANE_INTEGRATION_GUIDE.ko.md`](PLANE_INTEGRATION_GUIDE.ko.md) | [`PLANE_INTEGRATION_GUIDE.md`](PLANE_INTEGRATION_GUIDE.md) |
+| **Docmost** | 협업 위키 및 문서화 | Node.js / TypeScript + Kysely | PGWire (`:5433`) | In-Memory OCC (`compact`) | [`DOCMOST_INTEGRATION_GUIDE.ko.md`](DOCMOST_INTEGRATION_GUIDE.ko.md) | [`DOCMOST_INTEGRATION_GUIDE.md`](DOCMOST_INTEGRATION_GUIDE.md) |
 | **SSMS** | 공식 데이터베이스 관리 도구 | Microsoft Windows GUI | TDS (`:1433`) | Compact & WiredTiger | [`SSMS_INTEGRATION_GUIDE.ko.md`](SSMS_INTEGRATION_GUIDE.ko.md) | [`SSMS_INTEGRATION_GUIDE.md`](SSMS_INTEGRATION_GUIDE.md) |
 
 ---

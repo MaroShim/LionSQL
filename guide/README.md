@@ -1,10 +1,10 @@
 # LionSQL Official Application Integration Guides (`guide/`)
 
-> - **Document Version**: v1.2.0
+> - **Document Version**: v1.3.0
 > - **Initial Created**: 2026-11-02
 > - **Last Updated**: 2026-12-08
 > - **Target Release**: LionSQL v0.93.0+
-> - **Verified Services**: 15 Enterprise Open-Source Applications
+> - **Verified Services**: 18 Enterprise Open-Source Applications
 > - **한국어 문서**: [`guide/README.ko.md`](README.ko.md)
 
 This directory contains official step-by-step deployment, migration, and operational guides for running popular open-source applications and enterprise services directly on **LionSQL** with zero source code modifications.
@@ -16,7 +16,7 @@ This directory contains official step-by-step deployment, migration, and operati
 
 ---
 
-## Verified Application Matrix (13 Services)
+## Verified Application Matrix (18 Services)
 
 > [!NOTE]
 > **Dual Storage Engine 100% Verification**:
@@ -38,6 +38,9 @@ This directory contains official step-by-step deployment, migration, and operati
 | **Vikunja** | Project & Kanban Management | Go + XORM | PGWire (`:5433`) | Compact & WiredTiger | [`VIKUNJA_INTEGRATION_GUIDE.md`](VIKUNJA_INTEGRATION_GUIDE.md) | [`VIKUNJA_INTEGRATION_GUIDE.ko.md`](VIKUNJA_INTEGRATION_GUIDE.ko.md) |
 | **IOTA-SDK ERP** | Enterprise ERP Framework | Go + `pgx/v5` + `goose` | PGWire (`:5433`) | Compact & WiredTiger | [`IOTA_ERP_INTEGRATION_GUIDE.md`](IOTA_ERP_INTEGRATION_GUIDE.md) | [`IOTA_ERP_INTEGRATION_GUIDE.ko.md`](IOTA_ERP_INTEGRATION_GUIDE.ko.md) |
 | **Redmine** | Project & Issue Tracking | Ruby on Rails 8 + ActiveRecord (`pg`) | PGWire (`:5433`) | In-Memory OCC (`memory`) | [`REDMINE_INTEGRATION_GUIDE.md`](REDMINE_INTEGRATION_GUIDE.md) | [`REDMINE_INTEGRATION_GUIDE.ko.md`](REDMINE_INTEGRATION_GUIDE.ko.md) |
+| **Outline** | Team Wiki & Knowledge Base | Node.js / TypeScript + Sequelize | PGWire (`:5433`) | In-Memory OCC (`compact`) | [`OUTLINE_INTEGRATION_GUIDE.md`](OUTLINE_INTEGRATION_GUIDE.md) | [`OUTLINE_INTEGRATION_GUIDE.ko.md`](OUTLINE_INTEGRATION_GUIDE.ko.md) |
+| **Plane** | Project & Issue Management | Python / Django ORM | PGWire (`:5433`) | In-Memory OCC (`compact`) | [`PLANE_INTEGRATION_GUIDE.md`](PLANE_INTEGRATION_GUIDE.md) | [`PLANE_INTEGRATION_GUIDE.ko.md`](PLANE_INTEGRATION_GUIDE.ko.md) |
+| **Docmost** | Collaborative Wiki & Documentation | Node.js / TypeScript + Kysely | PGWire (`:5433`) | In-Memory OCC (`compact`) | [`DOCMOST_INTEGRATION_GUIDE.md`](DOCMOST_INTEGRATION_GUIDE.md) | [`DOCMOST_INTEGRATION_GUIDE.ko.md`](DOCMOST_INTEGRATION_GUIDE.ko.md) |
 | **SSMS** | Official Database Management GUI | Microsoft Windows Desktop | TDS (`:1433`) | Compact & WiredTiger | [`SSMS_INTEGRATION_GUIDE.md`](SSMS_INTEGRATION_GUIDE.md) | [`SSMS_INTEGRATION_GUIDE.ko.md`](SSMS_INTEGRATION_GUIDE.ko.md) |
 
 ---

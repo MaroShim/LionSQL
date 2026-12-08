@@ -525,6 +525,8 @@
 | `DONE` | **`FIX-WT-SAVEPOINT-INDEX-CORRUPTION-1`** | `1.0-GA` | Storage | P2 | WiredTiger 세이브포인트 롤백 시 보조 인덱스 키 누수 및 고아 인덱스 방지 | [`notes/plans/ACID_CORE_INTEGRITY_STABILIZATION_PLAN.ko.md`](notes/plans/ACID_CORE_INTEGRITY_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`FIX-WT-UNIQUE-INDEX-OVERWRITE-FALSE-1`** | `1.0-GA` | Storage | P2 | WiredTiger 유니크 인덱스 B-Tree 조작 시 overwrite=false 강제하여 중복 키 사일런트 덮어쓰기 방지 | [`notes/plans/ACID_CORE_INTEGRITY_STABILIZATION_PLAN.ko.md`](notes/plans/ACID_CORE_INTEGRITY_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`FRIENDLY-SQL`** |  | Ecosystem | P3 | DuckDB-Style Friendly SQL 문법 지원 | [`notes/plans/DUCKDB_STYLE_FRIENDLY_SQL_ERGONOMICS_PLAN.ko.md`](notes/plans/DUCKDB_STYLE_FRIENDLY_SQL_ERGONOMICS_PLAN.ko.md) |  |
+| `PENDING` | **`FTS-GIN-MULTILINGUAL-POST10-1`** |  | Execution | P2 | Post-1.0: FTS 1b 할당 최적화, USING GIN 역인덱스, 다국어/근접 연산 | [`notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md`](notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md) |  |
+| `DONE` | **`FTS-STREAMING-OPT-1`** |  | Execution | P2 | FTS 1단계(1a): tsquery AST 캐시 및 제로 할당 스트리밍 스캐너 | [`notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md`](notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`GA-REGEX-FINAL-2`** |  | Engine | P2 | CBO Planner 및 VDBE 잔여 정규식 100% 완전 제거 | [`notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md`](notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md) |  |
 | `DONE` | **`GA-REGEX-FINAL-3`** |  | Engine | P2 | 쿼리 실행 런타임 LIKE 정규식 100% 완전 제거 | [`notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md`](notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md) |  |
 | `PENDING` | **`GA-RELEASE-AUDIT-1`** | `1.0-GA` | Durability | P2 | 1.0 GA 직전 릴리스 게이트 (Dual-AI Audit Diff 점검, Version SSOT 동기화, release.sh 태깅) | [`doc/RELEASE_AUDIT_PROTOCOL.ko.md`](doc/RELEASE_AUDIT_PROTOCOL.ko.md) |  |
@@ -5106,6 +5108,18 @@ MemoryCompact 기본값 전환(af21018)에 따른 2단계 Audit 결함 수정 (�
 
 **Details & Resolution**:
 - `SELECT * EXCLUDE`, `FROM <table>;`, `GROUP BY ALL`, CSV 파일 직접 조회 ([`notes/DUCKDB_STYLE_FRIENDLY_SQL_ERGONOMICS_PLAN.ko.md`](notes/DUCKDB_STYLE_FRIENDLY_SQL_ERGONOMICS_PLAN.ko.md))
+
+---
+
+### [PENDING] Post-1.0: FTS 1b 할당 최적화, USING GIN 역인덱스, 다국어/근접 연산 `FTS-GIN-MULTILINGUAL-POST10-1`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-12-08 12:01:38
+- **Plan Doc**: [`notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md`](notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md)
+
+---
+
+### [DONE] FTS 1단계(1a): tsquery AST 캐시 및 제로 할당 스트리밍 스캐너 `FTS-STREAMING-OPT-1`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-12-08 12:01:38
+- **Plan Doc**: [`notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md`](notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md)
 
 ---
 
