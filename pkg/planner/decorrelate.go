@@ -386,6 +386,14 @@ func parseInnerSelectWithProj(sql string) (projections, table, alias, whereClaus
 		return "", "", "", "", false
 	}
 	projections = strings.TrimSpace(sql[6:fromIdx])
+	if sqlutil.HasPrefixKeyword(projections, "DISTINCT") {
+		projections = strings.TrimSpace(projections[len("DISTINCT"):])
+		if sqlutil.HasPrefixKeyword(projections, "ON") {
+			return "", "", "", "", false
+		}
+	} else if sqlutil.HasPrefixKeyword(projections, "ALL") {
+		projections = strings.TrimSpace(projections[len("ALL"):])
+	}
 
 	rest := strings.TrimSpace(sql[fromIdx+4:])
 	whereIdx := findKeywordIndex(rest, "WHERE")

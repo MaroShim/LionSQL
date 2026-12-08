@@ -159,6 +159,7 @@ type rowChange struct {
 	row      storage.Row
 	rec      storage.Record
 	td       *TableData
+	schema   *storage.TableSchema
 	shardIdx int
 	walData  []byte
 }
@@ -741,6 +742,7 @@ func (tx *Transaction) InsertRow(tableName string, row storage.Row) error {
 					baseVer:  0,
 					row:      row,
 					td:       td,
+					schema:   td.SnapshotSchema(),
 					shardIdx: hashShard(pkKey),
 				}
 				return nil
@@ -977,6 +979,7 @@ func (tx *Transaction) insertLocked(tableName string, record storage.Record) err
 		row:      rowCopy,
 		rec:      recCopy,
 		td:       td,
+		schema:   td.SnapshotSchema(),
 		shardIdx: hashShard(pkKey),
 	}
 
@@ -1066,6 +1069,7 @@ func (tx *Transaction) UpdateRow(tableName string, pk storage.Value, row storage
 			baseVer:  originalBaseVer,
 			row:      rowClone,
 			td:       td,
+			schema:   td.SnapshotSchema(),
 			shardIdx: hashShard(pkKey),
 		}
 		return nil
@@ -1357,6 +1361,7 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 			row:      updatedRow,
 			rec:      updated,
 			td:       td,
+			schema:   td.SnapshotSchema(),
 			shardIdx: hashShard(newPkKey),
 		}
 	} else {
@@ -1372,6 +1377,7 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 			row:      updatedRow,
 			rec:      updated,
 			td:       td,
+			schema:   td.SnapshotSchema(),
 			shardIdx: hashShard(pkKey),
 		}
 	}
@@ -2903,6 +2909,9 @@ func (tx *Transaction) Commit() error {
 		}
 
 		var flatBuf []byte
+		if ch.kind == changeInsert || ch.kind == changeUpdate {
+			ch.row = remapRowToSchema(ch.row, ch.schema, &td.Schema)
+		}
 		if td.mode == MemoryCompact && td.layout != nil && (ch.kind == changeInsert || ch.kind == changeUpdate) {
 			var err error
 			flatBuf, err = td.layout.EncodeRowToFlat(&td.Schema, ch.row)
@@ -3218,6 +3227,7 @@ func (tx *Transaction) commitTableVariablesLocked() error {
 
 		switch ch.kind {
 		case changeInsert:
+			ch.row = remapRowToSchema(ch.row, ch.schema, &td.Schema)
 			if flatBuf, err := td.layout.EncodeRowToFlat(&td.Schema, ch.row); err == nil {
 				sh.entries[ch.key] = shardEntry{ver: 1, flatBuf: flatBuf}
 			} else {
@@ -3234,6 +3244,7 @@ func (tx *Transaction) commitTableVariablesLocked() error {
 				}
 			}
 		case changeUpdate:
+			ch.row = remapRowToSchema(ch.row, ch.schema, &td.Schema)
 			if flatBuf, err := td.layout.EncodeRowToFlat(&td.Schema, ch.row); err == nil {
 				sh.entries[ch.key] = shardEntry{ver: ch.baseVer + 1, flatBuf: flatBuf}
 			} else {
@@ -3770,5 +3781,37 @@ func (c *memCursor) Close() error {
 
 func (c *memCursor) Err() error {
 	return nil
+}
+
+// remapRowToSchema aligns a buffered row's values from srcSchema to dstSchema by column name
+// when an in-transaction DDL (ADD/DROP COLUMN) altered the table after the write was buffered.
+func remapRowToSchema(row storage.Row, srcSchema, dstSchema *storage.TableSchema) storage.Row {
+	if srcSchema == nil || dstSchema == nil || srcSchema == dstSchema {
+		return row
+	}
+	if len(srcSchema.Columns) == len(dstSchema.Columns) {
+		same := true
+		for i := range dstSchema.Columns {
+			if !strings.EqualFold(srcSchema.Columns[i].Name, dstSchema.Columns[i].Name) ||
+				srcSchema.Columns[i].Type != dstSchema.Columns[i].Type {
+				same = false
+				break
+			}
+		}
+		if same {
+			return row
+		}
+	}
+	remapped := make([]storage.Value, len(dstSchema.Columns))
+	for j, dstCol := range dstSchema.Columns {
+		if _, srcIdx, found := srcSchema.FindColumn(dstCol.Name); found && srcIdx < len(row.Values) {
+			remapped[j] = row.Values[srcIdx]
+		} else if strings.TrimSpace(dstCol.Default) != "" {
+			remapped[j] = storage.ParseLiteralDefault(dstCol.Default, dstCol.Type)
+		} else {
+			remapped[j] = storage.NullValue(dstCol.Type)
+		}
+	}
+	return storage.Row{Values: remapped}
 }
 

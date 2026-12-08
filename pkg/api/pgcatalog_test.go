@@ -802,3 +802,182 @@ order by c.column_id`
 		t.Fatalf("expected '[users]', got: %+v", quoteRes.Rows)
 	}
 }
+
+func TestPGCatalog_RailsPrimaryKeyLookup(t *testing.T) {
+	server, _, _ := setupCatalogTestServer(t)
+
+	if _, err := server.ExecuteSQL(`CREATE TABLE "other_tbl" ("other_id" integer PRIMARY KEY, "extra" text)`); err != nil {
+		t.Fatalf("CREATE other_tbl failed: %v", err)
+	}
+	if _, err := server.ExecuteSQL(`CREATE TABLE "permissions" ("id" integer PRIMARY KEY, "controller" varchar(30), "action" varchar(30))`); err != nil {
+		t.Fatalf("CREATE permissions failed: %v", err)
+	}
+	if _, err := server.ExecuteSQL(`CREATE TABLE "composite_tbl" ("k1" integer, "k2" varchar(20), "val" text, PRIMARY KEY ("k1", "k2"))`); err != nil {
+		t.Fatalf("CREATE composite_tbl failed: %v", err)
+	}
+	if _, err := server.ExecuteSQL(`CREATE TABLE "nopk_tbl" ("a" integer, "b" text)`); err != nil {
+		t.Fatalf("CREATE nopk_tbl failed: %v", err)
+	}
+
+	pkQuery := func(tbl string) string {
+		return `SELECT a.attname
+FROM pg_index i
+JOIN pg_attribute a
+  ON a.attrelid = i.indrelid
+  AND a.attnum = ANY(i.indkey)
+WHERE i.indrelid = '"` + tbl + `"'::regclass
+  AND i.indisprimary
+ORDER BY array_position(i.indkey, a.attnum)`
+	}
+
+	// 1. Single PK table ("permissions" -> ["id"])
+	res, err := server.ExecuteSQL(pkQuery("permissions"))
+	if err != nil || !res.Success {
+		t.Fatalf("permissions PK query failed: %v", err)
+	}
+	if len(res.Columns) != 1 || res.Columns[0] != "attname" {
+		t.Fatalf("expected columns [attname], got %v", res.Columns)
+	}
+	if len(res.Rows) != 1 || res.Rows[0]["attname"] != "id" {
+		t.Fatalf("expected 1 row {attname: id}, got %+v", res.Rows)
+	}
+
+	// 2. Composite PK table ("composite_tbl" -> ["k1", "k2"])
+	resComp, err := server.ExecuteSQL(pkQuery("composite_tbl"))
+	if err != nil || !resComp.Success {
+		t.Fatalf("composite_tbl PK query failed: %v", err)
+	}
+	if len(resComp.Rows) != 2 || resComp.Rows[0]["attname"] != "k1" || resComp.Rows[1]["attname"] != "k2" {
+		t.Fatalf("expected 2 rows [k1, k2], got %+v", resComp.Rows)
+	}
+
+	// 3. No-PK table ("nopk_tbl" -> 0 rows)
+	resNoPK, err := server.ExecuteSQL(pkQuery("nopk_tbl"))
+	if err != nil || !resNoPK.Success {
+		t.Fatalf("nopk_tbl PK query failed: %v", err)
+	}
+	if len(resNoPK.Rows) != 0 {
+		t.Fatalf("expected 0 rows for nopk_tbl, got %+v", resNoPK.Rows)
+	}
+}
+
+func TestPGCatalog_RailsIndexesLookup(t *testing.T) {
+	server, _, _ := setupCatalogTestServer(t)
+
+	if _, err := server.ExecuteSQL(`CREATE TABLE "changesets" ("id" integer PRIMARY KEY, "repository_id" integer, "revision" varchar(40), "committer" varchar(100))`); err != nil {
+		t.Fatalf("CREATE changesets failed: %v", err)
+	}
+	if _, err := server.ExecuteSQL(`CREATE UNIQUE INDEX "changesets_repos_rev" ON "changesets" ("repository_id", "revision")`); err != nil {
+		t.Fatalf("CREATE UNIQUE INDEX failed: %v", err)
+	}
+	if _, err := server.ExecuteSQL(`CREATE INDEX "index_changesets_on_committer" ON "changesets" ("committer")`); err != nil {
+		t.Fatalf("CREATE INDEX failed: %v", err)
+	}
+
+	q := `SELECT distinct i.relname, d.indisunique, d.indkey, pg_get_indexdef(d.indexrelid),
+                pg_catalog.obj_description(i.oid, 'pg_class') AS comment, d.indisvalid,
+                ARRAY(
+                  SELECT pg_get_indexdef(d.indexrelid, k + 1, true)
+                  FROM generate_subscripts(d.indkey, 1) AS k
+                  ORDER BY k
+                ) AS columns
+FROM pg_class t
+INNER JOIN pg_index d ON t.oid = d.indrelid
+INNER JOIN pg_class i ON d.indexrelid = i.oid
+LEFT JOIN pg_namespace n ON n.oid = t.relnamespace
+WHERE i.relkind IN ('i', 'I')
+  AND d.indisprimary = 'f'
+  AND t.relname = 'changesets'
+  AND n.nspname = ANY (current_schemas(false))
+ORDER BY i.relname`
+
+	res, err := server.ExecuteSQL(q)
+	if err != nil || !res.Success {
+		t.Fatalf("Rails indexes query failed: %v", err)
+	}
+	if len(res.Rows) != 2 {
+		t.Fatalf("expected 2 non-primary indexes for changesets, got %d: %+v", len(res.Rows), res.Rows)
+	}
+	if res.Rows[0]["relname"] != "changesets_repos_rev" || res.Rows[0]["indisunique"] != true {
+		t.Fatalf("unexpected row 0: %+v", res.Rows[0])
+	}
+	if res.Rows[0]["columns"] == nil || res.Rows[0]["pg_get_indexdef"] == nil {
+		t.Fatalf("expected non-nil columns and pg_get_indexdef in row 0: %+v", res.Rows[0])
+	}
+	if res.Rows[1]["relname"] != "index_changesets_on_committer" || res.Rows[1]["indisunique"] != false {
+		t.Fatalf("unexpected row 1: %+v", res.Rows[1])
+	}
+
+	cntQ := `SELECT COUNT(*)
+FROM pg_class t
+INNER JOIN pg_index d ON t.oid = d.indrelid
+INNER JOIN pg_class i ON d.indexrelid = i.oid
+LEFT JOIN pg_namespace n ON n.oid = t.relnamespace
+WHERE i.relkind IN ('i', 'I')
+  AND i.relname = 'changesets_repos_rev'
+  AND t.relname = 'changesets'
+  AND n.nspname = ANY (current_schemas(false))`
+	cntRes, err := server.ExecuteSQL(cntQ)
+	if err != nil || !cntRes.Success || len(cntRes.Rows) != 1 || cntRes.Rows[0]["count"] != int64(1) {
+		t.Fatalf("expected count=1 for changesets_repos_rev, got err=%v rows=%+v", err, cntRes.Rows)
+	}
+}
+
+func TestPGCatalog_RailsForeignKeysLookup(t *testing.T) {
+	server, _, _ := setupCatalogTestServer(t)
+
+	if _, err := server.ExecuteSQL(`CREATE TABLE "attachments" ("id" integer PRIMARY KEY, "filename" varchar(100))`); err != nil {
+		t.Fatalf("CREATE attachments failed: %v", err)
+	}
+
+	fkQuery := func(tbl string) string {
+		return `SELECT t2.oid::regclass::text AS to_table, c.conname AS name, c.confupdtype AS on_update, c.confdeltype AS on_delete, c.convalidated AS valid, c.condeferrable AS deferrable, c.condeferred AS deferred, c.conrelid, c.confrelid,
+  (
+    SELECT array_agg(a.attname ORDER BY idx)
+    FROM (
+      SELECT idx, c.conkey[idx] AS conkey_elem
+      FROM generate_subscripts(c.conkey, 1) AS idx
+    ) indexed_conkeys
+    JOIN pg_attribute a ON a.attrelid = t1.oid
+    AND a.attnum = indexed_conkeys.conkey_elem
+  ) AS conkey_names,
+  (
+    SELECT array_agg(a.attname ORDER BY idx)
+    FROM (
+      SELECT idx, c.confkey[idx] AS confkey_elem
+      FROM generate_subscripts(c.confkey, 1) AS idx
+    ) indexed_confkeys
+    JOIN pg_attribute a ON a.attrelid = t2.oid
+    AND a.attnum = indexed_confkeys.confkey_elem
+  ) AS confkey_names
+FROM pg_constraint c
+JOIN pg_class t1 ON c.conrelid = t1.oid
+JOIN pg_class t2 ON c.confrelid = t2.oid
+JOIN pg_namespace n ON c.connamespace = n.oid
+WHERE c.contype = 'f'
+  AND t1.relname = '` + tbl + `'
+  AND n.nspname = ANY (current_schemas(false))
+ORDER BY c.conname`
+	}
+
+	// 1. Table with no FKs -> 0 rows and proper columns
+	resEmpty, err := server.ExecuteSQL(fkQuery("attachments"))
+	if err != nil || !resEmpty.Success {
+		t.Fatalf("attachments FK query failed: %v", err)
+	}
+	if len(resEmpty.Columns) == 0 || resEmpty.Columns[0] != "to_table" {
+		t.Fatalf("expected to_table column, got %v", resEmpty.Columns)
+	}
+	if len(resEmpty.Rows) != 0 {
+		t.Fatalf("expected 0 FK rows for attachments, got %+v", resEmpty.Rows)
+	}
+
+	// 2. Table with FK ("employees" -> "departments" from setupCatalogTestServer)
+	resEmp, err := server.ExecuteSQL(fkQuery("employees"))
+	if err != nil || !resEmp.Success {
+		t.Fatalf("employees FK query failed: %v", err)
+	}
+	if len(resEmp.Rows) != 1 || resEmp.Rows[0]["to_table"] != "departments" {
+		t.Fatalf("expected 1 FK to departments, got %+v", resEmp.Rows)
+	}
+}

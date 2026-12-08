@@ -1215,6 +1215,93 @@ func FindKeyword(s string, keyword string, allowInsideParens bool) int {
 	return idx
 }
 
+// ContainsIdentifier checks whether ident appears as a standalone or dot-qualified
+// identifier (e.g. "indisprimary" or "i.indisprimary") outside SQL quotes, brackets, and comments.
+func ContainsIdentifier(s, ident string) bool {
+	if ident == "" || len(s) < len(ident) {
+		return false
+	}
+	isIdent := func(b byte) bool {
+		return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+	}
+	inSingle, inDouble, inBracket := false, false, false
+	inLine, inBlock := false, false
+	n := len(s)
+	k := len(ident)
+	for i := 0; i < n; i++ {
+		c := s[i]
+		if inLine {
+			if c == '\n' {
+				inLine = false
+			}
+			continue
+		}
+		if inBlock {
+			if c == '*' && i+1 < n && s[i+1] == '/' {
+				inBlock = false
+				i++
+			}
+			continue
+		}
+		if inSingle {
+			if c == '\'' {
+				if i+1 < n && s[i+1] == '\'' {
+					i++
+				} else {
+					inSingle = false
+				}
+			}
+			continue
+		}
+		if inDouble {
+			if c == '"' {
+				if i+1 < n && s[i+1] == '"' {
+					i++
+				} else {
+					inDouble = false
+				}
+			}
+			continue
+		}
+		if inBracket {
+			if c == ']' {
+				inBracket = false
+			}
+			continue
+		}
+		if c == '-' && i+1 < n && s[i+1] == '-' {
+			inLine = true
+			i++
+			continue
+		}
+		if c == '/' && i+1 < n && s[i+1] == '*' {
+			inBlock = true
+			i++
+			continue
+		}
+		if c == '\'' {
+			inSingle = true
+			continue
+		}
+		if c == '"' {
+			inDouble = true
+			continue
+		}
+		if c == '[' {
+			inBracket = true
+			continue
+		}
+		if i+k <= n && strings.EqualFold(s[i:i+k], ident) {
+			prevOK := i == 0 || !isIdent(s[i-1])
+			nextOK := i+k == n || !isIdent(s[i+k])
+			if prevOK && nextOK {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // KeywordMatch represents a matched keyword token at depth 0.
 type KeywordMatch struct {
 	Pos     int

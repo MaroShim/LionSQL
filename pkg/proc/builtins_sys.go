@@ -208,7 +208,7 @@ func isSysBuiltin(name string) bool {
 		"ERROR_NUMBER", "ERROR_MESSAGE", "ERROR_LINE", "ERROR_SEVERITY", "ERROR_STATE", "ERROR_PROCEDURE", "@@ERROR",
 		"XACT_STATE", "CONTEXT_INFO",
 		"OBJECT_ID", "OBJECT_NAME", "COL_LENGTH", "COL_NAME", "SCHEMA_NAME", "SCHEMA_ID", "DB_NAME", "DB_ID", "APP_NAME", "IDENT_CURRENT", "IDENT_SEED", "IDENT_INCR",
-		"DATABASEPROPERTYEX", "OBJECTPROPERTY", "COLUMNPROPERTY", "INDEXPROPERTY", "OBJECT_SCHEMA_NAME", "TYPE_ID", "TYPE_NAME", "PG_TYPEOF",
+		"DATABASEPROPERTYEX", "OBJECTPROPERTY", "COLUMNPROPERTY", "INDEXPROPERTY", "OBJECT_SCHEMA_NAME", "TYPE_ID", "TYPE_NAME", "PG_TYPEOF", "FORMAT_TYPE",
 		"HOST_NAME", "HOST_ID", "CURRENT_USER", "USER_NAME", "SUSER_NAME", "SUSER_SNAME", "USER_ID", "SUSER_ID",
 		"ORIGINAL_LOGIN", "SYSTEM_USER", "FILEPROPERTY", "FILEGROUPPROPERTY", "FULLTEXTSERVICEPROPERTY",
 		"CURRENT_SCHEMA", "CURRENT_SCHEMAS", "CURRENT_DATABASE", "CURRENT_CATALOG", "CURRENT_SETTING", "SET_CONFIG",
@@ -709,6 +709,12 @@ func evalSysBuiltin(upper string, args []storage.Value) storage.Value {
 		}
 		return storage.StringValue(pgTypeOfValue(args[0]))
 
+	case "FORMAT_TYPE":
+		if len(args) < 2 || args[0].IsNull {
+			return storage.NullValue(storage.TypeVarChar)
+		}
+		return storage.StringValue(formatPgTypeOID(args[0], args[1]))
+
 	case "CURRENT_SCHEMAS":
 		return storage.StringValue("{public}")
 
@@ -722,6 +728,8 @@ func evalSysBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.StringValue("15.0")
 		case "server_version_num":
 			return storage.StringValue("150000")
+		case "max_identifier_length":
+			return storage.StringValue("63")
 		case "search_path":
 			return storage.StringValue("public")
 		case "standard_conforming_strings":
@@ -1135,5 +1143,83 @@ func pgTypeOfValue(v storage.Value) string {
 		return "bytea"
 	default:
 		return "unknown"
+	}
+}
+
+func parseStorageInt64(v storage.Value) int64 {
+	if v.IsNull {
+		return 0
+	}
+	n, _ := strconv.ParseInt(strings.TrimSpace(valToString(v)), 10, 64)
+	return n
+}
+
+// formatPgTypeOID formats a PostgreSQL type OID and typemod into its canonical SQL type name.
+func formatPgTypeOID(oidVal, typmodVal storage.Value) string {
+	oidNum := parseStorageInt64(oidVal)
+	typmod := int64(-1)
+	if !typmodVal.IsNull {
+		typmod = parseStorageInt64(typmodVal)
+	}
+	switch oidNum {
+	case 16:
+		return "boolean"
+	case 17:
+		return "bytea"
+	case 20:
+		return "bigint"
+	case 21:
+		return "smallint"
+	case 23:
+		return "integer"
+	case 25:
+		return "text"
+	case 26:
+		return "oid"
+	case 114:
+		return "json"
+	case 700:
+		return "real"
+	case 701:
+		return "double precision"
+	case 1042:
+		if typmod > 4 {
+			return fmt.Sprintf("character(%d)", typmod-4)
+		}
+		return "character"
+	case 1043:
+		if typmod > 4 {
+			return fmt.Sprintf("character varying(%d)", typmod-4)
+		}
+		return "character varying"
+	case 1082:
+		return "date"
+	case 1083:
+		return "time without time zone"
+	case 1114:
+		return "timestamp without time zone"
+	case 1184:
+		return "timestamp with time zone"
+	case 1700:
+		if typmod > 4 {
+			prec := ((typmod - 4) >> 16) & 0xffff
+			scale := (typmod - 4) & 0xffff
+			return fmt.Sprintf("numeric(%d,%d)", prec, scale)
+		}
+		return "numeric"
+	case 2950:
+		return "uuid"
+	case 3802:
+		return "jsonb"
+	case 1007:
+		return "integer[]"
+	case 1009:
+		return "text[]"
+	case 1015:
+		return "character varying[]"
+	case 1016:
+		return "bigint[]"
+	default:
+		return fmt.Sprintf("unknown(%d)", oidNum)
 	}
 }

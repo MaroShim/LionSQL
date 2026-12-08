@@ -938,7 +938,19 @@ func ExtractRegclassCall(sql string) (string, bool) {
 		idx := strings.Index(upper, kw)
 		if idx != -1 {
 			prefix := strings.TrimSpace(sql[:idx])
-			if eqIdx := FindTopLevelChar(prefix, '='); eqIdx != -1 {
+			if len(prefix) >= 2 && prefix[len(prefix)-1] == '\'' {
+				// Walk backwards to the matching opening single quote so earlier '=' in JOIN/WHERE do not interfere.
+				for j := len(prefix) - 2; j >= 0; j-- {
+					if prefix[j] == '\'' {
+						if j > 0 && prefix[j-1] == '\'' {
+							j--
+							continue
+						}
+						prefix = prefix[j:]
+						break
+					}
+				}
+			} else if eqIdx := FindTopLevelChar(prefix, '='); eqIdx != -1 {
 				prefix = strings.TrimSpace(prefix[eqIdx+1:])
 			}
 			_, rel := NormalizeRelationName(prefix)

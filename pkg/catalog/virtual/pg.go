@@ -2,6 +2,7 @@ package virtual
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -195,22 +196,118 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 	targetSchema := "public"
 
 	if strings.Contains(upper, "ATTNAME") && strings.Contains(upper, "ATTNUM") {
+		primaryOnly := sqlutil.ContainsIdentifier(sql, "INDISPRIMARY")
+		targetRel, hasTargetRel := sqlutil.ExtractRegclassCall(sql)
+		attnameOnly := false
+		if fromIdx := sqlutil.FindTopLevelKeyword(sql, "FROM"); fromIdx > 6 {
+			selBody := strings.TrimSpace(sql[6:fromIdx])
+			projs := sqlutil.SplitTopLevel(selBody, ',')
+			if len(projs) == 1 {
+				col := strings.TrimSpace(projs[0])
+				if dot := strings.LastIndexByte(col, '.'); dot != -1 {
+					col = col[dot+1:]
+				}
+				attnameOnly = strings.EqualFold(strings.Trim(strings.TrimSpace(col), `"`), "attname")
+			}
+		}
+
 		columns := []string{"column_name", "attnum", "oid"}
+		if attnameOnly {
+			columns = []string{"attname"}
+		}
 		var allRows []map[string]any
 		tables, _ := src.ListTables()
 		for tIdx, t := range tables {
+			if hasTargetRel && !strings.EqualFold(t.Name, targetRel) {
+				continue
+			}
 			toid := tableBaseOID(tIdx)
 			for i, c := range t.Columns {
-				allRows = append(allRows, map[string]any{
-					"column_name": c.Name,
-					"attnum":      int16(i + 1),
-					"oid":         toid,
-				})
+				if primaryOnly && (!c.PrimaryKey || c.Name == "_row_id") {
+					continue
+				}
+				if attnameOnly {
+					allRows = append(allRows, map[string]any{
+						"attname": c.Name,
+					})
+				} else {
+					allRows = append(allRows, map[string]any{
+						"column_name": c.Name,
+						"attnum":      int16(i + 1),
+						"oid":         toid,
+					})
+				}
 			}
 		}
 		return &Result{
 			Columns: columns,
 			Rows:    allRows,
+		}, nil
+	}
+
+	if sqlutil.ContainsKeyword(sql, "COUNT", false) {
+		if targetIdx, hasIdx := sqlutil.ExtractEqualityFilterDeep(sql, "i.relname"); hasIdx {
+			targetTbl, hasTbl := sqlutil.ExtractEqualityFilterDeep(sql, "t.relname", "c.relname")
+			var cnt int64
+			tables, _ := src.ListTables()
+			for _, t := range tables {
+				if hasTbl && !strings.EqualFold(t.Name, targetTbl) {
+					continue
+				}
+				for _, idx := range t.Indexes {
+					if strings.EqualFold(idx.Name, targetIdx) {
+						cnt++
+					}
+				}
+			}
+			return &Result{
+				Columns: []string{"count"},
+				Rows:    []map[string]any{{"count": cnt}},
+			}, nil
+		}
+	}
+
+	if sqlutil.ContainsIdentifier(sql, "PG_GET_INDEXDEF") && sqlutil.ContainsIdentifier(sql, "GENERATE_SUBSCRIPTS") {
+		targetRel, hasRelFilter := sqlutil.ExtractEqualityFilterDeep(sql, "t.relname", "c.relname", "relname")
+		columns := []string{"relname", "indisunique", "indkey", "pg_get_indexdef", "comment", "indisvalid", "columns"}
+		var rows []map[string]any
+		tables, _ := src.ListTables()
+		for _, t := range tables {
+			if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
+				continue
+			}
+			for _, idx := range t.Indexes {
+				var indkeyParts []string
+				for _, idxCol := range idx.Columns {
+					for cIdx, c := range t.Columns {
+						if strings.EqualFold(c.Name, idxCol) {
+							indkeyParts = append(indkeyParts, fmt.Sprintf("%d", cIdx+1))
+							break
+						}
+					}
+				}
+				uniqueKw := ""
+				if idx.Unique {
+					uniqueKw = "UNIQUE "
+				}
+				indexDef := fmt.Sprintf("CREATE %sINDEX %s ON public.%s USING btree (%s)", uniqueKw, idx.Name, t.Name, strings.Join(idx.Columns, ", "))
+				rows = append(rows, map[string]any{
+					"relname":         idx.Name,
+					"indisunique":     idx.Unique,
+					"indkey":          strings.Join(indkeyParts, " "),
+					"pg_get_indexdef": indexDef,
+					"comment":         nil,
+					"indisvalid":      true,
+					"columns":         fmt.Sprintf("{%s}", strings.Join(idx.Columns, ",")),
+				})
+			}
+		}
+		sort.Slice(rows, func(i, j int) bool {
+			return rows[i]["relname"].(string) < rows[j]["relname"].(string)
+		})
+		return &Result{
+			Columns: columns,
+			Rows:    rows,
 		}, nil
 	}
 
@@ -765,7 +862,60 @@ func execColumnMetadataSelect(src Source, sql string) (*Result, error) {
 	return FormatResultWithSQL(columns, allRows, sql)
 }
 
+func pgFKActionCode(action storage.ForeignKeyAction) string {
+	switch action {
+	case storage.ActionCascade:
+		return "c"
+	case storage.ActionSetNull:
+		return "n"
+	case storage.ActionSetDefault:
+		return "d"
+	case storage.ActionRestrict:
+		return "r"
+	default:
+		return "a"
+	}
+}
+
 func execPgConstraintTableDetailFKSelect(src Source, sql string) (*Result, error) {
+	if sqlutil.ContainsIdentifier(sql, "TO_TABLE") && sqlutil.ContainsIdentifier(sql, "CONKEY_NAMES") {
+		targetChild, hasTargetChild := sqlutil.ExtractEqualityFilterDeep(sql, "t1.relname", "c.relname", "relname")
+		columns := []string{"to_table", "name", "on_update", "on_delete", "valid", "deferrable", "deferred", "conrelid", "confrelid", "conkey_names", "confkey_names"}
+		tables, _ := src.ListTables()
+		oidByName := make(map[string]int, len(tables))
+		for tIdx, t := range tables {
+			oidByName[strings.ToLower(t.Name)] = tableBaseOID(tIdx)
+		}
+		var rows []map[string]any
+		for tIdx, t := range tables {
+			if hasTargetChild && !strings.EqualFold(t.Name, targetChild) {
+				continue
+			}
+			for _, fk := range t.ForeignKeys {
+				rows = append(rows, map[string]any{
+					"to_table":     fk.ParentTable,
+					"name":         fk.Name,
+					"on_update":    pgFKActionCode(fk.OnUpdate),
+					"on_delete":    pgFKActionCode(fk.OnDelete),
+					"valid":        true,
+					"deferrable":   false,
+					"deferred":     false,
+					"conrelid":     tableBaseOID(tIdx),
+					"confrelid":    oidByName[strings.ToLower(fk.ParentTable)],
+					"conkey_names": fmt.Sprintf("{%s}", strings.Join(fk.ChildColumns, ",")),
+					"confkey_names": fmt.Sprintf("{%s}", strings.Join(fk.ParentColumns, ",")),
+				})
+			}
+		}
+		sort.Slice(rows, func(i, j int) bool {
+			return rows[i]["name"].(string) < rows[j]["name"].(string)
+		})
+		return &Result{
+			Columns: columns,
+			Rows:    rows,
+		}, nil
+	}
+
 	columns := []string{"conname", "ontable", "condef"}
 	var allRows []map[string]any
 	tables, _ := src.ListTables()

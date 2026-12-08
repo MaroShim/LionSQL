@@ -86,6 +86,7 @@ func ValidateBuiltinArity(name string, argc int) error {
 		"JSON_VALUE", "JSON_EXTRACT", "JSON_PATH_EXISTS",
 		"HASHBYTES", "COL_LENGTH", "COL_NAME", "DATABASEPROPERTYEX", "OBJECTPROPERTY", "COLLATIONPROPERTY",
 		"FILEPROPERTY", "FILEGROUPPROPERTY",
+		"FORMAT_TYPE",
 		"STRING_AGG", "NTH_VALUE", "APPROX_PERCENTILE":
 		if argc != 2 {
 			return fmt.Errorf("The %s function requires 2 argument(s).", lower)

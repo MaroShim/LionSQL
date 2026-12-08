@@ -1556,6 +1556,14 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 		}
 
 		if err := s.rollbackSessionTxUnderTxMgrLock(cs); err != nil {
+			if cs != nil && cs.Dialect == DialectPostgres && cs.Tx() == nil && (cs.TxMgr == nil || !cs.TxMgr.InTransaction()) {
+				return &QueryResult{
+					Success:    true,
+					Command:    "ROLLBACK",
+					Messages:   []string{"there is no transaction in progress"},
+					DurationUS: time.Since(start).Microseconds(),
+				}, nil
+			}
 			return nil, err
 		}
 		return &QueryResult{
@@ -2061,6 +2069,8 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 				valStr = "15.0 (LionSQL)"
 			case "server_version_num":
 				valStr = "150000"
+			case "max_identifier_length":
+				valStr = "63"
 			case "server_encoding", "client_encoding":
 				valStr = "UTF8"
 			case "timezone", "time_zone":

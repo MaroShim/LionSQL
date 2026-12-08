@@ -1310,6 +1310,8 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 				return "15.0", "current_setting"
 			case "server_version_num":
 				return "150000", "current_setting"
+			case "max_identifier_length":
+				return "63", "current_setting"
 			case "search_path":
 				return "public", "current_setting"
 			case "timezone", "time_zone":

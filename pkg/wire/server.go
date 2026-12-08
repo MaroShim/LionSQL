@@ -984,7 +984,7 @@ func (s *Server) handleSimpleQuery(conn net.Conn, query string, sessID string, s
 		return
 
 	case "ROLLBACK", "ABORT", "ROLLBACK TRANSACTION", "ROLLBACK WORK":
-		if err := s.coordinator.RollbackSessionTx(sessID); err != nil {
+		if err := s.coordinator.RollbackSessionTx(sessID); err != nil && !strings.Contains(err.Error(), "no active transaction to rollback") {
 			_ = WriteError(conn, err.Error())
 		} else {
 			_ = WriteCommandComplete(conn, "ROLLBACK")
@@ -2179,7 +2179,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			return
 
 		case "ROLLBACK", "ABORT", "ROLLBACK TRANSACTION", "ROLLBACK WORK":
-			if err := s.coordinator.RollbackSessionTx(sessID); err != nil {
+			if err := s.coordinator.RollbackSessionTx(sessID); err != nil && !strings.Contains(err.Error(), "no active transaction to rollback") {
 				_ = WriteError(conn, err.Error())
 				return
 			}

@@ -575,6 +575,17 @@ func ValidateSelectScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchem
 			matched := false
 			for _, proj := range qInfo.Projections {
 				cleanProj := strings.ToLower(cleanIdentifier(proj))
+				if cleanProj == "*" {
+					matched = true
+					break
+				}
+				if strings.HasSuffix(cleanProj, ".*") {
+					tblPrefix := strings.TrimSuffix(cleanProj, ".*")
+					if strings.HasPrefix(cleanOrderCol, tblPrefix+".") || !strings.Contains(cleanOrderCol, ".") {
+						matched = true
+						break
+					}
+				}
 				if cleanProj == cleanOrderCol || strings.HasSuffix(cleanProj, "."+cleanOrderCol) || strings.HasSuffix(cleanProj, " as "+cleanOrderCol) {
 					matched = true
 					break

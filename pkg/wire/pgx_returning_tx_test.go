@@ -261,4 +261,13 @@ RETURNING item_id, quantity, reserved_quantity, updated_by;`, 100, 1, "sqlc").Sc
 			t.Fatalf("Commit failed: %v", err)
 		}
 	})
+
+	t.Run("RollbackOutsideTx_Benign", func(t *testing.T) {
+		if _, err := conn.Exec(ctx, "ROLLBACK", pgx.QueryExecModeSimpleProtocol); err != nil {
+			t.Fatalf("simple ROLLBACK outside tx should succeed like PostgreSQL, got: %v", err)
+		}
+		if _, err := conn.Exec(ctx, "ROLLBACK"); err != nil {
+			t.Fatalf("extended ROLLBACK outside tx should succeed like PostgreSQL, got: %v", err)
+		}
+	})
 }
