@@ -550,6 +550,26 @@ func (b *Binder) ResolveColumn(raw string) (*BoundColumnRef, error) {
 				}, nil
 			}
 		}
+		// Fallback: check if raw (e.g. "group.id") is a literal unqualified column name in scope
+		fullLiteral := strings.ToLower(sqlutil.CleanIdentifier(raw))
+		for outerLvl, s := 0, b.current; s != nil; outerLvl, s = outerLvl+1, s.Parent {
+			for tid, tRef := range s.Tables {
+				if tRef.Schema != nil {
+					if col, colIdx, ok := tRef.Schema.FindColumn(fullLiteral); ok {
+						slotBase := s.SlotOffsets[tid]
+						return &BoundColumnRef{
+							Name:       col.Name,
+							TableName:  tRef.Name,
+							TableID:    tid,
+							ColumnIdx:  colIdx,
+							TupleSlot:  slotBase + colIdx,
+							DataType:   col.Type,
+							OuterLevel: outerLvl,
+						}, nil
+					}
+				}
+			}
+		}
 		return nil, fmt.Errorf("table or alias %q does not exist in query scope", parts[last-1])
 	}
 

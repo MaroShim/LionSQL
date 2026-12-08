@@ -1180,6 +1180,15 @@ func (s *TableScope) ResolveQualifiedColumn(tblPart, colPart string) (ColumnReso
 			if s.isTableOpen(cleanTbl) {
 				return ResolveIndeterminate, nil
 			}
+			// Check if "tblPart.colPart" is a literal unqualified column name (e.g. derived column alias "group.id")
+			fullLiteral := strings.ToLower(sqlutil.CleanIdentifier(tblPart) + "." + sqlutil.CleanIdentifier(colPart))
+			for _, inst := range s.instances {
+				if inst.Schema != nil {
+					if _, _, ok := inst.Schema.FindColumn(fullLiteral); ok {
+						return ResolveDefinite, nil
+					}
+				}
+			}
 			return ResolveNotFound, fmt.Errorf("table or alias %q does not exist in query scope", tblPart)
 		}
 	}

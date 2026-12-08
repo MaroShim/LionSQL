@@ -1659,7 +1659,15 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 		p.nextToken() // eat FOR
 		upper := strings.ToUpper(p.curToken.Literal)
 		if upper == "UPDATE" || upper == "SHARE" || upper == "JSON" || upper == "XML" || upper == "NO" || upper == "KEY" {
-			p.nextToken() // eat UPDATE / SHARE / JSON / XML
+			p.nextToken() // eat UPDATE / SHARE / JSON / XML / NO / KEY
+			if upper == "NO" && strings.EqualFold(p.curToken.Literal, "KEY") {
+				p.nextToken() // eat KEY
+				if strings.EqualFold(p.curToken.Literal, "UPDATE") {
+					p.nextToken() // eat UPDATE
+				}
+			} else if upper == "KEY" && strings.EqualFold(p.curToken.Literal, "SHARE") {
+				p.nextToken() // eat SHARE
+			}
 			for !p.curTokenIs(TokenEOF) && !p.curTokenIs(TokenSemicolon) && !isReservedClauseKeyword(p.curToken.Type) {
 				p.nextToken()
 			}
