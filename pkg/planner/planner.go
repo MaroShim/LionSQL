@@ -256,13 +256,13 @@ func cleanColumnKey(key string) string {
 		tbl := sqlutil.CleanIdentifier(parts[len(parts)-2])
 		col := sqlutil.CleanIdentifier(parts[len(parts)-1])
 		if tbl != "" && col != "" {
-			return tbl + "." + col
+			return proc.FormatIdentPath(tbl + "." + col)
 		}
 		if col != "" {
-			return col
+			return proc.FormatIdentPath(col)
 		}
 	} else if len(parts) == 1 {
-		return sqlutil.CleanIdentifier(parts[0])
+		return proc.FormatIdentPath(sqlutil.CleanIdentifier(parts[0]))
 	}
 	return cleanIdent(key)
 }

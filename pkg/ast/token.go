@@ -37,6 +37,8 @@ const (
 	TokenRParen    // )
 	TokenJSONExtract     // ->
 	TokenJSONExtractText // ->>
+	TokenJSONPath        // #>
+	TokenJSONPathText    // #>>
 	TokenJSONContains    // @>
 	TokenJSONContained   // <@
 	TokenJSONKeyExists   // ?
@@ -394,6 +396,10 @@ func (t TokenType) String() string {
 		return "->"
 	case TokenJSONExtractText:
 		return "->>"
+	case TokenJSONPath:
+		return "#>"
+	case TokenJSONPathText:
+		return "#>>"
 	case TokenJSONContains:
 		return "@>"
 	case TokenJSONContained:

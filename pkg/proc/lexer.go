@@ -332,6 +332,16 @@ func (l *Lexer) scanToken(tokLine, tokCol int) Token {
 			l.readChar() // skip 'E' or 'e'
 			return Token{Type: TokenString, Literal: l.readEscapeString(), Line: tokLine, Col: tokCol}
 		}
+		if l.ch == '#' && l.peekChar() == '>' {
+			l.readChar()
+			if l.peekChar() == '>' {
+				l.readChar()
+				l.readChar()
+				return Token{Type: TokenJSONPathText, Literal: "#>>", Line: tokLine, Col: tokCol}
+			}
+			l.readChar()
+			return Token{Type: TokenJSONPath, Literal: "#>", Line: tokLine, Col: tokCol}
+		}
 		if l.ch == '#' && !isLetter(l.peekChar()) && !isDigit(l.peekChar()) {
 			l.readChar()
 			return Token{Type: TokenPgXor, Literal: "#", Line: tokLine, Col: tokCol}

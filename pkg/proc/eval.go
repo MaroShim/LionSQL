@@ -1863,6 +1863,16 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		}
 		return res, nil
 
+	case TokenJSONPath, TokenJSONPathText:
+		if left == nil || right == nil {
+			return nil, nil
+		}
+		res, ok := storage.ExtractJSONPath(fmt.Sprintf("%v", left), fmt.Sprintf("%v", right), op == TokenJSONPathText)
+		if !ok {
+			return nil, nil
+		}
+		return res, nil
+
 	case TokenConcat:
 		if isNullVal(left) || isNullVal(right) {
 			return nil, nil

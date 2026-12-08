@@ -2917,8 +2917,13 @@ func (s *Server) resolveColumnOIDsWithTypes(query string, colNames []string, col
 		}
 		var oid int32 = 0
 		cleanCol := cleanColumnIdentifier(colName)
-		if i < len(rawProjExprs) {
+		if len(rawProjExprs) == len(colNames) && i < len(rawProjExprs) {
 			if qOID, ok := resolveQualifiedColOID(rawProjExprs[i], aliasMap); ok {
+				oid = qOID
+			}
+		}
+		if oid == 0 && strings.Contains(colName, ".") {
+			if qOID, ok := resolveQualifiedColOID(colName, aliasMap); ok {
 				oid = qOID
 			}
 		}
@@ -3581,7 +3586,7 @@ func formatParamForSQL(val string, pType int32, sv storage.Value) string {
 		} else if strings.EqualFold(val, "false") || val == "f" || val == "0" {
 			return "false"
 		}
-	case 25, 1043, 18, 1042, 1082, 1114, 1184, 2950: // TEXT, VARCHAR, CHAR, BPCHAR, DATE, TIMESTAMP, UUID
+	case 25, 1043, 18, 1042, 1082, 1114, 1184, 2950, 114, 3802: // TEXT, VARCHAR, CHAR, BPCHAR, DATE, TIMESTAMP, UUID, JSON, JSONB
 		escaped := strings.ReplaceAll(val, "'", "''")
 		return fmt.Sprintf("'%s'", escaped)
 	case 17: // BYTEA
@@ -3915,6 +3920,9 @@ func columnToPgOID(c storage.Column) int32 {
 		}
 		return 23 // INT4
 	}
+	if c.Type == storage.TypeJSON && strings.EqualFold(strings.TrimSpace(c.RawType), "JSON") {
+		return 114 // JSON
+	}
 	return typeToPgOID(c.Type)
 }
 
@@ -3940,6 +3948,8 @@ func typeToPgOID(t storage.DataType) int32 {
 		return 2950 // UUID
 	case storage.TypeBinary:
 		return 17 // BYTEA
+	case storage.TypeJSON:
+		return 3802 // JSONB
 	default:
 		return 1043 // VARCHAR
 	}

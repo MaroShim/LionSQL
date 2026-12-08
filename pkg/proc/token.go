@@ -38,8 +38,10 @@ const (
 	TokenColon = ast.TokenColon
 	TokenLParen = ast.TokenLParen
 	TokenRParen = ast.TokenRParen
-	TokenJSONExtract = ast.TokenJSONExtract
+	TokenJSONExtract     = ast.TokenJSONExtract
 	TokenJSONExtractText = ast.TokenJSONExtractText
+	TokenJSONPath        = ast.TokenJSONPath
+	TokenJSONPathText    = ast.TokenJSONPathText
 	TokenJSONContains = ast.TokenJSONContains
 	TokenJSONContained = ast.TokenJSONContained
 	TokenJSONKeyExists = ast.TokenJSONKeyExists

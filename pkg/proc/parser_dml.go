@@ -1141,6 +1141,97 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				jHints = append(preAliasHints, jHints...)
 			}
 
+			var nestedJoins []JoinClause
+			for joinParens > 0 && (p.curTokenIs(TokenJoin) || p.curTokenIs(TokenInner) || p.curTokenIs(TokenLeft) || p.curTokenIs(TokenRight) || p.curTokenIs(TokenFull) || p.curTokenIs(TokenCross)) {
+				nJoinType := "INNER"
+				if p.curTokenIs(TokenLeft) {
+					nJoinType = "LEFT"
+					p.nextToken()
+					if p.curTokenIs(TokenOuter) {
+						p.nextToken()
+					}
+					if !p.curTokenIs(TokenJoin) {
+						return nil, fmt.Errorf("expected JOIN after LEFT, got %s", p.curToken.Literal)
+					}
+					p.nextToken()
+				} else if p.curTokenIs(TokenRight) {
+					nJoinType = "RIGHT"
+					p.nextToken()
+					if p.curTokenIs(TokenOuter) {
+						p.nextToken()
+					}
+					if !p.curTokenIs(TokenJoin) {
+						return nil, fmt.Errorf("expected JOIN after RIGHT, got %s", p.curToken.Literal)
+					}
+					p.nextToken()
+				} else if p.curTokenIs(TokenFull) {
+					nJoinType = "FULL"
+					p.nextToken()
+					if p.curTokenIs(TokenOuter) {
+						p.nextToken()
+					}
+					if !p.curTokenIs(TokenJoin) {
+						return nil, fmt.Errorf("expected JOIN after FULL, got %s", p.curToken.Literal)
+					}
+					p.nextToken()
+				} else if p.curTokenIs(TokenCross) {
+					nJoinType = "CROSS"
+					p.nextToken()
+					if !p.curTokenIs(TokenJoin) {
+						return nil, fmt.Errorf("expected JOIN after CROSS, got %s", p.curToken.Literal)
+					}
+					p.nextToken()
+				} else if p.curTokenIs(TokenInner) {
+					p.nextToken()
+					if !p.curTokenIs(TokenJoin) {
+						return nil, fmt.Errorf("expected JOIN after INNER, got %s", p.curToken.Literal)
+					}
+					p.nextToken()
+				} else if p.curTokenIs(TokenJoin) {
+					p.nextToken()
+				}
+
+				if !p.curTokenIs(TokenIdent) && !p.curTokenIs(TokenVariable) {
+					return nil, fmt.Errorf("expected table name in nested JOIN, got %s", p.curToken.Literal)
+				}
+				nTbl := cleanSchemaPrefix(p.curToken.Literal)
+				p.nextToken()
+				nAlias := nTbl
+				if p.curTokenIs(TokenAs) {
+					p.nextToken()
+					if p.curTokenIs(TokenIdent) {
+						nAlias = cleanSchemaPrefix(p.curToken.Literal)
+						p.nextToken()
+					}
+				} else if (p.curTokenIs(TokenIdent) || p.curTokenIs(TokenMerge)) && !isReservedAfterFromOrJoin(p.curToken.Type) && !isSetOpIdent(p.curToken) {
+					nAlias = cleanSchemaPrefix(p.curToken.Literal)
+					p.nextToken()
+				}
+				var nOn Expr
+				if nJoinType != "CROSS" {
+					if !p.curTokenIs(TokenOn) {
+						return nil, fmt.Errorf("expected ON after nested JOIN table, got %s", p.curToken.Literal)
+					}
+					p.nextToken()
+					nOn = p.parseExpression(precLowest)
+					if len(p.errors) > 0 {
+						return nil, fmt.Errorf("syntax error in nested ON clause: %s", strings.Join(p.errors, "; "))
+					}
+				}
+				if joinType == "LEFT" && nJoinType == "INNER" {
+					nJoinType = "LEFT"
+				}
+				nestedJoins = append(nestedJoins, JoinClause{
+					Type:  nJoinType,
+					Table: TableRef{Name: nTbl, Alias: nAlias},
+					On:    nOn,
+				})
+			}
+			for joinParens > 0 && p.curTokenIs(TokenRParen) {
+				p.nextToken()
+				joinParens--
+			}
+
 			var onExpr Expr
 			if (!isApply && joinType != "CROSS") || (isApply && p.curTokenIs(TokenOn)) {
 				if !p.curTokenIs(TokenOn) {
@@ -1163,6 +1254,7 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				Table: TableRef{Name: jTbl, Alias: jAlias, ColumnAliases: colAliases, IsTVF: isTVF, TVFArgs: tvfArgs, Hints: jHints},
 				On:    onExpr,
 			})
+			stmt.Joins = append(stmt.Joins, nestedJoins...)
 		}
 
 		for fromParens > 0 && p.curTokenIs(TokenRParen) {

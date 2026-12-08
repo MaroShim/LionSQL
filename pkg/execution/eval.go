@@ -1404,6 +1404,10 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 			return res, ok
 		}
 
+	case proc.TokenJSONPath, proc.TokenJSONPathText:
+		res, ok := storage.ExtractJSONPath(fmt.Sprintf("%v", left), fmt.Sprintf("%v", right), e.Op == proc.TokenJSONPathText)
+		return res, ok
+
 	case proc.TokenJSONContains:
 		docStr := fmt.Sprintf("%v", left)
 		subStr := fmt.Sprintf("%v", right)

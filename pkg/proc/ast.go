@@ -130,3 +130,8 @@ const (
 func ContainsWindowFunction(expr Expr) bool {
 	return ast.ContainsWindowFunction(expr)
 }
+
+// FormatIdentPath delegates to ast.FormatIdentPath.
+func FormatIdentPath(name string) string {
+	return ast.FormatIdentPath(name)
+}

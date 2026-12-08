@@ -259,6 +259,66 @@ func ExtractJSON(doc string, keyOrIndex any) (string, bool) {
 	return string(b), true
 }
 
+// ExtractJSONPath implements #> (asText=false) and #>> (asText=true) operators for PostgreSQL '{a,b,0}' path syntax.
+func ExtractJSONPath(doc, pathExpr string, asText bool) (string, bool) {
+	doc = strings.TrimSpace(doc)
+	if doc == "" {
+		return "", false
+	}
+	root, err := getParsedJSONDOM(doc)
+	if err != nil {
+		return "", false
+	}
+	p := strings.TrimSpace(strings.Trim(pathExpr, "'\"`"))
+	p = strings.TrimPrefix(p, "{")
+	p = strings.TrimSuffix(p, "}")
+	if p == "" {
+		if asText {
+			return doc, true
+		}
+		return doc, true
+	}
+	parts := strings.Split(p, ",")
+	cur := root
+	for _, rawPart := range parts {
+		part := strings.TrimSpace(strings.Trim(rawPart, "\"'"))
+		var key any = part
+		if idx, err := strconv.Atoi(part); err == nil {
+			key = idx
+		}
+		elem, ok := accessElement(cur, key)
+		if !ok {
+			return "", false
+		}
+		cur = elem
+	}
+	if cur == nil {
+		return "", false
+	}
+	if asText {
+		switch v := cur.(type) {
+		case string:
+			return v, true
+		case bool:
+			if v {
+				return "true", true
+			}
+			return "false", true
+		default:
+			b, err := json.Marshal(cur)
+			if err != nil {
+				return fmt.Sprintf("%v", cur), true
+			}
+			return string(b), true
+		}
+	}
+	b, err := json.Marshal(cur)
+	if err != nil {
+		return "", false
+	}
+	return string(b), true
+}
+
 // ExtractJSONText implements ->> operator: returns target element as unquoted text string.
 func ExtractJSONText(doc string, keyOrIndex any) (string, bool) {
 	doc = strings.TrimSpace(doc)
