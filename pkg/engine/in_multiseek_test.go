@@ -67,3 +67,79 @@ func TestPlanner_INListIndexMultiSeek(t *testing.T) {
 		t.Fatalf("expected [20, 80], got %+v", resIdx.Rows)
 	}
 }
+
+func TestINList_FuzzRegressions(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer eng.Close()
+	coord := NewCoordinator(catalog.New(eng), eng, DefaultConfig())
+	defer coord.Close()
+
+	// 1. TLP_1: VARCHAR IN ('hello world', 'A', NULL)
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_tlp1 (id INT PRIMARY KEY, c1 VARCHAR(50));`); err != nil {
+		t.Fatalf("create t_tlp1: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_tlp1 VALUES (1, 'a'), (2, 'hello world'), (3, NULL);`); err != nil {
+		t.Fatalf("insert t_tlp1: %v", err)
+	}
+	res1, err := coord.ExecuteSQL(`SELECT COUNT(*) AS total FROM t_tlp1 WHERE ((c1 IN ('hello world', 'A', NULL)));`)
+	if err != nil {
+		t.Fatalf("select t_tlp1: %v", err)
+	}
+	if fmt.Sprintf("%v", res1.Rows[0]["total"]) != "2" {
+		t.Fatalf("TLP_1 expected count 2 (case-insensitive 'a' and 'hello world'), got %v", res1.Rows)
+	}
+
+	// 2. NoREC_74: BIT IN (0, NULL, 1)
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_norec74 (id INT PRIMARY KEY, c1 BIT NOT NULL);`); err != nil {
+		t.Fatalf("create t_norec74: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_norec74 VALUES (1, 0), (2, 1);`); err != nil {
+		t.Fatalf("insert t_norec74: %v", err)
+	}
+	res2, err := coord.ExecuteSQL(`SELECT COUNT(*) AS total FROM t_norec74 WHERE (c1 IN (0, NULL, 1));`)
+	if err != nil {
+		t.Fatalf("select t_norec74: %v", err)
+	}
+	if fmt.Sprintf("%v", res2.Rows[0]["total"]) != "2" {
+		t.Fatalf("NoREC_74 expected count 2, got %v", res2.Rows)
+	}
+
+	// 3. DualEngine_50: composite index (c1, c2) with WHERE (c1 IN (255, 255, NULL))
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_dual50 (id INT PRIMARY KEY, c1 TINYINT, c2 DECIMAL(10,2));`); err != nil {
+		t.Fatalf("create t_dual50: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`CREATE INDEX idx_t_dual50_c1_c2 ON t_dual50(c1, c2);`); err != nil {
+		t.Fatalf("create index t_dual50: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_dual50 VALUES (1, NULL, 99.99), (2, 255, -0.01);`); err != nil {
+		t.Fatalf("insert t_dual50: %v", err)
+	}
+	res3, err := coord.ExecuteSQL(`SELECT ABS(c2) AS ac2 FROM t_dual50 WHERE (c1 IN (255, 255, NULL)) ORDER BY id;`)
+	if err != nil {
+		t.Fatalf("select t_dual50: %v", err)
+	}
+	if len(res3.Rows) != 1 {
+		t.Fatalf("DualEngine_50 expected 1 row, got %v", res3.Rows)
+	}
+
+	// 4. DualEngine_3: FLOAT index with Decimal literals IN (3.14159, 1.0, NULL)
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_dual3 (id INT PRIMARY KEY, c1 FLOAT, c2 BIGINT NOT NULL);`); err != nil {
+		t.Fatalf("create t_dual3: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`CREATE INDEX idx_t_dual3_c1 ON t_dual3(c1 ASC) INCLUDE (c2);`); err != nil {
+		t.Fatalf("create index t_dual3: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_dual3 VALUES (1, NULL, 10), (2, 1.0, 20), (3, 0.0, 30);`); err != nil {
+		t.Fatalf("insert t_dual3: %v", err)
+	}
+	res4, err := coord.ExecuteSQL(`SELECT id FROM t_dual3 WHERE (c1 IN (3.14159, 1.0, NULL)) ORDER BY id;`)
+	if err != nil {
+		t.Fatalf("select t_dual3: %v", err)
+	}
+	if len(res4.Rows) != 1 || res4.Rows[0]["id"] != int64(2) {
+		t.Fatalf("DualEngine_3 expected [id=2], got %v", res4.Rows)
+	}
+}

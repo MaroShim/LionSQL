@@ -85,6 +85,10 @@ func ValueFromAny(v any, targetType DataType) Value {
 			return IntValue(val)
 		case float64:
 			return IntValue(int64(val))
+		case Decimal:
+			if f, err := strconv.ParseFloat(val.String(), 64); err == nil {
+				return IntValue(int64(f))
+			}
 		case string:
 			if i, err := strconv.ParseInt(val, 10, 64); err == nil {
 				return IntValue(i)
@@ -101,6 +105,10 @@ func ValueFromAny(v any, targetType DataType) Value {
 			return RealValue(float32(val))
 		case int64:
 			return RealValue(float32(val))
+		case Decimal:
+			if f, err := strconv.ParseFloat(val.String(), 32); err == nil {
+				return RealValue(float32(f))
+			}
 		case string:
 			if f, err := strconv.ParseFloat(val, 32); err == nil {
 				return RealValue(float32(f))
@@ -117,6 +125,10 @@ func ValueFromAny(v any, targetType DataType) Value {
 			return FloatValue(float64(val))
 		case int64:
 			return FloatValue(float64(val))
+		case Decimal:
+			if f, err := strconv.ParseFloat(val.String(), 64); err == nil {
+				return FloatValue(f)
+			}
 		case string:
 			if f, err := strconv.ParseFloat(val, 64); err == nil {
 				return FloatValue(f)

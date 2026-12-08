@@ -571,10 +571,27 @@ func ParseIndexInListWithVars(indexCond string, schema *storage.TableSchema, var
 		if val == nil {
 			continue
 		}
-		if sv, ok := val.(storage.Value); ok && sv.IsNull {
-			continue
+		var typed storage.Value
+		if sv, ok := val.(storage.Value); ok {
+			if sv.IsNull {
+				continue
+			}
+			typed = sv
+		} else if s, ok := val.(string); ok && (colMeta.Type == storage.TypeDateTime || colMeta.Type == storage.TypeDate) {
+			if tVal, tErr := storage.ParseDateTime(s); tErr == nil {
+				if colMeta.Type == storage.TypeDate {
+					typed = storage.DateValue(tVal)
+				} else {
+					typed = storage.DateTimeValue(tVal)
+				}
+			} else {
+				continue
+			}
+		} else if s, ok := val.(string); ok && colMeta.Type != storage.TypeVarChar && colMeta.Type != storage.TypeJSON && colMeta.Type != storage.TypeUUID && colMeta.Type != storage.TypeBinary {
+			typed = ParseValueToType(s, colMeta.Type)
+		} else {
+			typed = storage.ValueFromAny(val, colMeta.Type)
 		}
-		typed := ParseValueToType(fmt.Sprintf("%v", val), colMeta.Type)
 		if typed.IsNull {
 			continue
 		}

@@ -1703,7 +1703,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 								rawCol = rawCol[idxDot+1:]
 							}
 							colName := cleanIdent(rawCol)
-							if idx, found := findIndexOrPK(schema, colName, "="); found {
+							if idx, found := findIndexOrPK(schema, colName, "="); found && (idx.Name == "__pk__" || len(idx.Columns) == 1) {
 								if chosenIndex == nil || len(chosenIndex.Columns) <= 1 {
 									totalRows := estimatedTotal
 									if totalRows <= 0 {
