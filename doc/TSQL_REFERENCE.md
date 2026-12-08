@@ -56,24 +56,31 @@ CREATE TABLE employees (
 
 #### Table-Level Durability (`WITH (DURABILITY = ...)`)
 
-LionSQL supports Microsoft SQL Server In-Memory OLTP syntax for table-level persistence:
+LionSQL supports Microsoft SQL Server In-Memory OLTP syntax (`SCHEMA_AND_DATA`, `SCHEMA_ONLY`) as well as 3-tier per-table sync durability (`'SYNC_ALWAYS'`, `'SYNC_EVERY_SEC'`, `'MEMORY_ONLY'`, accepted with or without quotes):
 
 ```sql
--- Standard persistent table (default)
+-- Zero-loss table: forces immediate synchronous fsync on every commit touching this table
+CREATE TABLE user_wallets (
+    user_id BIGINT PRIMARY KEY,
+    gem_balance BIGINT
+) WITH (DURABILITY = 'SYNC_ALWAYS');
+
+-- Standard persistent table (default: 1-second background group commit, compatible with SCHEMA_AND_DATA)
 CREATE TABLE orders (
     id INT PRIMARY KEY,
     amount DECIMAL(18,2)
-) WITH (DURABILITY = SCHEMA_AND_DATA);
+) WITH (DURABILITY = 'SYNC_EVERY_SEC');
 
--- Ultra-fast volatile table (schema preserved across restarts, row data reset to 0 rows)
+-- Ultra-fast volatile table (schema preserved across restarts, row data reset to 0 rows, compatible with SCHEMA_ONLY)
 CREATE TABLE web_sessions (
     session_id VARCHAR(64) PRIMARY KEY,
     payload NVARCHAR(MAX)
-) WITH (MEMORY_OPTIMIZED = ON, DURABILITY = SCHEMA_ONLY);
+) WITH (MEMORY_OPTIMIZED = ON, DURABILITY = 'MEMORY_ONLY');
 ```
 
-- `DURABILITY = SCHEMA_AND_DATA`: Default. Schema and all row mutations are durably written to WAL/AOF and persisted across restarts.
-- `DURABILITY = SCHEMA_ONLY`: Schema, columns, constraints, and secondary index structures are permanently stored in the catalog. DML operations bypass WAL logging for zero-I/O memory speed; rows are safely reset to zero upon server restart.
+- `DURABILITY = 'SYNC_ALWAYS'` (or `SYNC_ALWAYS` / `ALWAYS`): Escalates any transaction committing writes to this table to an immediate synchronous disk `fsync` (`syncForPolicy` in `memengine`, `syncUpTo` in WiredTiger), even when the engine's global `FsyncPolicy` is `FsyncEverySec`.
+- `DURABILITY = 'SYNC_EVERY_SEC'` (or `SCHEMA_AND_DATA`, default): Schema and all row mutations follow the engine's standard 1-second background group commit (`FsyncEverySec`) and are persisted across restarts.
+- `DURABILITY = 'MEMORY_ONLY'` (or `SCHEMA_ONLY`): Schema, columns, constraints, and secondary index structures are permanently stored in the catalog. In `memengine`, DML operations bypass WAL logging and snapshot row dumps for zero-I/O memory speed; rows are safely reset to zero upon server restart.
 
 ### 2.2. Dropping Tables
 

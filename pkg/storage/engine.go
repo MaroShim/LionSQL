@@ -371,11 +371,24 @@ func IsTableVariable(name string) bool {
 	return strings.HasPrefix(lower, "__tv_") || strings.HasPrefix(lower, "__var_")
 }
 
-// Durability options for tables (Microsoft SQL Server / In-Memory OLTP parity)
+// Durability options for tables (Microsoft SQL Server / In-Memory OLTP & 3-Tier Durability)
 const (
 	DurabilitySchemaAndData = "SCHEMA_AND_DATA"
 	DurabilitySchemaOnly    = "SCHEMA_ONLY"
+	DurabilitySyncAlways    = "SYNC_ALWAYS"
+	DurabilitySyncEverySec  = "SYNC_EVERY_SEC"
+	DurabilityMemoryOnly    = "MEMORY_ONLY"
 )
+
+// IsMemoryOnlyDurability reports whether the durability mode skips disk persistence.
+func IsMemoryOnlyDurability(durability string) bool {
+	return durability == DurabilitySchemaOnly || durability == DurabilityMemoryOnly
+}
+
+// IsSyncAlwaysDurability reports whether the durability mode requires immediate fsync on commit.
+func IsSyncAlwaysDurability(durability string) bool {
+	return durability == DurabilitySyncAlways
+}
 
 // TableSchema defines a table structure.
 type TableSchema struct {

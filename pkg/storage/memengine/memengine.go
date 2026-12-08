@@ -232,13 +232,13 @@ func (e *Engine) appendWALFrameLocked(ops []WALOp) (WALRecord, int64, error) {
 	return rec, seq, nil
 }
 
-// finishWALCommitLocked performs group commit fsync (when FsyncAlways) and triggers
+// finishWALCommitLocked performs group commit fsync (when FsyncAlways or forceSync is true) and triggers
 // background-safe AOF compaction if the WAL file exceeds aofThreshold.
-func (e *Engine) finishWALCommitLocked(seq int64) error {
+func (e *Engine) finishWALCommitLocked(seq int64, forceSync bool) error {
 	if e.wal == nil {
 		return nil
 	}
-	if err := e.wal.syncForPolicy(seq); err != nil {
+	if err := e.wal.syncForPolicy(seq, forceSync); err != nil {
 		return err
 	}
 	if e.aofThreshold > 0 && e.wal.Size() > e.aofThreshold {
@@ -304,7 +304,7 @@ func (e *Engine) recordWALLocked(ops []WALOp) (WALRecord, error) {
 	if err != nil {
 		return rec, err
 	}
-	if err := e.finishWALCommitLocked(seq); err != nil {
+	if err := e.finishWALCommitLocked(seq, false); err != nil {
 		return rec, err
 	}
 	e.notifyWALHook(rec)

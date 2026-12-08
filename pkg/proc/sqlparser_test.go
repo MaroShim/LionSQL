@@ -931,6 +931,63 @@ func TestParseCreateTable_WithDurability(t *testing.T) {
 	}
 }
 
+func TestParseCreateTable_ThreeTierDurability(t *testing.T) {
+	cases := []struct {
+		name    string
+		sql     string
+		want    string
+		wantErr bool
+	}{
+		{
+			name: "SYNC_ALWAYS quoted",
+			sql:  `CREATE TABLE user_wallets (user_id BIGINT PRIMARY KEY, gem_balance BIGINT) WITH (DURABILITY = 'SYNC_ALWAYS');`,
+			want: "SYNC_ALWAYS",
+		},
+		{
+			name: "SYNC_EVERY_SEC quoted",
+			sql:  `CREATE TABLE user_inventory (item_id BIGINT PRIMARY KEY, owner_id BIGINT) WITH (DURABILITY = 'SYNC_EVERY_SEC');`,
+			want: "SYNC_EVERY_SEC",
+		},
+		{
+			name: "MEMORY_ONLY quoted",
+			sql:  `CREATE TABLE world_chat_buffer (msg_id BIGINT PRIMARY KEY, msg_text VARCHAR(256)) WITH (DURABILITY = 'MEMORY_ONLY');`,
+			want: "MEMORY_ONLY",
+		},
+		{
+			name: "SYNC_ALWAYS unquoted",
+			sql:  `CREATE TABLE ledger (id INT PRIMARY KEY) WITH (DURABILITY = SYNC_ALWAYS);`,
+			want: "SYNC_ALWAYS",
+		},
+		{
+			name:    "invalid durability rejected",
+			sql:     `CREATE TABLE bad_tbl (id INT PRIMARY KEY) WITH (DURABILITY = 'SYNC_10S');`,
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stmt, err := proc.ParseSQL(tc.sql)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error for %q, got nil", tc.sql)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseSQL failed: %v", err)
+			}
+			createStmt, ok := stmt.(*proc.CreateTableStmt)
+			if !ok {
+				t.Fatalf("expected *CreateTableStmt, got %T", stmt)
+			}
+			if createStmt.Durability != tc.want {
+				t.Errorf("expected Durability %q, got %q", tc.want, createStmt.Durability)
+			}
+		})
+	}
+}
+
 func TestParseSQL_LateralJoin(t *testing.T) {
 	sql := `SELECT r.id, elem
 		FROM "report" r

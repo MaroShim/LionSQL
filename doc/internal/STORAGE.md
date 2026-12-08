@@ -227,12 +227,17 @@ Tables defined without an explicit primary key, derived tables, and common table
 - **Standardized Properties**: Factory function `NewSyntheticPKColumn(kind SyntheticPKKind) Column` creates columns with uniform properties (`PrimaryKey: true`, `Identity: true`, `Nullable: false`, `TypeInt`).
 - **Identity Inspection & Stripping**: `IsSyntheticPKName(name)`, `IsSyntheticPKColumn(col)`, and `StripSyntheticPKColumns(cols)` unify column classification and ensure internal identity columns are cleanly stripped prior to user result serialization.
 
-### 4.4. Table-Level Durability & In-Memory Ephemeral Engine Mode
+### 4.4. 3-Tier Table-Level Durability & Per-Commit Fsync Escalation
 
-For high-speed caches, web sessions, and ETL staging, LionSQL standardizes on **Microsoft SQL Server In-Memory OLTP Table-Level Durability** (`WITH (DURABILITY = SCHEMA_ONLY)`):
-- **`DURABILITY = SCHEMA_ONLY`**:
+To support mixed-criticality workloads within a single WAL / LSN stream, LionSQL provides **3-Tier Table-Level Durability** (`WITH (DURABILITY = ...)`), extending **Microsoft SQL Server In-Memory OLTP** (`SCHEMA_AND_DATA` / `SCHEMA_ONLY`):
+- **`DURABILITY = 'SYNC_ALWAYS'` (Per-Commit Escalation)**:
+  - Even when the engine runs under the default `FsyncEverySec` (1s) or `FsyncNone` policy, any transaction that modifies at least one `SYNC_ALWAYS` table escalates at commit time to execute synchronous leader/follower group commit `fsync` (`memengine`: `finishWALCommitLocked(walSeq, true)` -> `syncForPolicy`; `wiredtiger`: `WTTx.forceSync` -> `syncUpTo`).
+  - Mixed transactions touching both `SYNC_ALWAYS` and `SYNC_EVERY_SEC` tables automatically escalate to immediate `fsync`, preserving single-WAL LSN ordering and ACID atomicity.
+- **`DURABILITY = 'SYNC_EVERY_SEC'` / `SCHEMA_AND_DATA` (Default)**:
+  - Standard persistent behavior following the engine's global `FsyncPolicy` (`FsyncEverySec` 1s background sync by default).
+- **`DURABILITY = 'MEMORY_ONLY'` / `SCHEMA_ONLY`**:
   - Tables persist schema metadata, column types, and secondary index definitions permanently in `catalog.json` / `tables.mpk`.
-  - Transaction commits bypass AOF/WAL frame writing for pure RAM execution speed with zero disk write amplification.
+  - In `memengine`, transaction commits bypass AOF/WAL frame writing (`tx.go`) and snapshot row serialization (`persistence.go`) for pure RAM execution speed with zero disk write amplification.
   - On engine restart, the table definition is restored cleanly with 0 rows (preventing `table not found` client errors).
 - **Server-Wide Mode**:
   - Legacy `--ephemeral` flag is deprecated in v1.0 in favor of granular DDL table durability.

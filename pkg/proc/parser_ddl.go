@@ -710,14 +710,23 @@ func (p *Parser) ParseCreateTable() (*CreateTableStmt, error) {
 					p.nextToken()
 					if p.curTokenIs(TokenAssign) || p.curTokenIs(TokenEq) {
 						p.nextToken()
-						val := strings.ToUpper(p.curToken.Literal)
+						val := strings.ToUpper(strings.TrimSpace(p.curToken.Literal))
 						p.nextToken()
 						switch key {
 						case "DURABILITY":
-							if val == "SCHEMA_ONLY" {
+							switch val {
+							case "SCHEMA_ONLY":
 								stmt.Durability = storage.DurabilitySchemaOnly
-							} else if val == "SCHEMA_AND_DATA" {
+							case "MEMORY_ONLY":
+								stmt.Durability = storage.DurabilityMemoryOnly
+							case "SCHEMA_AND_DATA":
 								stmt.Durability = storage.DurabilitySchemaAndData
+							case "SYNC_EVERY_SEC", "EVERY_SEC":
+								stmt.Durability = storage.DurabilitySyncEverySec
+							case "SYNC_ALWAYS", "ALWAYS":
+								stmt.Durability = storage.DurabilitySyncAlways
+							default:
+								return nil, fmt.Errorf("invalid DURABILITY option %q: expected SYNC_ALWAYS, SYNC_EVERY_SEC, MEMORY_ONLY, SCHEMA_AND_DATA, or SCHEMA_ONLY", val)
 							}
 						case "MEMORY_OPTIMIZED":
 							if val == "ON" || val == "TRUE" || val == "1" {

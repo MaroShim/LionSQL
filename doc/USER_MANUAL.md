@@ -673,28 +673,37 @@ LionSQL operates as a **fully ACID-compliant, persistent transactional database*
 * **`compact` (Pure-Go In-Memory OCC + AOF/WAL) Engine (Ultra-Low Latency)**  
   Zero-dependency in-memory storage engine bypassing Cgo, optimized for microsecond-latency workloads and lightweight environments (`-disk compact`).
 
-#### Table-Level Durability Control: T-SQL `WITH (DURABILITY = ...)` Standard
+#### Table-Level Durability Control: T-SQL `WITH (DURABILITY = ...)` & 3-Tier Sync Policy
 
-Rather than relying on risky global server-level volatile modes, LionSQL adopts the **Microsoft SQL Server In-Memory OLTP standard for Table-Level Durability**:
+Rather than relying on risky global server-level volatile modes, LionSQL supports both the **Microsoft SQL Server In-Memory OLTP standard (`SCHEMA_AND_DATA` / `SCHEMA_ONLY`)** and **3-Tier Table-Level Durability** while preserving single-WAL / LSN ordering:
 
 ```sql
--- 1. Standard Persistent Table (Default): Schema and row data are fully persistent
+-- 1. Zero-Loss Critical Table (DURABILITY = 'SYNC_ALWAYS'):
+--    - Escalates commits touching this table to immediate synchronous fsync even under FsyncEverySec (1s default)
+CREATE TABLE dbo.UserWallets (
+    UserID BIGINT NOT NULL PRIMARY KEY,
+    GemBalance BIGINT NOT NULL
+) WITH (DURABILITY = 'SYNC_ALWAYS');
+
+-- 2. Standard Persistent Table (Default: 'SYNC_EVERY_SEC' / SCHEMA_AND_DATA):
+--    - Schema and row data follow the 1-second background group commit policy (FsyncEverySec)
 CREATE TABLE dbo.Orders (
     OrderID INT NOT NULL PRIMARY KEY,
     Amount DECIMAL(18,2)
-) WITH (DURABILITY = SCHEMA_AND_DATA);
+) WITH (DURABILITY = 'SYNC_EVERY_SEC');
 
--- 2. Ultra-Fast Cache / Session Table (DURABILITY = SCHEMA_ONLY):
+-- 3. Ultra-Fast Cache / Session Table ('MEMORY_ONLY' / SCHEMA_ONLY):
 --    - Schema definition and indexes are permanently stored in the catalog
---    - Row mutations bypass WAL logging for pure RAM throughput (reset to 0 rows on restart)
+--    - Row mutations bypass WAL logging and snapshot dumps for pure RAM throughput (reset to 0 rows on restart)
 CREATE TABLE dbo.WebSession (
     SessionID VARCHAR(64) NOT NULL PRIMARY KEY,
     Payload NVARCHAR(MAX)
-) WITH (MEMORY_OPTIMIZED = ON, DURABILITY = SCHEMA_ONLY);
+) WITH (MEMORY_OPTIMIZED = ON, DURABILITY = 'MEMORY_ONLY');
 ```
 
 > [!NOTE]
-> Tables created with `WITH (DURABILITY = SCHEMA_ONLY)` preserve their schema definitions (`TableSchema`) and secondary indexes across server restarts, preventing `table not found` exceptions in client applications while resetting volatile row data to zero rows. (Volatile testing is performed via `-dir ""`.)
+> - If a single transaction modifies both a `SYNC_ALWAYS` table and a `SYNC_EVERY_SEC` table, the commit automatically escalates to immediate `fsync` to preserve single-WAL ACID atomicity.
+> - Tables created with `WITH (DURABILITY = 'MEMORY_ONLY')` or `SCHEMA_ONLY` preserve their schema definitions (`TableSchema`) and secondary indexes across server restarts, preventing `table not found` exceptions in client applications while resetting volatile row data to zero rows. (Volatile testing is performed via `-dir ""`.)
 
 #### The Four Production Workload Recipes
 

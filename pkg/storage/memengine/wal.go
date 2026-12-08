@@ -168,7 +168,7 @@ func (w *WALWriter) Append(rec WALRecord) error {
 	if err != nil {
 		return err
 	}
-	return w.syncForPolicy(seq)
+	return w.syncForPolicy(seq, false)
 }
 
 // walFrameHeaderSize is the 8-byte header size for each WAL frame:
@@ -514,9 +514,9 @@ func (w *WALWriter) writeFrame(rec WALRecord) (int64, error) {
 	return seq, nil
 }
 
-// syncForPolicy performs leader/follower group commit fsync up to seq when policy is FsyncAlways.
-func (w *WALWriter) syncForPolicy(seq int64) error {
-	if seq > 0 && w.Policy() == FsyncAlways {
+// syncForPolicy performs leader/follower group commit fsync up to seq when policy is FsyncAlways or forceSync is true.
+func (w *WALWriter) syncForPolicy(seq int64, forceSync bool) error {
+	if seq > 0 && (forceSync || w.Policy() == FsyncAlways) {
 		if err := w.syncUpTo(seq); err != nil {
 			return fmt.Errorf("failed to sync WAL: %w", err)
 		}

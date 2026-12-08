@@ -678,28 +678,37 @@ LionSQL은 기본적으로 데이터 디렉토리(`-dir`)가 지정되면 모든
 * **`compact` (Pure-Go In-Memory OCC + AOF/WAL) 엔진 (초저지연 메모리 스토리지)**  
   Cgo 및 C 라이브러리 의존성을 일절 사용하지 않는 순수 Go 인메모리 스토리지 엔진으로, 초저지연 워크로드 및 경량 임베디드 환경에 최적화되어 있습니다 (`-disk compact`).
 
-#### 테이블 레벨 영속성 제어: T-SQL `WITH (DURABILITY = ...)` 표준
+#### 테이블 레벨 영속성 제어: T-SQL `WITH (DURABILITY = ...)` 및 3-Tier 동기화 정책
 
-LionSQL은 **Microsoft SQL Server In-Memory OLTP 표준인 테이블 단위 내구성(Table-Level Durability)**을 제공합니다:
+LionSQL은 **Microsoft SQL Server In-Memory OLTP 표준(`SCHEMA_AND_DATA` / `SCHEMA_ONLY`)**과 함께, 단일 WAL 정합성을 유지하면서 테이블별로 `fsync` 수준을 차등 제어할 수 있는 **3단계 내구성 정책(3-Tier Table-Level Durability)**을 제공합니다:
 
 ```sql
--- 1. 영구 보존 테이블 (기본값): 스키마 및 행 데이터 영구 보존
+-- 1. 결제/계좌 등 무유실 필수 테이블 (DURABILITY = 'SYNC_ALWAYS'):
+--    - 엔진 기본값이 1초 주기(FsyncEverySec)라도 이 테이블을 수정한 커밋은 즉시 fsync 실행
+CREATE TABLE dbo.UserWallets (
+    UserID BIGINT NOT NULL PRIMARY KEY,
+    GemBalance BIGINT NOT NULL
+) WITH (DURABILITY = 'SYNC_ALWAYS');
+
+-- 2. 영구 보존 테이블 (기본값: 'SYNC_EVERY_SEC' / SCHEMA_AND_DATA):
+--    - 스키마 및 행 데이터를 1초 주기 백그라운드 그룹 커밋(FsyncEverySec)으로 영속화
 CREATE TABLE dbo.Orders (
     OrderID INT NOT NULL PRIMARY KEY,
     Amount DECIMAL(18,2)
-) WITH (DURABILITY = SCHEMA_AND_DATA);
+) WITH (DURABILITY = 'SYNC_EVERY_SEC');
 
--- 2. 고속 캐시/세션 테이블 (DURABILITY = SCHEMA_ONLY):
+-- 3. 고속 캐시/세션 테이블 ('MEMORY_ONLY' / SCHEMA_ONLY):
 --    - 스키마와 인덱스는 카탈로그에 영구 보존
---    - 로우 데이터는 DML 시 WAL 로깅을 스킵하여 초고속 RAM 속도로 처리 (재기동 시 0행으로 리셋)
+--    - 로우 데이터는 DML 시 WAL 로깅 및 스냅샷 덤프를 스킵하여 초고속 RAM 속도로 처리 (재기동 시 0행으로 리셋)
 CREATE TABLE dbo.WebSession (
     SessionID VARCHAR(64) NOT NULL PRIMARY KEY,
     Payload NVARCHAR(MAX)
-) WITH (MEMORY_OPTIMIZED = ON, DURABILITY = SCHEMA_ONLY);
+) WITH (MEMORY_OPTIMIZED = ON, DURABILITY = 'MEMORY_ONLY');
 ```
 
 > [!NOTE]
-> `WITH (DURABILITY = SCHEMA_ONLY)`로 생성된 테이블은 서버가 재시작되어도 스키마 정의(`TableSchema`)와 인덱스 구조가 온전히 복원되므로, 클라이언트 애플리케이션에서 `table not found` 에러가 발생하지 않습니다. 로우 데이터만 0행으로 초기화되어 캐시/작업 큐/세션 저장소에 최적화된 성능을 제공합니다. (1회성 인메모리 테스트는 `-dir ""`를 지정합니다.)
+> - `SYNC_ALWAYS` 테이블과 일반(`SYNC_EVERY_SEC`) 테이블을 한 트랜잭션에서 동시에 수정하면, 커밋 시 자동으로 `SYNC_ALWAYS`(즉시 `fsync`)로 승격되어 단일 WAL / LSN 원자성을 유지합니다.
+> - `WITH (DURABILITY = 'MEMORY_ONLY')` 또는 `SCHEMA_ONLY`로 생성된 테이블은 서버가 재시작되어도 스키마 정의(`TableSchema`)와 인덱스 구조가 온전히 복원되므로, 클라이언트 애플리케이션에서 `table not found` 에러가 발생하지 않습니다. 로우 데이터만 0행으로 초기화되어 캐시/작업 큐/세션 저장소에 최적화된 성능을 제공합니다. (1회성 인메모리 테스트는 `-dir ""`를 지정합니다.)
 
 #### 실무 4대 실행 레시피
 

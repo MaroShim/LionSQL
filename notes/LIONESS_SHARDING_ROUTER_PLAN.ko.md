@@ -172,7 +172,7 @@ LionSQL 내부의 In-Memory OCC 엔진은 현재 WAL 및 스냅샷 직렬화에 
 └───────────────────┘        └───────────────────┘        └───────────────────┘
 ```
 
-### 3.1 라우팅 분류 체계
+### 4.1 라우팅 분류 체계
 
 | 분류 | 쿼리 패턴 예시 | Lioness 동작 방식 |
 |---|---|---|
@@ -186,11 +186,11 @@ LionSQL 내부의 In-Memory OCC 엔진은 현재 WAL 및 스냅샷 직렬화에 
 
 ---
 
-## 4. 트랜잭션 관리 전략 (Transaction Management Strategy)
+## 5. 트랜잭션 관리 전략 (Transaction Management Strategy)
 
 해시 파티셔닝 샤딩 아키텍처에서 트랜잭션의 성능과 신뢰성을 극대화하기 위해 **"99%의 단일 샤드 로컬 ACID"**와 **"1%의 분산 트랜잭션 격리/단계적 접근"** 원칙을 수립합니다.
 
-### 4.1 골든 룰: 단일 샤드 로컬 ACID (Single-Shard Local Transaction, 99%)
+### 5.1 골든 룰: 단일 샤드 로컬 ACID (Single-Shard Local Transaction, 99%)
 - **원칙**: 모든 쓰기 트랜잭션(`BEGIN ... COMMIT`)은 반드시 동일한 샤딩 키(예: `tenant_id`, `user_id`) 범위 내에서 실행됩니다.
 - **동작**:
   1. 클라이언트가 `BEGIN TRANSACTION`을 발행합니다.
@@ -199,7 +199,7 @@ LionSQL 내부의 In-Memory OCC 엔진은 현재 WAL 및 스냅샷 직렬화에 
   4. 이후 모든 후속 DML, Savepoint, 커밋/롤백은 Shard 2 내부의 OCC / WiredTiger 엔진에서 100% 로컬 속도로 수행됩니다.
 - **효과**: 분산 락 및 2PC 코디네이터 오버헤드가 전무하며, 단일 노드 LionSQL과 완전히 동일한 초당 수만 TPS의 초저지연 ACID 보장.
 
-### 4.2 크로스 샤드 트랜잭션(Cross-Shard Write) 처리 3단계 로드맵
+### 5.2 크로스 샤드 트랜잭션(Cross-Shard Write) 처리 3단계 로드맵
 여러 샤드에 걸치는 변경 작업(예: Shard A 계좌 출금, Shard B 계좌 입금)은 시스템 복잡도와 위험을 철저히 낮추기 위해 단계적으로 접근합니다:
 
 1. **Phase 1 (원천 차단 - Spec-Out & Fail-Closed, 기본 모드)**:
@@ -317,17 +317,20 @@ int     lionsql_atomic_cas(lionsql_engine_t engine, uint16_t table_id,
 
 ---
 
-## 8. 게임 특화 차등 디스크 동기화 정책 (Per-Table Tiered Durability & Fsync Interval)
+## 8. 게임 특화 차등 디스크 동기화 정책 (Per-Table 3-Tier Durability) [구현 완료]
+
+> - **구현 상태**: **COMPLETED** (`86766f0c`, 문서화: `e12d7532`)
+> - **구현 범위**: `pkg/storage/engine.go`, `pkg/proc/parser_ddl.go`, `pkg/engine/sqlexec_ddl.go`, `pkg/storage/memengine`, `pkg/storage/wiredtiger` (`-race` 검증 완료)
 
 전통적인 RDBMS는 데이터베이스 인스턴스 전체에 일괄적인 `fsync` 정책을 적용합니다. 그러나 게임 데이터는 성격에 따라 요구되는 영속성 수준이 극단적으로 다릅니다:
-- **유료 결제/계좌/핵심 아이템**: 단 1건의 유실도 용납되지 않음 (`Zero Data Loss`, 즉시 동기화)
-- **월드 내 플레이어 좌표/체력/이동 경로**: 10초~30초 전으로 롤백되어도 게임 플레이에 지장이 없으며, 초당 수만 번의 빈번한 갱신 발생 (`Throughput First`)
-- **채팅 로그/실시간 전투 통계**: 비정상 종료 시 일부 유실되어도 무방함 (`In-Memory Only / Lazy Flush`)
+- **유료 결제/계좌/핵심 아이템**: 단 1건의 유실도 용납되지 않음 (`Zero Data Loss`, 커밋 즉시 `fsync`)
+- **일반 인벤토리/플레이어 상태**: 1초 주기 백그라운드 그룹 커밋(`EverySec`)으로 높은 처리량과 안정성 균형 확보
+- **채팅 로그/실시간 전투 통계/임시 버퍼**: 비정상 종료 시 유실되어도 무방하며 디스크 동기화를 완전 생략 (`Memory Only`)
 
-LionSQL/Lioness는 게임 서버의 처리량(Throughput)을 수십만 TPS로 극대화하기 위해 **"테이블 단위 차등 영속성 (Per-Table Tiered Durability)"**을 제공합니다.
+LionSQL/Lioness는 단일 WAL / LSN 정합성을 유지하면서도 워크로드 특성에 따라 영속성 수준을 최적화할 수 있도록 **3단계 테이블 단위 차등 영속성 (Per-Table 3-Tier Durability)**을 제공합니다.
 
 ### 8.1 DDL 테이블 단위 동기화 정책 스펙
-`CREATE TABLE` 시 테이블별로 독립적인 디스크 동기화 주기(`SYNC_POLICY`)를 지정합니다:
+`CREATE TABLE` 시 `WITH (DURABILITY = ...)` 옵션으로 테이블별 동기화 정책을 지정합니다 (기존 T-SQL Hekaton 호환 옵션인 `SCHEMA_AND_DATA` / `SCHEMA_ONLY`와 하위 호환):
 
 ```sql
 -- 1. 유료 결제 및 계좌: 커밋 즉시 fsync (Zero Data Loss)
@@ -336,32 +339,27 @@ CREATE TABLE user_wallets (
     gem_balance BIGINT
 ) WITH (DURABILITY = 'SYNC_ALWAYS');
 
--- 2. 일반 인벤토리/장비: 1초 주기 백그라운드 그룹 커밋 (표준 기본값)
+-- 2. 일반 인벤토리/장비/플레이어 상태: 1초 주기 백그라운드 그룹 커밋 (표준 기본값, SCHEMA_AND_DATA 호환)
 CREATE TABLE user_inventory (
     item_id BIGINT PRIMARY KEY,
     owner_id BIGINT
-) WITH (DURABILITY = 'SYNC_INTERVAL', SYNC_INTERVAL = '1s');
+) WITH (DURABILITY = 'SYNC_EVERY_SEC');
 
--- 3. 유저 이동 좌표, 몬스터 스폰, 쿨타임: 10초~30초 주기 지연 플러시 (초고성능 Throughput)
-CREATE TABLE player_locations (
-    player_id BIGINT PRIMARY KEY,
-    coord_x FLOAT, coord_y FLOAT, coord_z FLOAT
-) WITH (DURABILITY = 'SYNC_INTERVAL', SYNC_INTERVAL = '10s');
-
--- 4. 휘발성 세션/매칭 대기열/채팅 룸: 디스크 동기화 비활성화 (순수 인메모리 OCC 속도)
+-- 3. 휘발성 세션/매칭 대기열/채팅 버퍼: 디스크 WAL/스냅샷 동기화 생략 (순수 인메모리 속도, SCHEMA_ONLY 호환)
 CREATE TABLE world_chat_buffer (
     msg_id BIGINT PRIMARY KEY,
     msg_text VARCHAR(256)
 ) WITH (DURABILITY = 'MEMORY_ONLY');
 ```
 
-### 8.2 다중 티어 WAL 플러셔(Multi-Tier WAL Flusher) 아키텍처
-1. **분리된 WAL 링 버퍼 (Partitioned WAL Ring Buffers)**:
-   - `SYNC_ALWAYS` 전용 로그 스트림과 `SYNC_INTERVAL` 지연 로그 스트림을 내부적으로 분리하여, 지연 테이블의 대량 쓰기가 결제 테이블의 즉시 커밋을 블로킹하지 않도록 격리 (`[RULE:LockHierarchy]`, `[RULE:NonBlockingSink]`).
-2. **동적 티커 플러시 (Dynamic Ticker Flusher)**:
-   - 각 인터벌(1s, 5s, 10s, 30s)별 백그라운드 고루틴이 타이머에 맞춰 비동기 배치 `fdatasync`를 실행하여 디스크 I/O IOPS를 90% 이상 절감.
-3. **크래시 시 안전한 경계 복구**:
-   - 서버가 비정상 다운되더라도 `SYNC_ALWAYS` 테이블은 100% 온전하게 복구되며, `10s` 인터벌 테이블은 마지막 플러시된 시점의 정합성 있는 스냅샷으로 안전하게 Fail-Closed 복구 (`Invariant 9: Zero-Truncate Fail-Closed`).
+### 8.2 단일 WAL 기반 커밋 승격(Per-Commit Escalation) 아키텍처
+1. **단일 WAL / LSN 순서 보존 (`[RULE:RadicalKISS]`)**:
+   - `10s`/`30s` 가변 주기로 인한 다중 WAL 파일 분할 및 복구 순서 복잡도를 제거하고, LionSQL의 기존 `FsyncEverySec`(1s) / `FsyncAlways` / `DurabilitySchemaOnly` 3단계 모델과 1:1로 정렬합니다.
+2. **트랜잭션 단위 즉시 동기화 승격 (Commit-Time Escalation)**:
+   - 엔진 기본 정책이 `FsyncEverySec`(1s)이더라도, 트랜잭션 내에 `SYNC_ALWAYS` 테이블 변경이 1건 이상 포함되면 해당 커밋에 한해 즉시 `fsync`(`syncForPolicy` / `syncUpTo`)를 강제 실행합니다.
+   - 이를 통해 결제 테이블 + 일반 테이블을 동시에 수정하는 복합 트랜잭션에서도 LSN 순서와 ACID 원자성이 100% 보장됩니다.
+3. **비영속 테이블 완전 격리 (`MEMORY_ONLY` / `SCHEMA_ONLY`)**:
+   - `MEMORY_ONLY` 테이블의 변경분은 WAL 기록 및 스냅샷 행 덤프에서 제외되어 디스크 I/O 없이 순수 인메모리 OCC 속도로 처리됩니다 (`Invariant 9: Zero-Truncate Fail-Closed` 유지).
 
 ---
 
@@ -379,7 +377,7 @@ LionORM은 드라이버 SPI 추상화를 통해 **다른 상용 DB(PostgreSQL, M
 | **직렬화 비용** | SQL 문자열 포맷팅 / 파라미터 직렬화 | **FlatBuffers 바이트 포인터 Zero-Copy 즉시 전달** |
 | **원자적 수량 제어** | 복잡한 트랜잭션 락 or 무거운 Lua 스크립트 | **`AtomicConsume` 네이티브 Opcode (0나노초 언더플로우 방어)** |
 | **부분 갱신 (Partial)** | `UPDATE table SET col1=val1...` SQL 재생성 | **64-bit Dirty Bitmask 기반 변경 바이트만 초고속 스트리밍** |
-| **내구성 제어** | DB 인스턴스 전체 일괄 `fsync`에 종속 | **테이블별 `DURABILITY = 'SYNC_INTERVAL 10s'` 초고속 플러시** |
+| **내구성 제어** | DB 인스턴스 전체 일괄 `fsync`에 종속 | **테이블별 `SYNC_ALWAYS` / `SYNC_EVERY_SEC` / `MEMORY_ONLY` 3단계 제어** |
 
 ### 9.2 핵심 아키텍처 및 게임 개발자 API
 1. **컴파일 타임 무할당 코드 생성 (Roslyn Source Generator)**:

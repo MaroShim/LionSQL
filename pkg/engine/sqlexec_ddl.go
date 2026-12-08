@@ -325,7 +325,7 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 	// Memory-Optimized Primary Key Invariant:
 	// In SQL Server T-SQL (Hekaton), a memory-optimized table with DURABILITY = SCHEMA_AND_DATA must have a primary key (Msg 41321).
 	// With DURABILITY = SCHEMA_ONLY, a primary key is not required (a synthetic _row_id will be provided).
-	if schema.MemoryOptimized && schema.Durability != storage.DurabilitySchemaOnly && !schema.HasPrimaryKey() {
+	if schema.MemoryOptimized && !storage.IsMemoryOnlyDurability(schema.Durability) && !schema.HasPrimaryKey() {
 		return nil, fmt.Errorf("the memory optimized table %q with DURABILITY = SCHEMA_AND_DATA must have a primary key", tableName)
 	}
 

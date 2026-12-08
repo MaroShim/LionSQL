@@ -135,3 +135,52 @@ func TestEngine_TSQL_MemoryOptimized_PKRules(t *testing.T) {
 		t.Fatalf("expected success creating normal table without PK, got err: %v", err)
 	}
 }
+
+func TestEngine_TSQL_ThreeTierDurability(t *testing.T) {
+	dir := t.TempDir()
+	{
+		coord, eng := openPersistentCompactCoord(t, dir)
+
+		if _, err := coord.ExecuteSQL(`CREATE TABLE user_wallets (user_id BIGINT PRIMARY KEY, gem_balance BIGINT) WITH (DURABILITY = 'SYNC_ALWAYS');`); err != nil {
+			t.Fatalf("CREATE TABLE user_wallets failed: %v", err)
+		}
+		if _, err := coord.ExecuteSQL(`CREATE TABLE user_inventory (item_id BIGINT PRIMARY KEY, owner_id BIGINT) WITH (DURABILITY = 'SYNC_EVERY_SEC');`); err != nil {
+			t.Fatalf("CREATE TABLE user_inventory failed: %v", err)
+		}
+		if _, err := coord.ExecuteSQL(`CREATE TABLE world_chat_buffer (msg VARCHAR(100)) WITH (MEMORY_OPTIMIZED = ON, DURABILITY = 'MEMORY_ONLY');`); err != nil {
+			t.Fatalf("CREATE TABLE world_chat_buffer failed: %v", err)
+		}
+
+		if _, err := coord.ExecuteSQL(`INSERT INTO user_wallets VALUES (1, 1000);`); err != nil {
+			t.Fatalf("INSERT user_wallets failed: %v", err)
+		}
+		if _, err := coord.ExecuteSQL(`INSERT INTO user_inventory VALUES (10, 1);`); err != nil {
+			t.Fatalf("INSERT user_inventory failed: %v", err)
+		}
+		if _, err := coord.ExecuteSQL(`INSERT INTO world_chat_buffer VALUES ('hello');`); err != nil {
+			t.Fatalf("INSERT world_chat_buffer failed: %v", err)
+		}
+
+		coord.Close()
+		eng.Close()
+	}
+
+	coord2, eng2 := openPersistentCompactCoord(t, dir)
+	defer func() {
+		coord2.Close()
+		eng2.Close()
+	}()
+
+	resWallets, err := coord2.ExecuteSQL(`SELECT gem_balance FROM user_wallets WHERE user_id = 1;`)
+	if err != nil || len(resWallets.Rows) != 1 {
+		t.Fatalf("expected 1 row in user_wallets after restart, got %v (err: %v)", resWallets, err)
+	}
+	resInv, err := coord2.ExecuteSQL(`SELECT item_id FROM user_inventory WHERE item_id = 10;`)
+	if err != nil || len(resInv.Rows) != 1 {
+		t.Fatalf("expected 1 row in user_inventory after restart, got %v (err: %v)", resInv, err)
+	}
+	resChat, err := coord2.ExecuteSQL(`SELECT msg FROM world_chat_buffer;`)
+	if err != nil || len(resChat.Rows) != 0 {
+		t.Fatalf("expected 0 rows in MEMORY_ONLY world_chat_buffer after restart, got %v (err: %v)", resChat, err)
+	}
+}

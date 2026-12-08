@@ -581,7 +581,7 @@ func (e *Engine) saveDiskSnapshotLocked(rotateWALTo string) error {
 
 	for _, name := range tNames {
 		td := persistTables[name]
-		if td.Schema.Durability == storage.DurabilitySchemaOnly {
+		if storage.IsMemoryOnlyDurability(td.Schema.Durability) {
 			// SCHEMA_ONLY tables persist schema and index definitions on disk, but keep row data ephemeral (zero rows dumped).
 			td.Rows = nil
 			td.Versions = nil

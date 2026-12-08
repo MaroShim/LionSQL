@@ -2786,6 +2786,7 @@ func (tx *Transaction) Commit() error {
 	//    preventing concurrent transactions from stealing unique keys during a failing or in-flight commit.
 	var walRec WALRecord
 	var walSeq int64
+	var forceSync bool
 	if needWAL && len(tx.changes) > 0 {
 		ops := make([]WALOp, 0, len(tx.changes))
 		for _, ch := range tx.changes {
@@ -2800,8 +2801,13 @@ func (tx *Transaction) Commit() error {
 					return err
 				}
 			}
-			if chTD != nil && chTD.Schema.Durability == storage.DurabilitySchemaOnly {
-				continue
+			if chTD != nil {
+				if storage.IsMemoryOnlyDurability(chTD.Schema.Durability) {
+					continue
+				}
+				if storage.IsSyncAlwaysDurability(chTD.Schema.Durability) {
+					forceSync = true
+				}
 			}
 			var opType WALOpType
 			switch ch.kind {
@@ -2863,7 +2869,7 @@ func (tx *Transaction) Commit() error {
 
 	// 7. Perform group commit fsync before in-memory mutations
 	if needWAL && walSeq > 0 {
-		if err := tx.engine.finishWALCommitLocked(walSeq); err != nil {
+		if err := tx.engine.finishWALCommitLocked(walSeq, forceSync); err != nil {
 			return err
 		}
 		tx.commitLSN = walRec.LSN

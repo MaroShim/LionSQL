@@ -3145,6 +3145,7 @@ type WTTx struct {
 	mu                sync.Mutex
 	closed            bool
 	hasWrites         bool
+	forceSync         bool
 	undoLog           []*storage.PhysiologicalRecord
 	savepoints        map[string]int
 	spLocks           map[string]int
@@ -3349,6 +3350,9 @@ func (tx *WTTx) markTableWrittenLocked(tbl *storage.TableSchema) error {
 		}
 	} else {
 		tx.writtenTables[tbl.Name] = tbl.Generation
+	}
+	if storage.IsSyncAlwaysDurability(tbl.Durability) {
+		tx.forceSync = true
 	}
 	return nil
 }
@@ -5760,6 +5764,7 @@ func (tx *WTTx) Commit() error {
 		}
 	}
 
+	forceSync := tx.forceSync
 	tx.closed = true
 	hasWrites := tx.hasWrites
 	rowDeltas := tx.rowDeltas
@@ -5824,7 +5829,7 @@ func (tx *WTTx) Commit() error {
 		}
 	}
 	seq := eng.writeSeq.Add(1)
-	if eng.FsyncPolicy() == memengine.FsyncAlways {
+	if eng.FsyncPolicy() == memengine.FsyncAlways || forceSync {
 		if err := eng.syncUpTo(tx.sess.sess, seq); err != nil {
 			eng.markTainted(err)
 			return fmt.Errorf("%w: wiredtiger fsync failed: %v", storage.ErrEngineTainted, err)
