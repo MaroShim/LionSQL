@@ -2,7 +2,7 @@
 
 > - **문서 버전**: v1.2.0
 > - **최초 작성일**: 2026-11-02
-> - **최종 업데이트**: 2026-11-16
+> - **최종 업데이트**: 2026-12-08
 > - **대상 릴리즈**: LionSQL v0.93.0+
 > - **검증 서비스**: 15대 엔터프라이즈 오픈소스 애플리케이션
 > - **English Guide**: [`guide/README.md`](README.md)
@@ -37,6 +37,7 @@
 | **Woodpecker CI** | CI/CD 파이프라인 엔진 | Go + XORM | PGWire (`:5433`) | Compact & WiredTiger | [`WOODPECKER_INTEGRATION_GUIDE.ko.md`](WOODPECKER_INTEGRATION_GUIDE.ko.md) | [`WOODPECKER_INTEGRATION_GUIDE.md`](WOODPECKER_INTEGRATION_GUIDE.md) |
 | **Vikunja** | 프로젝트 및 칸반 관리 | Go + XORM | PGWire (`:5433`) | Compact & WiredTiger | [`VIKUNJA_INTEGRATION_GUIDE.ko.md`](VIKUNJA_INTEGRATION_GUIDE.ko.md) | [`VIKUNJA_INTEGRATION_GUIDE.md`](VIKUNJA_INTEGRATION_GUIDE.md) |
 | **IOTA-SDK ERP** | 엔터프라이즈 ERP 프레임워크 | Go + `pgx/v5` + `goose` | PGWire (`:5433`) | Compact & WiredTiger | [`IOTA_ERP_INTEGRATION_GUIDE.ko.md`](IOTA_ERP_INTEGRATION_GUIDE.ko.md) | [`IOTA_ERP_INTEGRATION_GUIDE.md`](IOTA_ERP_INTEGRATION_GUIDE.md) |
+| **Redmine** | 프로젝트 및 이슈 관리 | Ruby on Rails 8 + ActiveRecord (`pg`) | PGWire (`:5433`) | In-Memory OCC (`memory`) | [`REDMINE_INTEGRATION_GUIDE.ko.md`](REDMINE_INTEGRATION_GUIDE.ko.md) | [`REDMINE_INTEGRATION_GUIDE.md`](REDMINE_INTEGRATION_GUIDE.md) |
 | **SSMS** | 공식 데이터베이스 관리 도구 | Microsoft Windows GUI | TDS (`:1433`) | Compact & WiredTiger | [`SSMS_INTEGRATION_GUIDE.ko.md`](SSMS_INTEGRATION_GUIDE.ko.md) | [`SSMS_INTEGRATION_GUIDE.md`](SSMS_INTEGRATION_GUIDE.md) |
 
 ---

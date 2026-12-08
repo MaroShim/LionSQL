@@ -2,7 +2,7 @@
 
 > - **Document Version**: v1.2.0
 > - **Initial Created**: 2026-11-02
-> - **Last Updated**: 2026-11-16
+> - **Last Updated**: 2026-12-08
 > - **Target Release**: LionSQL v0.93.0+
 > - **Verified Services**: 15 Enterprise Open-Source Applications
 > - **한국어 문서**: [`guide/README.ko.md`](README.ko.md)
@@ -37,6 +37,7 @@ This directory contains official step-by-step deployment, migration, and operati
 | **Woodpecker CI** | CI/CD Pipeline Engine | Go + XORM | PGWire (`:5433`) | Compact & WiredTiger | [`WOODPECKER_INTEGRATION_GUIDE.md`](WOODPECKER_INTEGRATION_GUIDE.md) | [`WOODPECKER_INTEGRATION_GUIDE.ko.md`](WOODPECKER_INTEGRATION_GUIDE.ko.md) |
 | **Vikunja** | Project & Kanban Management | Go + XORM | PGWire (`:5433`) | Compact & WiredTiger | [`VIKUNJA_INTEGRATION_GUIDE.md`](VIKUNJA_INTEGRATION_GUIDE.md) | [`VIKUNJA_INTEGRATION_GUIDE.ko.md`](VIKUNJA_INTEGRATION_GUIDE.ko.md) |
 | **IOTA-SDK ERP** | Enterprise ERP Framework | Go + `pgx/v5` + `goose` | PGWire (`:5433`) | Compact & WiredTiger | [`IOTA_ERP_INTEGRATION_GUIDE.md`](IOTA_ERP_INTEGRATION_GUIDE.md) | [`IOTA_ERP_INTEGRATION_GUIDE.ko.md`](IOTA_ERP_INTEGRATION_GUIDE.ko.md) |
+| **Redmine** | Project & Issue Tracking | Ruby on Rails 8 + ActiveRecord (`pg`) | PGWire (`:5433`) | In-Memory OCC (`memory`) | [`REDMINE_INTEGRATION_GUIDE.md`](REDMINE_INTEGRATION_GUIDE.md) | [`REDMINE_INTEGRATION_GUIDE.ko.md`](REDMINE_INTEGRATION_GUIDE.ko.md) |
 | **SSMS** | Official Database Management GUI | Microsoft Windows Desktop | TDS (`:1433`) | Compact & WiredTiger | [`SSMS_INTEGRATION_GUIDE.md`](SSMS_INTEGRATION_GUIDE.md) | [`SSMS_INTEGRATION_GUIDE.ko.md`](SSMS_INTEGRATION_GUIDE.ko.md) |
 
 ---
