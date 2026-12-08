@@ -316,3 +316,81 @@ func TestORMMatrix_Phase4_TxDDLBoundary(t *testing.T) {
 		t.Fatalf("expected 2 rows after ROLLBACK, got %+v", resAfter.Rows)
 	}
 }
+
+// TestORMMatrix_PartialUniqueIndexLifecycle verifies partial unique index enforcement across INSERT/UPDATE/SELECT.
+func TestORMMatrix_PartialUniqueIndexLifecycle(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+	coord.SetSessionDialect("orm_pidx", DialectPostgres)
+
+	if _, err := coord.ExecuteSessionSQL("orm_pidx", `CREATE TABLE "tokens" ("id" int PRIMARY KEY, "kind" varchar(32) NOT NULL, "status" varchar(16) NOT NULL)`); err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL("orm_pidx", `CREATE UNIQUE INDEX "idx_tokens_active_kind" ON "tokens" ("kind") WHERE "status" = 'active'`); err != nil {
+		t.Fatalf("CREATE UNIQUE partial INDEX failed: %v", err)
+	}
+
+	// Multiple 'inactive' rows with the same kind must be allowed.
+	if _, err := coord.ExecuteSessionSQL("orm_pidx", `INSERT INTO "tokens" VALUES (1, 'jwt', 'inactive'), (2, 'jwt', 'inactive')`); err != nil {
+		t.Fatalf("INSERT inactive duplicates failed: %v", err)
+	}
+	// One 'active' row with kind='jwt' must succeed.
+	if _, err := coord.ExecuteSessionSQL("orm_pidx", `INSERT INTO "tokens" VALUES (3, 'jwt', 'active')`); err != nil {
+		t.Fatalf("INSERT active row failed: %v", err)
+	}
+	// Second 'active' row with kind='jwt' must fail.
+	if _, err := coord.ExecuteSessionSQL("orm_pidx", `INSERT INTO "tokens" VALUES (4, 'jwt', 'active')`); err == nil {
+		t.Fatalf("expected unique violation for duplicate active partial index key")
+	}
+	// Deactivating id=3 frees the active slot for id=4.
+	if _, err := coord.ExecuteSessionSQL("orm_pidx", `UPDATE "tokens" SET "status" = 'inactive' WHERE "id" = 3`); err != nil {
+		t.Fatalf("UPDATE to inactive failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL("orm_pidx", `INSERT INTO "tokens" VALUES (4, 'jwt', 'active')`); err != nil {
+		t.Fatalf("INSERT active after deactivation failed: %v", err)
+	}
+	// General SELECT on non-matching kind must not be hidden by partial index.
+	if _, err := coord.ExecuteSessionSQL("orm_pidx", `INSERT INTO "tokens" VALUES (5, 'oauth', 'active')`); err != nil {
+		t.Fatalf("INSERT oauth failed: %v", err)
+	}
+	selRes, err := coord.ExecuteSessionSQL("orm_pidx", `SELECT "id" FROM "tokens" WHERE "kind" = 'oauth' AND "status" = 'active'`)
+	if err != nil {
+		t.Fatalf("SELECT oauth failed: %v", err)
+	}
+	if len(selRes.Rows) != 1 || selRes.Rows[0]["id"] != int64(5) {
+		t.Fatalf("expected 1 row (id=5), got %+v", selRes.Rows)
+	}
+}
+
+// TestORMMatrix_JsonAggOrderByWithNulls verifies ordered json_agg(json_build_object(...)) with NULL fields.
+func TestORMMatrix_JsonAggOrderByWithNulls(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+	coord.SetSessionDialect("orm_jagg", DialectPostgres)
+
+	if _, err := coord.ExecuteSessionSQL("orm_jagg", `CREATE TABLE "tags" ("id" varchar(16) PRIMARY KEY, "name" varchar(32), "note" varchar(32))`); err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL("orm_jagg", `INSERT INTO "tags" VALUES ('t2', 'beta', NULL), ('t1', 'alpha', 'first')`); err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+	res, err := coord.ExecuteSessionSQL("orm_jagg",
+		`SELECT COALESCE(json_agg(json_build_object('id', "id", 'name', "name", 'note', "note") ORDER BY "id" ASC), '[]'::json) AS "tags" FROM "tags"`)
+	if err != nil {
+		t.Fatalf("ordered json_agg failed: %v", err)
+	}
+	raw, _ := res.Rows[0]["tags"].(string)
+	var arr []map[string]any
+	if err := json.Unmarshal([]byte(raw), &arr); err != nil {
+		t.Fatalf("invalid JSON %q: %v", raw, err)
+	}
+	if len(arr) != 2 || arr[0]["id"] != "t1" || arr[1]["id"] != "t2" {
+		t.Fatalf("expected ordered [t1, t2], got %+v", arr)
+	}
+}
