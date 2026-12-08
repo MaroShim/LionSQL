@@ -44,6 +44,7 @@ jobs:
           CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/crashtest ./cmd/crashtest
           CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/soaktest ./cmd/soaktest
           CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/spec_fuzz ./cmd/spec_fuzz
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/speckit-oracle ./cmd/speckit_oracle
           ./bin/lionsql version | grep -q "WiredTiger"
 
       - name: Gate 1 - Semantic Binder, Core Packages, E2E and Spec Defects
@@ -86,3 +87,33 @@ jobs:
         run: |
           ./bin/tpcc-runtime -engine memory -warehouses 2 -workers 10 -duration 5s
           ./bin/tpcc-runtime -engine wiredtiger -warehouses 2 -workers 10 -duration 5s
+
+      - name: Gate 6 - PG16 & MSSQL SpecKit Differential Oracle Gates
+        run: |
+          GATE6_DIR=$(mktemp -d -t lionsql_gate6_XXXXXX)
+          docker rm -f lionsql-oracle-pg16 lionsql-oracle-mssql >/dev/null 2>&1 || true
+          docker run -d --name lionsql-oracle-pg16 -p 5432:5432 \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=postgres \
+            postgres:16
+          docker run -d --name lionsql-oracle-mssql -p 11434:1433 \
+            -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="YourStrong!Passw0rd" \
+            mcr.microsoft.com/mssql/server:2022-latest
+
+          ./bin/lionsql -auth=false -dir "${GATE6_DIR}" -pg 127.0.0.1:15433 -tds 127.0.0.1:11433 -http 127.0.0.1:18090 >/dev/null 2>&1 &
+          LION_PID=$!
+          trap 'kill -9 "${LION_PID}" 2>/dev/null || true; docker rm -f lionsql-oracle-pg16 lionsql-oracle-mssql >/dev/null 2>&1 || true; rm -rf "${GATE6_DIR}"' EXIT
+
+          for _ in $(seq 1 60); do
+            if nc -z 127.0.0.1 15433 && nc -z 127.0.0.1 11433 && nc -z 127.0.0.1 5432 && nc -z 127.0.0.1 11434; then
+              break
+            fi
+            sleep 1
+          done
+          sleep 5
+
+          ./bin/speckit-oracle -target pg16 -pg-dsn "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" -duration 1m -min-pass 98.0 -max-err-pct 0.5 &
+          PID_PG16=$!
+          ./bin/speckit-oracle -target mssql -duration 1m -min-pass 98.0 -max-err-pct 0.5 &
+          PID_MSSQL=$!
+          wait "${PID_PG16}"
+          wait "${PID_MSSQL}"

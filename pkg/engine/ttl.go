@@ -14,6 +14,26 @@ const (
 	defaultTTLSweepBatch    = 1000
 )
 
+type ttlSessionWrapper struct {
+	storage.Session
+	cs *ClientSession
+}
+
+func (w *ttlSessionWrapper) BeginTx(opts storage.TxOptions) (storage.Transaction, error) {
+	tx, err := w.Session.BeginTx(opts)
+	if err != nil {
+		return nil, err
+	}
+	return wrapSessionTx(w.cs, tx), nil
+}
+
+func wrapSessionForTTL(cs *ClientSession, sess storage.Session) storage.Session {
+	if sess == nil {
+		return nil
+	}
+	return &ttlSessionWrapper{Session: sess, cs: cs}
+}
+
 func wrapTTLCursorForSchema(sch *storage.TableSchema, cur storage.Cursor) storage.Cursor {
 	if cur == nil || sch == nil || sch.TTLColumn == "" {
 		return cur

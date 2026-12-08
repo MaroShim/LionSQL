@@ -1404,7 +1404,7 @@ func (cs *ClientSession) ExecuteProgram(
 			return nil, false, err
 		}
 		defer sess.Close()
-		res, err = exec.RunContext(ctx, prog, stmtLabel, paramMap, sess)
+		res, err = exec.RunContext(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess))
 		return res, false, err
 	}
 
@@ -1433,7 +1433,7 @@ func (cs *ClientSession) ExecuteProgram(
 		cs.sessInUse = true
 		cs.Mu.Unlock()
 
-		res, err = exec.ExecuteInTxWithSessionContext(ctx, prog, paramMap, tx, sess, nil)
+		res, err = exec.ExecuteInTxWithSessionContext(ctx, prog, paramMap, wrapSessionTx(cs, tx), wrapSessionForTTL(cs, sess), nil)
 
 		cs.Mu.Lock()
 		cs.sessInUse = false
@@ -1486,7 +1486,7 @@ func (cs *ClientSession) ExecuteProgram(
 		if cs != nil {
 			txOpts = cs.TxOptions()
 		}
-		res, err = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, sess, txOpts)
+		res, err = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess), txOpts)
 		return res, false, err
 	}
 	pool := cs.pool
@@ -1498,7 +1498,7 @@ func (cs *ClientSession) ExecuteProgram(
 		if err != nil {
 			return nil, false, err
 		}
-		res, runErr := exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, sess, txOpts)
+		res, runErr := exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess), txOpts)
 		if runErr != nil {
 			pool.ReleaseSession(sess)
 		} else {
@@ -1516,7 +1516,7 @@ func (cs *ClientSession) ExecuteProgram(
 			return nil, false, err
 		}
 		defer sess.Close()
-		res, err = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, sess, txOpts)
+		res, err = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess), txOpts)
 		cs.Mu.Lock()
 		syncIdentity(res)
 		cs.Mu.Unlock()
@@ -1829,8 +1829,11 @@ func wrapSessionTx(cs *ClientSession, tx storage.Transaction) storage.Transactio
 	if tx == nil || cs == nil {
 		return tx
 	}
-	if _, already := tx.(*sessionTxWrapper); already {
-		return tx
+	if existing, already := tx.(*sessionTxWrapper); already {
+		if existing.cs == cs {
+			return tx
+		}
+		return &sessionTxWrapper{Transaction: existing.Transaction, cs: cs}
 	}
 	return &sessionTxWrapper{Transaction: tx, cs: cs}
 }

@@ -163,7 +163,7 @@ func IsVirtualCatalogJoinQuery(sql string) bool {
 	if strings.Contains(upper, "PG_CONSTRAINT") && matchAny(upper, "JOIN", "UNNEST", "SRC_TBL", "CONKEY", "CONFRELID") {
 		return true
 	}
-	if strings.Contains(upper, "PG_INDEX") && matchAny(upper, "JOIN", "PG_NAMESPACE", "INDEX_NAME", "INDKEY") {
+	if strings.Contains(upper, "PG_INDEX") && matchAny(upper, "JOIN", "PG_NAMESPACE", "INDEX_NAME", "INDKEY", "INDRELID", "INDEXRELID") {
 		return true
 	}
 	if strings.Contains(upper, "PG_TRIGGER") && strings.Contains(upper, "JOIN") {
