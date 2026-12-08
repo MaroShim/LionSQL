@@ -81,6 +81,23 @@ func isSimpleIdentSegment(s string) bool {
 
 // FormatIdentPath preserves simple identifiers verbatim while quoting SQL keywords
 // or special-character segments so AST-to-SQL round-trips re-parse deterministically.
+// FormatSingleIdent quotes a single identifier (preserving any dots inside it) if it is a keyword or non-simple ASCII identifier.
+func FormatSingleIdent(seg string) string {
+	if seg == "" || seg == "*" {
+		return seg
+	}
+	if (strings.HasPrefix(seg, "\"") && strings.HasSuffix(seg, "\"")) ||
+		(strings.HasPrefix(seg, "[") && strings.HasSuffix(seg, "]")) ||
+		(strings.HasPrefix(seg, "`") && strings.HasSuffix(seg, "`")) {
+		return seg
+	}
+	_, isKW := Keywords[strings.ToUpper(seg)]
+	if isKW || !isSimpleIdentSegment(seg) {
+		return `"` + strings.ReplaceAll(seg, `"`, `""`) + `"`
+	}
+	return seg
+}
+
 func FormatIdentPath(name string) string {
 	if name == "" || name == "*" {
 		return name
@@ -861,7 +878,7 @@ func (e *IsNullExpr) String() string {
 	if e.Expr != nil {
 		exprStr = e.Expr.String()
 		switch e.Expr.(type) {
-		case *BinaryExpr, *BetweenExpr, *InExpr, *LikeExpr, *CaseExpr, *UnaryExpr:
+		case *BinaryExpr, *BetweenExpr, *InExpr, *LikeExpr, *CaseExpr, *UnaryExpr, *ScalarSubqueryExpr:
 			exprStr = "(" + exprStr + ")"
 		}
 	}
@@ -1058,7 +1075,7 @@ type Projection struct {
 
 func (p Projection) String() string {
 	if p.Alias != "" {
-		return fmt.Sprintf("%s AS %s", p.Expr.String(), p.Alias)
+		return fmt.Sprintf("%s AS %s", p.Expr.String(), FormatSingleIdent(p.Alias))
 	}
 	return p.Expr.String()
 }
@@ -1085,10 +1102,10 @@ func (t TableRef) String() string {
 		}
 		s = fmt.Sprintf("%s(%s)", t.Name, strings.Join(args, ", "))
 	} else {
-		s = t.Name
+		s = FormatIdentPath(t.Name)
 	}
 	if t.Alias != "" && t.Alias != t.Name {
-		s = fmt.Sprintf("%s AS %s", s, t.Alias)
+		s = fmt.Sprintf("%s AS %s", s, FormatSingleIdent(t.Alias))
 		if len(t.ColumnAliases) > 0 {
 			s = fmt.Sprintf("%s(%s)", s, strings.Join(t.ColumnAliases, ", "))
 		}

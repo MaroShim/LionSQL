@@ -114,3 +114,34 @@ func TestOutline_ForNoKeyUpdate(t *testing.T) {
 		t.Fatalf("unexpected rows: %+v", res.Rows)
 	}
 }
+
+func TestOutline_DerivedNotExistsSubquery(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	ddls := []string{
+		`CREATE TABLE "group_permissions" ("id" VARCHAR(64) PRIMARY KEY, "permission" VARCHAR(32), "collectionId" VARCHAR(64), "documentId" VARCHAR(64), "sourceId" VARCHAR(64), "groupId" VARCHAR(64), "deletedAt" VARCHAR(64), "createdAt" VARCHAR(64))`,
+		`CREATE TABLE "documents" ("id" VARCHAR(64) PRIMARY KEY, "deletedAt" VARCHAR(64), "archivedAt" VARCHAR(64))`,
+		`CREATE TABLE "groups" ("id" VARCHAR(64) PRIMARY KEY, "deletedAt" VARCHAR(64))`,
+		`CREATE TABLE "group_users" ("id" VARCHAR(64) PRIMARY KEY, "groupId" VARCHAR(64), "userId" VARCHAR(64))`,
+	}
+	for _, ddl := range ddls {
+		if _, err := coord.ExecuteSQL(ddl); err != nil {
+			t.Fatalf("DDL failed: %v", err)
+		}
+	}
+
+	sql := `SELECT "group_permission".*, "group->groupUsers"."userId" AS "group.groupUsers.userId" FROM (SELECT "group_permission"."id", "group_permission"."groupId", "group"."id" AS "group.id" FROM "group_permissions" AS "group_permission" INNER JOIN "documents" AS "document" ON "group_permission"."documentId" = "document"."id" AND ("document"."deletedAt" IS NULL AND "document"."archivedAt" IS NULL) INNER JOIN "groups" AS "group" ON "group_permission"."groupId" = "group"."id" AND ("group"."deletedAt" IS NULL) WHERE ("group_permission"."deletedAt" IS NULL AND (NOT EXISTS (
+          SELECT 1 FROM group_permissions AS sourced
+          WHERE sourced."documentId" = "group_permission"."documentId"
+            AND sourced."groupId" = "group_permission"."groupId"
+            AND sourced."sourceId" IS NOT NULL
+            AND sourced."deletedAt" IS NULL
+        ) AND "group_permission"."groupId" IN (NULL) AND "group_permission"."documentId" IS NOT NULL AND "group_permission"."sourceId" IS NULL)) AND ( SELECT "group"."id" FROM "groups" AS "group" INNER JOIN "group_users" AS "groupUsers" ON "group"."id" = "groupUsers"."groupId" AND "groupUsers"."userId" = 'u1' WHERE (("group"."deletedAt" IS NULL) AND "group"."id" = "group_permission"."groupId") LIMIT 1 ) IS NOT NULL ORDER BY "group_permission"."createdAt" DESC, "group_permission"."id" ASC LIMIT 11 OFFSET 0) AS "group_permission" INNER JOIN "group_users" AS "group->groupUsers" ON "group.id" = "group->groupUsers"."groupId" AND "group->groupUsers"."userId" = 'u1';`
+	if _, err := coord.ExecuteSQL(sql); err != nil {
+		t.Fatalf("derived NOT EXISTS query failed: %v", err)
+	}
+}
