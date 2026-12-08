@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-08
+> - **Last Synced**: 2026-12-09
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -602,6 +602,7 @@
 | `DONE` | **`PERF-HASH-JOIN-ZERO-ALLOC-CHUNK-1`** | `v0.95.0` | Execution | P1 | HashJoinIterator 프로브 결과 튜플 슬라이스 할당 제거 (Chunk Buffer Pool 활용) | [`notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md`](notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-HOTPATH-TRIO-SLOT-ACCELERATION-1`** |  | Execution | P1 | 핫패스 3대 연산자(Sort, HashJoin, Aggregate) 내부 슬롯 가속 체계 완성 | [`notes/HOTPATH_TRIO_SLOT_ACCELERATION_PLAN.ko.md`](notes/HOTPATH_TRIO_SLOT_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-HYBRID-TEMPMEM-1`** |  | STORAGE | P2 | WiredTiger 모드 임시 테이블 및 테이블 변수 인메모리 하이브리드 바이패스 | [`notes/plans/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md`](notes/plans/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md) |  |
+| `DONE` | **`PERF-IN-LIST-INDEX-MULTISEEK-1`** | `v0.97.0` | Planner | P2 | IN (...) 리스트 PK/보조 인덱스 Multi-Seek 최적화 | [`notes/IN_MULTISEEK_AND_VIRTUAL_GETTABLE_PLAN.ko.md`](notes/IN_MULTISEEK_AND_VIRTUAL_GETTABLE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-JOIN-AGG-OPERATOR-FUSION-1`** | `v0.95.0` | Execution | P1 | Join-Aggregate Operator Fusion (중간 튜플 생략 및 다이렉트 슬롯 누적) | [`notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-JOIN-MINMAX-ZONE-PRUNING-1`** | `v0.95.0` | Execution | P2 | Runtime Min/Max Zone Map Filter Pushdown for Hash Join Probe Optimization | [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md) |  |
 | `PENDING` | **`PERF-JOIN-RADIX-PARTITIONED-1`** | `Post-1.0` | Execution | P3 | L2-Cache-Fit Radix Partitioned Hash Join for Out-of-L3 In-Memory Datasets | [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md) |  |
@@ -653,6 +654,7 @@
 | `PENDING` | **`PERF-VDBE-HOTPATH-EXPANSION-1`** | `v1.99.0` | Execution | P1 | 단일 테이블 포인트 룩업 및 단일 행 DML 핫패스 VDBE 바이트코드 직결 (300ns & 0-Alloc) | [`notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md`](notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-VDBE-ZERO-ALLOC-ACCELERATION-1`** | `v0.96.0` | Engine | P1 | VDBE 제로-얼로케이션 및 슬롯 직접 참조 가속 (evalCtx 제거, TxReadCache 풀링, OpUpdate 인플레이스 갱신) | [`notes/VDBE_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/VDBE_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-VECTOR-PRIMITIVE-ACCUM-1`** | `v0.95.0` | Execution | P1 | Vectorized Primitive Accumulator: Interface 언박싱 제거 및 타입 특화 집계 루프 | [`notes/plans/VECTOR_PRIMITIVE_ACCUM_PLAN.ko.md`](notes/plans/VECTOR_PRIMITIVE_ACCUM_PLAN.ko.md) |  |
+| `DONE` | **`PERF-VIRTUAL-CATALOG-GETTABLE-1`** | `v0.97.0` | Catalog | P2 | 가상 카탈로그(pg.go) 단일 테이블 GetTable Fast-Path | [`notes/IN_MULTISEEK_AND_VIRTUAL_GETTABLE_PLAN.ko.md`](notes/IN_MULTISEEK_AND_VIRTUAL_GETTABLE_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-WAL-ZERO-ALLOC-1`** | `v1.10.0` | Storage | P2 | In-Memory OCC WAL 단일 풀 버퍼 직렬화 및 writeFrame Zero-Alloc | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WIRE-ZEROALLOC-1`** |  | Wire | P1 | 와이어 프로토콜(PGWire / TDS) 직렬화 제로 할당 및 청크 스트리밍 버퍼 결합 | [`notes/plans/WIRE_PROTOCOL_ZERO_ALLOC_STREAMING_PLAN.ko.md`](notes/plans/WIRE_PROTOCOL_ZERO_ALLOC_STREAMING_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WT-ARENA-SLAB-DECODE-1`** | `v0.95.0` | Storage | P2 | WiredTiger sync.Pool/Arena 기반 고정 버퍼 디코딩 및 C.GoBytes 절감 | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
@@ -5774,6 +5776,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
+### [DONE] IN (...) 리스트 PK/보조 인덱스 Multi-Seek 최적화 `PERF-IN-LIST-INDEX-MULTISEEK-1`
+- **Domain**: Planner | **Priority**: P2 | **Updated**: 2026-12-08 15:08:03
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/IN_MULTISEEK_AND_VIRTUAL_GETTABLE_PLAN.ko.md`](notes/IN_MULTISEEK_AND_VIRTUAL_GETTABLE_PLAN.ko.md)
+
+---
+
 ### [DONE] Join-Aggregate Operator Fusion (중간 튜플 생략 및 다이렉트 슬롯 누적) `PERF-JOIN-AGG-OPERATOR-FUSION-1`
 - **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-11-26 01:52:39
 - **Milestone**: `v0.95.0`
@@ -6143,6 +6152,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 - **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-11-24 05:42:11
 - **Milestone**: `v0.95.0`
 - **Plan Doc**: [`notes/plans/VECTOR_PRIMITIVE_ACCUM_PLAN.ko.md`](notes/plans/VECTOR_PRIMITIVE_ACCUM_PLAN.ko.md)
+
+---
+
+### [DONE] 가상 카탈로그(pg.go) 단일 테이블 GetTable Fast-Path `PERF-VIRTUAL-CATALOG-GETTABLE-1`
+- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-12-08 15:08:03
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`notes/IN_MULTISEEK_AND_VIRTUAL_GETTABLE_PLAN.ko.md`](notes/IN_MULTISEEK_AND_VIRTUAL_GETTABLE_PLAN.ko.md)
 
 ---
 

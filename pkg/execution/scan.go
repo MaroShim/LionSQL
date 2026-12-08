@@ -32,6 +32,9 @@ type SeqScanIterator struct {
 	pkMode       bool
 	pkHasRow     bool
 	pkRow        storage.Row
+	multiSeek    bool
+	seekKeys     []storage.Value
+	seekIdx      int
 }
 
 // SetArena configures an optional memory arena for zero-GC tuple allocation.
@@ -489,6 +492,9 @@ type IndexScanIterator struct {
 	pkMode       bool
 	pkHasRow     bool
 	pkRow        storage.Row
+	multiSeek    bool
+	seekKeys     []storage.Value
+	seekIdx      int
 }
 
 // SetArena configures an optional memory arena for zero-GC tuple allocation.
@@ -545,6 +551,23 @@ func NewIndexScanIterator(tx storage.Transaction, tableName, alias, indexName st
 	}
 }
 
+// NewIndexMultiSeekIterator creates an index scan iterator that seeks a list of discrete keys.
+func NewIndexMultiSeekIterator(tx storage.Transaction, tableName, alias, indexName string, seekKeys []storage.Value, schema *storage.TableSchema) *IndexScanIterator {
+	if alias == "" {
+		alias = tableName
+	}
+	return &IndexScanIterator{
+		tx:          tx,
+		tableName:   tableName,
+		alias:       alias,
+		indexName:   indexName,
+		schema:      schema,
+		colIndexMap: NewColumnIndexMap(schema, alias),
+		multiSeek:   true,
+		seekKeys:    seekKeys,
+	}
+}
+
 func (s *IndexScanIterator) Open(ctx context.Context) error {
 	if s.tx == nil {
 		return fmt.Errorf("index scan: transaction is nil")
@@ -555,6 +578,18 @@ func (s *IndexScanIterator) Open(ctx context.Context) error {
 	s.eof = false
 	s.pkMode = false
 	s.pkHasRow = false
+	s.seekIdx = 0
+	if s.multiSeek {
+		if len(s.seekKeys) == 0 {
+			s.eof = true
+			return nil
+		}
+		if s.indexName == "__pk__" {
+			s.pkMode = true
+			return nil
+		}
+		return s.openNextSecondarySeekCursor()
+	}
 	if s.indexName == "__pk__" {
 		if s.low != nil && s.high != nil {
 			s.pkMode = true
@@ -593,7 +628,94 @@ func (s *IndexScanIterator) Open(ctx context.Context) error {
 	return nil
 }
 
+func (s *IndexScanIterator) openNextSecondarySeekCursor() error {
+	if s.cursor != nil {
+		_ = s.cursor.Close()
+		s.cursor = nil
+	}
+	if s.seekIdx >= len(s.seekKeys) {
+		s.eof = true
+		return nil
+	}
+	k := s.seekKeys[s.seekIdx]
+	cur, err := s.tx.IndexScan(s.tableName, s.indexName, &k, &k)
+	if err != nil {
+		return fmt.Errorf("index multi-seek %q on %q: %w", s.indexName, s.tableName, err)
+	}
+	s.cursor = cur
+	return nil
+}
+
 func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
+	if s.multiSeek && s.pkMode {
+		dest.Reset()
+		if s.eof || s.seekIdx >= len(s.seekKeys) {
+			s.eof = true
+			return io.EOF
+		}
+		for s.seekIdx < len(s.seekKeys) && len(dest.Tuples) < 1024 {
+			k := s.seekKeys[s.seekIdx]
+			s.seekIdx++
+			row, err := s.tx.GetRow(s.tableName, k)
+			if err != nil {
+				if errors.Is(err, storage.ErrKeyNotFound) {
+					continue
+				}
+				return fmt.Errorf("pk multi-seek on %q: %w", s.tableName, err)
+			}
+			var tuple Tuple
+			if len(s.requiredCols) > 0 {
+				tuple = FormatRowWithSelectedCols(row, s.schema, s.alias, s.colIndexMap, s.requiredCols, s.arena)
+			} else {
+				tuple = FormatRow(row, s.schema, s.alias, s.colIndexMap)
+			}
+			if s.filterExpr != nil {
+				matched, evalErr := EvalTupleBoolExprWithContextErr(tuple, s.filterExpr, nil, s.sessionVars)
+				if evalErr != nil {
+					return evalErr
+				}
+				if !matched {
+					continue
+				}
+			}
+			dest.Tuples = append(dest.Tuples, tuple)
+		}
+		if s.seekIdx >= len(s.seekKeys) {
+			s.eof = true
+		}
+		if len(dest.Tuples) == 0 {
+			return io.EOF
+		}
+		return nil
+	}
+	if s.multiSeek {
+		dest.Reset()
+		for !s.eof {
+			if s.cursor == nil {
+				if err := s.openNextSecondarySeekCursor(); err != nil {
+					return err
+				}
+				if s.eof {
+					break
+				}
+			}
+			var subEOF bool
+			err := fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, &subEOF, dest)
+			if err != nil && !errors.Is(err, io.EOF) {
+				return err
+			}
+			if subEOF || errors.Is(err, io.EOF) {
+				s.seekIdx++
+				if err := s.openNextSecondarySeekCursor(); err != nil {
+					return err
+				}
+			}
+			if len(dest.Tuples) > 0 {
+				return nil
+			}
+		}
+		return io.EOF
+	}
 	if s.pkMode {
 		dest.Reset()
 		if s.eof || !s.pkHasRow {

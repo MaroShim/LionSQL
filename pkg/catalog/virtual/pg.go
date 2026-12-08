@@ -122,11 +122,22 @@ func pgTypeMod(t storage.DataType, maxLen int) int {
 	return -1
 }
 
+func listTargetTables(src Source, targetRel string, hasRelFilter bool) []*storage.TableSchema {
+	if hasRelFilter && targetRel != "" {
+		if t, err := src.GetTable(targetRel); err == nil && t != nil {
+			return []*storage.TableSchema{t}
+		}
+		return nil
+	}
+	tables, _ := src.ListTables()
+	return tables
+}
+
 func execTypeORMConstraintSelect(src Source, sql string) (*Result, error) {
 	targetRel, hasTargetRel := sqlutil.ExtractEqualityFilterDeep(sql, "t.relname", "relname")
 	columns := []string{"table_schema", "table_name", "constraint_name", "expression", "constraint_type", "column_name"}
 	var rows []map[string]any
-	tables, _ := src.ListTables()
+	tables := listTargetTables(src, targetRel, hasTargetRel)
 	for _, t := range tables {
 		if hasTargetRel && !strings.EqualFold(t.Name, targetRel) {
 			continue
@@ -219,7 +230,7 @@ func execPgConstraintPrimaryKeySelect(src Source, sql string) (*Result, error) {
 			"COLUMN_NAME", "KEY_SEQ", "PK_NAME",
 		}
 		var rows []map[string]any
-		tables, _ := src.ListTables()
+		tables := listTargetTables(src, targetRel, hasRelFilter)
 		catName := defaultCatalog(src)
 		for _, t := range tables {
 			if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
@@ -253,7 +264,7 @@ func execPgConstraintPrimaryKeySelect(src Source, sql string) (*Result, error) {
 	}
 
 	var allRows []map[string]any
-	tables, _ := src.ListTables()
+	tables := listTargetTables(src, targetRel, hasRelFilter)
 	for _, t := range tables {
 		if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
 			continue
@@ -287,7 +298,7 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 		targetRel, hasRelFilter := sqlutil.ExtractEqualityFilterDeep(sql, "t.relname", "c.relname", "relname")
 		columns := []string{"name", "primary", "unique", "indkey", "column_indexes", "column_names", "definition"}
 		var rows []map[string]any
-		tables, _ := src.ListTables()
+		tables := listTargetTables(src, targetRel, hasRelFilter)
 		for _, t := range tables {
 			if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
 				continue
@@ -351,7 +362,7 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 		targetRel, hasRelFilter := sqlutil.ExtractEqualityFilterDeep(sql, "c.relname", "t.relname", "relname")
 		columns := []string{"indexname", "columns", "indisunique", "indisprimary", "orders", "amname", "exprdef", "attoptions"}
 		var rows []map[string]any
-		tables, _ := src.ListTables()
+		tables := listTargetTables(src, targetRel, hasRelFilter)
 		for _, t := range tables {
 			if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
 				continue
@@ -406,7 +417,7 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 		targetRel, hasTargetRel := sqlutil.ExtractEqualityFilterDeep(sql, "t.relname", "relname")
 		columns := []string{"table_schema", "table_name", "constraint_name", "column_name", "is_unique", "condition", "type_name", "index_type"}
 		var rows []map[string]any
-		tables, _ := src.ListTables()
+		tables := listTargetTables(src, targetRel, hasTargetRel)
 		for _, t := range tables {
 			if hasTargetRel && !strings.EqualFold(t.Name, targetRel) {
 				continue
@@ -520,7 +531,7 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 		targetRel, hasRelFilter := sqlutil.ExtractEqualityFilterDeep(sql, "t.relname", "c.relname", "relname")
 		columns := []string{"relname", "indisunique", "indkey", "pg_get_indexdef", "comment", "indisvalid", "columns"}
 		var rows []map[string]any
-		tables, _ := src.ListTables()
+		tables := listTargetTables(src, targetRel, hasRelFilter)
 		for _, t := range tables {
 			if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
 				continue
@@ -607,7 +618,7 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 			"FILTER_CONDITION", "REMARKS",
 		}
 		var rows []map[string]any
-		tables, _ := src.ListTables()
+		tables := listTargetTables(src, targetRel, hasRelFilter)
 		catName := defaultCatalog(src)
 		for _, t := range tables {
 			if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
@@ -669,7 +680,7 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 		"is_primary", "is_unique", "indkey", "indoption", "oid",
 	}
 	var allRows []map[string]any
-	tables, _ := src.ListTables()
+	tables := listTargetTables(src, targetRel, hasRelFilter)
 	appendIdxRow := func(tblName, idxName string, isPrimary, isUnique bool, toid int) {
 		allRows = append(allRows, map[string]any{
 			"table_name":  tblName,
@@ -1042,7 +1053,7 @@ func execColumnMetadataSelect(src Source, sql string) (*Result, error) {
 	}
 
 	var allRows []map[string]any
-	tables, _ := src.ListTables()
+	tables := listTargetTables(src, targetTable, targetTable != "")
 
 	for tIdx, t := range tables {
 		if targetTable != "" && !strings.EqualFold(t.Name, targetTable) {

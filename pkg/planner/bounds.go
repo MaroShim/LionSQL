@@ -492,6 +492,102 @@ func FindPKLookupValue(schema *storage.TableSchema, whereClause string) (storage
 	return ParseValueToType(valStr, pkCol.Type), true
 }
 
+// isStaticInListItem reports whether an IN-list item expression can be evaluated
+// without a row context (excluding column refs, subquery hashset tokens, and subqueries).
+func isStaticInListItem(expr proc.Expr) bool {
+	switch e := expr.(type) {
+	case *proc.LiteralExpr, *proc.VariableExpr:
+		return true
+	case *proc.UnaryExpr:
+		return isStaticInListItem(e.Expr)
+	case *proc.BinaryExpr:
+		return isStaticInListItem(e.Left) && isStaticInListItem(e.Right)
+	case *proc.CastExpr:
+		return isStaticInListItem(e.Expr)
+	case *proc.CollateExpr:
+		return isStaticInListItem(e.Expr)
+	case *proc.FunctionCallExpr:
+		for _, arg := range e.Args {
+			if !isStaticInListItem(arg) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+// IsStaticInList reports whether an IN expression contains only static/variable items
+// suitable for index multi-seek.
+func IsStaticInList(inExpr *proc.InExpr) bool {
+	if inExpr == nil || inExpr.Not || inExpr.Query != nil || len(inExpr.List) == 0 {
+		return false
+	}
+	for _, item := range inExpr.List {
+		if !isStaticInListItem(item) {
+			return false
+		}
+	}
+	return true
+}
+
+// ParseIndexInListWithVars parses an index condition of the form `col IN (v1, v2, ...)`
+// into a deduplicated slice of typed non-null storage.Values for multi-seek execution.
+func ParseIndexInListWithVars(indexCond string, schema *storage.TableSchema, vars map[string]any) ([]storage.Value, bool) {
+	if schema == nil || indexCond == "" {
+		return nil, false
+	}
+	trimmed := strings.TrimSpace(sqlutil.UnwrapOuterParens(indexCond))
+	expr := proc.ParseExprLowest(trimmed)
+	if expr == nil {
+		return nil, false
+	}
+	inExpr, ok := expr.(*proc.InExpr)
+	if !ok || !IsStaticInList(inExpr) {
+		return nil, false
+	}
+	colRef, ok := inExpr.Expr.(*proc.ColumnRefExpr)
+	if !ok {
+		return nil, false
+	}
+	colName := colRef.Name
+	if dotIdx := strings.LastIndex(colName, "."); dotIdx != -1 {
+		colName = colName[dotIdx+1:]
+	}
+	colName = cleanIdent(colName)
+	colMeta, _, found := schema.FindColumn(colName)
+	if !found || colMeta == nil {
+		return nil, false
+	}
+
+	keys := make([]storage.Value, 0, len(inExpr.List))
+	seen := make(map[string]bool, len(inExpr.List))
+	for _, item := range inExpr.List {
+		val, err := proc.EvalRowExpr(item, vars, nil)
+		if err != nil {
+			return nil, false
+		}
+		if val == nil {
+			continue
+		}
+		if sv, ok := val.(storage.Value); ok && sv.IsNull {
+			continue
+		}
+		typed := ParseValueToType(fmt.Sprintf("%v", val), colMeta.Type)
+		if typed.IsNull {
+			continue
+		}
+		dedupKey := fmt.Sprintf("%d:%v", typed.Type, typed.String())
+		if seen[dedupKey] {
+			continue
+		}
+		seen[dedupKey] = true
+		keys = append(keys, typed)
+	}
+	return keys, true
+}
+
 // FindIndexAndBounds finds the best candidate index for a table schema given a WHERE clause,
 // returning the matched IndexSchema, lowVal, highVal, and ok=true if an index scan can be used.
 func FindIndexAndBounds(schema *storage.TableSchema, whereClause string) (*storage.IndexSchema, *storage.Value, *storage.Value, bool) {

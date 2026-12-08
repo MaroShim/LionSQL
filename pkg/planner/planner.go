@@ -1694,6 +1694,46 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 					}
 				}
 			} else {
+				// --- IN (...) list multi-seek on PK or secondary index ---
+				if parsedExpr := proc.ParseExprLowest(cond); parsedExpr != nil {
+					if inExpr, ok := parsedExpr.(*proc.InExpr); ok && IsStaticInList(inExpr) && len(inExpr.List) <= 1024 {
+						if colRef, ok := inExpr.Expr.(*proc.ColumnRefExpr); ok {
+							rawCol := colRef.Name
+							if idxDot := strings.Index(rawCol, "."); idxDot != -1 {
+								rawCol = rawCol[idxDot+1:]
+							}
+							colName := cleanIdent(rawCol)
+							if idx, found := findIndexOrPK(schema, colName, "="); found {
+								if chosenIndex == nil || len(chosenIndex.Columns) <= 1 {
+									totalRows := estimatedTotal
+									if totalRows <= 0 {
+										totalRows = 1
+									}
+									estRows := int64(len(inExpr.List))
+									if estRows > totalRows {
+										estRows = totalRows
+									}
+									startupCost := 0.25
+									indexPagesCost := (float64(estRows) / float64(RowsPerPageDefault)) * RandomPageCost
+									if indexPagesCost < 0.05 {
+										indexPagesCost = 0.05
+									}
+									indexScanCost := startupCost + float64(estRows)*(CPUIndexTupleCost+CPUTupleCost) + indexPagesCost
+									if indexScanCost < tableScanTotalCost && (chosenIndex == nil || indexScanCost < chosenCost) {
+										chosenIndex = idx
+										chosenCond = cond
+										chosenCol = colName
+										chosenOp = ""
+										chosenVal = ""
+										chosenEstRows = estRows
+										chosenCost = indexScanCost
+										chosenCovering = false
+									}
+								}
+							}
+						}
+					}
+				}
 				// --- Functional expression index match (e.g. doc->>'city' = 'Seoul' or JSON_VALUE(doc, '$.city') = 'Seoul') ---
 				if parsedExpr := proc.ParseExprLowest(cond); parsedExpr != nil {
 					if bin, ok := parsedExpr.(*proc.BinaryExpr); ok && (bin.Op == proc.TokenAssign || bin.Op == proc.TokenEq) {
