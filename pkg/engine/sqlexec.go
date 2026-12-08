@@ -765,6 +765,7 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 				cs.Mu.Lock()
 				if cs.TxMgr != nil {
 					_ = cs.TxMgr.Rollback(context.Background())
+					cs.TxMgr.SetActiveStorageTx(nil)
 				} else if cs.Tx() != nil {
 					_ = cs.Tx().Rollback()
 				}
@@ -921,13 +922,20 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 				// and failed mid-batch, cleanly rollback the abandoned transaction to prevent dangling transaction leaks and uncommitted mutations.
 				batchRolledBack := false
 				if len(stmts) > 1 && initialTranCount == 0 && cs.TranCount() > 0 {
-					if cs.TxMgr != nil {
-						_ = cs.TxMgr.Rollback(context.Background())
-					} else if cs.Tx() != nil {
-						_ = cs.Tx().Rollback()
+					cs.Mu.Lock()
+					txMgr := cs.TxMgr
+					rawTx := cs.Tx()
+					cs.Mu.Unlock()
+					if txMgr != nil {
+						_ = txMgr.Rollback(context.Background())
+						txMgr.SetActiveStorageTx(nil)
+					} else if rawTx != nil {
+						_ = rawTx.Rollback()
 					}
+					cs.Mu.Lock()
 					cs.ResetTranCount()
 					cs.ClearTxFailed()
+					cs.Mu.Unlock()
 					batchRolledBack = true
 				}
 				cs.Mu.Lock()
@@ -1103,13 +1111,22 @@ func (s *Coordinator) beginSessionTxUnderTxMgrLock(cs *ClientSession, opts stora
 	if cs.closed {
 		return fmt.Errorf("session %s is closed", cs.ID)
 	}
-	if cs.InTransaction() || cs.Tx() != nil {
+	if cs.Tx() != nil {
 		if cs.IsPostgres() {
 			return fmt.Errorf("transaction already active on session %s", cs.ID)
 		}
 		// T-SQL dialect: nested BEGIN TRANSACTION increments @@TRANCOUNT without error
 		cs.IncTranCount()
 		return nil
+	}
+	if cs.InTransaction() {
+		// Stale transaction flag with no live storage tx (e.g. closed/aborted): reset before starting fresh
+		if cs.TxMgr != nil {
+			_ = cs.TxMgr.Rollback(context.Background())
+			cs.TxMgr.SetActiveStorageTx(nil)
+		}
+		cs.ResetTranCount()
+		cs.ClearTxFailed()
 	}
 	if cs.Session == nil {
 		return fmt.Errorf("no storage engine session available")
