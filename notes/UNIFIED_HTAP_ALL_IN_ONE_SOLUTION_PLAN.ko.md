@@ -4,7 +4,7 @@
 > **타겟 마일스톤**: `Post-1.0` (`v1.20.0` Enterprise HTAP)  
 > **우선순위**: P2 | **도메인**: Architecture / HTAP  
 > **관련 문서**: [`notes/LION_DUCKDB_ARROW_CDC_STREAMING_PLAN.ko.md`](LION_DUCKDB_ARROW_CDC_STREAMING_PLAN.ko.md), [`doc/CDC_DUCKDB_INTEGRATION.ko.md`](../doc/CDC_DUCKDB_INTEGRATION.ko.md), [`doc/ADR.md`](../doc/ADR.md)  
-> **작성일**: 2026-11-25 | **상태**: Draft (승인 대기)
+> **작성일**: 2026-11-25 | **최종 업데이트**: 2026-12-08 | **상태**: Draft (승인 대기)
 
 ---
 
@@ -51,6 +51,7 @@ flowchart TD
   1. **OLTP 패스 (LionSQL OCC 직결)**:
      - 모든 DML (`INSERT`, `UPDATE`, `DELETE`, `MERGE`).
      - 트랜잭션 블록 (`BEGIN TRAN`, `COMMIT`, `SAVEPOINT`).
+     - **활성 쓰기 트랜잭션 내부 폴백 (`inTx && hasDirtyWrites`)**: 트랜잭션 블록 내에서 아직 커밋되지 않은 변경(`INSERT`/`UPDATE`/`DELETE`)이 있는 경우, 집계/분석 쿼리라도 DuckDB로 위임하지 않고 LionSQL 코어로 폴백하여 미커밋 상태의 Read-Your-Own-Writes 정합성을 보장.
      - T-SQL 저장 프로시저 및 제어문 (`EXEC`, `IF`, `WHILE`, `TRY...CATCH`).
      - 인덱스 기반 포인트 쿼리 (`WHERE id = ?`, 소규모 범위 스캔).
   2. **OLAP 패스 (DuckDB 위임)**:
@@ -58,11 +59,12 @@ flowchart TD
      - 복합 윈도우 함수 및 다차원 피벗 분석.
   3. **투명한 결과 프록시**: DuckDB의 실행 결과 레코드를 PGWire/TDS 토큰 스트림으로 가로채어 클라이언트에 즉시 응답 (클라이언트는 DuckDB의 존재를 알 필요가 없음).
 
-### 2.2 [컴포넌트 2] DDL 스키마 실시간 자동 전파 (Auto DDL Propagation)
+### 2.2 [컴포넌트 2] DDL 스키마 실시간 자동 전파 (Auto DDL Propagation) & 선별 동기화
 - **개념**: LionSQL에서 스키마가 변경되면 DuckDB 분석 테이블도 즉시 자동 동기화.
 - **동작 메커니즘**:
   - `CREATE TABLE`, `ALTER TABLE ADD/DROP COLUMN`, `DROP TABLE` 실행 시, LionSQL CDC 스트림에 DDL 메타 이벤트(`op="DDL"`, `sql="..."`)를 생성하여 방출.
-  - DuckDB 워커는 이를 수신하여 자신의 인메모리 테이블 스키마에 동일한 DDL을 즉시 반영하여 컬럼 불일치 원천 차단.
+  - DuckDB 워커는 이를 수신하여 자신의 분석 테이블 스키마에 동일한 DDL을 즉시 반영하여 컬럼 불일치 원천 차단.
+  - **선별 테이블 동기화 (`ANALYTICS` 옵션)**: 모든 테이블을 무조건 복제하지 않고 분석 대상 테이블만 선별 동기화할 수 있는 옵션을 지원하여, 임시/고빈도 버퍼 테이블로 인한 불필요한 CDC 및 DuckDB 적재 부하를 방지.
 
 ### 2.3 [컴포넌트 3] 무설정 서브시스템 슈퍼바이저 (Zero-Config Subsystem Supervisor)
 - **개념**: 외부 의존성(파이썬, 외부 데몬) 없이 LionSQL 단일 실행 파일이 분석 워커의 생명주기를 총괄.
@@ -71,6 +73,7 @@ flowchart TD
   - LionSQL 부모 프로세스가 기동될 때, 내장된 C++/Go 경량 DuckDB 워커 바이너리를 자식 프로세스로 자동 스폰(`os/exec`) 및 Unix Domain Socket(`/tmp/lionsql_htap.sock`) 연결 수립.
   - **`[RULE:CleanTeardown]` 엄격 준수**: LionSQL이 종료되면 1.5초 내에 자식 DuckDB 프로세스를 `SIGTERM` ➔ `SIGKILL`로 안전하게 회수하여 고아 프로세스 발생 0건 보장.
   - **`[RULE:StaticBinary]` 유지**: DuckDB C++ 엔진을 LionSQL 코어 바이너리에 직접 CGo 링크하지 않고 독립 자식 프로세스로 분리함으로써, LionSQL 코어의 순수 Go 정적 컴파일 및 크래시 격리(Zero Blast Radius) 완벽 유지.
+  - **파일 기반 DuckDB & 메모리 상한(`memory_limit`) 계층화**: 데이터 규모가 RAM을 초과하는 대용량 환경에서도 OOM 없이 동작하도록 순수 In-Memory 모드 외에 파일 기반(`analytics.duckdb`) + 명시적 `memory_limit` / 디스크 스필 구성을 기본 지원하여 Hot/Warm 컬럼 계층화를 달성.
 
 ### 2.4 [컴포넌트 4] LSN 기반 트랜잭션 일관성 스냅샷 (Transaction-Consistent Snapshot)
 - **개념**: 0.5ms의 미세한 복제 지연으로 인해 방금 커밋한 데이터가 분석 쿼리에서 누락되는 현상(Read-Your-Own-Writes 위반) 방지.

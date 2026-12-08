@@ -1,6 +1,7 @@
 # LionSQL Materialized View Virtual Alias & Tolerant Refresh Architecture Plan (`MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md`)
 
 > - **최초 작성일**: 2026-11-05
+> - **최종 업데이트**: 2026-12-08
 > - **상태**: 승인 완료 (Post-1.0 및 엔터프라이즈 앱 호환성 로드맵 반영: `v1.2.0`)
 > - **관련 과제**: `FEAT-MATVIEW-ALIAS-1` (Materialized View Virtual Alias & Tolerant Refresh)
 > - **연계 태스크**: `INTEG-MATTERMOST-1` (Mattermost), `INTEG-NOCODB-1` (NocoDB)
@@ -100,3 +101,18 @@ Mattermost, Discourse, GitLab, Redmine 등 다수의 엔터프라이즈 오픈�
    - Mattermost의 실제 마이그레이션 쿼리(`CREATE MATERIALIZED VIEW IF NOT EXISTS poststats AS SELECT ...`) 실행 및 `REFRESH` 동작 검증 단위 테스트 추가.
 3. **Phase 3: 엔터프라이즈 앱 연동 인증**:
    - Mattermost 부트스트랩을 재실행하여 통계 뷰 생성 및 초기 기동 100% 통과 확인.
+
+---
+
+## 6. 향후 경량 물리화 확장안: 스냅샷 물리 테이블 + Atomic Swap `REFRESH` (Post-Alias Option)
+
+Virtual Alias 방식(`Section 2`)은 Mattermost/NocoDB 등 엔터프라이즈 앱 부트스트랩 호환을 즉시 달성하지만, 대규모 집계 부하 완화나 `CREATE INDEX ON matview`가 실제로 필요한 워크로드에서는 **별도 IVM(증분 뷰 유지) 엔진 없이 가장 가벼운 물리 스냅샷 방식**으로 확장할 수 있습니다.
+
+1. **`CREATE MATERIALIZED VIEW mv_name AS <SELECT ...>` (일반 물리 테이블 취급)**:
+   - 카탈로그에 원본 `SELECT` 쿼리만 메타데이터로 저장하고, 결과 컬럼 구조대로 일반 물리 테이블을 생성해 최초 1회 결과를 채웁니다.
+   - 일반 테이블과 동일한 물리 구조를 쓰므로 `CREATE INDEX` 등 보조 인덱스도 그대로 생성할 수 있고, 조회 시에는 단순 테이블 스캔/인덱스 시크로 0.02ms대에 응답합니다.
+2. **`REFRESH MATERIALIZED VIEW mv_name` (`CONCURRENTLY` 성격의 무중단 교체)**:
+   - 임시 테이블(`_mv_tmp`)에 `SELECT` 결과를 새로 채운 뒤, 메타데이터 포인터만 원자적으로 교체(Atomic Swap)하고 이전 테이블을 제거하면 리프레시 중에도 읽기 차단이 발생하지 않습니다.
+3. **내장 Cron 연동으로 "준실시간" 자동화**:
+   - LionSQL 내장 크론 스케줄러(`GEMINI.md` Invariant 4)를 활용해 `WITH (REFRESH_INTERVAL = '1m')` 같은 옵션만 붙이면 수동 `REFRESH` 없이 대시보드/통계 뷰가 주기적으로 자동 갱신됩니다.
+   - HTAP(DuckDB) 연계 시에는 `REFRESH`용 무거운 `SELECT` 계산을 DuckDB 워커에 위임하고 결과만 적재하여 LionSQL OLTP 코어 부하를 완전히 분리할 수 있습니다.

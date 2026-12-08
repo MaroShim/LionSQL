@@ -1,6 +1,7 @@
 # Lioness: Hash Partitioning Sharding Router Architecture Plan (`LIONESS_SHARDING_ROUTER_PLAN.ko.md`)
 
 - **작성일**: 2026-11-19
+- **최종 업데이트**: 2026-12-08
 - **상태**: DRAFT / PROPOSED (Post-1.0 Distributed Roadmap)
 - **우선순위**: Prio 3 (Post-1.0 Architecture)
 - **목표 태스크 ID**: `DIST-LIONESS-SHARDING-ROUTER-1`
@@ -207,7 +208,7 @@ LionSQL 내부의 In-Memory OCC 엔진은 현재 WAL 및 스냅샷 직렬화에 
    - 99%의 SaaS/엔터프라이즈 멀티테넌트 환경은 테넌트 키 기준으로 완벽히 단일 샤드 트랜잭션으로 수렴되므로, 복잡한 2PC 코디네이터 없이도 엔터프라이즈 안정성을 유지합니다.
 2. **Phase 2 (분산 읽기 스냅샷 - Consistent Read-Only Snapshot)**:
    - 쓰기는 단일 샤드로 한정하되, 여러 샤드에 걸친 대규모 읽기/리포팅 쿼리는 일관된 글로벌 논리 타임스탬프(Global Snapshot LSN/TS)를 각 샤드에 전달하여 비차단 스냅샷 읽기를 보장합니다.
-3. **Phase 3 (선택적 2PC 지원 - Optional Two-Phase Commit)**:
+3. **Phase 3 (선택적 2PC 지원 - Optional Two-Phase Commit, 가능하면 Spec-Out / Post-Phase 5 최후순위 보류)**:
    - 금융/결제 등 엄격한 분산 원자성(All-or-Nothing)이 필수적인 유즈케이스에 한해 선택적 2PC 플래그(`--enable-2pc`)를 제공합니다:
      - LionSQL 트랜잭션 매니저에 `PREPARE TRANSACTION` / `COMMIT PREPARED` 프리미티브 구현.
      - Lioness 코디네이터가 2-Phase Commit 상태 머신(In-Doubt 트랜잭션 자동 롤백/복구)을 관리.
@@ -262,6 +263,19 @@ LionSQL 내부의 In-Memory OCC 엔진은 현재 WAL 및 스냅샷 직렬화에 
    - 세션 키가 아직 유효하게 살아있을 때만 TTL을 원자적으로 연장 (Ping/Pong 하트비트). 이미 만료된 세션은 갱신하지 않고 세션 만료 에러 반환.
 7. **`AtomicTransfer(src_queue, dest_queue)` (Zero-Loss Queue Move)**:
    - 우편함에서 인벤토리로의 아이템 수령, 대기열 큐에서 룸(Room)으로의 참가자 이동 등 큐 간 원자적 이동 (수령 중 서버 크래시 시 아이템 유실/복사 방지).
+
+### 6.4 추가 검토 항목 (Redis 완전 대체를 위한 확장 후보)
+기존 `6.1`~`6.3` 스펙에 더해, 실제 게임/웹 백엔드에서 외부 Redis를 완전히 제거하기 위해 추가로 검토할 3가지 경량 확장 항목입니다:
+
+1. **`TryAcquireLock(key, owner, ttl)` (`SET NX EX` 성격의 원샷 분산 락 · 쿨타임)**:
+   - 키가 존재하지 않거나 이미 TTL이 만료된 경우에만 새 값과 만료 시각을 동시에 기록하고 `true`를 반환하며, 유효한 락이 살아있으면 즉시 `false`를 반환하는 단일 원자 연산 (`RenewLock` / `ReleaseLock` 포함).
+   - `Section 6.2(TTL_COLUMN)` 및 `6.3(AtomicCompareSwap / AtomicTouch)`과 결합해 중복 실행 방지, 멱등성 키, 스킬/API 쿨타임 및 Rate Limiter 용도를 별도 Redis 없이 처리.
+2. **인메모리 `LISTEN` / `NOTIFY` (경량 Pub/Sub 브로드캐스트)**:
+   - 디스크/WAL/B+Tree를 거치지 않는 순수 인메모리 채널 맵 기반 이벤트 발행·구독 기능.
+   - 다중 서버 간 로컬 캐시 무효화, 공지 브로드캐스트, 매칭 완료 알림 등 실시간 전파 용도이며, PGWire(`:5433`) 표준 `LISTEN`/`NOTIFY` 문법과 결합하면 기존 PostgreSQL 드라이버와도 자연스럽게 호환.
+3. **ACID 작업 큐 (`Pop` / `SKIP LOCKED` 및 경량 `WaitPop`)**:
+   - 대기열 테이블에서 미처리 최상위(또는 우선순위 기준) 작업 1건을 다른 워커와 경합 없이 원자적으로 꺼내오는 패턴 (`DELETE ... RETURNING` / `FOR UPDATE SKIP LOCKED` 또는 짧은 타임아웃 기반 `WaitPop`).
+   - 워커 처리 중 장애 시 트랜잭션 롤백으로 작업 유실이 발생하지 않는 ACID 대기열을 제공하며, Redis `BRPOP` 및 경량 Streams 워커 소비 패턴을 대체.
 
 ---
 
