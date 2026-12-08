@@ -49,6 +49,7 @@ const (
 	TokenJSONKeyExistsAll = ast.TokenJSONKeyExistsAll
 	TokenTSMatch = ast.TokenTSMatch
 	TokenDoubleColon = ast.TokenDoubleColon
+	TokenFatArrow = ast.TokenFatArrow
 	TokenConcat = ast.TokenConcat
 	TokenBitwiseOr = ast.TokenBitwiseOr
 	TokenBitwiseAnd = ast.TokenBitwiseAnd

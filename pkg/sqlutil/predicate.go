@@ -809,30 +809,40 @@ func ExtractEqualityFilter(sql string, targetCols ...string) (string, bool) {
 					leftStart--
 				}
 			}
-			for leftStart >= 0 && (IsIdentChar(sql[leftStart]) || sql[leftStart] == '.' || sql[leftStart] == '[' || sql[leftStart] == ']') {
+			for leftStart >= 0 && (IsIdentChar(sql[leftStart]) || sql[leftStart] == '.' || sql[leftStart] == '[' || sql[leftStart] == ']' || sql[leftStart] == '"' || sql[leftStart] == '`') {
 				leftStart--
 			}
 			rawLeft := strings.Trim(sql[leftStart+1:leftEnd+1], " \t\r\n")
 
+			// Normalize quoted identifier segments (e.g. `"t"."relname"` -> `t.relname`)
+			normLeft := rawLeft
+			if !strings.Contains(normLeft, "(") {
+				parts := strings.Split(normLeft, ".")
+				for pi, part := range parts {
+					parts[pi] = strings.Trim(part, "[]\"` \t\r\n")
+				}
+				normLeft = strings.Join(parts, ".")
+			}
+
 			matched := false
-			upperRaw := strings.ToUpper(rawLeft)
+			upperRaw := strings.ToUpper(normLeft)
 			if targetMap[upperRaw] {
 				matched = true
 			}
 			if !matched && strings.Contains(upperRaw, "(") {
 				idxP := strings.Index(upperRaw, "(")
-				fn := strings.Trim(upperRaw[:idxP], "[] \t\r\n")
+				fn := strings.Trim(upperRaw[:idxP], "[]\"` \t\r\n")
 				if dot := strings.LastIndex(fn, "."); dot != -1 {
-					fn = strings.Trim(fn[dot+1:], "[] \t\r\n")
+					fn = strings.Trim(fn[dot+1:], "[]\"` \t\r\n")
 				}
 				if targetMap[fn] {
 					matched = true
 				}
 			}
 			if !matched {
-				leftIdent := strings.Trim(rawLeft, "[] ")
+				leftIdent := strings.Trim(normLeft, "[]\"` ")
 				if idx := strings.LastIndex(leftIdent, "."); idx != -1 {
-					leftIdent = strings.Trim(leftIdent[idx+1:], "[] ")
+					leftIdent = strings.Trim(leftIdent[idx+1:], "[]\"` ")
 				}
 				if targetMap[strings.ToUpper(leftIdent)] {
 					matched = true

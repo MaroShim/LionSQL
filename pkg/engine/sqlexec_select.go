@@ -384,9 +384,17 @@ func (s *Coordinator) runVolcanoPlan(ctx context.Context, plan *planner.PlanNode
 func (s *Coordinator) evalScalarExpr(expr string, cs *ClientSession) (any, string) {
 	trimmed := strings.TrimSpace(expr)
 
-	// Check for PostgreSQL ::type cast operator at top-level using context-aware tokenizer (Invariant 12)
+	// Check for PostgreSQL ::type cast operator at top-level using context-aware tokenizer (Invariant 12).
+	// Skip when baseExpr contains top-level binary operators (e.g. "a + (b)::interval") so
+	// proc.ParseExpr preserves the tighter :: precedence on the right-hand operand.
 	var castType string
-	if baseExpr, targetType, ok := sqlutil.FindLastTopLevelPgCast(trimmed); ok {
+	if baseExpr, targetType, ok := sqlutil.FindLastTopLevelPgCast(trimmed); ok &&
+		sqlutil.FindTopLevelChar(baseExpr, '+') == -1 &&
+		sqlutil.FindTopLevelChar(baseExpr, '-') == -1 &&
+		sqlutil.FindTopLevelChar(baseExpr, '*') == -1 &&
+		sqlutil.FindTopLevelChar(baseExpr, '/') == -1 &&
+		sqlutil.FindTopLevelChar(baseExpr, '%') == -1 &&
+		sqlutil.FindTopLevelChar(baseExpr, '|') == -1 {
 		trimmed = baseExpr
 		castType = strings.ToLower(targetType)
 	}
@@ -421,6 +429,10 @@ func applyPgCast(val any, targetType string) any {
 		return str == "true" || str == "t" || str == "1" || str == "yes" || str == "on"
 	case "text", "varchar", "char", "bpchar":
 		return fmt.Sprintf("%v", val)
+	case "interval":
+		if iv, ok := proc.ParseSQLInterval(fmt.Sprintf("%v", val)); ok {
+			return iv
+		}
 	case "uuid", "uniqueidentifier", "guid":
 		if norm, err := storage.ParseUUID(fmt.Sprintf("%v", val)); err == nil {
 			return norm

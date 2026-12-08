@@ -1826,6 +1826,9 @@ func (c *Compiler) compileExpr(expr Expr) (int32, error) {
 		if IsAggregateFunctionName(fnName) {
 			return 0, fmt.Errorf("aggregate function %s is not supported in scalar VDBE expression", fnName)
 		}
+		if fnName == "MAKE_INTERVAL" {
+			return 0, fmt.Errorf("make_interval requires row evaluator")
+		}
 		if fnName == "IIF" && len(e.Args) == 3 {
 			if lit, ok := e.Args[0].(*LiteralExpr); ok && lit.Val.IsNull {
 				return 0, fmt.Errorf("An expression of non-boolean type specified in a context where a condition is expected, near ','.")

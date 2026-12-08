@@ -135,6 +135,11 @@ func (l *Lexer) NextToken() Token {
 func (l *Lexer) scanToken(tokLine, tokCol int) Token {
 	switch l.ch {
 	case '=':
+		if l.peekChar() == '>' {
+			l.readChar()
+			l.readChar()
+			return Token{Type: TokenFatArrow, Literal: "=>", Line: tokLine, Col: tokCol}
+		}
 		l.readChar()
 		return Token{Type: TokenEq, Literal: "=", Line: tokLine, Col: tokCol}
 	case '+':

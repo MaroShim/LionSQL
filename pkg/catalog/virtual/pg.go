@@ -246,14 +246,18 @@ func execPgConstraintPrimaryKeySelect(src Source, sql string) (*Result, error) {
 		}, nil
 	}
 
+	targetRel, hasRelFilter := sqlutil.ExtractEqualityFilterDeep(sql, "ct.relname", "c.relname", "t.relname", "relname", "table_name")
 	columns := []string{
 		"constraint_schema", "constraint_name", "schema_name",
-		"pure_name", "table_name", "column_name",
+		"pure_name", "table_name", "column_name", "contype",
 	}
 
 	var allRows []map[string]any
 	tables, _ := src.ListTables()
 	for _, t := range tables {
+		if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
+			continue
+		}
 		for _, c := range t.Columns {
 			if c.PrimaryKey {
 				allRows = append(allRows, map[string]any{
@@ -263,6 +267,7 @@ func execPgConstraintPrimaryKeySelect(src Source, sql string) (*Result, error) {
 					"pure_name":         t.Name,
 					"table_name":        t.Name,
 					"column_name":       c.Name,
+					"contype":           "p",
 				})
 			}
 		}

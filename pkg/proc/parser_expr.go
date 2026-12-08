@@ -1329,13 +1329,28 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 	if strings.EqualFold(name, "COUNT") || strings.EqualFold(name, "COUNT_BIG") {
 		p.allowStar = true
 	}
+	isMakeInterval := strings.EqualFold(name, "MAKE_INTERVAL")
+	var namedMakeInterval map[string]Expr
 	for !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenEOF) {
+		var argName string
+		if p.curTokenIs(TokenIdent) && p.peekTokenIs(TokenFatArrow) {
+			argName = strings.ToLower(p.curToken.Literal)
+			p.nextToken() // eat ident
+			p.nextToken() // eat =>
+		}
 		arg := p.parseExpression(precLowest)
 		if arg == nil {
 			p.addError(fmt.Sprintf("expected argument expression in call to %s", name))
 			return nil
 		}
-		args = append(args, arg)
+		if isMakeInterval && argName != "" {
+			if namedMakeInterval == nil {
+				namedMakeInterval = make(map[string]Expr)
+			}
+			namedMakeInterval[argName] = arg
+		} else {
+			args = append(args, arg)
+		}
 		if p.curTokenIs(TokenComma) {
 			p.nextToken()
 			if p.curTokenIs(TokenRParen) {
@@ -1345,6 +1360,20 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 		} else {
 			break
 		}
+	}
+	if isMakeInterval && len(namedMakeInterval) > 0 {
+		slotNames := []string{"years", "months", "weeks", "days", "hours", "mins", "secs"}
+		posArgs := make([]Expr, 7)
+		for i, slot := range slotNames {
+			if e, ok := namedMakeInterval[slot]; ok {
+				posArgs[i] = e
+			} else if i < len(args) {
+				posArgs[i] = args[i]
+			} else {
+				posArgs[i] = &LiteralExpr{Val: storage.IntValue(0)}
+			}
+		}
+		args = posArgs
 	}
 	p.allowStar = prevAllowStar
 

@@ -2394,6 +2394,39 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 		return nil, fmt.Errorf("unknown scalar function %s", name)
 	}
 
+	if uName == "MAKE_INTERVAL" {
+		slotFloat := func(idx int) float64 {
+			if idx >= len(stArgs) || stArgs[idx].IsNull {
+				return 0
+			}
+			switch stArgs[idx].Type {
+			case storage.TypeInt:
+				return float64(stArgs[idx].IVal)
+			case storage.TypeFloat, storage.TypeReal:
+				return stArgs[idx].FVal
+			default:
+				f, _ := strconv.ParseFloat(valToString(stArgs[idx]), 64)
+				return f
+			}
+		}
+		years := int(slotFloat(0))
+		months := int(slotFloat(1))
+		weeks := int(slotFloat(2))
+		days := int(slotFloat(3))
+		hours := slotFloat(4)
+		mins := slotFloat(5)
+		secs := slotFloat(6)
+		iv := IntervalValue{
+			Months: years*12 + months,
+			Days:   weeks*7 + days,
+			Duration: time.Duration(hours*float64(time.Hour)) +
+				time.Duration(mins*float64(time.Minute)) +
+				time.Duration(secs*float64(time.Second)),
+		}
+		iv.Raw = fmt.Sprintf("%d mons %d days %s", iv.Months, iv.Days, iv.Duration)
+		return iv, nil
+	}
+
 	var sessID string
 	if row != nil {
 		if sid, ok := row["__session_id__"].(string); ok {
