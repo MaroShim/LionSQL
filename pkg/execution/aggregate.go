@@ -939,7 +939,7 @@ func (a *AggregateIterator) accumulateFused(acc *groupAccumulator, probeTuple, b
 		case aggCount:
 			acc.counts[fIdx]++
 		case aggSum, aggTotal:
-			if iv, isInt := toInt64Fast(val); isInt && !acc.isDecimal[fIdx] {
+			if iv, isInt := toInt64Fast(val); isInt {
 				if err := a.addIntSum(acc, fIdx, iv, b.fnType); err != nil {
 					return err
 				}
@@ -2662,19 +2662,15 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 		case aggSum, aggTotal:
 			switch v := val.(type) {
 			case int64:
-				if !acc.isDecimal[fIdx] {
-					if err := a.addIntSum(acc, fIdx, v, f.fnType); err != nil {
-						return err
-					}
-					continue
+				if err := a.addIntSum(acc, fIdx, v, f.fnType); err != nil {
+					return err
 				}
+				continue
 			case int:
-				if !acc.isDecimal[fIdx] {
-					if err := a.addIntSum(acc, fIdx, int64(v), f.fnType); err != nil {
-						return err
-					}
-					continue
+				if err := a.addIntSum(acc, fIdx, int64(v), f.fnType); err != nil {
+					return err
 				}
+				continue
 			case float64:
 				if !acc.isDecimal[fIdx] {
 					if acc.hasIntSum[fIdx] {
@@ -2690,7 +2686,7 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 				if v.IsNull {
 					continue
 				}
-				if v.Type == storage.TypeInt && !acc.isDecimal[fIdx] {
+				if v.Type == storage.TypeInt {
 					if err := a.addIntSum(acc, fIdx, v.IVal, f.fnType); err != nil {
 						return err
 					}
@@ -2818,19 +2814,15 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 		case aggAvg:
 			switch v := val.(type) {
 			case int64:
-				if !acc.isDecimal[fIdx] {
-					if err := a.addIntSum(acc, fIdx, v, f.fnType); err != nil {
-						return err
-					}
-					continue
+				if err := a.addIntSum(acc, fIdx, v, f.fnType); err != nil {
+					return err
 				}
+				continue
 			case int:
-				if !acc.isDecimal[fIdx] {
-					if err := a.addIntSum(acc, fIdx, int64(v), f.fnType); err != nil {
-						return err
-					}
-					continue
+				if err := a.addIntSum(acc, fIdx, int64(v), f.fnType); err != nil {
+					return err
 				}
+				continue
 			case float64:
 				if !acc.isDecimal[fIdx] {
 					if acc.hasIntSum[fIdx] {
@@ -2846,7 +2838,7 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 				if v.IsNull {
 					continue
 				}
-				if v.Type == storage.TypeInt && !acc.isDecimal[fIdx] {
+				if v.Type == storage.TypeInt {
 					if err := a.addIntSum(acc, fIdx, v.IVal, f.fnType); err != nil {
 						return err
 					}

@@ -420,6 +420,11 @@ func applyPgCast(val any, targetType string) any {
 		return str == "true" || str == "t" || str == "1" || str == "yes" || str == "on"
 	case "text", "varchar", "char", "bpchar":
 		return fmt.Sprintf("%v", val)
+	case "uuid", "uniqueidentifier", "guid":
+		if norm, err := storage.ParseUUID(fmt.Sprintf("%v", val)); err == nil {
+			return norm
+		}
+		return fmt.Sprintf("%v", val)
 	}
 	return val
 }

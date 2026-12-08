@@ -422,6 +422,23 @@ func ParseValueToType(s string, t storage.DataType) storage.Value {
 	if strings.EqualFold(s, "NULL") && t != storage.TypeVarChar {
 		return storage.NullValue(t)
 	}
+	if strings.Contains(s, "::") || sqlutil.HasPrefixKeyword(s, "CAST") || sqlutil.HasPrefixKeyword(s, "TRY_CAST") {
+		if expr := proc.ParseExprLowest(s); expr != nil {
+			if ce, ok := expr.(*proc.CastExpr); ok {
+				if lit, ok := ce.Expr.(*proc.LiteralExpr); ok {
+					if casted, err := proc.EvalCast(lit.Val, ce.TargetType, ce.Precision, ce.Scale, ce.Style, ce.Try, ce.IsFixed); err == nil {
+						if t == storage.TypeVarChar {
+							return storage.StringValue(casted.String())
+						}
+						if casted.Type == t {
+							return casted
+						}
+						s = casted.String()
+					}
+				}
+			}
+		}
+	}
 	s = sqlutil.UnquoteSQLString(s)
 	switch t {
 	case storage.TypeInt:
@@ -686,13 +703,35 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 		if bin, ok := expr.(*proc.BinaryExpr); ok && (bin.Op == proc.TokenAssign || bin.Op == proc.TokenEq) {
 			colName, _, isJSON := proc.ExtractJSONExprInfo(bin.Left)
 			if isJSON || colName != "" {
-				if lit, isLit := bin.Right.(*proc.LiteralExpr); isLit {
+				rhs := bin.Right
+				var castTarget *proc.CastExpr
+				if ce, isCast := rhs.(*proc.CastExpr); isCast {
+					castTarget = ce
+					rhs = ce.Expr
+				}
+				if lit, isLit := rhs.(*proc.LiteralExpr); isLit {
 					v := lit.Val
+					if castTarget != nil {
+						if casted, err := proc.EvalCast(v, castTarget.TargetType, castTarget.Precision, castTarget.Scale, castTarget.Style, castTarget.Try, castTarget.IsFixed); err == nil {
+							v = casted
+						}
+					}
+					if schema != nil && colName != "" {
+						if colMeta, _, found := schema.FindColumn(colName); found && colMeta != nil {
+							if colMeta.Type == storage.TypeUUID {
+								v = storage.UUIDValue(v.String())
+							} else if colMeta.Type == storage.TypeVarChar && v.Type == storage.TypeUUID {
+								v = storage.StringValue(v.String())
+							}
+						}
+					}
 					return &v, &v
 				}
-				if varExpr, isVar := bin.Right.(*proc.VariableExpr); isVar && vars != nil {
+				if varExpr, isVar := rhs.(*proc.VariableExpr); isVar && vars != nil {
 					colType := storage.TypeVarChar
-					if schema != nil && colName != "" {
+					if castTarget != nil {
+						colType = castTarget.TargetType
+					} else if schema != nil && colName != "" {
 						if colMeta, _, found := schema.FindColumn(colName); found && colMeta != nil {
 							colType = colMeta.Type
 						}
@@ -700,6 +739,9 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 					if v, ok := resolveBoundVarValue(varExpr.Name, colType, vars); ok {
 						return &v, &v
 					}
+				}
+				if castTarget != nil {
+					return nil, nil
 				}
 				valStr := sqlutil.UnquoteSQLString(bin.Right.String())
 				v := storage.StringValue(valStr)
