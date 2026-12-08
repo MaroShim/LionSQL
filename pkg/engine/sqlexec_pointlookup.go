@@ -664,6 +664,14 @@ func (s *Coordinator) ExecutePointLookup(
 
 	// Physical table point lookup
 	row, getErr := tx.GetRow(schema.Name, pkVal)
+	if getErr == nil && schema != nil && schema.TTLColumn != "" {
+		if _, ttlIdx, ok := schema.FindColumn(schema.TTLColumn); ok {
+			if isRowExpiredByIdx(row, ttlIdx, time.Now().UTC()) {
+				getErr = storage.ErrKeyNotFound
+				row = storage.Row{}
+			}
+		}
+	}
 	if getErr != nil && !errors.Is(getErr, storage.ErrKeyNotFound) {
 		return nil, fmt.Errorf("point lookup error: %w", getErr)
 	}

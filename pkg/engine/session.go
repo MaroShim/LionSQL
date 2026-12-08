@@ -1628,16 +1628,31 @@ func (w *sessionTxWrapper) GetTable(name string) (*storage.TableSchema, error) {
 	return nil, storage.ErrTableNotFound
 }
 
+func (w *sessionTxWrapper) wrapTTLCursor(tableName string, cur storage.Cursor) storage.Cursor {
+	if cur == nil {
+		return nil
+	}
+	sch, err := w.GetTable(tableName)
+	if err != nil {
+		return cur
+	}
+	return wrapTTLCursorForSchema(sch, cur)
+}
+
 func (w *sessionTxWrapper) Scan(tableName string) (storage.Cursor, error) {
 	if w.isDropped(tableName) {
 		return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
 	}
 	if w.cs != nil {
 		if eph := w.cs.GetEphemeralTable(tableName); eph != nil {
-			return storage.NewSliceCursor(eph.Schema, eph.Rows, eph.Recs), nil
+			return w.wrapTTLCursor(tableName, storage.NewSliceCursor(eph.Schema, eph.Rows, eph.Recs)), nil
 		}
 	}
-	return w.Transaction.Scan(tableName)
+	cur, err := w.Transaction.Scan(tableName)
+	if err != nil {
+		return nil, err
+	}
+	return w.wrapTTLCursor(tableName, cur), nil
 }
 
 func (w *sessionTxWrapper) ScanPartitions(tableName string, partitions []string) (storage.Cursor, error) {
@@ -1646,58 +1661,105 @@ func (w *sessionTxWrapper) ScanPartitions(tableName string, partitions []string)
 	}
 	if w.cs != nil {
 		if eph := w.cs.GetEphemeralTable(tableName); eph != nil {
-			return storage.NewSliceCursor(eph.Schema, eph.Rows, eph.Recs), nil
+			return w.wrapTTLCursor(tableName, storage.NewSliceCursor(eph.Schema, eph.Rows, eph.Recs)), nil
 		}
 	}
-	return w.Transaction.ScanPartitions(tableName, partitions)
+	cur, err := w.Transaction.ScanPartitions(tableName, partitions)
+	if err != nil {
+		return nil, err
+	}
+	return w.wrapTTLCursor(tableName, cur), nil
 }
 
 func (w *sessionTxWrapper) Get(tableName string, pk storage.Value) (storage.Record, error) {
 	if w.isDropped(tableName) {
 		return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
 	}
+	var rec storage.Record
+	var err error
 	if w.cs != nil {
 		if eph := w.cs.GetEphemeralTable(tableName); eph != nil {
 			pkStr := pk.String()
 			for _, r := range eph.Recs {
 				if val, ok := r.FirstValue(); ok && val.String() == pkStr {
-					return r, nil
+					rec = r
+					break
 				}
 			}
+			if rec == nil {
+				return nil, storage.ErrKeyNotFound
+			}
+		}
+	}
+	if rec == nil {
+		rec, err = w.Transaction.Get(tableName, pk)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if sch, gErr := w.GetTable(tableName); gErr == nil && sch != nil && sch.TTLColumn != "" {
+		if isRecordExpired(rec, sch.TTLColumn, time.Now().UTC()) {
 			return nil, storage.ErrKeyNotFound
 		}
 	}
-	return w.Transaction.Get(tableName, pk)
+	return rec, nil
 }
 
 func (w *sessionTxWrapper) GetRow(tableName string, pk storage.Value) (storage.Row, error) {
 	if w.isDropped(tableName) {
 		return storage.Row{}, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
 	}
+	var row storage.Row
+	var err error
+	var found bool
 	if w.cs != nil {
 		if eph := w.cs.GetEphemeralTable(tableName); eph != nil {
 			pkStr := pk.String()
 			for _, r := range eph.Rows {
 				if len(r.Values) > 0 && r.Values[0].String() == pkStr {
-					return r, nil
+					row = r
+					found = true
+					break
 				}
 			}
-			return storage.Row{}, storage.ErrKeyNotFound
+			if !found {
+				return storage.Row{}, storage.ErrKeyNotFound
+			}
 		}
 	}
-	return w.Transaction.GetRow(tableName, pk)
+	if !found {
+		row, err = w.Transaction.GetRow(tableName, pk)
+		if err != nil {
+			return storage.Row{}, err
+		}
+	}
+	if sch, gErr := w.GetTable(tableName); gErr == nil && sch != nil && sch.TTLColumn != "" {
+		if _, ttlIdx, ok := sch.FindColumn(sch.TTLColumn); ok {
+			if isRowExpiredByIdx(row, ttlIdx, time.Now().UTC()) {
+				return storage.Row{}, storage.ErrKeyNotFound
+			}
+		}
+	}
+	return row, nil
 }
 
 func (w *sessionTxWrapper) IndexScan(tableName string, indexName string, low, high *storage.Value) (storage.Cursor, error) {
 	if w.isDropped(tableName) {
 		return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
 	}
-	return w.Transaction.IndexScan(tableName, indexName, low, high)
+	cur, err := w.Transaction.IndexScan(tableName, indexName, low, high)
+	if err != nil {
+		return nil, err
+	}
+	return w.wrapTTLCursor(tableName, cur), nil
 }
 
 func (w *sessionTxWrapper) IndexOnlyScan(tableName string, indexName string, low, high *storage.Value) (storage.Cursor, error) {
 	if w.isDropped(tableName) {
 		return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
+	}
+	if sch, err := w.GetTable(tableName); err == nil && sch != nil && sch.TTLColumn != "" {
+		return w.IndexScan(tableName, indexName, low, high)
 	}
 	return w.Transaction.IndexOnlyScan(tableName, indexName, low, high)
 }
@@ -1706,7 +1768,11 @@ func (w *sessionTxWrapper) IndexScanDesc(tableName string, indexName string, low
 	if w.isDropped(tableName) {
 		return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
 	}
-	return w.Transaction.IndexScanDesc(tableName, indexName, low, high)
+	cur, err := w.Transaction.IndexScanDesc(tableName, indexName, low, high)
+	if err != nil {
+		return nil, err
+	}
+	return w.wrapTTLCursor(tableName, cur), nil
 }
 
 func (w *sessionTxWrapper) Insert(tableName string, record storage.Record) error {

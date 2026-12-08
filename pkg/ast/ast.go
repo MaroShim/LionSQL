@@ -1337,6 +1337,7 @@ type CreateTableStmt struct {
 	Partition        *storage.PartitionDef
 	Durability       string
 	MemoryOptimized  bool
+	TTLColumn        string
 }
 
 func (s *CreateTableStmt) stmtNode() {}

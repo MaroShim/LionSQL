@@ -1971,7 +1971,7 @@ func (s *Coordinator) execVBDEDML(command, cleaned string, start time.Time, cs *
 	var isEphemeral bool
 	var closeFn func()
 	if isExplicitTx {
-		tx = cs.Tx()
+		tx = wrapSessionTx(cs, cs.Tx())
 	} else {
 		session, fn, err := s.acquireSessionForQuery(cs)
 		if err != nil {
@@ -1984,7 +1984,7 @@ func (s *Coordinator) execVBDEDML(command, cleaned string, start time.Time, cs *
 			closeFn()
 			return nil, err
 		}
-		tx = t
+		tx = wrapSessionTx(cs, t)
 		isEphemeral = true
 	}
 

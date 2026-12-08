@@ -988,6 +988,58 @@ func TestParseCreateTable_ThreeTierDurability(t *testing.T) {
 	}
 }
 
+func TestParseCreateTable_TTLColumn(t *testing.T) {
+	cases := []struct {
+		name           string
+		sql            string
+		wantTTL        string
+		wantDurability string
+		wantErr        bool
+	}{
+		{
+			name:           "TTL_COLUMN quoted with DURABILITY",
+			sql:            `CREATE TABLE user_sessions (session_id VARCHAR(64) PRIMARY KEY, expire_at DATETIME) WITH (TTL_COLUMN = 'expire_at', DURABILITY = 'MEMORY_ONLY');`,
+			wantTTL:        "expire_at",
+			wantDurability: "MEMORY_ONLY",
+		},
+		{
+			name:    "TTL_COLUMN unquoted",
+			sql:     `CREATE TABLE cache_items (k VARCHAR(64) PRIMARY KEY, exp TIMESTAMP) WITH (TTL_COLUMN = exp);`,
+			wantTTL: "exp",
+		},
+		{
+			name:    "empty TTL_COLUMN rejected",
+			sql:     `CREATE TABLE bad_ttl (id INT PRIMARY KEY, exp DATETIME) WITH (TTL_COLUMN = '');`,
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stmt, err := proc.ParseSQL(tc.sql)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error for %q, got nil", tc.sql)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseSQL failed: %v", err)
+			}
+			createStmt, ok := stmt.(*proc.CreateTableStmt)
+			if !ok {
+				t.Fatalf("expected *CreateTableStmt, got %T", stmt)
+			}
+			if createStmt.TTLColumn != tc.wantTTL {
+				t.Errorf("expected TTLColumn %q, got %q", tc.wantTTL, createStmt.TTLColumn)
+			}
+			if tc.wantDurability != "" && createStmt.Durability != tc.wantDurability {
+				t.Errorf("expected Durability %q, got %q", tc.wantDurability, createStmt.Durability)
+			}
+		})
+	}
+}
+
 func TestParseSQL_LateralJoin(t *testing.T) {
 	sql := `SELECT r.id, elem
 		FROM "report" r

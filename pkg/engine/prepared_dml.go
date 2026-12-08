@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"lionsql/pkg/auth"
 	"lionsql/pkg/planner"
@@ -365,6 +366,14 @@ func (s *Coordinator) execPreparedDMLPlanOnce(cs *ClientSession, plan *PreparedD
 	if plan.PKParamIdx >= 0 && (plan.PKParamIdx < len(paramVals) || plan.PKParamIdx < len(paramStrs)) {
 		pkVal := resolveDMLParamStorageValue(paramVals, paramStrs, plan.PKParamIdx, plan.PKColType)
 		rec, getErr := tx.Get(plan.TableName, pkVal)
+		if getErr == nil && rec != nil && s.engine != nil {
+			if sch, gErr := s.engine.GetTable(plan.TableName); gErr == nil && sch != nil && sch.TTLColumn != "" {
+				if isRecordExpired(rec, sch.TTLColumn, time.Now().UTC()) {
+					getErr = storage.ErrKeyNotFound
+					rec = nil
+				}
+			}
+		}
 		if getErr == nil && rec != nil {
 			cursor = &singleRecordCursor{rec: rec}
 		} else if errors.Is(getErr, storage.ErrKeyNotFound) || (getErr == nil && rec == nil) {
@@ -375,6 +384,14 @@ func (s *Coordinator) execPreparedDMLPlanOnce(cs *ClientSession, plan *PreparedD
 		}
 	} else if plan.HasStaticPK {
 		rec, getErr := tx.Get(plan.TableName, plan.StaticPKVal)
+		if getErr == nil && rec != nil && s.engine != nil {
+			if sch, gErr := s.engine.GetTable(plan.TableName); gErr == nil && sch != nil && sch.TTLColumn != "" {
+				if isRecordExpired(rec, sch.TTLColumn, time.Now().UTC()) {
+					getErr = storage.ErrKeyNotFound
+					rec = nil
+				}
+			}
+		}
 		if getErr == nil && rec != nil {
 			cursor = &singleRecordCursor{rec: rec}
 		} else if errors.Is(getErr, storage.ErrKeyNotFound) || (getErr == nil && rec == nil) {
@@ -385,7 +402,7 @@ func (s *Coordinator) execPreparedDMLPlanOnce(cs *ClientSession, plan *PreparedD
 		}
 	} else {
 		var scanErr error
-		cursor, scanErr = tx.Scan(plan.TableName)
+		cursor, scanErr = (&sessionTxWrapper{Transaction: tx, cs: cs}).Scan(plan.TableName)
 		if scanErr != nil {
 			rollbackEphemeral()
 			return nil, scanErr

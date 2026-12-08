@@ -458,6 +458,13 @@ func (s *Coordinator) tryPKLookupBypass(query string, start time.Time, cs *Clien
 
 	// Query storage engine directly via primary key
 	rec, err := tx.Get(plan.TableName, pkVal)
+	if err == nil && s.engine != nil {
+		if sch, gErr := s.engine.GetTable(plan.TableName); gErr == nil && sch != nil && sch.TTLColumn != "" {
+			if isRecordExpired(rec, sch.TTLColumn, time.Now().UTC()) {
+				err = storage.ErrKeyNotFound
+			}
+		}
+	}
 	if err != nil {
 		if errors.Is(err, storage.ErrKeyNotFound) {
 			return &QueryResult{

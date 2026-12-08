@@ -1639,6 +1639,12 @@ func (s *Coordinator) openDMLScanCursor(tx storage.Transaction, schema *storage.
 	if schema != nil && whereClause != "" {
 		if pkVal, ok := planner.FindPKLookupValue(schema, whereClause); ok {
 			rec, err := tx.Get(tableName, pkVal)
+			if err == nil && rec != nil && schema.TTLColumn != "" {
+				if isRecordExpired(rec, schema.TTLColumn, time.Now().UTC()) {
+					err = storage.ErrKeyNotFound
+					rec = nil
+				}
+			}
 			if err == nil && rec != nil {
 				return &singleRecordCursor{rec: rec}, nil
 			}
@@ -1648,10 +1654,18 @@ func (s *Coordinator) openDMLScanCursor(tx storage.Transaction, schema *storage.
 			return nil, err
 		}
 		if idx, lowVal, highVal, ok := s.findIndexAndBounds(schema, whereClause); ok && idx != nil {
-			return tx.IndexScan(tableName, idx.Name, lowVal, highVal)
+			cur, err := tx.IndexScan(tableName, idx.Name, lowVal, highVal)
+			if err != nil {
+				return nil, err
+			}
+			return wrapTTLCursorForSchema(schema, cur), nil
 		}
 	}
-	return tx.Scan(tableName)
+	cur, err := tx.Scan(tableName)
+	if err != nil {
+		return nil, err
+	}
+	return wrapTTLCursorForSchema(schema, cur), nil
 }
 
 func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {

@@ -710,7 +710,8 @@ func (p *Parser) ParseCreateTable() (*CreateTableStmt, error) {
 					p.nextToken()
 					if p.curTokenIs(TokenAssign) || p.curTokenIs(TokenEq) {
 						p.nextToken()
-						val := strings.ToUpper(strings.TrimSpace(p.curToken.Literal))
+						rawVal := strings.TrimSpace(p.curToken.Literal)
+						val := strings.ToUpper(rawVal)
 						p.nextToken()
 						switch key {
 						case "DURABILITY":
@@ -734,6 +735,11 @@ func (p *Parser) ParseCreateTable() (*CreateTableStmt, error) {
 							} else if val == "OFF" || val == "FALSE" || val == "0" {
 								stmt.MemoryOptimized = false
 							}
+						case "TTL_COLUMN":
+							if rawVal == "" {
+								return nil, fmt.Errorf("TTL_COLUMN option cannot be empty")
+							}
+							stmt.TTLColumn = rawVal
 						}
 					}
 					if p.curTokenIs(TokenComma) {

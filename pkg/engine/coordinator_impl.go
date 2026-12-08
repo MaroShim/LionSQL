@@ -224,6 +224,9 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 	coord.bgWg.Add(1)
 	go coord.idleSessionReapLoop(sweepInterval)
 
+	coord.bgWg.Add(1)
+	go coord.ttlSweepLoop(defaultTTLSweepInterval)
+
 	coord.autoAnalyzer = NewAutoAnalyzer(coord, DefaultAutoAnalyzeConfig())
 	executor.SetIdentityProvider(coord)
 	executor.SetViewRewriter(coord.rewriteViewsAsCTE)

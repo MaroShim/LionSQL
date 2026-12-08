@@ -348,6 +348,17 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 		schema.Partition = stmt.Partition
 	}
 
+	if stmt.TTLColumn != "" {
+		ttlCol, _, found := schema.FindColumn(stmt.TTLColumn)
+		if !found || ttlCol == nil {
+			return nil, fmt.Errorf("TTL_COLUMN %q not found in table %q", stmt.TTLColumn, tableName)
+		}
+		if ttlCol.Type != storage.TypeDateTime && ttlCol.Type != storage.TypeDate {
+			return nil, fmt.Errorf("TTL_COLUMN %q must be a DATETIME/TIMESTAMP/DATE column (got %s)", ttlCol.Name, ttlCol.Type.String())
+		}
+		schema.TTLColumn = ttlCol.Name
+	}
+
 	if err := s.engine.CreateTable(schema); err != nil {
 		if strings.HasPrefix(tableName, "__temp_") && errors.Is(err, storage.ErrTableExists) {
 			_ = s.engine.DropTable(tableName)
@@ -1943,6 +1954,9 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			dropSet := make(map[string]bool, len(droppedCols))
 			for _, dc := range droppedCols {
 				dropSet[strings.ToLower(dc)] = true
+			}
+			if sch.TTLColumn != "" && dropSet[strings.ToLower(sch.TTLColumn)] {
+				return fmt.Errorf("cannot drop TTL_COLUMN %q from table %q", sch.TTLColumn, tableName)
 			}
 			newCols := make([]storage.Column, 0, len(sch.Columns))
 			for _, col := range sch.Columns {
