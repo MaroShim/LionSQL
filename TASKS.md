@@ -355,6 +355,7 @@
 | `PENDING` | **`FEAT-PUREGO-WT-ENGINE`** | `v1.20.0` | Storage | P3 | WiredTiger 호환 자체 Pure-Go MVCC 스토리지 엔진 구현 및 CGo 분리 (Post-1.0) |  |  |
 | `PENDING` | **`FEAT-REDIS-PRIMITIVES-AND-TTL-1`** |  | --priority | P3 | Game Server Primitives: Native Sorted Set (ZSET), Auto-TTL Tables, and Atomic INCRBY/SETNX |  |  |
 | `PENDING` | **`FEAT-ROW-LOCK-WAIT-MANAGER-1`** | `Post-1.0` | Storage | P3 | WITH (UPDLOCK) 명시 힌트 기반 2PL 행 잠금 대기(Lock-Wait) 및 데드락 감지 매니저 (Step 2) | [`notes/plans/CONCURRENCY_AND_DIAGNOSTIC_FIXES_PLAN.ko.md`](notes/plans/CONCURRENCY_AND_DIAGNOSTIC_FIXES_PLAN.ko.md) |  |
+| `COMPLETED` | **`FEAT-ROW-TTL-TIMEOUT-1`** | `v0.97.0` | Storage | P2 | 행 단위 레코드 타임아웃 자동 만료 지원 (TTL_COLUMN) | [`test/e2e/ttl_durability_wire_test.go`](test/e2e/ttl_durability_wire_test.go) |  |
 | `DONE` | **`FEAT-SANDBOX-SPA-HANDLER-OSDIRFS-1`** | `v0.94.0` | ARCHITECTURE | P2 | Modernize SPA Hosting with Go os.DirFS Chroot Sandbox and Subdirectory Support | [`notes/plans/STANDALONE_SANDBOX_SPA_HANDLER_PLAN.ko.md`](notes/plans/STANDALONE_SANDBOX_SPA_HANDLER_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-SESSION-RESET-CONNECTION-POOL-ISOLATION-1`** | `v0.94.0` | Security | P2 | 커넥션 풀 세션 누수 방지 (TDS StatusResetConnection 0x08 및 HTTP 토큰 기반 세션 격리) | [`doc/ARCHITECTURE.ko.md`](doc/ARCHITECTURE.ko.md) |  |
 | `DONE` | **`FEAT-SPECKIT-CORE-AND-ORACLE-RUNNER-1`** | `1.0-GA` | Test | P1 | 스펙 기반 쿼리 생성 엔진, NoREC/듀얼엔진 오라클 및 cmd/spec_fuzz CLI 구축 | [`notes/SPEC_DRIVEN_TEST_DISCOVERY_AND_TDD_METHODOLOGY_PLAN.ko.md`](notes/SPEC_DRIVEN_TEST_DISCOVERY_AND_TDD_METHODOLOGY_PLAN.ko.md) |  |
@@ -363,6 +364,7 @@
 | `DONE` | **`FEAT-SUPERSET-DIALECT-PREFERENCE-CONFIG-1`** | `v0.99.0` | Engine | P2 | 서버 전역 dialect_preference 설정 체계 및 CLI/환경변수 바인딩 | [`notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md`](notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-SUPERSET-EXPR-COLLATE-1`** | `v0.94.0` | Engine | P2 | 인라인 COLLATE 식 파싱 및 대소문자 구분(CS/BIN) 동적 평가 | [`notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md`](notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-SUPERSET-ILIKE-SYNTAX-1`** | `v0.94.0` | Engine | P2 | pkg/proc/ Native Pratt Parser 및 VDBE ILIKE 연산자 전역 지원 | [`notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md`](notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md) |  |
+| `COMPLETED` | **`FEAT-TABLE-DURABILITY-SYNC-1`** | `v0.97.0` | Storage | P2 | 테이블별 3단계 내구성 및 sync 옵션 지원 (SYNC_ALWAYS / SYNC_EVERY_SEC / MEMORY_ONLY) | [`doc/USER_MANUAL.ko.md`](doc/USER_MANUAL.ko.md) |  |
 | `DONE` | **`FEAT-TABLE-VAR-1`** |  | Engine | P2 | T-SQL 테이블 변수(DECLARE @tbl TABLE) 지원 및 DML/배치 라이프사이클 통합 | [`notes/plans/TABLE_VARIABLE_SUPPORT_PLAN.ko.md`](notes/plans/TABLE_VARIABLE_SUPPORT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-TDS-MULTIPLE-RESULT-SETS-1`** | `1.0-GA` | Wire | P2 | TDS 다중 결과 집합(Multiple Result Sets / Sequential NextResult) 스트리밍 반환 지원 | [`notes/plans/TDS_MULTIPLE_RESULT_SETS_PLAN.ko.md`](notes/plans/TDS_MULTIPLE_RESULT_SETS_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-TIMESERIES-LSM-1`** | `v1.99.0` | FEAT | P2 | LSM Time-Series Chunk Storage & time_bucket | [`notes/plans/POST_1.0_VECTOR_TIMESERIES_PLAN.ko.md`](notes/plans/POST_1.0_VECTOR_TIMESERIES_PLAN.ko.md) |  |
@@ -3973,6 +3975,13 @@ WiredTiger C MVCC(WT_ROLLBACK)와의 물리적 불일치 및 In-Memory OCC 락�
 
 ---
 
+### [COMPLETED] 행 단위 레코드 타임아웃 자동 만료 지원 (TTL_COLUMN) `FEAT-ROW-TTL-TIMEOUT-1`
+- **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-12-08 14:38:03
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`test/e2e/ttl_durability_wire_test.go`](test/e2e/ttl_durability_wire_test.go)
+
+---
+
 ### [DONE] Modernize SPA Hosting with Go os.DirFS Chroot Sandbox and Subdirectory Support `FEAT-SANDBOX-SPA-HANDLER-OSDIRFS-1`
 - **Domain**: ARCHITECTURE | **Priority**: P2 | **Updated**: 2026-11-16 14:21:01
 - **Milestone**: `v0.94.0`
@@ -4026,6 +4035,13 @@ WiredTiger C MVCC(WT_ROLLBACK)와의 물리적 불일치 및 In-Memory OCC 락�
 - **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-19 00:14:39
 - **Milestone**: `v0.94.0`
 - **Plan Doc**: [`notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md`](notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md)
+
+---
+
+### [COMPLETED] 테이블별 3단계 내구성 및 sync 옵션 지원 (SYNC_ALWAYS / SYNC_EVERY_SEC / MEMORY_ONLY) `FEAT-TABLE-DURABILITY-SYNC-1`
+- **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-12-08 14:38:03
+- **Milestone**: `v0.97.0`
+- **Plan Doc**: [`doc/USER_MANUAL.ko.md`](doc/USER_MANUAL.ko.md)
 
 ---
 
