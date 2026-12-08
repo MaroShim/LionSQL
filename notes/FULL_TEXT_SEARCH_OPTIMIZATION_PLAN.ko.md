@@ -47,6 +47,7 @@ LionSQL은 외부 검색 데몬(Elasticsearch, Meilisearch 등) 없이 단일 �
 ### 2단계: 기존 B+Tree 기반 경량 역인덱스 (`USING GIN` 에뮬레이션)
 
 수십만 건 이상의 문서에서 $O(N)$ 스캔을 제거하기 위해 외부 엔진 없이 LionSQL의 기존 보조 인덱스 인프라(`_idx_<PhysicalTableName>.wt`, [GEMINI.md](file:///Users/maro/Projects/SQLion/GEMINI.md) Invariant 15) 위에 역인덱스를 구현한다.
+> 참고: JSON 인덱싱에서도 동일한 쓰기 증폭 및 B+Tree 정렬 키 정합성 사유로 `USING gin (data)`를 1.0 이후 과제로 보류하고 표현식 B+Tree 인덱스를 채택했다([JSON_INDEXING_GUIDE.md](../doc/JSON_INDEXING_GUIDE.md)).
 
 #### 2.1 DDL 및 카탈로그 확장
 - `CREATE INDEX <idx> ON <table> USING GIN (<tsv_col>)` 구문 파싱 및 `IndexSchema`에 인덱스 타입(`btree` / `gin`) 메타데이터 추가.

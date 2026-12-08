@@ -29,7 +29,7 @@ To provide first-class support for semi-structured data across both PostgreSQL W
 ### 3.1. Rationale for Expression B-Tree Indexing
 1. **Zero-Overhead Storage Alignment (KISS & DRY)**:
    - LionSQL's storage engines are optimized for sorted scalar keys: WiredTiger Lock-Free B+Trees (`pkg/storage/wiredtiger`) and Concurrent SkipLists (`pkg/storage/memengine`).
-   - Generalized Inverted Indexes (GIN) require dedicated posting lists, inverted tree structures, and high write amplification on ingestion.
+   - Generalized Inverted Indexes (GIN) require dedicated posting lists, inverted tree structures, and high write amplification on ingestion (for post-1.0 `tsvector` full-text search `USING GIN` emulation on top of existing B+Trees, see [`notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md`](../notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md)).
    - An **Expression B-Tree Index** extracts a scalar string/number from the JSON column on write (`INSERT` / `UPDATE`) and stores it directly into standard B+Tree index pages, achieving sub-microsecond point lookups and range scans.
 2. **Frictionless Developer Experience (DX)**:
    - Eliminates two-step DDL migrations required by legacy SQL Server (`ALTER TABLE ADD ... AS JSON_VALUE(...) PERSISTED` followed by `CREATE INDEX`).
