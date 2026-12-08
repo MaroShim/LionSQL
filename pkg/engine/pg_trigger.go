@@ -170,8 +170,8 @@ func findAssignOp(s string) int {
 	return -1
 }
 
-// hasBeforePGTrigger reports whether tableName has any PostgreSQL BEFORE trigger for event.
-func (s *Coordinator) hasBeforePGTrigger(tableName, event string) bool {
+// HasBeforePGTrigger reports whether tableName has any PostgreSQL BEFORE trigger for event.
+func (s *Coordinator) HasBeforePGTrigger(tableName, event string) bool {
 	if s == nil || s.catalog == nil {
 		return false
 	}
@@ -186,6 +186,38 @@ func (s *Coordinator) hasBeforePGTrigger(tableName, event string) bool {
 		}
 	}
 	return false
+}
+
+// QueryHasBeforePGTrigger reports whether an INSERT or UPDATE SQL query targets a table
+// with a PostgreSQL BEFORE trigger, so prepared VDBE execution can fall back to the DML path.
+func (s *Coordinator) QueryHasBeforePGTrigger(query string) bool {
+	if s == nil || s.catalog == nil {
+		return false
+	}
+	l := proc.NewLexer(query)
+	first := l.NextToken()
+	if first.Type == proc.TokenInsert {
+		tok := l.NextToken()
+		if tok.Type == proc.TokenInto {
+			tok = l.NextToken()
+		}
+		if tok.Type == proc.TokenIdent {
+			return s.HasBeforePGTrigger(cleanIdentifier(tok.Literal), "INSERT")
+		}
+	} else if first.Type == proc.TokenUpdate {
+		tok := l.NextToken()
+		if tok.Type == proc.TokenIdent && strings.EqualFold(tok.Literal, "ONLY") {
+			tok = l.NextToken()
+		}
+		if tok.Type == proc.TokenIdent {
+			return s.HasBeforePGTrigger(cleanIdentifier(tok.Literal), "UPDATE")
+		}
+	}
+	return false
+}
+
+func (s *Coordinator) hasBeforePGTrigger(tableName, event string) bool {
+	return s.HasBeforePGTrigger(tableName, event)
 }
 
 // applyBeforePGTriggers executes PostgreSQL BEFORE INSERT/UPDATE trigger functions

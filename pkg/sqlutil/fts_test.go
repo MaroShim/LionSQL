@@ -35,4 +35,7 @@ func TestFTS_CoreOperations(t *testing.T) {
 	if got := ArrayToString("{alpha,beta}", " , "); got != "alpha , beta" {
 		t.Fatalf("unexpected ArrayToString: %q", got)
 	}
+	if n := TSQueryNumNode(ToTSQuery("'hel':* & 'wor':*")); n != 3 {
+		t.Fatalf("expected numnode 3, got %d", n)
+	}
 }

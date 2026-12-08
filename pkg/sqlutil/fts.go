@@ -487,6 +487,22 @@ func TSMatch(tsvStr, tsqStr string) bool {
 	return matched
 }
 
+// TSQueryNumNode returns the number of lexeme and operator nodes in a tsquery (PostgreSQL numnode()).
+func TSQueryNumNode(tsqStr string) int64 {
+	if strings.TrimSpace(tsqStr) == "" {
+		return 0
+	}
+	toks := tokenizeTSQuery(tsqStr)
+	var count int64
+	for _, t := range toks {
+		switch t.kind {
+		case tsqTerm, tsqAnd, tsqOr, tsqNot, tsqPhrase:
+			count++
+		}
+	}
+	return count
+}
+
 // TSRank computes PostgreSQL-compatible ts_rank(tsvector, tsquery).
 func TSRank(tsvStr, tsqStr string) float64 {
 	if strings.TrimSpace(tsvStr) == "" || strings.TrimSpace(tsqStr) == "" {
