@@ -2177,10 +2177,62 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 	}
 
 	// Projection Node (only when not already projected by NodeAggregate without window functions)
+	var extraOrderByTrimProjs []string
 	if currentNode.Type != NodeAggregate || len(winDefs) > 0 {
+		projList := q.Projections
+		if sortAfterProj && q.OrderByClause != "" && len(q.Projections) > 0 && !(len(q.Projections) == 1 && strings.TrimSpace(q.Projections[0]) == "*") {
+			isWildcardProj := false
+			existingOut := make(map[string]bool, len(q.Projections))
+			origOutCols := make([]string, 0, len(q.Projections))
+			for _, pr := range q.Projections {
+				trimmed := strings.TrimSpace(pr)
+				if trimmed == "*" || strings.HasSuffix(trimmed, ".*") {
+					isWildcardProj = true
+					break
+				}
+				if _, al, hasAl := sqlutil.SplitProjectionAlias(trimmed); hasAl {
+					existingOut[strings.ToLower(al)] = true
+					origOutCols = append(origOutCols, `"`+strings.ReplaceAll(al, `"`, `""`)+`"`)
+				} else {
+					leaf := sqlutil.CleanIdentifier(trimmed)
+					if dot := strings.LastIndexByte(leaf, '.'); dot != -1 {
+						leaf = sqlutil.CleanIdentifier(leaf[dot+1:])
+					}
+					existingOut[strings.ToLower(leaf)] = true
+					origOutCols = append(origOutCols, `"`+strings.ReplaceAll(leaf, `"`, `""`)+`"`)
+				}
+			}
+			if !isWildcardProj {
+				var extras []string
+				for _, it := range sqlutil.ParseOrderBy(q.OrderByClause) {
+					col := strings.TrimSpace(it.Column)
+					if col == "" {
+						continue
+					}
+					if _, err := strconv.Atoi(col); err == nil {
+						continue
+					}
+					leaf := sqlutil.CleanIdentifier(col)
+					if dot := strings.LastIndexByte(leaf, '.'); dot != -1 {
+						leaf = sqlutil.CleanIdentifier(leaf[dot+1:])
+					}
+					if !existingOut[strings.ToLower(leaf)] && !existingOut[strings.ToLower(sqlutil.CleanIdentifier(col))] {
+						extras = append(extras, col)
+						existingOut[strings.ToLower(leaf)] = true
+					}
+				}
+				if len(extras) > 0 {
+					expanded := make([]string, 0, len(q.Projections)+len(extras))
+					expanded = append(expanded, q.Projections...)
+					expanded = append(expanded, extras...)
+					projList = expanded
+					extraOrderByTrimProjs = origOutCols
+				}
+			}
+		}
 		projNode := &PlanNode{
 			Type:          NodeProjection,
-			Projections:   q.Projections,
+			Projections:   projList,
 			DistinctOn:    q.DistinctOn,
 			StartupCost:   currentNode.StartupCost,
 			TotalCost:     currentNode.TotalCost + float64(currentNode.EstimatedRows)*0.001,
@@ -2243,6 +2295,16 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 				Children:      []*PlanNode{currentNode},
 			}
 			currentNode = sortNode
+			if len(extraOrderByTrimProjs) > 0 {
+				currentNode = &PlanNode{
+					Type:          NodeProjection,
+					Projections:   extraOrderByTrimProjs,
+					StartupCost:   currentNode.StartupCost,
+					TotalCost:     currentNode.TotalCost,
+					EstimatedRows: currentNode.EstimatedRows,
+					Children:      []*PlanNode{currentNode},
+				}
+			}
 		}
 	}
 

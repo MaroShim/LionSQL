@@ -506,6 +506,7 @@ func (s *Coordinator) execPreparedDMLPlanOnce(cs *ClientSession, plan *PreparedD
 	}
 
 	for _, item := range toUpdate {
+		s.applyBeforePGTriggers(plan.TableName, "UPDATE", plan.Schema, item.rec, item.orig)
 		if plan.Schema.HasCheckConstraints() {
 			merged := item.orig.Clone()
 			for k, v := range item.rec {

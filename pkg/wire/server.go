@@ -3821,6 +3821,7 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 				switch bin.Op {
 				case proc.TokenJSONContains, proc.TokenJSONContained,
 					proc.TokenJSONKeyExists, proc.TokenJSONKeyExistsAny, proc.TokenJSONKeyExistsAll,
+					proc.TokenTSMatch,
 					proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte,
 					proc.TokenAnd, proc.TokenOr:
 					return 16

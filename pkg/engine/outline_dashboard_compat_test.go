@@ -189,3 +189,64 @@ func TestOutline_DerivedWildcardWithLeftJoins(t *testing.T) {
 		t.Fatalf("expected document createdAt '2026-02-02', got %v (row=%+v)", res.Rows[0]["createdAt"], res.Rows[0])
 	}
 }
+
+func TestOutline_FullTextSearchTriggerAndQuery(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	stmts := []string{
+		`CREATE TABLE "documents" (
+			"id" VARCHAR(64) PRIMARY KEY,
+			"title" VARCHAR(255),
+			"text" TEXT,
+			"previousTitles" TEXT[],
+			"popularityScore" DOUBLE PRECISION,
+			"searchVector" tsvector,
+			"updatedAt" VARCHAR(64)
+		)`,
+		`CREATE OR REPLACE FUNCTION documents_search_trigger() RETURNS trigger AS $$
+		BEGIN
+			new."searchVector" :=
+				setweight(to_tsvector('english', coalesce(new.title, '')), 'A') ||
+				setweight(to_tsvector('english', coalesce(array_to_string(new."previousTitles", ' , '), '')), 'C') ||
+				setweight(to_tsvector('english', substring(coalesce(new.text, ''), 1, 1000000)), 'D');
+			return new;
+		END
+		$$ LANGUAGE plpgsql;`,
+		`CREATE OR REPLACE TRIGGER documents_tsvectorupdate BEFORE INSERT OR UPDATE OF title, text, "previousTitles" ON "documents" FOR EACH ROW EXECUTE PROCEDURE documents_search_trigger();`,
+		`INSERT INTO "documents" ("id", "title", "text", "popularityScore", "updatedAt") VALUES ('d1', 'Architecture Guide', 'this is a test document', 1.0, '2026-12-08')`,
+		`INSERT INTO "documents" ("id", "title", "text", "popularityScore", "updatedAt") VALUES ('d2', 'Unrelated Notes', 'nothing matching here', 0.0, '2026-12-08')`,
+	}
+	for _, sql := range stmts {
+		if _, err := coord.ExecuteSQL(sql); err != nil {
+			t.Fatalf("setup SQL failed (%s): %v", sql, err)
+		}
+	}
+
+	searchSQL := `SELECT "id", ts_rank("searchVector", to_tsquery('english', 'test:*')) * (1 + 0.25 * LN(1 + COALESCE("popularityScore", 0))) AS "searchRanking"
+		FROM "documents" AS "document"
+		WHERE "searchVector" @@ to_tsquery('english', 'test:*')
+		ORDER BY "searchRanking" DESC, "document"."updatedAt" DESC LIMIT 26 OFFSET 0;`
+	res, err := coord.ExecuteSQL(searchSQL)
+	if err != nil {
+		t.Fatalf("Outline FTS search query failed: %v", err)
+	}
+	if len(res.Rows) != 1 || res.Rows[0]["id"] != "d1" {
+		t.Fatalf("expected 1 matching row d1, got %+v", res.Rows)
+	}
+
+	// Update title and verify BEFORE UPDATE trigger refreshes searchVector
+	if _, err := coord.ExecuteSQL(`UPDATE "documents" SET "title" = 'Updated Searchable Title' WHERE "id" = 'd2'`); err != nil {
+		t.Fatalf("UPDATE documents failed: %v", err)
+	}
+	res2, err := coord.ExecuteSQL(`SELECT "id" FROM "documents" WHERE "searchVector" @@ to_tsquery('english', 'search:*')`)
+	if err != nil {
+		t.Fatalf("post-update FTS query failed: %v", err)
+	}
+	if len(res2.Rows) != 1 || res2.Rows[0]["id"] != "d2" {
+		t.Fatalf("expected updated d2 to match 'search:*', got %+v", res2.Rows)
+	}
+}

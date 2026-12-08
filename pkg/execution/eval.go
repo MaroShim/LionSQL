@@ -1087,7 +1087,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 	}
 	if isNullVal(left) {
 		switch e.Op {
-		case proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte:
+		case proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte, proc.TokenTSMatch:
 			return nil, true
 		}
 	}
@@ -1101,7 +1101,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 	}
 	if isNullVal(right) {
 		switch e.Op {
-		case proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte:
+		case proc.TokenEq, proc.TokenNeq, proc.TokenLt, proc.TokenLte, proc.TokenGt, proc.TokenGte, proc.TokenTSMatch:
 			return nil, true
 		}
 	}
@@ -1338,6 +1338,10 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		}
 		s1 := fmt.Sprintf("%v", left)
 		s2 := fmt.Sprintf("%v", right)
+		if (sqlutil.IsTSVectorString(s1) && (strings.TrimSpace(s2) == "" || sqlutil.IsTSVectorString(s2))) ||
+			((strings.TrimSpace(s1) == "" || sqlutil.IsTSVectorString(s1)) && sqlutil.IsTSVectorString(s2)) {
+			return sqlutil.ConcatTSVector(s1, s2), true
+		}
 		if ((strings.HasPrefix(s1, "{") && strings.HasSuffix(s1, "}")) || (strings.HasPrefix(s1, "[") && strings.HasSuffix(s1, "]"))) &&
 			((strings.HasPrefix(s2, "{") && strings.HasSuffix(s2, "}")) || (strings.HasPrefix(s2, "[") && strings.HasSuffix(s2, "]"))) {
 			if merged, err := storage.ConcatJSON(s1, s2); err == nil {
@@ -1412,6 +1416,9 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		docStr := fmt.Sprintf("%v", left)
 		subStr := fmt.Sprintf("%v", right)
 		return storage.JSONContains(docStr, subStr), true
+
+	case proc.TokenTSMatch:
+		return sqlutil.TSMatch(fmt.Sprintf("%v", left), fmt.Sprintf("%v", right)), true
 
 	case proc.TokenJSONContained:
 		docStr := fmt.Sprintf("%v", left)

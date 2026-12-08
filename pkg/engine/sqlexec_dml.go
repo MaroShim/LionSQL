@@ -444,7 +444,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 	hasOutput := (dml != nil && dml.Output != "") || sqlutil.ContainsKeyword(cleaned, "OUTPUT", false) || sqlutil.ContainsKeyword(cleaned, "RETURNING", false)
 	hasConflict := sqlutil.ContainsKeyword(cleaned, "ON CONFLICT", false) || isUpsert
 	isDefaultValues := dml != nil && strings.EqualFold(strings.TrimSpace(dml.Values), "DEFAULT VALUES")
-	if !hasOutput && !hasConflict && !isDefaultValues {
+	if !hasOutput && !hasConflict && !isDefaultValues && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "INSERT") {
 		if res, err := s.execVBDEDML("INSERT", cleaned, start, cs); err == nil {
 			return res, nil
 		} else if isRuntimeDMLError(err) || strings.Contains(err.Error(), "IDENTITY_INSERT") || (dml != nil && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(dml.Values)), "EXEC")) {
@@ -755,7 +755,8 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 		}
 
 		if canBatchInsert {
-			if err := proc.ValidateRecordChecks(schema, rec); err != nil {
+			s.applyBeforePGTriggers(tableName, "INSERT", schema, rec, nil)
+		if err := proc.ValidateRecordChecks(schema, rec); err != nil {
 				if isEphemeral {
 					_ = tx.Rollback()
 				}
@@ -968,6 +969,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 			}
 		}
 
+		s.applyBeforePGTriggers(tableName, "INSERT", schema, rec, nil)
 		if err := proc.ValidateRecordChecks(schema, rec); err != nil {
 			if isEphemeral {
 				_ = tx.Rollback()
@@ -1300,7 +1302,8 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 		}
 
 		if canBatchInsert {
-			if err := proc.ValidateRecordChecks(schema, rec); err != nil {
+			s.applyBeforePGTriggers(tableName, "INSERT", schema, rec, nil)
+		if err := proc.ValidateRecordChecks(schema, rec); err != nil {
 				if isEphemeral {
 					_ = tx.Rollback()
 				}
@@ -1512,6 +1515,7 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 			}
 		}
 
+		s.applyBeforePGTriggers(tableName, "INSERT", schema, rec, nil)
 		if err := proc.ValidateRecordChecks(schema, rec); err != nil {
 			if isEphemeral {
 				_ = tx.Rollback()
@@ -1740,7 +1744,7 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 	// Primary Fast-Path: Unified VDBE Virtual Machine execution (bypass if OUTPUT, RETURNING, or subquery present)
 	hasOutput := sqlutil.ContainsKeyword(cleaned, "OUTPUT", false) || sqlutil.ContainsKeyword(cleaned, "RETURNING", false)
 	hasSubquery := sqlutil.ContainsKeyword(cleaned, "SELECT", true) || sqlutil.ContainsKeyword(cleaned, "EXISTS", true)
-	if !hasOutput && !hasSubquery {
+	if !hasOutput && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "UPDATE") {
 		if res, err := s.execVBDEDML("UPDATE", cleaned, start, cs); err == nil {
 			return res, nil
 		} else if isRuntimeDMLError(err) {
@@ -1964,6 +1968,7 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 		hasStmtSP = s.beginStmtSavepoint(cs)
 	}
 	for _, item := range toUpdate {
+		s.applyBeforePGTriggers(tableName, "UPDATE", schema, item.rec, item.orig)
 		if schema != nil && schema.HasCheckConstraints() {
 			merged := item.orig.Clone()
 			for k, v := range item.rec {
@@ -2123,7 +2128,7 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 	// Primary Fast-Path: Unified VDBE Virtual Machine execution (bypass if OUTPUT, RETURNING, or subquery present)
 	hasOutput := sqlutil.ContainsKeyword(cleaned, "OUTPUT", false) || sqlutil.ContainsKeyword(cleaned, "RETURNING", false)
 	hasSubquery := sqlutil.ContainsKeyword(cleaned, "SELECT", true) || sqlutil.ContainsKeyword(cleaned, "EXISTS", true)
-	if !hasOutput && !hasSubquery {
+	if !hasOutput && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "UPDATE") {
 		if res, err := s.execVBDEDML("DELETE", cleaned, start, cs); err == nil {
 			return res, nil
 		} else if isRuntimeDMLError(err) {

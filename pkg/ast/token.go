@@ -44,6 +44,7 @@ const (
 	TokenJSONKeyExists   // ?
 	TokenJSONKeyExistsAny // ?|
 	TokenJSONKeyExistsAll // ?&
+	TokenTSMatch          // @@
 	TokenDoubleColon     // ::
 	TokenConcat          // ||
 	TokenBitwiseOr       // |
@@ -410,6 +411,8 @@ func (t TokenType) String() string {
 		return "?|"
 	case TokenJSONKeyExistsAll:
 		return "?&"
+	case TokenTSMatch:
+		return "@@"
 	case TokenDoubleColon:
 		return "::"
 	case TokenBitwiseOr:

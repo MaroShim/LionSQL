@@ -1879,6 +1879,10 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		}
 		s1 := fmt.Sprintf("%v", left)
 		s2 := fmt.Sprintf("%v", right)
+		if (sqlutil.IsTSVectorString(s1) && (strings.TrimSpace(s2) == "" || sqlutil.IsTSVectorString(s2))) ||
+			((strings.TrimSpace(s1) == "" || sqlutil.IsTSVectorString(s1)) && sqlutil.IsTSVectorString(s2)) {
+			return sqlutil.ConcatTSVector(s1, s2), nil
+		}
 		if ((strings.HasPrefix(s1, "{") && strings.HasSuffix(s1, "}")) || (strings.HasPrefix(s1, "[") && strings.HasSuffix(s1, "]"))) &&
 			((strings.HasPrefix(s2, "{") && strings.HasSuffix(s2, "}")) || (strings.HasPrefix(s2, "[") && strings.HasSuffix(s2, "]"))) {
 			if merged, err := storage.ConcatJSON(s1, s2); err == nil {
@@ -1926,6 +1930,20 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 			s2 = sv.String()
 		}
 		return storage.JSONContains(s1, s2), nil
+
+	case TokenTSMatch:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, nil
+		}
+		s1 := fmt.Sprintf("%v", left)
+		if sv, ok := left.(storage.Value); ok {
+			s1 = sv.String()
+		}
+		s2 := fmt.Sprintf("%v", right)
+		if sv, ok := right.(storage.Value); ok {
+			s2 = sv.String()
+		}
+		return sqlutil.TSMatch(s1, s2), nil
 
 	case TokenJSONContained:
 		if isNullVal(left) || isNullVal(right) {

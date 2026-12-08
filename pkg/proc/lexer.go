@@ -294,6 +294,17 @@ func (l *Lexer) scanToken(tokLine, tokCol int) Token {
 			l.readChar()
 			return Token{Type: TokenJSONContains, Literal: "@>", Line: tokLine, Col: tokCol}
 		}
+		if l.peekChar() == '@' {
+			var after byte
+			if l.pos+2 < len(l.input) {
+				after = l.input[l.pos+2]
+			}
+			if after == 0 || (!isLetter(rune(after)) && after != '_') {
+				l.readChar()
+				l.readChar()
+				return Token{Type: TokenTSMatch, Literal: "@@", Line: tokLine, Col: tokCol}
+			}
+		}
 		return Token{Type: TokenVariable, Literal: l.readVariable(), Line: tokLine, Col: tokCol}
 	case '$':
 		return l.readDollarToken(tokLine, tokCol)

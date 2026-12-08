@@ -69,6 +69,7 @@ var precedences = map[TokenType]int{
 	TokenJSONKeyExists:     precEquals,
 	TokenJSONKeyExistsAny:  precEquals,
 	TokenJSONKeyExistsAll:  precEquals,
+	TokenTSMatch:           precEquals,
 	TokenDoubleColon:     precPrefix,
 	TokenCollate:         precPrefix,
 }

@@ -65,7 +65,8 @@ func ValidateBuiltinArity(name string, argc int) error {
 	case "LTRIM", "RTRIM", "TRIM", "BTRIM", "EOMONTH", "LOG", "QUOTENAME", "STRING_ESCAPE",
 		"ISJSON", "JSON_QUERY", "TRUNC", "TRUNCATE",
 		"OBJECT_ID", "OBJECT_NAME", "OBJECT_SCHEMA_NAME", "IS_SRVROLEMEMBER", "IS_MEMBER", "CURRENT_SETTING",
-		"TO_DATE", "TO_TIMESTAMP", "GROUP_CONCAT":
+		"TO_DATE", "TO_TIMESTAMP", "GROUP_CONCAT",
+		"TO_TSVECTOR", "TO_TSQUERY", "PLAINTO_TSQUERY", "PHRASETO_TSQUERY", "WEBSEARCH_TO_TSQUERY":
 		if argc < 1 || argc > 2 {
 			return fmt.Errorf("The %s function requires 1 to 2 arguments.", lower)
 		}
@@ -87,14 +88,16 @@ func ValidateBuiltinArity(name string, argc int) error {
 		"HASHBYTES", "COL_LENGTH", "COL_NAME", "DATABASEPROPERTYEX", "OBJECTPROPERTY", "COLLATIONPROPERTY",
 		"FILEPROPERTY", "FILEGROUPPROPERTY",
 		"FORMAT_TYPE",
-		"STRING_AGG", "NTH_VALUE", "APPROX_PERCENTILE":
+		"STRING_AGG", "NTH_VALUE", "APPROX_PERCENTILE",
+		"SETWEIGHT", "ARRAY_TO_STRING":
 		if argc != 2 {
 			return fmt.Errorf("The %s function requires 2 argument(s).", lower)
 		}
 
 	// 2 to 3 arguments
 	case "CHARINDEX", "SUBSTRING", "SUBSTR", "LPAD", "RPAD", "FORMAT",
-		"DATE_TRUNC", "SET_BIT", "SET_CONFIG", "SETVAL", "PWDCOMPARE", "AWK", "STRING_SPLIT":
+		"DATE_TRUNC", "SET_BIT", "SET_CONFIG", "SETVAL", "PWDCOMPARE", "AWK", "STRING_SPLIT",
+		"TS_RANK", "TS_RANK_CD":
 		if argc < 2 || argc > 3 {
 			return fmt.Errorf("The %s function requires 2 to 3 arguments.", lower)
 		}
@@ -226,6 +229,9 @@ func EvalBuiltinWithSession(name string, args []storage.Value, sessID string) (s
 	if isSysBuiltin(upper) {
 		return evalSysBuiltinWithErrAndSession(upper, args, sessID)
 	}
+	if isFTSBuiltin(upper) {
+		return evalFTSBuiltin(upper, args)
+	}
 
 	if len(args) > 0 {
 		return args[0], nil
@@ -256,7 +262,8 @@ func IsBuiltinFunction(name string) bool {
 		isStringBuiltin(upper) ||
 		isMathBuiltin(upper) ||
 		isJSONBuiltin(upper) ||
-		isSysBuiltin(upper)
+		isSysBuiltin(upper) ||
+		isFTSBuiltin(upper)
 }
 
 func cleanBuiltinName(name string) string {
