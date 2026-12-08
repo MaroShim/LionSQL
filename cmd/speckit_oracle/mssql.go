@@ -18,9 +18,13 @@ import (
 )
 
 func execMSConn(ctx context.Context, conn *sql.Conn, q string, sortRows bool) queryRes {
+	return execMSConnArgs(ctx, conn, q, sortRows)
+}
+
+func execMSConnArgs(ctx context.Context, conn *sql.Conn, q string, sortRows bool, args ...any) queryRes {
 	qCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	rows, err := conn.QueryContext(qCtx, q)
+	rows, err := conn.QueryContext(qCtx, q, args...)
 	if err != nil {
 		return queryRes{err: err.Error()}
 	}
@@ -426,9 +430,21 @@ func runMSSQL(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 							break
 						}
 					}
+					if scen.ReturnSQL != "" {
+						msRet := execMSConn(ctx, msConn, scen.ReturnSQL, false)
+						lionRet := execMSConn(ctx, lionConn, scen.ReturnSQL, false)
+						stats.record(scen.Kind, scen.ReturnSQL, msRet, lionRet)
+					}
 					msSnap := execMSConn(ctx, msConn, scen.SnapSQL, false)
 					lionSnap := execMSConn(ctx, lionConn, scen.SnapSQL, false)
-					stats.record(scen.Kind, strings.Join(scen.Stmts, " "), msSnap, lionSnap)
+					stats.record(scen.Kind+"_Snap", strings.Join(append(scen.Stmts, scen.ReturnSQL), " "), msSnap, lionSnap)
+					continue
+				}
+				if iter > 0 && iter%10 == 0 {
+					kind, q, args, sortRows := genParamQueryScenario(rng, multi.Primary, false)
+					msRes := execMSConnArgs(ctx, msConn, q, sortRows, args...)
+					lionRes := execMSConnArgs(ctx, lionConn, q, sortRows, args...)
+					stats.record(kind, fmt.Sprintf("%s %v", q, args), msRes, lionRes)
 					continue
 				}
 				if iter > 0 && iter%15 == 0 {

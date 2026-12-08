@@ -9,9 +9,10 @@ import (
 )
 
 type dmlScenario struct {
-	Kind    string
-	Stmts   []string
-	SnapSQL string
+	Kind      string
+	Stmts     []string
+	ReturnSQL string
+	SnapSQL   string
 }
 
 // genDMLScenario generates a deterministic DML or transaction+savepoint sequence
@@ -40,18 +41,21 @@ func genDMLScenario(
 		return cands[rng.Intn(len(cands))]
 	}
 
-	buildInsert := func() string {
-		*nextID++
-		id := *nextID
+	buildInsertValues := func(targetID int64) string {
 		vals := make([]string, 0, len(tbl.Columns))
 		for _, c := range tbl.Columns {
 			if c.IsPK {
-				vals = append(vals, fmt.Sprintf("%d", id))
+				vals = append(vals, fmt.Sprintf("%d", targetID))
 			} else {
 				vals = append(vals, sampleVal(c.Type, rng, c.Nullable))
 			}
 		}
-		return fmt.Sprintf("INSERT INTO %s VALUES (%s);", tbl.Name, strings.Join(vals, ", "))
+		return strings.Join(vals, ", ")
+	}
+
+	buildInsert := func() string {
+		*nextID++
+		return fmt.Sprintf("INSERT INTO %s VALUES (%s);", tbl.Name, buildInsertValues(*nextID))
 	}
 
 	buildUpdate := func(targetID int64) string {
@@ -67,7 +71,7 @@ func genDMLScenario(
 	targetA := int64(rng.Intn(15) + 1)
 	targetB := int64(rng.Intn(15) + 1)
 
-	switch rng.Intn(6) {
+	switch rng.Intn(10) {
 	case 0:
 		return dmlScenario{
 			Kind:    "DML_Insert",
@@ -106,7 +110,7 @@ func genDMLScenario(
 			Stmts:   []string{beginStmt, buildUpdate(targetA), buildDelete(targetB), "ROLLBACK;"},
 			SnapSQL: snapSQL,
 		}
-	default:
+	case 5:
 		if isPG {
 			return dmlScenario{
 				Kind:    "Tx_Savepoint",
@@ -119,5 +123,121 @@ func genDMLScenario(
 			Stmts:   []string{"BEGIN TRANSACTION;", buildUpdate(targetA), "SAVE TRANSACTION sp1;", buildUpdate(targetB), "ROLLBACK TRANSACTION sp1;", "COMMIT;"},
 			SnapSQL: snapSQL,
 		}
+	case 6:
+		*nextID++
+		id := *nextID
+		col := pickNonPKCol()
+		if isPG {
+			return dmlScenario{
+				Kind:      "DML_Insert_Returning",
+				ReturnSQL: fmt.Sprintf("INSERT INTO %s VALUES (%s) RETURNING %s, %s;", tbl.Name, buildInsertValues(id), pk.Name, col.Name),
+				SnapSQL:   snapSQL,
+			}
+		}
+		return dmlScenario{
+			Kind:      "DML_Insert_Output",
+			ReturnSQL: fmt.Sprintf("INSERT INTO %s OUTPUT INSERTED.%s, INSERTED.%s VALUES (%s);", tbl.Name, pk.Name, col.Name, buildInsertValues(id)),
+			SnapSQL:   snapSQL,
+		}
+	case 7:
+		col := pickNonPKCol()
+		upsertID := targetA
+		if rng.Intn(2) == 0 {
+			*nextID++
+			upsertID = *nextID
+		}
+		if isPG {
+			return dmlScenario{
+				Kind:      "DML_Upsert_OnConflict",
+				ReturnSQL: fmt.Sprintf("INSERT INTO %s VALUES (%s) ON CONFLICT (%s) DO UPDATE SET %s = EXCLUDED.%s RETURNING %s, %s;", tbl.Name, buildInsertValues(upsertID), pk.Name, col.Name, col.Name, pk.Name, col.Name),
+				SnapSQL:   snapSQL,
+			}
+		}
+		val := sampleVal(col.Type, rng, col.Nullable)
+		return dmlScenario{
+			Kind:    "DML_Merge_Upsert",
+			Stmts:   []string{fmt.Sprintf("MERGE INTO %s AS t USING (SELECT %d AS id, %s AS v) AS s ON t.%s = s.id WHEN MATCHED THEN UPDATE SET %s = s.v WHEN NOT MATCHED THEN INSERT (%s, %s) VALUES (s.id, s.v);", tbl.Name, upsertID, val, pk.Name, col.Name, pk.Name, col.Name)},
+			SnapSQL: snapSQL,
+		}
+	case 8:
+		col := pickNonPKCol()
+		val := sampleVal(col.Type, rng, col.Nullable)
+		if isPG {
+			return dmlScenario{
+				Kind:      "DML_Update_Returning",
+				ReturnSQL: fmt.Sprintf("UPDATE %s SET %s = %s WHERE %s = %d RETURNING %s, %s;", tbl.Name, col.Name, val, pk.Name, targetA, pk.Name, col.Name),
+				SnapSQL:   snapSQL,
+			}
+		}
+		return dmlScenario{
+			Kind:      "DML_Update_Output",
+			ReturnSQL: fmt.Sprintf("UPDATE %s SET %s = %s OUTPUT INSERTED.%s, INSERTED.%s WHERE %s = %d;", tbl.Name, col.Name, val, pk.Name, col.Name, pk.Name, targetA),
+			SnapSQL:   snapSQL,
+		}
+	default:
+		if isPG {
+			return dmlScenario{
+				Kind:      "DML_Delete_Returning",
+				ReturnSQL: fmt.Sprintf("DELETE FROM %s WHERE %s = %d RETURNING %s;", tbl.Name, pk.Name, targetA, pk.Name),
+				SnapSQL:   snapSQL,
+			}
+		}
+		return dmlScenario{
+			Kind:      "DML_Delete_Output",
+			ReturnSQL: fmt.Sprintf("DELETE FROM %s OUTPUT DELETED.%s WHERE %s = %d;", tbl.Name, pk.Name, pk.Name, targetA),
+			SnapSQL:   snapSQL,
+		}
+	}
+}
+
+// genParamQueryScenario builds a parameterized query with typed Go bind arguments
+// to exercise PGWire Extended Query ($1, $2) and SQL Server sp_executesql RPC (@p1, @p2).
+func genParamQueryScenario(rng *rand.Rand, tbl grammar.TableSchema, isPG bool) (kind, query string, args []any, sortRows bool) {
+	pk := tbl.PKColumn()
+	ph := func(idx int) string {
+		if isPG {
+			return fmt.Sprintf("$%d", idx)
+		}
+		return fmt.Sprintf("@p%d", idx)
+	}
+
+	var targetCol grammar.ColumnDef
+	foundCol := false
+	for _, c := range tbl.Columns {
+		if !c.IsPK && (c.Type == grammar.TypeInt || c.Type == grammar.TypeBigInt || c.Type == grammar.TypeSmallInt || c.Type == grammar.TypeVarChar || c.Type == grammar.TypeBit) {
+			targetCol = c
+			foundCol = true
+			break
+		}
+	}
+	if !foundCol {
+		targetCol = pk
+	}
+
+	switch rng.Intn(3) {
+	case 0:
+		lo := int64(rng.Intn(8) + 1)
+		hi := lo + int64(rng.Intn(8)+1)
+		query = fmt.Sprintf("SELECT %s, %s FROM %s WHERE %s >= %s AND %s <= %s ORDER BY %s ASC;",
+			pk.Name, targetCol.Name, tbl.Name, pk.Name, ph(1), pk.Name, ph(2), pk.Name)
+		return "Param_Range", query, []any{lo, hi}, false
+	case 1:
+		var arg any
+		switch targetCol.Type {
+		case grammar.TypeBit:
+			arg = rng.Intn(2) == 1
+		case grammar.TypeVarChar:
+			words := []string{"alpha", "beta", "gamma", "delta", ""}
+			arg = words[rng.Intn(len(words))]
+		default:
+			arg = int64(rng.Intn(10) + 1)
+		}
+		query = fmt.Sprintf("SELECT %s, %s FROM %s WHERE %s = %s ORDER BY %s ASC;",
+			pk.Name, targetCol.Name, tbl.Name, targetCol.Name, ph(1), pk.Name)
+		return "Param_Eq", query, []any{arg}, false
+	default:
+		thresh := int64(rng.Intn(10))
+		query = fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s > %s;", tbl.Name, pk.Name, ph(1))
+		return "Param_Count", query, []any{thresh}, false
 	}
 }

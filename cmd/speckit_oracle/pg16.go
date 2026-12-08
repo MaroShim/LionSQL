@@ -18,9 +18,13 @@ import (
 )
 
 func execPGConn(ctx context.Context, conn *pgxpool.Conn, sql string, sortRows bool) queryRes {
+	return execPGConnArgs(ctx, conn, sql, sortRows)
+}
+
+func execPGConnArgs(ctx context.Context, conn *pgxpool.Conn, sql string, sortRows bool, args ...any) queryRes {
 	qCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	rows, err := conn.Query(qCtx, sql)
+	rows, err := conn.Query(qCtx, sql, args...)
 	if err != nil {
 		return queryRes{err: err.Error()}
 	}
@@ -416,9 +420,21 @@ func runPG16(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 							break
 						}
 					}
+					if scen.ReturnSQL != "" {
+						pgRet := execPGConn(ctx, pgConn, scen.ReturnSQL, false)
+						lionRet := execPGConn(ctx, lionConn, scen.ReturnSQL, false)
+						stats.record(scen.Kind, scen.ReturnSQL, pgRet, lionRet)
+					}
 					pgSnap := execPGConn(ctx, pgConn, scen.SnapSQL, false)
 					lionSnap := execPGConn(ctx, lionConn, scen.SnapSQL, false)
-					stats.record(scen.Kind, strings.Join(scen.Stmts, " "), pgSnap, lionSnap)
+					stats.record(scen.Kind+"_Snap", strings.Join(append(scen.Stmts, scen.ReturnSQL), " "), pgSnap, lionSnap)
+					continue
+				}
+				if iter > 0 && iter%10 == 0 {
+					kind, q, args, sortRows := genParamQueryScenario(rng, multi.Primary, true)
+					pgRes := execPGConnArgs(ctx, pgConn, q, sortRows, args...)
+					lionRes := execPGConnArgs(ctx, lionConn, q, sortRows, args...)
+					stats.record(kind, fmt.Sprintf("%s %v", q, args), pgRes, lionRes)
 					continue
 				}
 				if iter > 0 && iter%15 == 0 {
