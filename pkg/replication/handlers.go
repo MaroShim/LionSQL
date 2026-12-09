@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -103,7 +104,12 @@ func (m *Manager) handleStream(w http.ResponseWriter, r *http.Request) {
 	fromLSNStr := q.Get("from_lsn")
 	var fromLSN int64
 	if fromLSNStr != "" {
-		fromLSN, _ = strconv.ParseInt(fromLSNStr, 10, 64)
+		parsedLSN, parseErr := strconv.ParseInt(fromLSNStr, 10, 64)
+		if parseErr != nil || parsedLSN < 0 {
+			http.Error(w, fmt.Sprintf("invalid from_lsn %q", fromLSNStr), http.StatusBadRequest)
+			return
+		}
+		fromLSN = parsedLSN
 	}
 
 	ch, cancel, err := m.broadcaster.Subscribe(replicaID, r.RemoteAddr, fromLSN, 1000)
@@ -175,7 +181,7 @@ func (m *Manager) handleAck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req ackRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -195,7 +201,7 @@ type promoteRequest struct {
 func (m *Manager) handlePromote(w http.ResponseWriter, r *http.Request) {
 	var req promoteRequest
 	if r.Body != nil && r.ContentLength > 0 {
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
 	}
 
 	var err error
@@ -224,7 +230,7 @@ type demoteRequest struct {
 
 func (m *Manager) handleDemote(w http.ResponseWriter, r *http.Request) {
 	var req demoteRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -250,7 +256,7 @@ func (m *Manager) handleDemote(w http.ResponseWriter, r *http.Request) {
 
 func (m *Manager) handleVote(w http.ResponseWriter, r *http.Request) {
 	var req VoteRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -262,7 +268,7 @@ func (m *Manager) handleVote(w http.ResponseWriter, r *http.Request) {
 
 func (m *Manager) handleLeader(w http.ResponseWriter, r *http.Request) {
 	var ann LeaderAnnouncement
-	if err := json.NewDecoder(r.Body).Decode(&ann); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&ann); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

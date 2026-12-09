@@ -1157,7 +1157,11 @@ func (e *Executor) runAmbientOnce(ctx context.Context, prog *proc.Program, param
 		_ = frame.tx.Rollback()
 	}
 
-	return frame.buildExecutionResult(start, retVal), "", nil, nil
+	res, commitErr := frame.buildExecutionResult(start, retVal)
+	if commitErr != nil {
+		return nil, "", nil, commitErr
+	}
+	return res, "", nil, nil
 }
 
 // RunInTx executes a program within an existing transaction context.
@@ -1215,10 +1219,10 @@ func (e *Executor) ExecuteInTxWithSessionContext(ctx context.Context, prog *proc
 		return &ExecutionResult{ActiveTx: activeTx, TranCount: frame.tranCount}, err
 	}
 
-	return frame.buildExecutionResult(start, retVal), nil
+	return frame.buildExecutionResult(start, retVal)
 }
 
-func (frame *VMFrame) buildExecutionResult(start time.Time, retVal any) *ExecutionResult {
+func (frame *VMFrame) buildExecutionResult(start time.Time, retVal any) (*ExecutionResult, error) {
 	var resultSets []VMResultSet
 	if len(frame.resultSets) > 0 {
 		resultSets = append(resultSets, frame.resultSets...)
@@ -1253,8 +1257,11 @@ func (frame *VMFrame) buildExecutionResult(start time.Time, retVal any) *Executi
 		if frame.tranCount > 0 {
 			activeTx = frame.tx
 		} else if frame.tx != nil {
-			_ = frame.tx.Commit()
-			_ = frame.tx.Rollback()
+			commitErr := frame.tx.Commit()
+			if commitErr != nil && !errors.Is(commitErr, storage.ErrTxClosed) {
+				_ = frame.tx.Rollback()
+				return nil, fmt.Errorf("procedure commit failed: %w", commitErr)
+			}
 			activeTx = nil
 		}
 	} else {
@@ -1276,7 +1283,7 @@ func (frame *VMFrame) buildExecutionResult(start time.Time, retVal any) *Executi
 		ResultSets:   resultSets,
 		ActiveTx:     activeTx,
 		TranCount:    frame.tranCount,
-	}
+	}, nil
 }
 
 func collectFrameVars(frame *VMFrame) map[string]any {
@@ -4836,7 +4843,7 @@ func parseSpParamNames(declStr string) []string {
 	if declStr == "" {
 		return nil
 	}
-	parts := strings.Split(declStr, ",")
+	parts := sqlutil.SplitTopLevel(declStr, ',')
 	var names []string
 	for _, p := range parts {
 		fields := strings.Fields(strings.TrimSpace(p))

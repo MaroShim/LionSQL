@@ -243,3 +243,29 @@ func TestReplication_ClusterTokenInterNodeStreaming_AuditFull040(t *testing.T) {
 		}
 	}
 }
+
+func TestReplicationStream_RejectsInvalidFromLSN(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+
+	mgr, err := replication.NewManager(replication.Config{
+		NodeID: "primary-1",
+		Role:   replication.RolePrimary,
+		Engine: eng,
+	})
+	if err != nil {
+		t.Fatalf("failed to create primary manager: %v", err)
+	}
+
+	mux := http.NewServeMux()
+	mgr.RegisterRoutes(mux)
+
+	for _, tc := range []string{"abc", "-5"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/replication/stream?node_id=rep-1&from_lsn="+tc, nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("from_lsn=%q: expected 400 Bad Request, got %d (%s)", tc, rec.Code, rec.Body.String())
+		}
+	}
+}

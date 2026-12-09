@@ -348,6 +348,8 @@ func (m *Manager) broadcastLeaderAnnouncement(term int64, leaderID, leaderURL st
 		return
 	}
 
+	reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
 	client := &http.Client{Timeout: 2 * time.Second}
 	var wg sync.WaitGroup
 
@@ -361,7 +363,7 @@ func (m *Manager) broadcastLeaderAnnouncement(term int64, leaderID, leaderURL st
 		go func(target string) {
 			defer wg.Done()
 			url := fmt.Sprintf("%s/api/replication/leader", target)
-			req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(data))
+			req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(data))
 			if err != nil {
 				return
 			}

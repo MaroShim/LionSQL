@@ -263,14 +263,23 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 			return nil, fmt.Errorf("tar read error: %w", err)
 		}
 
-		// Prevent path traversal
+		// Reject symlinks, hardlinks, devices, and non-regular files ([RULE:SymlinkSafety])
+		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA && hdr.Typeflag != tar.TypeDir {
+			return nil, fmt.Errorf("unsafe archive entry %q: unsupported tar type %d", hdr.Name, hdr.Typeflag)
+		}
+
+		// Prevent path traversal ([RULE:PathSecurity])
 		cleanName := filepath.Clean(hdr.Name)
 		if strings.HasPrefix(cleanName, "..") || filepath.IsAbs(cleanName) {
 			continue
 		}
 
 		targetPath := filepath.Join(tmpDir, cleanName)
-		if hdr.FileInfo().IsDir() {
+		relPath, relErr := filepath.Rel(tmpDir, targetPath)
+		if relErr != nil || strings.HasPrefix(relPath, "..") || filepath.IsAbs(relPath) {
+			return nil, fmt.Errorf("unsafe archive entry path traversal: %q", hdr.Name)
+		}
+		if hdr.Typeflag == tar.TypeDir {
 			if err := os.MkdirAll(targetPath, 0755); err != nil {
 				return nil, fmt.Errorf("failed to create directory in archive: %w", err)
 			}
@@ -290,7 +299,9 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 			_ = outFile.Close()
 			return nil, fmt.Errorf("failed to write archive entry %s: %w", cleanName, err)
 		}
-		_ = outFile.Close()
+		if err := outFile.Close(); err != nil {
+			return nil, fmt.Errorf("failed to close archive entry %s: %w", cleanName, err)
+		}
 	}
 
 	result := &RestoreResult{}

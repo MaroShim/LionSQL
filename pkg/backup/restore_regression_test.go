@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -342,4 +343,38 @@ func TestRestore_Regression_CatalogErrorPropagation(t *testing.T) {
 		t.Fatalf("[P1-AUDIT DEFECT CONFIRMED] Expected RestoreBackup to fail on corrupt procedures.json, but it succeeded silently!")
 	}
 	t.Logf("[P1-AUDIT PASS] RestoreBackup correctly rejected corrupt catalog: %v", err)
+}
+
+// TestRestore_RejectsSymlinkArchiveEntry verifies that non-regular archive entries
+// such as symlinks are rejected during restore ([RULE:SymlinkSafety]).
+func TestRestore_RejectsSymlinkArchiveEntry(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("open memengine error: %v", err)
+	}
+	cat := catalog.New(eng)
+
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+
+	if err := tw.WriteHeader(&tar.Header{
+		Name:     "evil_link",
+		Typeflag: tar.TypeSymlink,
+		Linkname: "/etc/passwd",
+		Mode:     0777,
+		ModTime:  time.Now(),
+	}); err != nil {
+		t.Fatalf("write symlink header: %v", err)
+	}
+	_ = tw.Close()
+	_ = gw.Close()
+
+	_, err := RestoreBackup(&buf, eng, cat, DefaultRestoreOptions())
+	if err == nil {
+		t.Fatalf("expected RestoreBackup to reject symlink archive entry, got nil")
+	}
+	if !strings.Contains(err.Error(), "unsafe archive entry") {
+		t.Fatalf("expected unsafe archive entry error, got: %v", err)
+	}
 }
