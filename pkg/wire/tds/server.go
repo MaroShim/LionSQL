@@ -2818,7 +2818,7 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 		if _, err := io.ReadFull(r, buf); err != nil {
 			return nil, err
 		}
-		if actualLen >= 8 {
+		if actualLen >= 8 && actualLen <= 10 {
 			timeLen := int(actualLen) - 5
 			var ticks uint64
 			for i := 0; i < timeLen; i++ {
@@ -2840,21 +2840,31 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 
 	case TypeDateTime4: // 0x3A
 		var days, mins uint16
-		_ = binary.Read(r, binary.LittleEndian, &days)
-		_ = binary.Read(r, binary.LittleEndian, &mins)
+		if err := binary.Read(r, binary.LittleEndian, &days); err != nil {
+			return nil, err
+		}
+		if err := binary.Read(r, binary.LittleEndian, &mins); err != nil {
+			return nil, err
+		}
 		t := epoch1900.AddDate(0, 0, int(days)).Add(time.Duration(mins) * time.Minute)
 		return t.Format("2006-01-02 15:04:05"), nil
 
 	case TypeDateTime: // 0x3D
 		var days int32
 		var ticks uint32
-		_ = binary.Read(r, binary.LittleEndian, &days)
-		_ = binary.Read(r, binary.LittleEndian, &ticks)
+		if err := binary.Read(r, binary.LittleEndian, &days); err != nil {
+			return nil, err
+		}
+		if err := binary.Read(r, binary.LittleEndian, &ticks); err != nil {
+			return nil, err
+		}
 		t := epoch1900.AddDate(0, 0, int(days)).Add(time.Duration(float64(ticks)*10.0/3.0) * time.Millisecond)
 		return t.Format("2006-01-02 15:04:05"), nil
 
 	case TypeDateTimeN: // 0x6F
-		_, _ = r.ReadByte() // maxLen
+		if _, err := r.ReadByte(); err != nil { // maxLen
+			return nil, err
+		}
 		actualLen, err := r.ReadByte()
 		if err != nil {
 			return nil, err
@@ -2864,15 +2874,26 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 		}
 		if actualLen == 4 {
 			var days, mins uint16
-			_ = binary.Read(r, binary.LittleEndian, &days)
-			_ = binary.Read(r, binary.LittleEndian, &mins)
+			if err := binary.Read(r, binary.LittleEndian, &days); err != nil {
+				return nil, err
+			}
+			if err := binary.Read(r, binary.LittleEndian, &mins); err != nil {
+				return nil, err
+			}
 			t := epoch1900.AddDate(0, 0, int(days)).Add(time.Duration(mins) * time.Minute)
 			return t.Format("2006-01-02 15:04:05"), nil
 		}
+		if actualLen != 8 {
+			return nil, fmt.Errorf("invalid TDS DATETIMEN length: %d", actualLen)
+		}
 		var days int32
 		var ticks uint32
-		_ = binary.Read(r, binary.LittleEndian, &days)
-		_ = binary.Read(r, binary.LittleEndian, &ticks)
+		if err := binary.Read(r, binary.LittleEndian, &days); err != nil {
+			return nil, err
+		}
+		if err := binary.Read(r, binary.LittleEndian, &ticks); err != nil {
+			return nil, err
+		}
 		t := epoch1900.AddDate(0, 0, int(days)).Add(time.Duration(float64(ticks)*10.0/3.0) * time.Millisecond)
 		return t.Format("2006-01-02 15:04:05"), nil
 

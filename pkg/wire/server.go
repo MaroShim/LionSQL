@@ -833,6 +833,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 	// 3. Message Loop
 	msgHeader := make([]byte, 5)
+	scratchPayload := make([]byte, 4096)
 	for {
 		if _, err := io.ReadFull(pgConn, msgHeader); err != nil {
 			return
@@ -846,7 +847,13 @@ func (s *Server) handleConnection(conn net.Conn) {
 			_ = pgConn.Flush()
 			return
 		}
-		payload := make([]byte, msgLen-4)
+		payloadLen := int(msgLen - 4)
+		var payload []byte
+		if payloadLen <= len(scratchPayload) {
+			payload = scratchPayload[:payloadLen]
+		} else {
+			payload = make([]byte, payloadLen)
+		}
 		if _, err := io.ReadFull(pgConn, payload); err != nil {
 			return
 		}
