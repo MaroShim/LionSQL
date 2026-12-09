@@ -924,6 +924,13 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 
 	// A. If targetIndexName is explicitly specified, prioritize columns of that index
 	if len(targetIndexName) > 0 && targetIndexName[0] != "" && schema != nil {
+		if strings.EqualFold(targetIndexName[0], "__pk__") {
+			if pkCol, err := schema.PrimaryKeyColumn(); err == nil && pkCol != nil {
+				if low, high, found := extractColBounds(pkCol.Name); found {
+					return low, high
+				}
+			}
+		}
 		var targetIdx *storage.IndexSchema
 		if idx, _, found := schema.FindIndex(targetIndexName[0]); found && idx != nil && !idx.Disabled {
 			targetIdx = idx

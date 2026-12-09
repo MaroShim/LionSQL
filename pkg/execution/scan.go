@@ -32,6 +32,9 @@ type SeqScanIterator struct {
 	pkMode       bool
 	pkHasRow     bool
 	pkRow        storage.Row
+	pkRangeMode  bool
+	pkRangeCur   int64
+	pkRangeEnd   int64
 	multiSeek    bool
 	seekKeys     []storage.Value
 	seekIdx      int
@@ -547,6 +550,9 @@ type IndexScanIterator struct {
 	pkMode       bool
 	pkHasRow     bool
 	pkRow        storage.Row
+	pkRangeMode  bool
+	pkRangeCur   int64
+	pkRangeEnd   int64
 	multiSeek    bool
 	seekKeys     []storage.Value
 	seekIdx      int
@@ -635,6 +641,9 @@ func (s *IndexScanIterator) Open(ctx context.Context) error {
 	s.eof = false
 	s.pkMode = false
 	s.pkHasRow = false
+	s.pkRangeMode = false
+	s.pkRangeCur = 0
+	s.pkRangeEnd = 0
 	s.seekIdx = 0
 	s.pkColIdxs = nil
 	s.seenPKs = nil
@@ -663,19 +672,50 @@ func (s *IndexScanIterator) Open(ctx context.Context) error {
 		return s.openNextSecondarySeekCursor()
 	}
 	if s.indexName == "__pk__" {
+		const maxPKRangeSeek = 4096
 		if s.low != nil && s.high != nil {
-			s.pkMode = true
-			row, err := s.tx.GetRow(s.tableName, *s.low)
-			if err != nil {
-				if errors.Is(err, storage.ErrKeyNotFound) {
+			if s.low.Type == storage.TypeInt && s.high.Type == storage.TypeInt {
+				lo := s.low.IVal
+				hi := s.high.IVal
+				if lo > hi {
 					s.eof = true
 					return nil
 				}
-				return fmt.Errorf("pk seek on %q: %w", s.tableName, err)
+				if hi > lo && hi-lo < maxPKRangeSeek {
+					s.pkRangeMode = true
+					if s.Desc {
+						s.pkRangeCur = hi
+						s.pkRangeEnd = lo
+					} else {
+						s.pkRangeCur = lo
+						s.pkRangeEnd = hi
+					}
+					return nil
+				}
+				if hi > lo {
+					// Large integer PK range falls back to full table scan (Filter node enforces range).
+					cur, err := s.tx.Scan(s.tableName)
+					if err != nil {
+						return fmt.Errorf("pk range fallback scan on %q: %w", s.tableName, err)
+					}
+					s.cursor = cur
+					return nil
+				}
 			}
-			s.pkRow = row
-			s.pkHasRow = true
-			return nil
+			if s.low.Type == s.high.Type && s.low.String() == s.high.String() {
+				s.pkMode = true
+				row, err := s.tx.GetRow(s.tableName, *s.low)
+				if err != nil {
+					if errors.Is(err, storage.ErrKeyNotFound) {
+						s.eof = true
+						return nil
+					}
+					return fmt.Errorf("pk seek on %q: %w", s.tableName, err)
+				}
+				s.pkRow = row
+				s.pkHasRow = true
+				return nil
+			}
 		}
 		cur, err := s.tx.Scan(s.tableName)
 		if err != nil {
@@ -718,7 +758,67 @@ func (s *IndexScanIterator) openNextSecondarySeekCursor() error {
 	return nil
 }
 
+func (s *IndexScanIterator) formatAndFilterPKRow(row storage.Row) (Tuple, bool, error) {
+	var tuple Tuple
+	if len(s.requiredCols) > 0 {
+		tuple = FormatRowWithSelectedCols(row, s.schema, s.alias, s.colIndexMap, s.requiredCols, s.arena)
+	} else {
+		tuple = FormatRow(row, s.schema, s.alias, s.colIndexMap)
+	}
+	if s.filterExpr != nil {
+		matched, evalErr := EvalTupleBoolExprWithContextErr(tuple, s.filterExpr, nil, s.sessionVars)
+		if evalErr != nil {
+			return Tuple{}, false, evalErr
+		}
+		if !matched {
+			return Tuple{}, false, nil
+		}
+	}
+	return tuple, true, nil
+}
+
 func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
+	if s.pkRangeMode {
+		dest.Reset()
+		if s.eof {
+			return io.EOF
+		}
+		step := int64(1)
+		if s.Desc {
+			step = -1
+		}
+		hasMore := func() bool {
+			if s.Desc {
+				return s.pkRangeCur >= s.pkRangeEnd
+			}
+			return s.pkRangeCur <= s.pkRangeEnd
+		}
+		for hasMore() && len(dest.Tuples) < 1024 {
+			k := storage.IntValue(s.pkRangeCur)
+			s.pkRangeCur += step
+			row, err := s.tx.GetRow(s.tableName, k)
+			if err != nil {
+				if errors.Is(err, storage.ErrKeyNotFound) {
+					continue
+				}
+				return fmt.Errorf("pk range seek on %q: %w", s.tableName, err)
+			}
+			tuple, ok, evalErr := s.formatAndFilterPKRow(row)
+			if evalErr != nil {
+				return evalErr
+			}
+			if ok {
+				dest.Tuples = append(dest.Tuples, tuple)
+			}
+		}
+		if !hasMore() {
+			s.eof = true
+		}
+		if len(dest.Tuples) == 0 {
+			return io.EOF
+		}
+		return nil
+	}
 	if s.multiSeek && s.pkMode {
 		dest.Reset()
 		if s.eof || s.seekIdx >= len(s.seekKeys) {
@@ -735,22 +835,13 @@ func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
 				}
 				return fmt.Errorf("pk multi-seek on %q: %w", s.tableName, err)
 			}
-			var tuple Tuple
-			if len(s.requiredCols) > 0 {
-				tuple = FormatRowWithSelectedCols(row, s.schema, s.alias, s.colIndexMap, s.requiredCols, s.arena)
-			} else {
-				tuple = FormatRow(row, s.schema, s.alias, s.colIndexMap)
+			tuple, ok, evalErr := s.formatAndFilterPKRow(row)
+			if evalErr != nil {
+				return evalErr
 			}
-			if s.filterExpr != nil {
-				matched, evalErr := EvalTupleBoolExprWithContextErr(tuple, s.filterExpr, nil, s.sessionVars)
-				if evalErr != nil {
-					return evalErr
-				}
-				if !matched {
-					continue
-				}
+			if ok {
+				dest.Tuples = append(dest.Tuples, tuple)
 			}
-			dest.Tuples = append(dest.Tuples, tuple)
 		}
 		if s.seekIdx >= len(s.seekKeys) {
 			s.eof = true
@@ -795,20 +886,12 @@ func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
 			return io.EOF
 		}
 		s.eof = true
-		var tuple Tuple
-		if len(s.requiredCols) > 0 {
-			tuple = FormatRowWithSelectedCols(s.pkRow, s.schema, s.alias, s.colIndexMap, s.requiredCols, s.arena)
-		} else {
-			tuple = FormatRow(s.pkRow, s.schema, s.alias, s.colIndexMap)
+		tuple, ok, evalErr := s.formatAndFilterPKRow(s.pkRow)
+		if evalErr != nil {
+			return evalErr
 		}
-		if s.filterExpr != nil {
-			matched, evalErr := EvalTupleBoolExprWithContextErr(tuple, s.filterExpr, nil, s.sessionVars)
-			if evalErr != nil {
-				return evalErr
-			}
-			if !matched {
-				return io.EOF
-			}
+		if !ok {
+			return io.EOF
 		}
 		dest.Tuples = append(dest.Tuples, tuple)
 		return nil

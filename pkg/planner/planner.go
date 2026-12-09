@@ -1736,6 +1736,50 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 						}
 					}
 				}
+				// --- BETWEEN range scan on PK or single-column secondary index ---
+				if parsedExpr := proc.ParseExprLowest(cond); parsedExpr != nil {
+					if betweenExpr, ok := parsedExpr.(*proc.BetweenExpr); ok && !betweenExpr.Not {
+						if colRef, ok := betweenExpr.Expr.(*proc.ColumnRefExpr); ok {
+							rawCol := colRef.Name
+							if idxDot := strings.Index(rawCol, "."); idxDot != -1 {
+								rawCol = rawCol[idxDot+1:]
+							}
+							colName := cleanIdent(rawCol)
+							if !(p != nil && p.Dialect == DialectPostgres && isVarCharColumn(schema, colName)) {
+								if idx, found := findIndexOrPK(schema, colName, "BETWEEN"); found && (idx.Name == "__pk__" || len(idx.Columns) == 1) {
+									if chosenIndex == nil || len(chosenIndex.Columns) <= 1 {
+										totalRows := estimatedTotal
+										if totalRows <= 0 {
+											totalRows = 1
+										}
+										sel := 0.05
+										estRows := int64(math.Ceil(float64(totalRows) * sel))
+										if estRows < 1 {
+											estRows = 1
+										}
+										startupCost := 0.25
+										indexPagesCost := (float64(estRows) / float64(RowsPerPageDefault)) * RandomPageCost
+										if indexPagesCost < 0.05 {
+											indexPagesCost = 0.05
+										}
+										indexScanCost := startupCost + float64(estRows)*(CPUIndexTupleCost+CPUTupleCost) + indexPagesCost
+										if indexScanCost < tableScanTotalCost && (chosenIndex == nil || indexScanCost < chosenCost) {
+											chosenIndex = idx
+											chosenCond = cond
+											chosenCol = colName
+											chosenOp = "BETWEEN"
+											chosenVal = ""
+											chosenEstRows = estRows
+											chosenCost = indexScanCost
+											chosenCovering = false
+											chosenInList = false
+										}
+									}
+								}
+							}
+						}
+					}
+				}
 				// --- Functional expression index match (e.g. doc->>'city' = 'Seoul' or JSON_VALUE(doc, '$.city') = 'Seoul') ---
 				if parsedExpr := proc.ParseExprLowest(cond); parsedExpr != nil {
 					if bin, ok := parsedExpr.(*proc.BinaryExpr); ok && (bin.Op == proc.TokenAssign || bin.Op == proc.TokenEq) {
@@ -1849,7 +1893,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 				if c == chosenCond && !(p != nil && p.Dialect == DialectPostgres && isVarCharColumn(schema, chosenCol)) {
 					isUsedInIndex = true
 				}
-			} else if chosenVal == "" {
+			} else if chosenVal == "" && chosenOp != "BETWEEN" {
 				if rawCol, op, _, ok := parseASTComparison(c); ok && (op == "=" || op == "==") {
 					if idxDot := strings.Index(rawCol, "."); idxDot != -1 {
 						rawCol = rawCol[idxDot+1:]
@@ -1862,7 +1906,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 						}
 					}
 				}
-			} else if c == chosenCond && (chosenOp == "=" || chosenOp == "==" || chosenOp == ">=" || chosenOp == "<=") {
+			} else if c == chosenCond && (chosenOp == "=" || chosenOp == "==" || chosenOp == ">=" || chosenOp == "<=" || (chosenOp == "BETWEEN" && chosenIndex.Name != "__pk__")) {
 				if !(p != nil && p.Dialect == DialectPostgres && isVarCharColumn(schema, chosenCol)) {
 					isUsedInIndex = true
 				}
@@ -3747,13 +3791,15 @@ func findIndexOrPK(schema *storage.TableSchema, colName, op string) (*storage.In
 	if idx, found := schema.FindIndexByColumn(colName); found {
 		return idx, true
 	}
-	if op == "=" || op == "==" {
+	if op == "=" || op == "==" || op == "BETWEEN" {
 		if pkCol, err := schema.PrimaryKeyColumn(); err == nil && pkCol != nil && !schema.IsCompositePK() && strings.EqualFold(pkCol.Name, colName) {
-			return &storage.IndexSchema{
-				Name:    "__pk__",
-				Columns: []string{pkCol.Name},
-				Unique:  true,
-			}, true
+			if op != "BETWEEN" || pkCol.Type == storage.TypeInt {
+				return &storage.IndexSchema{
+					Name:    "__pk__",
+					Columns: []string{pkCol.Name},
+					Unique:  true,
+				}, true
+			}
 		}
 	}
 	return nil, false
