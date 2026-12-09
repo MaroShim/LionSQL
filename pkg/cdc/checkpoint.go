@@ -137,18 +137,40 @@ func (s *FileCheckpointStore) persistLocked() error {
 	}
 	data = append(data, '\n')
 
-	cleanPath := filepath.Clean(s.filePath)
-	tmpPath := fmt.Sprintf("%s.tmp.%d", cleanPath, time.Now().UnixNano())
-
-	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
-		return fmt.Errorf("failed to write temp checkpoint: %w", err)
+	if err := atomicWriteFile(s.filePath, data); err != nil {
+		return fmt.Errorf("failed to persist checkpoint file: %w", err)
 	}
 
+	return nil
+}
+
+// atomicWriteFile writes data to a unique sibling temp file, fsyncs it, and atomically
+// renames it into place ([RULE:AtomicSaves], [RULE:PathSecurity]).
+func atomicWriteFile(targetPath string, data []byte) error {
+	cleanPath := filepath.Clean(targetPath)
+	tmpPath := fmt.Sprintf("%s.tmp.%d", cleanPath, time.Now().UnixNano())
+	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return fmt.Errorf("open temp file: %w", err)
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("write temp file: %w", err)
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("sync temp file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("close temp file: %w", err)
+	}
 	if err := os.Rename(tmpPath, cleanPath); err != nil {
 		_ = os.Remove(tmpPath)
-		return fmt.Errorf("failed to rename atomic checkpoint file: %w", err)
+		return fmt.Errorf("atomic rename: %w", err)
 	}
-
 	return nil
 }
 

@@ -203,7 +203,9 @@ func (w *Worker) runLoop(ctx context.Context) {
 		case <-w.stopCh:
 			return
 		case <-ticker.C:
-			_, _ = w.ProcessBatch(ctx)
+			if _, err := w.ProcessBatch(ctx); err != nil {
+				log.Printf("[dbmail] batch processing error: %v", err)
+			}
 		}
 	}
 }

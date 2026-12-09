@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -445,14 +446,8 @@ func (d *OutboxDispatcher) saveCheckpoint(lsn int64) {
 	}
 	data = append(data, '\n')
 
-	cleanPath := filepath.Clean(d.checkpointFile)
-	tmpPath := fmt.Sprintf("%s.tmp.%d", cleanPath, time.Now().UnixNano())
-
-	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
-		return
-	}
-	if err := os.Rename(tmpPath, cleanPath); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := atomicWriteFile(d.checkpointFile, data); err != nil {
+		log.Printf("[cdc/outbox] failed to persist checkpoint: %v", err)
 	}
 }
 

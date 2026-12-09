@@ -133,10 +133,25 @@ func (s *AuthService) saveLocked() error {
 		return fmt.Errorf("failed to create auth directory: %w", err)
 	}
 
-	tmpFile := s.dataFile + ".tmp"
-	// Write with restricted permissions (0600) for security sensitive credentials
-	if err := os.WriteFile(tmpFile, data, 0600); err != nil {
+	tmpFile := fmt.Sprintf("%s.tmp.%d", filepath.Clean(s.dataFile), time.Now().UnixNano())
+	// Write with restricted permissions (0600) and fsync before atomic rename ([RULE:AtomicSaves])
+	f, err := os.OpenFile(tmpFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return fmt.Errorf("failed to open auth temp file: %w", err)
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmpFile)
 		return fmt.Errorf("failed to write auth temp file: %w", err)
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmpFile)
+		return fmt.Errorf("failed to fsync auth temp file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmpFile)
+		return fmt.Errorf("failed to close auth temp file: %w", err)
 	}
 
 	if err := os.Rename(tmpFile, s.dataFile); err != nil {

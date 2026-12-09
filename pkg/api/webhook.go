@@ -411,12 +411,12 @@ retryLoop:
 		}
 
 		resp, respErr := d.client.Do(req)
-		reqCancel()
 
 		if respErr == nil {
 			statusCode = resp.StatusCode
-			_, _ = io.Copy(io.Discard, resp.Body)
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 			_ = resp.Body.Close()
+			reqCancel()
 
 			if statusCode >= 200 && statusCode < 300 {
 				success = true
@@ -425,6 +425,7 @@ retryLoop:
 			}
 			lastErr = fmt.Errorf("server responded with status %d", statusCode)
 		} else {
+			reqCancel()
 			lastErr = respErr
 		}
 

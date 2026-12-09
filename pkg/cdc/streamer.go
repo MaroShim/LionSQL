@@ -3,6 +3,7 @@ package cdc
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -297,7 +298,9 @@ func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err == nil && snapLSN > fromLSN {
 			fromLSN = snapLSN
 			if consumerID != "" && cpStore != nil {
-				_ = cpStore.SaveCheckpoint(consumerID, tableFilter, snapLSN)
+				if cpErr := cpStore.SaveCheckpoint(consumerID, tableFilter, snapLSN); cpErr != nil {
+					log.Printf("[cdc/streamer] failed to save snapshot checkpoint for %q: %v", consumerID, cpErr)
+				}
 			}
 		}
 	}
@@ -331,7 +334,9 @@ func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if consumerID != "" && cpStore != nil && ev.LSN > 0 {
-				_ = cpStore.SaveCheckpoint(consumerID, ev.Table, ev.LSN)
+				if cpErr := cpStore.SaveCheckpoint(consumerID, ev.Table, ev.LSN); cpErr != nil {
+					log.Printf("[cdc/streamer] failed to save stream checkpoint for %q: %v", consumerID, cpErr)
+				}
 			}
 		}
 	}

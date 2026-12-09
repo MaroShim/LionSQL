@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -191,7 +192,8 @@ func (s *Server) handleRequestPasswordReset(w http.ResponseWriter, r *http.Reque
 	_, _ = rand.Read(tokenBytes)
 	resetToken := hex.EncodeToString(tokenBytes)
 
-	actionURL := fmt.Sprintf("http://%s/reset-password?token=%s", r.Host, resetToken)
+	safeHost := sanitizeResetHost(r.Host)
+	actionURL := fmt.Sprintf("http://%s/reset-password?token=%s", safeHost, resetToken)
 
 	if s.coordinator != nil {
 		queueSQL := fmt.Sprintf(`EXEC msdb.dbo.sp_send_dbmail 
@@ -201,15 +203,19 @@ func (s *Server) handleRequestPasswordReset(w http.ResponseWriter, r *http.Reque
 			@body_format = 'TEXT';`,
 			strings.ReplaceAll(req.Email, "'", "''"),
 			resetToken,
-			actionURL,
+			strings.ReplaceAll(actionURL, "'", "''"),
 		)
-		_, _ = s.coordinator.ExecuteSQL(queueSQL)
+		if _, err := s.coordinator.ExecuteSQL(queueSQL); err != nil {
+			log.Printf("[api/mailer] failed to queue password reset email: %v", err)
+		}
 	} else if s.mailer != nil && s.mailer.GetConfig().Enabled {
-		_ = s.mailer.SendTemplate(req.Email, "password_reset", map[string]interface{}{
+		if err := s.mailer.SendTemplate(req.Email, "password_reset", map[string]interface{}{
 			"Token":     resetToken,
 			"ActionURL": actionURL,
 			"AppName":   "LionSQL",
-		})
+		}); err != nil {
+			log.Printf("[api/mailer] failed to send password reset email: %v", err)
+		}
 	}
 
 	// Always return 200 OK to prevent email enumeration
@@ -217,4 +223,22 @@ func (s *Server) handleRequestPasswordReset(w http.ResponseWriter, r *http.Reque
 		"success": true,
 		"message": "If the email is registered, a password reset link has been dispatched.",
 	})
+}
+
+// sanitizeResetHost validates an HTTP Host header before embedding it into a reset URL.
+// Rejects quotes, whitespace, control characters, and SQL metacharacters; falls back to "localhost".
+func sanitizeResetHost(host string) string {
+	h := strings.TrimSpace(host)
+	if h == "" || len(h) > 255 {
+		return "localhost"
+	}
+	for i := 0; i < len(h); i++ {
+		c := h[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		isHostPunct := c == '.' || c == '-' || c == ':' || c == '[' || c == ']'
+		if !isAlphaNum && !isHostPunct {
+			return "localhost"
+		}
+	}
+	return h
 }
