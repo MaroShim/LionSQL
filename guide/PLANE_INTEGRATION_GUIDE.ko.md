@@ -2,13 +2,13 @@
 
 > - **문서 버전**: v1.0.0
 > - **최초 작성일**: 2026-12-08
-> - **최종 업데이트**: 2026-12-08
+> - **최종 업데이트**: 2026-12-09
 > - **대상 릴리즈**: LionSQL `main` (`f4908ff2`+)
 > - **연동 대상**: Plane Community Edition `0.23.1` (`makeplane/plane-backend:latest`, `makeplane/plane-frontend:latest`, `makeplane/plane-admin:latest`, Django `4.2.16` + `psycopg` — 공식 이미지 무수정 연동)
 > - **지원 유선 프로토콜**:
 >   - **PostgreSQL Wire Protocol v3** (TCP `:5433` 또는 사용자 지정 포트 예: `:15434`)
 > - **검증 스토리지 엔진**:
->   - **Compact (`compact`)** (라이브 Docker + 브라우저 초기 설정/로그인/워크스페이스/프로젝트/이슈 생성·조회 E2E 검증 완료)
+>   - **Compact (`compact`)** & **WiredTiger B+Tree (`wiredtiger`)** (라이브 Docker + 브라우저 E2E 및 `pkg/engine/services_wt_compat_test.go` 검증 완료)
 > - **English Guide**: [`guide/PLANE_INTEGRATION_GUIDE.md`](PLANE_INTEGRATION_GUIDE.md)
 
 ---
@@ -36,6 +36,10 @@ LionSQL을 Plane의 백엔드 RDBMS로 사용하면 공식 `makeplane/plane-*` D
 
 ### 2.1 LionSQL 바이너리 빌드
 ```bash
+# WiredTiger 디스크 B+Tree 엔진 포함 빌드 (권장)
+go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql
+
+# Pure-Go 인메모리 OCC(compact) 전용 빌드 (Zero CGo)
 go build -buildvcs=false -o bin/lionsql ./cmd/lionsql
 ```
 
@@ -67,7 +71,7 @@ Docker 컨테이너에서 호스트의 LionSQL에 접근할 수 있도록 `-pg` 
 ```bash
 mkdir -p ./data_plane
 ./bin/lionsql \
-  -engine compact \
+  -engine wiredtiger \
   -dialect postgres \
   -dir ./data_plane \
   -pg 0.0.0.0:15434 \
@@ -76,6 +80,10 @@ mkdir -p ./data_plane
   -admin-pass=lionsql_test_pass_2026 \
   -dev
 ```
+
+> [!NOTE]
+> - Pure-Go 빌드(`-tags wiredtiger` 미사용)에서는 `-engine compact`로 실행하십시오.
+> - 프로덕션 배포 시에는 `-dev` 플래그를 제거하고 `/api/backup` 엔드포인트로 온라인 핫 백업을 구성하십시오.
 
 ### 3.3 3단계: Plane Backend API 구동 및 마이그레이션
 

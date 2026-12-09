@@ -82,3 +82,23 @@ curl -I http://127.0.0.1:8000/
    - `SELECT tablename FROM pg_tables WHERE schemaname = $1` 및 `SELECT attname FROM pg_attribute ...` 시스템 카탈로그 뷰 쿼리가 가상 카탈로그 라우터를 통해 zero-overhead로 실행됩니다.
 2. **트랜잭션 세션 격리**:
    - 마이그레이션 실행 도중 DDL과 인덱스 생성(`CREATE INDEX IF NOT EXISTS`)이 연속 실행되어도 트랜잭션 일관성이 완벽하게 보장됩니다.
+
+---
+
+## 6. 프로덕션 운영 튜닝 및 백업
+
+### 6.1 앱 무수정 사후 튜닝 (`DURABILITY` / `TTL_COLUMN`)
+CI 파이프라인 실행 로그(`logs`)는 재실행이 가능한 성격이므로, 필요 시 보존 기간(TTL)을 부여하거나 `MEMORY_ONLY`로 전환하여 I/O를 절감할 수 있습니다:
+
+```sql
+-- 빌드 로그 30일 자동 만료(TTL)
+ALTER TABLE logs ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '30 days');
+ALTER TABLE logs SET (TTL_COLUMN = 'ttl_expires_at');
+```
+
+### 6.2 온라인 핫 백업
+```bash
+curl -X POST http://127.0.0.1:8095/api/backup \
+  -H "Content-Type: application/json" \
+  -d '{"target_dir": "/backup/lionsql_woodpecker"}'
+```

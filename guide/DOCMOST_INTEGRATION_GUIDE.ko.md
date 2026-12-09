@@ -2,13 +2,13 @@
 
 > - **문서 버전**: v1.0.0
 > - **최초 작성일**: 2026-12-08
-> - **최종 업데이트**: 2026-12-08
+> - **최종 업데이트**: 2026-12-09
 > - **대상 릴리즈**: LionSQL `main`
 > - **연동 대상**: Docmost (`docmost/docmost:latest`, Drizzle ORM + `postgres.js`, NestJS — 공식 이미지 무수정 연동)
 > - **지원 유선 프로토콜**:
 >   - **PostgreSQL Wire Protocol v3** (TCP `:5433` 또는 사용자 지정 포트 예: `:15435`)
 > - **검증 스토리지 엔진**:
->   - **Compact (`compact`)** (라이브 Docker + 브라우저 로그인/Workspace Setup/Space 생성/Page 생성·편집·영속성/전문 검색 E2E 검증 완료)
+>   - **Compact (`compact`)** & **WiredTiger B+Tree (`wiredtiger`)** (라이브 Docker + 브라우저 E2E 및 `pkg/engine/services_wt_compat_test.go` 검증 완료)
 > - **English Guide**: [`guide/DOCMOST_INTEGRATION_GUIDE.md`](DOCMOST_INTEGRATION_GUIDE.md)
 
 ---
@@ -41,6 +41,10 @@ LionSQL을 백엔드 RDBMS로 사용하면 공식 `docmost/docmost:latest` Docke
 
 ### 2.1 LionSQL 바이너리 빌드
 ```bash
+# WiredTiger 디스크 B+Tree 엔진 포함 빌드 (권장)
+go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql
+
+# Pure-Go 인메모리 OCC(compact) 전용 빌드 (Zero CGo)
 go build -buildvcs=false -o bin/lionsql ./cmd/lionsql
 ```
 
@@ -71,7 +75,7 @@ Docker 컨테이너에서 호스트의 LionSQL에 접근할 수 있도록 `-pg` 
 ```bash
 mkdir -p ./data_docmost
 ./bin/lionsql \
-  -engine compact \
+  -engine wiredtiger \
   -dialect postgres \
   -dir ./data_docmost \
   -pg 0.0.0.0:15435 \
@@ -80,6 +84,10 @@ mkdir -p ./data_docmost
   -admin-pass=lionsql_test_pass_2026 \
   -dev
 ```
+
+> [!NOTE]
+> - Pure-Go 빌드(`-tags wiredtiger` 미사용)에서는 `-engine compact`로 실행하십시오.
+> - 프로덕션 배포 시에는 `-dev` 플래그를 제거하고 리버스 프록시(TLS) 뒤에서 운영하십시오.
 
 ### 3.3 3단계: Docmost 컨테이너 구동
 
@@ -118,4 +126,25 @@ go test -race -v ./pkg/wire -run TestDocmost_
 ```
 
 - [`pkg/engine/docmost_compat_test.go`](../pkg/engine/docmost_compat_test.go): 무명 파라미터 함수(`f_unaccent(text)`), `DEFAULT gen_uuid_v7()` FK 연쇄 삽입, Partial Unique Index(`spaces_personal_creator_unique`), `to_json(obj)`/`coalesce(json_agg(agg), '[]')`, `favorites` 중첩 서브쿼리, `WITH RECURSIVE` 주석/큰따옴표 CTE, `(array_agg(... ORDER BY ... NULLS LAST))[1]`, `ts_headline` 검증
+- [`pkg/engine/services_wt_compat_test.go`](../pkg/engine/services_wt_compat_test.go): WiredTiger B+Tree 엔진 기반 Docmost 스키마, 부분 유니크 인덱스 및 CRUD 회귀 검증
 - [`pkg/wire/docmost_wire_test.go`](../pkg/wire/docmost_wire_test.go): `json(114)` / `jsonb(3802)` 스칼라 서브쿼리 OID 추론 및 `bool(16)` 컬럼 OID 보존 검증
+
+---
+
+## 5. 프로덕션 운영 튜닝 및 백업
+
+### 5.1 앱 무수정 사후 튜닝 (`DURABILITY` / `TTL_COLUMN`)
+Docmost가 생성한 보조 이력/세션성 테이블은 애플리케이션 코드를 수정하지 않고도 LionSQL 측에서 자동 만료(TTL)와 내구성을 조정할 수 있습니다:
+
+```sql
+-- 예: 오래된 활동/이력 테이블에 90일 자동 만료(TTL) 컬럼 추가
+ALTER TABLE page_history ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '90 days');
+ALTER TABLE page_history SET (TTL_COLUMN = 'ttl_expires_at');
+```
+
+### 5.2 온라인 핫 백업
+```bash
+curl -X POST http://127.0.0.1:18092/api/backup \
+  -H "Content-Type: application/json" \
+  -d '{"target_dir": "/backup/lionsql_docmost"}'
+```

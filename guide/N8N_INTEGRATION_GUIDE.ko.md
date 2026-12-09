@@ -2,13 +2,13 @@
 
 > - **문서 버전**: v1.0.0
 > - **최초 작성일**: 2026-12-08
-> - **최종 업데이트**: 2026-12-08
+> - **최종 업데이트**: 2026-12-09
 > - **대상 릴리즈**: LionSQL `main`
 > - **연동 대상**: n8n (`docker.n8n.io/n8nio/n8n:latest`, TypeORM + `pg` 드라이버 — 공식 이미지 무수정 연동)
 > - **지원 유선 프로토콜**:
 >   - **PostgreSQL Wire Protocol v3** (TCP `:5433` 또는 사용자 지정 포트 예: `:15436`)
 > - **검증 스토리지 엔진**:
->   - **Compact (`compact`)** (라이브 Docker + 200+ TypeORM 마이그레이션 + 브라우저 Owner Setup/워크플로우 생성·저장·실행/실행 이력 영속성 E2E 검증 완료)
+>   - **Compact (`compact`)** & **WiredTiger B+Tree (`wiredtiger`)** (라이브 Docker + 200+ TypeORM 마이그레이션 E2E 및 `pkg/engine/services_wt_compat_test.go` 검증 완료)
 > - **English Guide**: [`guide/N8N_INTEGRATION_GUIDE.md`](N8N_INTEGRATION_GUIDE.md)
 
 ---
@@ -36,6 +36,10 @@ LionSQL을 백엔드 RDBMS로 사용하면 공식 `docker.n8n.io/n8nio/n8n:lates
 
 ### 2.1 LionSQL 바이너리 빌드
 ```bash
+# WiredTiger 디스크 B+Tree 엔진 포함 빌드 (권장)
+go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql
+
+# Pure-Go 인메모리 OCC(compact) 전용 빌드 (Zero CGo)
 go build -buildvcs=false -o bin/lionsql ./cmd/lionsql
 ```
 
@@ -49,12 +53,13 @@ mkdir -p ./n8n_data
   -tds "" \
   -http 127.0.0.1:18093 \
   -dir ./n8n_data \
-  -engine compact \
+  -engine wiredtiger \
   -dialect postgres
 ```
 
 > [!NOTE]
-> Docker 컨테이너(`lionsql-n8n`)에서 호스트의 LionSQL에 접속할 수 있도록 `-pg 0.0.0.0:15436`으로 바인딩합니다.
+> - Docker 컨테이너(`lionsql-n8n`)에서 호스트의 LionSQL에 접속할 수 있도록 `-pg 0.0.0.0:15436`으로 바인딩합니다.
+> - Pure-Go 빌드(`-tags wiredtiger` 미사용)에서는 `-engine compact`로 실행하십시오. 프로덕션 배포 시에는 `-dev` 플래그를 제거하십시오.
 
 ---
 
@@ -83,4 +88,27 @@ docker run --rm --name lionsql-n8n \
 1. 브라우저에서 `http://localhost:5678`에 접속해 초기 Owner 계정(`Email`, `First Name`, `Last Name`, `Password`)을 설정합니다.
 2. `+` -> **New workflow**에서 `Manual Trigger`와 `Edit Fields (Set)` 노드를 연결하고 문자열 필드(`message` = `hello lionsql`)를 추가합니다.
 3. **Save** 후 **Execute workflow**를 실행해 출력(`message: hello lionsql`)이 정상 표시되는지 확인합니다.
+
+---
+
+## 5. 프로덕션 운영 튜닝 및 백업
+
+### 5.1 앱 무수정 사후 튜닝 (`DURABILITY` / `TTL_COLUMN`)
+n8n은 워크플로우가 반복 실행될수록 `execution_entity` 및 `execution_data` 테이블에 실행 이력이 빠르게 누적됩니다. n8n 소스를 수정하지 않고 LionSQL에서 직접 보존 기간(TTL)과 내구성 정책을 조정할 수 있습니다:
+
+```sql
+-- 실행 이력 테이블에 30일 자동 만료(TTL) 컬럼 추가 (기존 INSERT 무수정)
+ALTER TABLE execution_entity ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '30 days');
+ALTER TABLE execution_entity SET (TTL_COLUMN = 'ttl_expires_at');
+
+-- 재시작 시 비워져도 무방한 임시/고빈도 로그 테이블인 경우 메모리 전용 모드 전환 가능
+-- ALTER TABLE execution_data SET (DURABILITY = 'MEMORY_ONLY');
+```
+
+### 5.2 온라인 핫 백업
+```bash
+curl -X POST http://127.0.0.1:18093/api/backup \
+  -H "Content-Type: application/json" \
+  -d '{"target_dir": "/backup/lionsql_n8n"}'
+```
 4. **Executions** 탭(`ID#1`)에서 실행 이력과 출력 데이터가 LionSQL에 영구 저장되었는지 확인합니다.

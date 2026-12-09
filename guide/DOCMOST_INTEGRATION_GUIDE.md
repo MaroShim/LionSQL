@@ -2,13 +2,13 @@
 
 > - **Document Version**: v1.0.0
 > - **Initial Created**: 2026-12-08
-> - **Last Updated**: 2026-12-08
+> - **Last Updated**: 2026-12-09
 > - **Target Release**: LionSQL `main`
 > - **Target Application**: Docmost (`docmost/docmost:latest`, Drizzle ORM + `postgres.js`, NestJS — Unmodified official image)
 > - **Supported Protocol**:
 >   - **PostgreSQL Wire Protocol v3** (TCP `:5433` or custom port such as `:15435`)
 > - **Verified Storage Engine**:
->   - **Compact (`compact`)** (Verified end-to-end with live Docker + browser Workspace setup, Space creation, Page creation/editing/reload persistence, and full-text search)
+>   - **Compact (`compact`)** & **WiredTiger B+Tree (`wiredtiger`)** (Verified end-to-end with live Docker + browser E2E and `pkg/engine/services_wt_compat_test.go`)
 > - **한국어 문서**: [`guide/DOCMOST_INTEGRATION_GUIDE.ko.md`](DOCMOST_INTEGRATION_GUIDE.ko.md)
 
 ---
@@ -41,6 +41,10 @@ With LionSQL as the backend RDBMS, you can run the official `docmost/docmost:lat
 
 ### 2.1 Build LionSQL Binary
 ```bash
+# Build with WiredTiger disk B+Tree engine (Recommended)
+go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql
+
+# Pure-Go In-Memory OCC (compact) build (Zero CGo)
 go build -buildvcs=false -o bin/lionsql ./cmd/lionsql
 ```
 
@@ -71,7 +75,7 @@ Bind `-pg` to `0.0.0.0:15435` (or `0.0.0.0:5433`) with `-dialect postgres` so th
 ```bash
 mkdir -p ./data_docmost
 ./bin/lionsql \
-  -engine compact \
+  -engine wiredtiger \
   -dialect postgres \
   -dir ./data_docmost \
   -pg 0.0.0.0:15435 \
@@ -80,6 +84,10 @@ mkdir -p ./data_docmost
   -admin-pass=lionsql_test_pass_2026 \
   -dev
 ```
+
+> [!NOTE]
+> - Use `-engine compact` when running the pure-Go binary (built without `-tags wiredtiger`).
+> - Remove `-dev` for production deployments and place LionSQL behind a TLS-terminating reverse proxy.
 
 ### 3.3 Step 3: Start Docmost Container
 
@@ -118,4 +126,25 @@ go test -race -v ./pkg/wire -run TestDocmost_
 ```
 
 - [`pkg/engine/docmost_compat_test.go`](../pkg/engine/docmost_compat_test.go): Unnamed function parameters (`f_unaccent(text)`), `DEFAULT gen_uuid_v7()` with FK inserts, partial unique indexes (`spaces_personal_creator_unique`), `to_json(obj)` / `coalesce(json_agg(agg), '[]')`, `favorites` nested subqueries, quoted `WITH RECURSIVE` CTEs with comments, `(array_agg(... ORDER BY ... NULLS LAST))[1]`, and `ts_headline`.
+- [`pkg/engine/services_wt_compat_test.go`](../pkg/engine/services_wt_compat_test.go): WiredTiger B+Tree regression tests for Docmost schemas, partial unique indexes, and CRUD workflows.
 - [`pkg/wire/docmost_wire_test.go`](../pkg/wire/docmost_wire_test.go): `json(114)` / `jsonb(3802)` OID inference for scalar subqueries and `bool(16)` OID preservation in `resolveColumnOIDs`.
+
+---
+
+## 5. Production Tuning & Backup
+
+### 5.1 Zero-Code Post-Hoc Tuning (`DURABILITY` / `TTL_COLUMN`)
+Without modifying Docmost's source code, you can enforce automatic row expiration (TTL) on history or auxiliary tables:
+
+```sql
+-- Auto-expire page history rows after 90 days
+ALTER TABLE page_history ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '90 days');
+ALTER TABLE page_history SET (TTL_COLUMN = 'ttl_expires_at');
+```
+
+### 5.2 Online Hot Backup
+```bash
+curl -X POST http://127.0.0.1:18092/api/backup \
+  -H "Content-Type: application/json" \
+  -d '{"target_dir": "/backup/lionsql_docmost"}'
+```

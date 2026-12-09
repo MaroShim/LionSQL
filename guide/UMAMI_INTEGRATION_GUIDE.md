@@ -57,3 +57,23 @@ Open `http://localhost:3001` in your browser and sign in with the default creden
    ```html
    <script defer src="http://localhost:3001/script.js" data-website-id="<YOUR_WEBSITE_ID>"></script>
    ```
+
+---
+
+## 5. Production Tuning & Backup
+
+### 5.1 Zero-Code Post-Hoc Tuning (`DURABILITY` / `TTL_COLUMN`)
+Umami's `website_event` table grows continuously with site traffic. You can enforce automatic retention (TTL) directly in LionSQL without modifying Umami's schema migrations:
+
+```sql
+-- Auto-expire web analytics events after 90 days
+ALTER TABLE website_event ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '90 days');
+ALTER TABLE website_event SET (TTL_COLUMN = 'ttl_expires_at');
+```
+
+### 5.2 Online Hot Backup
+```bash
+curl -X POST http://127.0.0.1:8090/api/backup \
+  -H "Content-Type: application/json" \
+  -d '{"target_dir": "/backup/lionsql_umami"}'
+```

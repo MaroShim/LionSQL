@@ -2,13 +2,13 @@
 
 > - **Document Version**: v1.0.0
 > - **Initial Created**: 2026-12-08
-> - **Last Updated**: 2026-12-08
+> - **Last Updated**: 2026-12-09
 > - **Target Release**: LionSQL `main` (`b34d7bc1`+)
 > - **Target Application**: Redmine `7.0.4.stable` (`redmine:latest`, Rails `8.1.4.1`, Ruby `4.0.10`, `pg-1.6.3`, Puma `8.1.4` — Unmodified official image)
 > - **Supported Protocol**:
 >   - **PostgreSQL Wire Protocol v3** (Default TCP `:5433`)
 > - **Verified Storage Engine**:
->   - **In-Memory OCC (`memory`)** (Verified end-to-end with live Docker + browser E2E)
+>   - **In-Memory OCC (`compact` / `memory`)** & **WiredTiger B+Tree (`wiredtiger`)** (Verified end-to-end with live Docker + browser E2E and `pkg/engine/services_wt_compat_test.go`)
 > - **한국어 문서**: [`guide/REDMINE_INTEGRATION_GUIDE.ko.md`](REDMINE_INTEGRATION_GUIDE.ko.md)
 
 ---
@@ -36,6 +36,10 @@ With LionSQL as the backend RDBMS, you can run the official `redmine:latest` Doc
 
 ### 2.1 Build LionSQL Binary
 ```bash
+# Build with WiredTiger disk B+Tree engine (Recommended)
+go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql
+
+# Pure-Go In-Memory OCC (compact/memory) build (Zero CGo)
 go build -buildvcs=false -o bin/lionsql ./cmd/lionsql
 ```
 
@@ -54,7 +58,7 @@ Bind `-pg` to `0.0.0.0:5433` so the Redmine container can reach LionSQL on the h
 
 ```bash
 ./bin/lionsql \
-  -engine memory \
+  -engine wiredtiger \
   -dir ./data_redmine \
   -pg 0.0.0.0:5433 \
   -tds "" \
@@ -65,6 +69,7 @@ Bind `-pg` to `0.0.0.0:5433` so the Redmine container can reach LionSQL on the h
 
 > [!NOTE]
 > - `-tds ""` disables the TDS (`:1433`) listener when only PGWire is needed.
+> - Use `-engine compact` when running the pure-Go binary, and remove `-dev` in production.
 > - On Linux with Docker `--network host`, you may bind `-pg 127.0.0.1:5433` instead.
 
 ### 3.2 Step 2: Start Redmine Container
@@ -125,3 +130,23 @@ Both endpoints should return `HTTP/1.1 200 OK`.
 ### Q3: Migration fails with `max_identifier_length`, `format_type`, or `pg_index` errors
 - **Cause**: Running an older LionSQL binary built prior to the Rails 8 ActiveRecord `SchemaDumper` compatibility fixes.
 - **Fix**: Rebuild `bin/lionsql` from `main` (`b34d7bc1` or later) and restart.
+
+---
+
+## 6. Production Tuning & Backup
+
+### 6.1 Zero-Code Post-Hoc Tuning (`DURABILITY` / `TTL_COLUMN`)
+Short-lived session or token tables (`tokens`) can be configured with automatic row expiration (TTL) directly in LionSQL without modifying Redmine:
+
+```sql
+-- Auto-expire session/API tokens after 30 days
+ALTER TABLE tokens ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '30 days');
+ALTER TABLE tokens SET (TTL_COLUMN = 'ttl_expires_at');
+```
+
+### 6.2 Online Hot Backup
+```bash
+curl -X POST http://127.0.0.1:8090/api/backup \
+  -H "Content-Type: application/json" \
+  -d '{"target_dir": "/backup/lionsql_redmine"}'
+```

@@ -82,3 +82,23 @@ curl -I http://127.0.0.1:8000/
    - `SELECT tablename FROM pg_tables WHERE schemaname = $1` and `SELECT attname FROM pg_attribute ...` system catalog queries are routed with zero overhead via LionSQL's virtual catalog routing layer.
 2. **Transactional Session Isolation**:
    - Sequential execution of DDL and index creation (`CREATE INDEX IF NOT EXISTS`) during migrations maintains complete transactional consistency.
+
+---
+
+## 6. Production Tuning & Backup
+
+### 6.1 Zero-Code Post-Hoc Tuning (`DURABILITY` / `TTL_COLUMN`)
+CI build logs (`logs`) are re-runnable and tend to accumulate over time. You can configure automatic TTL expiration or relaxed durability directly in LionSQL:
+
+```sql
+-- Auto-expire CI build logs after 30 days
+ALTER TABLE logs ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '30 days');
+ALTER TABLE logs SET (TTL_COLUMN = 'ttl_expires_at');
+```
+
+### 6.2 Online Hot Backup
+```bash
+curl -X POST http://127.0.0.1:8095/api/backup \
+  -H "Content-Type: application/json" \
+  -d '{"target_dir": "/backup/lionsql_woodpecker"}'
+```

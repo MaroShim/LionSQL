@@ -2,13 +2,13 @@
 
 > - **Document Version**: v1.0.0
 > - **Initial Created**: 2026-12-08
-> - **Last Updated**: 2026-12-08
+> - **Last Updated**: 2026-12-09
 > - **Target Release**: LionSQL `main` (`f4908ff2`+)
 > - **Target Application**: Plane Community Edition `0.23.1` (`makeplane/plane-backend:latest`, `makeplane/plane-frontend:latest`, `makeplane/plane-admin:latest`, Django `4.2.16` + `psycopg` — Unmodified official images)
 > - **Supported Protocol**:
 >   - **PostgreSQL Wire Protocol v3** (TCP `:5433` or custom port such as `:15434`)
 > - **Verified Storage Engine**:
->   - **Compact (`compact`)** (Verified end-to-end with live Docker + browser setup, login, workspace, project, and issue workflows)
+>   - **Compact (`compact`)** & **WiredTiger B+Tree (`wiredtiger`)** (Verified end-to-end with live Docker + browser E2E and `pkg/engine/services_wt_compat_test.go`)
 > - **한국어 문서**: [`guide/PLANE_INTEGRATION_GUIDE.ko.md`](PLANE_INTEGRATION_GUIDE.ko.md)
 
 ---
@@ -36,6 +36,10 @@ With LionSQL as the backend RDBMS, you can run the official `makeplane/plane-*` 
 
 ### 2.1 Build LionSQL Binary
 ```bash
+# Build with WiredTiger disk B+Tree engine (Recommended)
+go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql
+
+# Pure-Go In-Memory OCC (compact) build (Zero CGo)
 go build -buildvcs=false -o bin/lionsql ./cmd/lionsql
 ```
 
@@ -67,7 +71,7 @@ Bind `-pg` to `0.0.0.0:15434` (or `0.0.0.0:5433`) with `-dialect postgres` so th
 ```bash
 mkdir -p ./data_plane
 ./bin/lionsql \
-  -engine compact \
+  -engine wiredtiger \
   -dialect postgres \
   -dir ./data_plane \
   -pg 0.0.0.0:15434 \
@@ -76,6 +80,10 @@ mkdir -p ./data_plane
   -admin-pass=lionsql_test_pass_2026 \
   -dev
 ```
+
+> [!NOTE]
+> - Use `-engine compact` when running the pure-Go binary (built without `-tags wiredtiger`).
+> - Remove `-dev` in production deployments and configure online hot backups via `/api/backup`.
 
 ### 3.3 Step 3: Run Migrations & Start Plane Backend API
 

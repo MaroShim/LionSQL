@@ -2,7 +2,7 @@
 
 > - **Document Version**: v1.3.0
 > - **Initial Created**: 2026-11-02
-> - **Last Updated**: 2026-12-08
+> - **Last Updated**: 2026-12-09
 > - **Target Release**: LionSQL v0.93.0+
 > - **Verified Services**: 19 Enterprise Open-Source Applications
 > - **한국어 문서**: [`guide/README.ko.md`](README.ko.md)
@@ -12,7 +12,7 @@ This directory contains official step-by-step deployment, migration, and operati
 > [!TIP]
 > **Integration Principles (Strict Default & Tolerant Bootstrap)**:
 > 1. **Standard Applications (Default)**: Applications adhering to ANSI/PostgreSQL standards deploy seamlessly using pure default commands (`lionsql start`) without extra flags.
-> 2. **Irregular DDL Applications**: For applications with non-standard migrations (e.g., NocoDB dropping non-existent objects), document enabling tolerant mode dynamically via `./bin/lionsql set tolerant_ddl on` during initial bootstrap and restoring it to `off` post-migration (LionSQL automatically defaults to strict mode on reboot).
+> 2. **Irregular DDL Applications**: For applications with non-standard migrations (e.g., dropping non-existent objects), document enabling tolerant mode dynamically via `./bin/lionsql set tolerant_ddl on` during initial bootstrap and restoring it to `off` post-migration (LionSQL automatically defaults to strict mode on reboot).
 
 ---
 

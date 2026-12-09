@@ -2,13 +2,13 @@
 
 > - **Document Version**: v1.0.0
 > - **Initial Created**: 2026-12-08
-> - **Last Updated**: 2026-12-08
+> - **Last Updated**: 2026-12-09
 > - **Target Release**: LionSQL `main` (`d7732fff`+)
 > - **Target Application**: Outline (`outlinewiki/outline:latest`, Sequelize ORM + `pg`, Node.js — Unmodified official image)
 > - **Supported Protocol**:
 >   - **PostgreSQL Wire Protocol v3** (TCP `:5433` or custom port such as `:15433`)
 > - **Verified Storage Engine**:
->   - **Compact (`compact`)** (Verified end-to-end with live Docker + browser login, document creation, and full-text search)
+>   - **Compact (`compact`)** & **WiredTiger B+Tree (`wiredtiger`)** (Verified end-to-end with live Docker + browser E2E and `pkg/engine/services_wt_compat_test.go`)
 > - **한국어 문서**: [`guide/OUTLINE_INTEGRATION_GUIDE.ko.md`](OUTLINE_INTEGRATION_GUIDE.ko.md)
 
 ---
@@ -38,6 +38,10 @@ With LionSQL as the backend RDBMS, you can run the official `outlinewiki/outline
 
 ### 2.1 Build LionSQL Binary
 ```bash
+# Build with WiredTiger disk B+Tree engine (Recommended)
+go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql
+
+# Pure-Go In-Memory OCC (compact) build (Zero CGo)
 go build -buildvcs=false -o bin/lionsql ./cmd/lionsql
 ```
 
@@ -68,7 +72,7 @@ Bind `-pg` to `0.0.0.0:15433` (or `0.0.0.0:5433`) with `-dialect postgres` so th
 ```bash
 mkdir -p ./data_outline
 ./bin/lionsql \
-  -engine compact \
+  -engine wiredtiger \
   -dialect postgres \
   -dir ./data_outline \
   -pg 0.0.0.0:15433 \
@@ -80,6 +84,7 @@ mkdir -p ./data_outline
 
 > [!NOTE]
 > - `-tds ""` disables the TDS (`:1433`) listener when only PGWire is needed.
+> - Use `-engine compact` when running the pure-Go binary, and remove `-dev` in production.
 > - On Linux with Docker `--network host`, you may bind `-pg 127.0.0.1:15433` instead.
 
 ### 3.3 Step 3: Start Outline Container
@@ -117,3 +122,23 @@ docker run -d \
    - Open `http://localhost:3001` in your browser, sign in / create the initial workspace.
    - Create a new document (`New doc`), edit its title and body, and verify sidebar navigation.
    - Use the search bar to verify full-text search (`documents.search`) returns newly created and updated documents immediately.
+
+---
+
+## 5. Production Tuning & Backup
+
+### 5.1 Zero-Code Post-Hoc Tuning (`DURABILITY` / `TTL_COLUMN`)
+To prevent audit log tables (`events`) from growing unbounded, you can apply TTL expiration directly in LionSQL without modifying Outline:
+
+```sql
+-- Auto-expire audit events after 90 days
+ALTER TABLE events ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '90 days');
+ALTER TABLE events SET (TTL_COLUMN = 'ttl_expires_at');
+```
+
+### 5.2 Online Hot Backup
+```bash
+curl -X POST http://127.0.0.1:18090/api/backup \
+  -H "Content-Type: application/json" \
+  -d '{"target_dir": "/backup/lionsql_outline"}'
+```

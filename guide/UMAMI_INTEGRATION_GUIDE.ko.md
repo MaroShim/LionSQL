@@ -57,3 +57,23 @@ docker run -d --name umami \
    ```html
    <script defer src="http://localhost:3001/script.js" data-website-id="<생성된_웹사이트_ID>"></script>
    ```
+
+---
+
+## 5. 프로덕션 운영 튜닝 및 백업
+
+### 5.1 앱 무수정 사후 튜닝 (`DURABILITY` / `TTL_COLUMN`)
+Umami는 트래픽이 증가함에 따라 `website_event` 테이블이 빠르게 커집니다. Umami 소스나 스키마 마이그레이션을 건드리지 않고도 LionSQL에서 보존 기간(TTL)을 강제할 수 있습니다:
+
+```sql
+-- 90일 경과 웹 이벤트 자동 만료(TTL)
+ALTER TABLE website_event ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '90 days');
+ALTER TABLE website_event SET (TTL_COLUMN = 'ttl_expires_at');
+```
+
+### 5.2 온라인 핫 백업
+```bash
+curl -X POST http://127.0.0.1:8090/api/backup \
+  -H "Content-Type: application/json" \
+  -d '{"target_dir": "/backup/lionsql_umami"}'
+```

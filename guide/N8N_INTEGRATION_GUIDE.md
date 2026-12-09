@@ -2,13 +2,13 @@
 
 > - **Document Version**: v1.0.0
 > - **Initial Created**: 2026-12-08
-> - **Last Updated**: 2026-12-08
+> - **Last Updated**: 2026-12-09
 > - **Target Release**: LionSQL `main`
 > - **Target Application**: n8n (`docker.n8n.io/n8nio/n8n:latest`, TypeORM + `pg` driver — zero source modification)
 > - **Supported Wire Protocol**:
 >   - **PostgreSQL Wire Protocol v3** (TCP `:5433` or custom port e.g. `:15436`)
 > - **Verified Storage Engine**:
->   - **Compact (`compact`)** (Verified end-to-end with live Docker, 200+ TypeORM migrations, browser Owner Setup, workflow creation/save/execution, and execution history persistence)
+>   - **Compact (`compact`)** & **WiredTiger B+Tree (`wiredtiger`)** (Verified end-to-end with live Docker, 200+ TypeORM migrations, and `pkg/engine/services_wt_compat_test.go`)
 > - **한국어 가이드**: [`guide/N8N_INTEGRATION_GUIDE.ko.md`](N8N_INTEGRATION_GUIDE.ko.md)
 
 ---
@@ -36,6 +36,10 @@ Running the official `docker.n8n.io/n8nio/n8n:latest` image directly on LionSQL 
 
 ### 2.1 Build the LionSQL Binary
 ```bash
+# Build with WiredTiger disk B+Tree engine (Recommended)
+go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql
+
+# Pure-Go In-Memory OCC (compact) build (Zero CGo)
 go build -buildvcs=false -o bin/lionsql ./cmd/lionsql
 ```
 
@@ -49,12 +53,13 @@ mkdir -p ./n8n_data
   -tds "" \
   -http 127.0.0.1:18093 \
   -dir ./n8n_data \
-  -engine compact \
+  -engine wiredtiger \
   -dialect postgres
 ```
 
 > [!NOTE]
-> Bind `-pg 0.0.0.0:15436` so the `lionsql-n8n` Docker container can connect via `host.docker.internal`.
+> - Bind `-pg 0.0.0.0:15436` so the `lionsql-n8n` Docker container can connect via `host.docker.internal`.
+> - Use `-engine compact` when running the pure-Go binary, and remove `-dev` in production.
 
 ---
 
@@ -82,3 +87,26 @@ docker run --rm --name lionsql-n8n \
 2. Create a new workflow (`+` -> **New workflow**), add a **Manual Trigger** connected to an **Edit Fields (Set)** node (`message` = `hello lionsql`).
 3. Save and click **Execute workflow**; confirm the node output shows `message: hello lionsql`.
 4. Open the **Executions** tab (`ID#1`) and verify the completed execution record and output remain persisted in LionSQL.
+
+---
+
+## 5. Production Tuning & Backup
+
+### 5.1 Zero-Code Post-Hoc Tuning (`DURABILITY` / `TTL_COLUMN`)
+As workflows run repeatedly, n8n's `execution_entity` and `execution_data` tables grow rapidly. You can configure automatic row expiration (TTL) or relaxed durability directly in LionSQL without modifying n8n:
+
+```sql
+-- Auto-expire workflow execution history after 30 days (no INSERT changes needed)
+ALTER TABLE execution_entity ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '30 days');
+ALTER TABLE execution_entity SET (TTL_COLUMN = 'ttl_expires_at');
+
+-- Optional: switch high-churn ephemeral execution data to memory-only durability
+-- ALTER TABLE execution_data SET (DURABILITY = 'MEMORY_ONLY');
+```
+
+### 5.2 Online Hot Backup
+```bash
+curl -X POST http://127.0.0.1:18093/api/backup \
+  -H "Content-Type: application/json" \
+  -d '{"target_dir": "/backup/lionsql_n8n"}'
+```

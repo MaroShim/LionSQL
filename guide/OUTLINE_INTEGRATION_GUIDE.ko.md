@@ -2,13 +2,13 @@
 
 > - **문서 버전**: v1.0.0
 > - **최초 작성일**: 2026-12-08
-> - **최종 업데이트**: 2026-12-08
+> - **최종 업데이트**: 2026-12-09
 > - **대상 릴리즈**: LionSQL `main` (`d7732fff`+)
 > - **연동 대상**: Outline (`outlinewiki/outline:latest`, Sequelize ORM + `pg`, Node.js — 공식 이미지 무수정 연동)
 > - **지원 유선 프로토콜**:
 >   - **PostgreSQL Wire Protocol v3** (TCP `:5433` 또는 사용자 지정 포트 예: `:15433`)
 > - **검증 스토리지 엔진**:
->   - **Compact (`compact`)** (라이브 Docker + 브라우저 로그인/문서 생성/검색 E2E 검증 완료)
+>   - **Compact (`compact`)** & **WiredTiger B+Tree (`wiredtiger`)** (라이브 Docker + 브라우저 E2E 및 `pkg/engine/services_wt_compat_test.go` 검증 완료)
 > - **English Guide**: [`guide/OUTLINE_INTEGRATION_GUIDE.md`](OUTLINE_INTEGRATION_GUIDE.md)
 
 ---
@@ -38,6 +38,10 @@ LionSQL을 Outline의 백엔드 RDBMS로 사용하면 공식 `outlinewiki/outlin
 
 ### 2.1 LionSQL 바이너리 빌드
 ```bash
+# WiredTiger 디스크 B+Tree 엔진 포함 빌드 (권장)
+go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql
+
+# Pure-Go 인메모리 OCC(compact) 전용 빌드 (Zero CGo)
 go build -buildvcs=false -o bin/lionsql ./cmd/lionsql
 ```
 
@@ -68,7 +72,7 @@ Docker 컨테이너에서 호스트의 LionSQL에 접근할 수 있도록 `-pg` 
 ```bash
 mkdir -p ./data_outline
 ./bin/lionsql \
-  -engine compact \
+  -engine wiredtiger \
   -dialect postgres \
   -dir ./data_outline \
   -pg 0.0.0.0:15433 \
@@ -80,6 +84,7 @@ mkdir -p ./data_outline
 
 > [!NOTE]
 > - `-tds ""`는 본 가이드에서 사용하지 않는 TDS(`:1433`) 리스너를 비활성화합니다.
+> - Pure-Go 빌드(`-tags wiredtiger` 미사용)에서는 `-engine compact`로 실행하십시오. 프로덕션 배포 시에는 `-dev` 플래그를 제거하십시오.
 > - Linux 환경에서 `--network host`로 컨테이너를 실행할 경우에는 `-pg 127.0.0.1:15433`으로도 연동할 수 있습니다.
 
 ### 3.3 3단계: Outline 컨테이너 구동
@@ -117,3 +122,23 @@ docker run -d \
    - 브라우저에서 `http://localhost:3001`로 접속하여 초기 관리자 계정으로 로그인/팀 생성을 진행합니다.
    - 새 문서 생성(`New doc`), 제목 및 본문 편집, 사이드바 내비게이션 열람을 확인합니다.
    - 상단 검색창에서 작성한 문서의 제목/본문 단어로 전문 검색(`documents.search`)이 즉시 결과를 반환하는지 확인합니다.
+
+---
+
+## 5. 프로덕션 운영 튜닝 및 백업
+
+### 5.1 앱 무수정 사후 튜닝 (`DURABILITY` / `TTL_COLUMN`)
+감사 로그(`events`)나 일시적 인증 토큰 테이블이 장기 누적되는 것을 방지하려면, Outline 소스 수정 없이 LionSQL에서 TTL을 설정할 수 있습니다:
+
+```sql
+-- 감사 이벤트 테이블에 90일 자동 만료(TTL) 적용
+ALTER TABLE events ADD COLUMN ttl_expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '90 days');
+ALTER TABLE events SET (TTL_COLUMN = 'ttl_expires_at');
+```
+
+### 5.2 온라인 핫 백업
+```bash
+curl -X POST http://127.0.0.1:18090/api/backup \
+  -H "Content-Type: application/json" \
+  -d '{"target_dir": "/backup/lionsql_outline"}'
+```
