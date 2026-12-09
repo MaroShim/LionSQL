@@ -105,7 +105,7 @@ jobs:
           fi
 
       - name: Upload Reproduction Test Cases (TDD Red)
-        if: env.DEFECTS_DETECTED == 'true'
+        if: always() && env.DEFECTS_DETECTED == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: fuzz-defects-${{ github.run_id }}
