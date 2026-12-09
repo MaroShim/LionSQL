@@ -3767,6 +3767,10 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 			case proc.TokenJSONExtract, proc.TokenJSONPath:
 				return 3802
 			}
+		case *proc.UnaryExpr:
+			if e.Op == proc.TokenNot {
+				return 16
+			}
 		case *proc.IsNullExpr, *proc.BetweenExpr, *proc.LikeExpr, *proc.InExpr, *proc.ExistsExpr, *proc.IsDistinctExpr:
 			return 16
 		}

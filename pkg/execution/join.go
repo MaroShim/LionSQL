@@ -1229,18 +1229,14 @@ func (n *IndexNestedLoopJoinIterator) SetFilter(cond string) {
 	}
 }
 
-func (n *IndexNestedLoopJoinIterator) matchesFilter(t Tuple) bool {
+func (n *IndexNestedLoopJoinIterator) matchesFilter(t Tuple) (bool, error) {
 	if n.filterCond == "" {
-		return true
+		return true, nil
 	}
 	if n.filterExpr != nil {
-		matched, err := EvalTupleBoolExprWithContextErr(t, n.filterExpr, nil, n.sessionVars)
-		if err != nil {
-			return false
-		}
-		return matched
+		return EvalTupleBoolExprWithContextErr(t, n.filterExpr, nil, n.sessionVars)
 	}
-	return EvalConditionTupleWithContext(t, n.filterCond, nil, n.sessionVars)
+	return EvalConditionTupleWithContext(t, n.filterCond, nil, n.sessionVars), nil
 }
 
 // SetSessionVars sets session variables for evaluating variable expressions (@var) in inner filters.
@@ -1339,7 +1335,12 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 					break
 				}
 				innerTuple := FormatRecord(rec, n.innerSchema, n.innerAlias, n.innerColIndexMap)
-				if !n.matchesFilter(innerTuple) {
+				matched, filterErr := n.matchesFilter(innerTuple)
+				if filterErr != nil {
+					innerRecErr = filterErr
+					break
+				}
+				if !matched {
 					continue
 				}
 
@@ -1466,7 +1467,11 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 					}, nil
 				}
 				innerTuple := FormatRow(row, n.innerSchema, n.innerAlias, n.innerColIndexMap)
-				if n.matchesFilter(innerTuple) {
+				matched, filterErr := n.matchesFilter(innerTuple)
+				if filterErr != nil {
+					return Tuple{}, filterErr
+				}
+				if matched {
 					n.hasMatch = true
 					if n.innerPlan != nil {
 						n.innerPlan.ActualRows++

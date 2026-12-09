@@ -32,9 +32,6 @@ type SeqScanIterator struct {
 	pkMode       bool
 	pkHasRow     bool
 	pkRow        storage.Row
-	pkRangeMode  bool
-	pkRangeCur   int64
-	pkRangeEnd   int64
 	multiSeek    bool
 	seekKeys     []storage.Value
 	seekIdx      int
@@ -681,7 +678,7 @@ func (s *IndexScanIterator) Open(ctx context.Context) error {
 					s.eof = true
 					return nil
 				}
-				if hi > lo && hi-lo < maxPKRangeSeek {
+				if hi > lo && uint64(hi)-uint64(lo) < maxPKRangeSeek {
 					s.pkRangeMode = true
 					if s.Desc {
 						s.pkRangeCur = hi

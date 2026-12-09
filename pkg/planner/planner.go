@@ -1738,7 +1738,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 				}
 				// --- BETWEEN range scan on PK or single-column secondary index ---
 				if parsedExpr := proc.ParseExprLowest(cond); parsedExpr != nil {
-					if betweenExpr, ok := parsedExpr.(*proc.BetweenExpr); ok && !betweenExpr.Not {
+					if betweenExpr, ok := parsedExpr.(*proc.BetweenExpr); ok && !betweenExpr.Not && isSimpleBetweenBound(betweenExpr.Low) && isSimpleBetweenBound(betweenExpr.High) {
 						if colRef, ok := betweenExpr.Expr.(*proc.ColumnRefExpr); ok {
 							rawCol := colRef.Name
 							if idxDot := strings.Index(rawCol, "."); idxDot != -1 {
@@ -3784,6 +3784,25 @@ func buildRightJoinScanNode(join *JoinInfo, rAlias string, rSchema *storage.Tabl
 
 // findIndexOrPK resolves a secondary index on colName, or synthesizes a "__pk__" sentinel
 // for single-column Primary Key equality seeks when no secondary index exists on the PK.
+func isSimpleBetweenBound(e proc.Expr) bool {
+	if e == nil {
+		return false
+	}
+	switch v := e.(type) {
+	case *proc.LiteralExpr:
+		return !v.Val.IsNull
+	case *proc.VariableExpr:
+		return true
+	case *proc.UnaryExpr:
+		if v.Op == proc.TokenMinus || v.Op == proc.TokenPlus {
+			if lit, ok := v.Expr.(*proc.LiteralExpr); ok && !lit.Val.IsNull {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func findIndexOrPK(schema *storage.TableSchema, colName, op string) (*storage.IndexSchema, bool) {
 	if schema == nil {
 		return nil, false

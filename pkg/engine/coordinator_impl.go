@@ -1424,8 +1424,9 @@ func (c *Coordinator) getTable(cs *ClientSession, name string) (*storage.TableSc
 func (c *Coordinator) getTableGetter(cs *ClientSession) execution.TableGetter {
 	var cache map[string]*storage.TableSchema
 	return func(name string) (*storage.TableSchema, error) {
+		key := strings.ToLower(name)
 		if cache != nil {
-			if sch, ok := cache[name]; ok {
+			if sch, ok := cache[key]; ok {
 				return sch, nil
 			}
 		}
@@ -1436,7 +1437,7 @@ func (c *Coordinator) getTableGetter(cs *ClientSession) execution.TableGetter {
 		if cache == nil {
 			cache = make(map[string]*storage.TableSchema, 4)
 		}
-		cache[name] = sch
+		cache[key] = sch
 		return sch, nil
 	}
 }

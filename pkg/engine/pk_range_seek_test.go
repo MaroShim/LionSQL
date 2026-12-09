@@ -75,6 +75,28 @@ func runPKRangeSeekSuite(t *testing.T, coord *engine.Coordinator) {
 	if len(largeRes.Rows) != 1 || fmt.Sprintf("%v", largeRes.Rows[0]["cnt"]) != "4500" {
 		t.Fatalf("expected 4500 rows for large BETWEEN, got %v", largeRes.Rows)
 	}
+
+	// 5. Signed int64 overflow guard: MinInt64..MaxInt64 must fall back to full scan, never enter pkRangeMode
+	overflowRes, err := coord.ExecuteSQL(`SELECT COUNT(*) AS cnt FROM pk_range_items WHERE id BETWEEN -9223372036854775808 AND 9223372036854775807;`)
+	if err != nil {
+		t.Fatalf("extreme BETWEEN failed: %v", err)
+	}
+	if len(overflowRes.Rows) != 1 || fmt.Sprintf("%v", overflowRes.Rows[0]["cnt"]) != "5000" {
+		t.Fatalf("expected 5000 rows for extreme BETWEEN, got %v", overflowRes.Rows)
+	}
+
+	// 6. Non-literal BETWEEN bound on secondary index must preserve Filter and return exact rows
+	if _, err := coord.ExecuteSQL(`CREATE INDEX idx_pk_range_val ON pk_range_items (val);`); err != nil {
+		t.Fatalf("CREATE INDEX failed: %v", err)
+	}
+	nonLitRes, err := coord.ExecuteSQL(`SELECT COUNT(*) AS cnt FROM pk_range_items WHERE val BETWEEN 100 AND id * 5;`)
+	if err != nil {
+		t.Fatalf("non-literal BETWEEN failed: %v", err)
+	}
+	// Since val = id * 10 > id * 5 for all positive id, 0 rows must match.
+	if len(nonLitRes.Rows) != 1 || fmt.Sprintf("%v", nonLitRes.Rows[0]["cnt"]) != "0" {
+		t.Fatalf("expected 0 rows for val BETWEEN 100 AND id*5, got %v", nonLitRes.Rows)
+	}
 }
 
 func TestPKRangeSeek_Compact(t *testing.T) {
