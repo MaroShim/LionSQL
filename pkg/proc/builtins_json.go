@@ -248,6 +248,58 @@ func isJSONBuiltin(name string) bool {
 	}
 }
 
+func evalJSONBuiltinWithErr(upper string, args []storage.Value) (storage.Value, error) {
+	switch upper {
+	case "JSON_VALUE", "JSON_EXTRACT":
+		if len(args) < 2 || args[0].IsNull || args[1].IsNull {
+			return storage.NullValue(storage.TypeVarChar), nil
+		}
+		doc := valToString(args[0])
+		path := valToString(args[1])
+		val, ok, err := storage.JSONValueByPathStrict(doc, path)
+		if err != nil {
+			return storage.NullValue(storage.TypeVarChar), err
+		}
+		if !ok || val == nil {
+			return storage.NullValue(storage.TypeVarChar), nil
+		}
+		switch v := val.(type) {
+		case string:
+			return storage.StringValue(v), nil
+		case int64:
+			return storage.IntValue(v), nil
+		case float64:
+			return storage.FloatValue(v), nil
+		case bool:
+			return storage.BoolValue(v), nil
+		default:
+			return storage.StringValue(fmt.Sprintf("%v", v)), nil
+		}
+
+	case "JSON_QUERY":
+		if len(args) < 1 || args[0].IsNull {
+			return storage.NullValue(storage.TypeJSON), nil
+		}
+		path := "$"
+		if len(args) >= 2 {
+			if args[1].IsNull {
+				return storage.NullValue(storage.TypeJSON), nil
+			}
+			path = valToString(args[1])
+		}
+		doc := valToString(args[0])
+		val, ok, err := storage.JSONQueryByPathStrict(doc, path)
+		if err != nil {
+			return storage.NullValue(storage.TypeJSON), err
+		}
+		if !ok || val == "" {
+			return storage.NullValue(storage.TypeJSON), nil
+		}
+		return storage.JSONValue(val), nil
+	}
+	return evalJSONBuiltin(upper, args), nil
+}
+
 func evalJSONBuiltin(upper string, args []storage.Value) storage.Value {
 	switch upper {
 	case "TO_JSON", "TO_JSONB", "ROW_TO_JSON":
@@ -393,53 +445,6 @@ func evalJSONBuiltin(upper string, args []storage.Value) storage.Value {
 		return storage.IntValue(0)
 	// 5. JSON Functions
 	// ----------------------------------------------------
-	case "JSON_VALUE", "JSON_EXTRACT":
-		if len(args) < 2 || args[0].IsNull || args[1].IsNull {
-			return storage.NullValue(storage.TypeVarChar)
-		}
-		doc := valToString(args[0])
-		path := valToString(args[1])
-		val, ok, err := storage.JSONValueByPathStrict(doc, path)
-		if err != nil {
-			panic(err)
-		}
-		if !ok || val == nil {
-			return storage.NullValue(storage.TypeVarChar)
-		}
-		switch v := val.(type) {
-		case string:
-			return storage.StringValue(v)
-		case int64:
-			return storage.IntValue(v)
-		case float64:
-			return storage.FloatValue(v)
-		case bool:
-			return storage.BoolValue(v)
-		default:
-			return storage.StringValue(fmt.Sprintf("%v", v))
-		}
-
-	case "JSON_QUERY":
-		if len(args) < 1 || args[0].IsNull {
-			return storage.NullValue(storage.TypeJSON)
-		}
-		path := "$"
-		if len(args) >= 2 {
-			if args[1].IsNull {
-				return storage.NullValue(storage.TypeJSON)
-			}
-			path = valToString(args[1])
-		}
-		doc := valToString(args[0])
-		val, ok, err := storage.JSONQueryByPathStrict(doc, path)
-		if err != nil {
-			panic(err)
-		}
-		if !ok || val == "" {
-			return storage.NullValue(storage.TypeJSON)
-		}
-		return storage.JSONValue(val)
-
 	case "ISJSON":
 		if len(args) == 0 || args[0].IsNull {
 			return storage.NullValue(storage.TypeInt)

@@ -84,6 +84,7 @@ type Parser struct {
 	peekToken Token
 	errors    []string
 	allowStar bool // true when * is permitted as a primary operand (e.g. SELECT projections or COUNT(*))
+	exprDepth int  // current expression recursion depth ([RULE:BoundedRecursion])
 }
 
 var parserPool = sync.Pool{
@@ -113,6 +114,7 @@ func ReleaseParser(p *Parser) {
 	p.peekToken = Token{}
 	p.errors = p.errors[:0]
 	p.allowStar = false
+	p.exprDepth = 0
 	parserPool.Put(p)
 }
 
@@ -148,6 +150,7 @@ func (p *Parser) Reset(l *Lexer) {
 	p.peekToken = Token{}
 	p.errors = p.errors[:0]
 	p.allowStar = false
+	p.exprDepth = 0
 	p.nextToken()
 	p.nextToken()
 }
@@ -162,6 +165,7 @@ func (p *Parser) ResetFromTokens(rawInput string, tokens []Token) {
 	p.peekToken = Token{}
 	p.errors = p.errors[:0]
 	p.allowStar = false
+	p.exprDepth = 0
 	p.nextToken()
 	p.nextToken()
 }

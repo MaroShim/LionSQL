@@ -3,6 +3,7 @@ package memengine
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -33,10 +34,15 @@ func (e *Engine) bgSaveLoop(stopCh <-chan struct{}, interval time.Duration, minC
 			if changes >= minChanges {
 				e.changesSinceSave.Store(0)
 				e.mu.Unlock()
+				var saveErr error
 				if e.opts.EnableAOF && e.wal != nil {
-					_ = e.RewriteAOF()
+					saveErr = e.RewriteAOF()
 				} else if e.opts.EnableRDB {
-					_ = e.SaveSnapshot()
+					saveErr = e.SaveSnapshot()
+				}
+				if saveErr != nil {
+					log.Printf("[memengine] background persistence failed (will retry): %v", saveErr)
+					e.changesSinceSave.Add(changes)
 				}
 			} else {
 				e.mu.Unlock()

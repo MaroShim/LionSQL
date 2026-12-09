@@ -129,6 +129,8 @@ func (fke *ForeignKeyEngine) ParentRecordExists(fk storage.ForeignKeySchema, chi
 	}, true)
 }
 
+const maxFKCascadeDepth = 64
+
 // HandleParentDelete checks all child tables referencing the deleted parent row and executes
 // the configured ON DELETE action (RESTRICT / CASCADE / SET NULL).
 func (fke *ForeignKeyEngine) HandleParentDelete(
@@ -137,8 +139,20 @@ func (fke *ForeignKeyEngine) HandleParentDelete(
 	childRefs []ChildReference,
 	depth int,
 ) error {
+	if depth >= maxFKCascadeDepth {
+		return fmt.Errorf("%w: foreign key cascade depth limit (%d) exceeded on %q",
+			storage.ErrForeignKeyViolation, maxFKCascadeDepth, tableName)
+	}
 	for _, cr := range childRefs {
-		matchingPKs, err := fke.tx.FindChildPKs(cr.ChildTable, cr.FK, resolveParentVals(oldRecord, cr.FK.ParentColumns))
+		pCols := cr.FK.ParentColumns
+		if len(pCols) == 0 {
+			if pSchema, err := fke.tx.GetSchema(tableName); err == nil && pSchema != nil {
+				if pkCol, err := pSchema.PrimaryKeyColumn(); err == nil && pkCol != nil {
+					pCols = []string{pkCol.Name}
+				}
+			}
+		}
+		matchingPKs, err := fke.tx.FindChildPKs(cr.ChildTable, cr.FK, resolveParentVals(oldRecord, pCols))
 		if err != nil {
 			return err
 		}
@@ -190,6 +204,10 @@ func (fke *ForeignKeyEngine) HandleParentUpdate(
 	childRefs []ChildReference,
 	depth int,
 ) error {
+	if depth >= maxFKCascadeDepth {
+		return fmt.Errorf("%w: foreign key cascade depth limit (%d) exceeded on %q",
+			storage.ErrForeignKeyViolation, maxFKCascadeDepth, tableName)
+	}
 	for _, cr := range childRefs {
 		pCols := cr.FK.ParentColumns
 		if len(pCols) == 0 {
@@ -228,6 +246,10 @@ func (fke *ForeignKeyEngine) HandleParentUpdate(
 			for _, cpk := range matchingChildPKs {
 				patch := make(storage.Record, len(cr.FK.ChildColumns))
 				for i, cCol := range cr.FK.ChildColumns {
+					if i >= len(pCols) {
+						return fmt.Errorf("%w: foreign key %q column count mismatch (%d child vs %d parent)",
+							storage.ErrForeignKeyViolation, cr.FK.Name, len(cr.FK.ChildColumns), len(pCols))
+					}
 					pCol := pCols[i]
 					if nVal, ok := updatedRecord.Get(pCol); ok {
 						patch[cCol] = nVal

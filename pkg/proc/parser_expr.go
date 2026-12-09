@@ -59,8 +59,18 @@ func (p *Parser) ParseExpression(precedence int) Expr {
 	return p.parseExpression(precedence)
 }
 
+const maxExprDepth = 128
+
 // Pratt expression parsing
 func (p *Parser) parseExpression(precedence int) Expr {
+	p.exprDepth++
+	if p.exprDepth > maxExprDepth {
+		p.exprDepth--
+		p.addError(fmt.Sprintf("expression nesting depth exceeds limit (%d)", maxExprDepth))
+		return nil
+	}
+	defer func() { p.exprDepth-- }()
+
 	prefix := p.parsePrefix()
 	if prefix == nil {
 		return nil

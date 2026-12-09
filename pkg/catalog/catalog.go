@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -513,7 +514,9 @@ func (c *Catalog) SetTableStats(tableName string, stats *planner.TableStats) {
 	defer c.mu.Unlock()
 	c.tableStats[tableName] = stats
 	if c.persistenceDir != "" {
-		_ = c.persistTableStatsLocked()
+		if err := c.persistTableStatsLocked(); err != nil {
+			log.Printf("[catalog] failed to persist table stats for %q: %v", tableName, err)
+		}
 	}
 }
 
@@ -558,7 +561,9 @@ func (c *Catalog) InvalidateTableStats(tableName string) {
 	defer c.mu.Unlock()
 	delete(c.tableStats, tableName)
 	if c.persistenceDir != "" {
-		_ = c.persistTableStatsLocked()
+		if err := c.persistTableStatsLocked(); err != nil {
+			log.Printf("[catalog] failed to persist table stats for %q: %v", tableName, err)
+		}
 	}
 }
 
@@ -683,14 +688,38 @@ func (c *Catalog) persistObjectsLocked() error {
 	}
 	data = append(data, '\n')
 
-	tmpPath := fmt.Sprintf("%s.tmp.%d", targetPath, time.Now().UnixNano())
-	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
-		return fmt.Errorf("failed to write temporary catalog objects file: %w", err)
+	if err := atomicWriteFile(targetPath, data); err != nil {
+		return fmt.Errorf("failed to persist catalog objects file: %w", err)
 	}
+	return nil
+}
 
-	if err := os.Rename(tmpPath, targetPath); err != nil {
+// atomicWriteFile writes data to a unique sibling temp file, fsyncs it, and atomically
+// renames it into place ([RULE:AtomicSaves], [RULE:PathSecurity]).
+func atomicWriteFile(targetPath string, data []byte) error {
+	cleanPath := filepath.Clean(targetPath)
+	tmpPath := fmt.Sprintf("%s.tmp.%d", cleanPath, time.Now().UnixNano())
+	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return fmt.Errorf("open temp file: %w", err)
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
 		_ = os.Remove(tmpPath)
-		return fmt.Errorf("failed to atomically rename catalog objects file: %w", err)
+		return fmt.Errorf("write temp file: %w", err)
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("sync temp file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("close temp file: %w", err)
+	}
+	if err := os.Rename(tmpPath, cleanPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("atomic rename: %w", err)
 	}
 	return nil
 }
@@ -771,14 +800,8 @@ func (c *Catalog) saveStatsToPathLocked(targetPath string) error {
 	}
 	data = append(data, '\n')
 
-	tmpPath := fmt.Sprintf("%s.tmp.%d", cleanPath, time.Now().UnixNano())
-	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
-		return fmt.Errorf("failed to write temporary stats file: %w", err)
-	}
-
-	if err := os.Rename(tmpPath, cleanPath); err != nil {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("failed to atomically rename stats file: %w", err)
+	if err := atomicWriteFile(cleanPath, data); err != nil {
+		return fmt.Errorf("failed to persist stats file: %w", err)
 	}
 	return nil
 }

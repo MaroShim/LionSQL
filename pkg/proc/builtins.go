@@ -232,7 +232,7 @@ func EvalBuiltinWithSession(name string, args []storage.Value, sessID string) (s
 		return evalMathBuiltinWithErr(upper, args)
 	}
 	if isJSONBuiltin(upper) {
-		return evalJSONBuiltin(upper, args), nil
+		return evalJSONBuiltinWithErr(upper, args)
 	}
 	if isSysBuiltin(upper) {
 		return evalSysBuiltinWithErrAndSession(upper, args, sessID)
