@@ -1,5 +1,9 @@
 # LionSQL 복합 쿼리 성능 튜닝 및 최적화 마스터 플랜 (`notes/plans/archive/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md`)
 
+> [!NOTE]
+> **HISTORICAL SNAPSHOT / OBSOLETE BENCHMARK NUMBERS (`2026-10-29 ~ 2026-11-11`, `v0.90.0` 시기)**: 본 문서의 비교 수치는 초기 `v0.90.0` 시점 스냅샷이며 현재 `main` 브랜치 최신 측정치와 다를 수 있습니다.
+> 최신 실측치는 [`doc/BENCHMARK.ko.md`](../../doc/BENCHMARK.ko.md) 및 [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](../../doc/PG16_BENCHMARK_COMPARISON.ko.md)를 참조하십시오.
+
 > - **최종 갱신일**: 2026-11-11 (BENCH-TPCH-1 AST 재작성 영구 대체 및 PERF-SUBQUERY-MEMO-1 통합)
 > - **최초 작성일**: 2026-10-29
 > - **문서 상태**: SSB 1.6~2.2배 우위 검증 완료 / 순수 Columnar 및 BENCH-TPCH-1(복합 AST 탈상관화) 영구 기각(Spec-Out) / `PERF-SUBQUERY-MEMO-1` (`1.0(?)` 후보) 통합 명세

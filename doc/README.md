@@ -43,8 +43,10 @@ Guides for client tools, query development, SQL ergonomics, and verification sui
   * Multi-dialect SQL compatibility guide (MySQL backticks, `DESC`, `SHOW TABLES`, high-ROI functions).
 * **[`SQLLOGICTEST_GUIDE.md`](SQLLOGICTEST_GUIDE.md)** ([Korean](SQLLOGICTEST_GUIDE.ko.md))
   * Execution and verification guide for SQLite official SQLLogicTest (550k+ queries) and Babelfish T-SQL procedural suite.
+* **[`PG16_BENCHMARK_COMPARISON.ko.md`](PG16_BENCHMARK_COMPARISON.ko.md)**
+  * Latest empirical comparison table between PostgreSQL 16.16 and LionSQL (WiredTiger & Compact) from Point Lookup to 3-Way Star Join.
 * **[`COMPLEX_QUERY_BENCHMARK_GUIDE.md`](COMPLEX_QUERY_BENCHMARK_GUIDE.md)** ([Korean](COMPLEX_QUERY_BENCHMARK_GUIDE.ko.md))
-  * Benchmarking and tuning guide for Star Schema Benchmark (SSB) and Mini TPC-H complex queries.
+  * Star Schema Benchmark (SSB) and Mini TPC-H complex query benchmark and tuning guide (updated `2026-12-09`).
 * **[`WEB_STUDIO_GUIDE.md`](WEB_STUDIO_GUIDE.md)** ([Korean](WEB_STUDIO_GUIDE.ko.md))
   * Embedded Web Studio (`TCP :8090 /_/`) dashboard and Excel-style inline row creation guide.
 * **[`WEB_APP_HOSTING_GUIDE.md`](WEB_APP_HOSTING_GUIDE.md)** ([Korean](WEB_APP_HOSTING_GUIDE.ko.md))

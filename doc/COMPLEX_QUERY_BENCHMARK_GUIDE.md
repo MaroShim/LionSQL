@@ -1,7 +1,9 @@
 # LionSQL Complex Query Benchmark & Performance Guide (SSB Star Schema & Cross-DBMS)
 
 > - **Created**: 2026-10-29
-> - **Last Updated**: 2026-10-29
+> - **Last Updated**: 2026-12-09
+> - **Target Build**: LionSQL `main` (`7c5df564`+)
+> - **Latest PG 16 Comparison**: [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](PG16_BENCHMARK_COMPARISON.ko.md)
 > [한국어 문서](COMPLEX_QUERY_BENCHMARK_GUIDE.ko.md)
 
 > [!NOTE]
@@ -153,74 +155,80 @@ go build -tags wiredtiger -buildvcs=false -o bin/ssb ./cmd/ssb
 
 ---
 
-## 5. Empirical Performance Metrics & Engine Comparison
+## 5. Empirical Performance Metrics & Engine Comparison (`2026-12-09`, `main`)
 
-* **Hardware Environment**: Apple Silicon M1 (arm64, 8 Cores), Darwin 25.0.0, Go 1.26, `-tags wiredtiger`
+* **Hardware Environment**: Apple Silicon (`darwin/arm64`, 8 Cores), `-tags wiredtiger`
 
-### 5.1. Scale Factor 0.001 (~6,000 Fact Rows)
-
-Measured with direct tuple AST evaluation (`pkg/execution/eval.go`) and precompiled aggregate expression optimizations:
+### 5.1. Scale Factor 0.001 (~6,000 Fact Rows, 5-run average)
 
 | Query Flight | In-Memory OCC Engine | WiredTiger MVCC Engine | Rows Returned | Core Operator Characteristics |
 | :--- | :---: | :---: | :---: | :--- |
-| **Q1.1 (Fact Filter & Agg)** | **3.81 ms** | **6.04 ms** | 1 row | Single-pass scan with `price * discount` arithmetic |
-| **Q2.1 (2-Way Join & Group)** | **4.86 ms** | **8.96 ms** | 14 rows | LineOrder × Part × Supplier 2-way hash join |
-| **Q3.1 (3-Way Multi Join)** | **5.77 ms** | **12.74 ms** | 23 rows | LineOrder × Customer × Supplier 3-way hash join |
-| **Q4.1 (4-Way Full Star Join)**| **5.25 ms** | **11.65 ms** | 19 rows | 4-way full star join + `revenue - supplycost` |
-| **Total Flight Latency** | **19.68 ms** | **39.39 ms** | - | Cumulative latency across all 4 flights |
+| **Q1.1 (Fact Filter & Agg)** | 5.03 ms | **3.72 ms** | 1 row | Single-pass scan with `price * discount` arithmetic |
+| **Q2.1 (2-Way Join & Group)** | 5.27 ms | **4.59 ms** | 14 rows | LineOrder × Part × Supplier 2-way hash join |
+| **Q3.1 (3-Way Multi Join)** | 10.73 ms | **8.35 ms** | 23 rows | LineOrder × Customer × Supplier 3-way hash join |
+| **Q4.1 (4-Way Full Star Join)**| 9.21 ms | **7.93 ms** | 19 rows | 4-way full star join + `revenue - supplycost` |
+| **Total Flight Latency** | **30.25 ms** | **24.59 ms** | - | Cumulative latency across all 4 flights |
 
-> Due to zero disk I/O and direct in-memory pointer dereferencing, the In-Memory OCC engine operates **1.6× to 2.2× faster** than the disk-backed WiredTiger B+Tree engine.
+> On current `main`, cumulative WiredTiger cursor and zero-allocation scan optimizations make WiredTiger **~16% to 28% faster** than In-Memory OCC across SSB flights.
 
-### 5.2. Scale Factor Scaling Characteristics (In-Memory OCC)
+### 5.2. Scale Factor Scaling Characteristics
 
-| Scale Factor | Fact Rows | Q1.1 Latency | Q2.1 Latency | Q3.1 Latency | Q4.1 Latency | Total Latency |
-| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **SF 0.001** | ~6,000 rows | **3.81 ms** | 4.86 ms | 5.77 ms | 5.25 ms | **19.68 ms** |
-| **SF 0.005** | ~30,000 rows | **15.29 ms** | 18.28 ms | 18.57 ms | 19.57 ms | **71.70 ms** |
-| **SF 0.010** | ~60,000 rows | **62.05 ms** | 37.96 ms | 43.02 ms | 43.44 ms | **186.47 ms** |
+| Scale Factor | Fact Rows | Engine | Q1.1 Latency | Q2.1 Latency | Q3.1 Latency | Q4.1 Latency | Total Latency |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **SF 0.001** | ~6,000 rows | WiredTiger | **3.72 ms** | **4.59 ms** | **8.35 ms** | **7.93 ms** | **24.59 ms** |
+| **SF 0.001** | ~6,000 rows | In-Memory OCC | 5.03 ms | 5.27 ms | 10.73 ms | 9.21 ms | 30.25 ms |
+| **SF 0.005** | ~30,000 rows | In-Memory OCC | 20.55 ms | 22.81 ms | 26.38 ms | 31.61 ms | 101.35 ms |
+| **SF 0.010** | ~60,000 rows | **WiredTiger** | **17.82 ms** | **43.90 ms** | **50.62 ms** | **54.36 ms** | **166.71 ms** |
+| **SF 0.010** | ~60,000 rows | In-Memory OCC | 40.24 ms | 48.90 ms | 71.75 ms | 80.58 ms | 241.47 ms |
 
 ---
 
-## 6. Cross-DBMS Comparative Benchmark Analysis (DuckDB, PostgreSQL, SQLite)
+## 6. Cross-DBMS Comparative Benchmark Reference
 
-### 6.1. Empirical Comparison at Scale Factor 0.010 (~60,000 Fact Rows)
+> [!NOTE]
+> DuckDB and SQLite figures below are `v0.90.0` (`2026-10-29`) reference numbers. For the latest apples-to-apples **PostgreSQL 16.16** comparison (Point Lookup through 3-Way Join with TPS/P50/P99), see [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](PG16_BENCHMARK_COMPARISON.ko.md).
 
-| Target DBMS | Engine Architecture Type | Q1.1 (Filter+Agg) | Q2.1 (2-Way Join) | Q3.1 (3-Way Join) | Q4.1 (4-Way Join) | Total Latency | Relative Speed vs LionSQL |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **DuckDB** | Embedded Columnar Vectorized (C++) | ~1.5 ms | ~2.5 ms | ~3.5 ms | ~4.5 ms | **~12 ms** | DuckDB is ~15× faster (compressed columnar scan) |
-| **LionSQL (Current)** | **Row-based In-Memory OCC (Go)** | **62.0 ms** | **37.9 ms** | **43.0 ms** | **43.4 ms** | **186.4 ms** | **Baseline (latest empirical benchmark)** |
-| **PostgreSQL 16** | Row-based Process Model (4 Workers) | ~45 ms | ~85 ms | ~120 ms | ~140 ms | **~390 ms** | **LionSQL is ~2.1× faster** |
-| **SQLite 3** | Row-based Single-Threaded B-Tree (C) | ~150 ms | ~280 ms | ~390 ms | ~450 ms | **~1,270 ms** | **LionSQL is ~6.8× faster** |
+### 6.1. Comparison at Scale Factor 0.010 (~60,000 Fact Rows)
+
+| Target DBMS | Engine Architecture Type | Q1.1 (Filter+Agg) | Q2.1 (2-Way Join) | Q3.1 (3-Way Join) | Q4.1 (4-Way Join) | Total Latency | Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **DuckDB** *(ref)* | Embedded Columnar Vectorized (C++) | ~1.5 ms | ~2.5 ms | ~3.5 ms | ~4.5 ms | **~12 ms** | `v0.90.0` reference (columnar scan) |
+| **PostgreSQL 16.16 (`2026-12-09`)** | **Row-based Process Model (Native C)** | **3.88 ms** | **5.77 ms** | **5.58 ms** | **5.34 ms** | **20.57 ms** | **Same-machine native measurement** |
+| **LionSQL (`2026-12-09`)** | **Row-based WiredTiger MVCC (Go)** | 17.82 ms | 43.90 ms | 50.62 ms | 54.36 ms | **166.71 ms** | Latest `main` (~8.1× vs PG16) |
+| **LionSQL (`2026-12-09`)** | **Row-based In-Memory OCC (Go)** | 40.24 ms | 48.90 ms | 71.75 ms | 80.58 ms | 241.47 ms | Latest `main` (~11.7× vs PG16) |
+| **SQLite 3** *(ref)* | Row-based Single-Threaded B-Tree (C) | ~150 ms | ~280 ms | ~390 ms | ~450 ms | **~1,270 ms** | `v0.90.0` reference |
 
 ### 6.2. In-Depth Architectural Evaluation
 
-1. **Decisive Outperformance Over Traditional Row-Based OLTP RDBMSs (PostgreSQL, SQLite)**:
-   * **vs. PostgreSQL (~2.1× acceleration)**:
-     - PostgreSQL incurs socket IPC serialization overhead, process-based memory copying, and dead tuple MVCC garbage chain traversals.
-     - LionSQL achieves industry-leading row-based performance through lock-free in-memory snapshot dereferencing and slice-based direct AST evaluation (`EvalTupleExpr`).
-   * **vs. SQLite (~6.8× acceleration)**:
+1. **Positioning vs. Embedded Row Engines (SQLite) & Native PostgreSQL**:
+   * **vs. SQLite (`v0.90.0` reference, ~5–7× faster)**:
      - Lacking native hash join iterators, SQLite degenerates into quadratic nested loop joins during complex multi-way joins without pre-existing secondary indexes.
-     - LionSQL executes hash joins (`HashJoinIterator`) with linear $O(N+M)$ probing, preserving predictable sub-50ms latencies even under 4-way star joins (Q4.1).
+     - LionSQL executes hash joins (`HashJoinIterator`) with linear $O(N+M)$ probing across 4-way star joins (Q4.1).
+   * **vs. Native PostgreSQL 16.16 (`2026-12-09` local apples-to-apples benchmark)**:
+     - Earlier `v0.90.0` PostgreSQL estimates (~390 ms, container-based) were removed to avoid understating native PostgreSQL 16 performance.
+     - See [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](PG16_BENCHMARK_COMPARISON.ko.md) for current native PG 16.16 comparisons (LionSQL is at parity on PK point lookups and ahead on PK single-row UPDATEs, while native PG 16 leads on bulk scans and multi-way bulk joins).
 
 2. **Performance Delta vs. Pure Columnar Analytical Engines (DuckDB)**:
    * **Hardware Memory Bandwidth**: DuckDB scans only 2–3 required columns out of 17 using compressed, contiguous memory vectors (SIMD vectorization), yielding a 3× to 5× memory bus bandwidth advantage.
-   * **Strategic Positioning**: Because LionSQL is fundamentally an ACID OLTP engine packaged as a single static binary, a total rewrite into a columnar engine is permanently rejected. Instead, LionSQL targets the 40–50 ms total threshold (within 25–35% of DuckDB and 8× faster than PostgreSQL) via 1,024-row chunk streaming and flat open-addressing hash tables.
+   * **Strategic Positioning**: Because LionSQL is fundamentally an ACID OLTP engine packaged as a single static binary, a total rewrite into a columnar engine is permanently rejected. Instead, LionSQL focuses on pragmatic row-store optimizations such as 1,024-row chunk streaming and flat open-addressing hash tables.
 
-### 6.3. Hybrid Workload (OLTP + OLAP) Positioning Matrix
+### 6.3. Hybrid Workload Positioning Summary (OLTP + OLAP, `2026-12-09`)
 
 ```
-[ Transactional Throughput (OLTP TPS / tpmC) - Higher is Better ]
-LionSQL      ████████████████████████████████ 1,184,000 tpmC (Storage), 863,000 tpmC (VDBE)
-PostgreSQL   ████████                        ~120,000 tpmC
-SQLite       ████                            ~45,000 tpmC
-DuckDB       █                               ~5,000 tpmC (Weak write concurrency & ACID)
+[ OLTP Single-Row TPS (16w, 50,000 rows, PGWire) - Higher is Better ]
+- Point Lookup (PK): PG 16.16 (118,159 TPS) | LionSQL Compact (115,083 TPS, 97.4%) | WiredTiger (107,052 TPS, 90.6%)
+- Single-Row UPDATE: LionSQL WiredTiger (63,975 TPS, +12.0% faster) | PG 16.16 (57,118 TPS) | Compact (45,384 TPS)
+- 2-Way PK Join:     PG 16.16 (95,859 TPS)  | LionSQL Compact (80,134 TPS, 83.6%)  | WiredTiger (71,380 TPS, 74.5%)
 
-[ Complex Analytical Query Latency (OLAP SSB SF 0.010) - Lower is Better ]
-DuckDB       █ 12 ms (Pure analytical columnar specialization)
-LionSQL      ████ 186 ms (Top-tier among row-oriented engines, outpacing PG/SQLite)
-PostgreSQL   ████████ 390 ms
-SQLite       ████████████████████████████ 1,270 ms
+[ Complex Analytical Query Latency (OLAP SSB SF 0.010, 2026-12-09) - Lower is Better ]
+DuckDB (v0.90.0 ref)     █ ~12 ms (Pure analytical columnar specialization)
+PostgreSQL 16.16         ██ 20.6 ms (Native C process model)
+LionSQL WiredTiger       ████████ 166.7 ms (Latest main measurement)
+LionSQL In-Memory OCC    ███████████ 241.5 ms (Latest main measurement)
+SQLite 3 (v0.90.0 ref)   ████████████████████████████████████████ ~1,270 ms
 ```
+
+> For the full 8-scenario breakdown (including Range Scan, `GROUP BY`, bulk joins, and P50/P99 latencies), refer to [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](PG16_BENCHMARK_COMPARISON.ko.md).
 
 ---
 

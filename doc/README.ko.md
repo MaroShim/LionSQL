@@ -44,8 +44,10 @@ LionSQL의 기본 사용법, 전체 SQL/T-SQL 사양, 엔진 아키텍처 및 �
   * LionSQL 다중 방언 SQL 호환성 가이드(MySQL 호환 백틱, `DESC`, `SHOW TABLES`, 고ROI 빌트인 함수 등).
 * **[`SQLLOGICTEST_GUIDE.ko.md`](SQLLOGICTEST_GUIDE.ko.md)** ([English](SQLLOGICTEST_GUIDE.md))
   * SQLite 공식 SQLLogicTest (55만 쿼리) 및 Babelfish T-SQL 프로시저 스위트 실행·검증 가이드.
+* **[`PG16_BENCHMARK_COMPARISON.ko.md`](PG16_BENCHMARK_COMPARISON.ko.md)**
+  * 최신 PostgreSQL 16.16 vs LionSQL (WiredTiger & Compact) Point 조회 ~ 3-Way Join 실측 성능 비교표.
 * **[`COMPLEX_QUERY_BENCHMARK_GUIDE.ko.md`](COMPLEX_QUERY_BENCHMARK_GUIDE.ko.md)** ([English](COMPLEX_QUERY_BENCHMARK_GUIDE.md))
-  * SSB (Star Schema Benchmark) 및 Mini TPC-H 복합 쿼리 실측 및 튜닝 가이드.
+  * SSB (Star Schema Benchmark) 및 Mini TPC-H 복합 쿼리 실측 및 튜닝 가이드 (`2026-12-09` 갱신).
 * **[`WEB_STUDIO_GUIDE.ko.md`](WEB_STUDIO_GUIDE.ko.md)** ([English](WEB_STUDIO_GUIDE.md))
   * 내장 Web Studio (`TCP :8090 /_/`) 대시보드 및 엑셀 스타일 인라인 레코드 편집 가이드.
 * **[`WEB_APP_HOSTING_GUIDE.ko.md`](WEB_APP_HOSTING_GUIDE.ko.md)** ([English](WEB_APP_HOSTING_GUIDE.md))

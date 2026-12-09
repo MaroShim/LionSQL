@@ -1,5 +1,9 @@
 # LionSQL pgbench 20만 TPS 달성을 위한 성능 가속 아키텍처 계획서 (PGBENCH_PERFORMANCE_ACCELERATION_PLAN)
 
+> [!NOTE]
+> **HISTORICAL SNAPSHOT / OBSOLETE BENCHMARK NUMBERS (`2026-11`, `v0.95.0` 이전)**: 본 문서의 `98,000 TPS` 등의 수치는 가속 작업 착수 전 과거 스냅샷입니다.
+> 최신 성능 수치는 [`doc/BENCHMARK.ko.md`](../../doc/BENCHMARK.ko.md) 및 [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](../../doc/PG16_BENCHMARK_COMPARISON.ko.md)를 참조하십시오.
+
 ## 1. 개요 및 배경
 
 ### 1.1 현황 분석

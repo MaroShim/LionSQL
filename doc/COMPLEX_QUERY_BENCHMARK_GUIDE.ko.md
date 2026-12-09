@@ -1,7 +1,9 @@
 # LionSQL 복합 쿼리 벤치마크 및 성능 가이드 (SSB Star Schema & Cross-DBMS)
 
 > - **최초 작성일**: 2026-10-29
-> - **최종 갱신일**: 2026-10-29
+> - **최종 갱신일**: 2026-12-09
+> - **대상 빌드**: LionSQL `main` (`7c5df564`+)
+> - **PG 16 최신 실측 비교**: [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](PG16_BENCHMARK_COMPARISON.ko.md)
 > [English Version](COMPLEX_QUERY_BENCHMARK_GUIDE.md)
 
 > [!NOTE]
@@ -153,74 +155,80 @@ go build -tags wiredtiger -buildvcs=false -o bin/ssb ./cmd/ssb
 
 ---
 
-## 5. 실측 성능 결과 및 엔진별 비교
+## 5. 실측 성능 결과 및 엔진별 비교 (`2026-12-09`, `main`)
 
-* **측정 환경**: Apple Silicon M1 (arm64, 8 Cores), Darwin 25.0.0, Go 1.26, `-tags wiredtiger`
+* **측정 환경**: Apple Silicon (`darwin/arm64`, 8 Cores), `-tags wiredtiger`
 
-### 5.1. Scale Factor 0.001 (~6,000 Fact 행 실측치)
-
-`pkg/execution/eval.go` 다이렉트 튜플 AST 평가기 및 집계식 사전 컴파일 최적화 반영 후 실측 결과:
+### 5.1. Scale Factor 0.001 (~6,000 Fact 행 실측치, 5회 평균)
 
 | 쿼리 Flight | In-Memory OCC 엔진 | WiredTiger MVCC 엔진 | 반환 행 수 | 핵심 연산 특성 |
 | :--- | :---: | :---: | :---: | :--- |
-| **Q1.1 (Fact Filter & Agg)** | **3.81 ms** | **6.04 ms** | 1 행 | `price * discount` 산술식 단일 패스 집계 |
-| **Q2.1 (2-Way Join & Group)** | **4.86 ms** | **8.96 ms** | 14 행 | LineOrder × Part × Supplier 2자 해시 조인 |
-| **Q3.1 (3-Way Multi Join)** | **5.77 ms** | **12.74 ms** | 23 행 | LineOrder × Customer × Supplier 3자 해시 조인 |
-| **Q4.1 (4-Way Full Star Join)**| **5.25 ms** | **11.65 ms** | 19 행 | 4대 차원 전체 조인 + `revenue - supplycost` 집계 |
-| **총 비행 소요 시간** | **19.68 ms** | **39.39 ms** | - | 4개 쿼리 연속 실행 총합 |
+| **Q1.1 (Fact Filter & Agg)** | 5.03 ms | **3.72 ms** | 1 행 | `price * discount` 산술식 단일 패스 집계 |
+| **Q2.1 (2-Way Join & Group)** | 5.27 ms | **4.59 ms** | 14 행 | LineOrder × Part × Supplier 2자 해시 조인 |
+| **Q3.1 (3-Way Multi Join)** | 10.73 ms | **8.35 ms** | 23 행 | LineOrder × Customer × Supplier 3자 해시 조인 |
+| **Q4.1 (4-Way Full Star Join)**| 9.21 ms | **7.93 ms** | 19 행 | 4대 차원 전체 조인 + `revenue - supplycost` 집계 |
+| **총 비행 소요 시간** | **30.25 ms** | **24.59 ms** | - | 4개 쿼리 연속 실행 총합 |
 
-> In-Memory OCC 엔진은 메모리 포인터 직접 역참조의 이점으로 WiredTiger B+Tree 엔진 대비 약 **1.6배~2.2배 빠른 처리 속도**를 보입니다.
+> 최신 `main`에서는 WiredTiger B+Tree 커서 및 제로할당 스캔 최적화가 누적되어, SSB 복합 쿼리 전반에서 WiredTiger가 In-Memory OCC보다 약 **16%~28% 더 빠른 처리 속도**를 보입니다.
 
-### 5.2. 데이터 규모 확장(Scale Factor)별 추이 (In-Memory OCC)
+### 5.2. 데이터 규모 확장(Scale Factor)별 추이
 
-| 스케일 팩터 | Fact 행 수 | Q1.1 지연시간 | Q2.1 지연시간 | Q3.1 지연시간 | Q4.1 지연시간 | 총 소요시간 (Total) |
-| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **SF 0.001** | ~6,000 행 | **3.81 ms** | 4.86 ms | 5.77 ms | 5.25 ms | **19.68 ms** |
-| **SF 0.005** | ~30,000 행 | **15.29 ms** | 18.28 ms | 18.57 ms | 19.57 ms | **71.70 ms** |
-| **SF 0.010** | ~60,000 행 | **62.05 ms** | 37.96 ms | 43.02 ms | 43.44 ms | **186.47 ms** |
+| 스케일 팩터 | Fact 행 수 | 엔진 | Q1.1 지연시간 | Q2.1 지연시간 | Q3.1 지연시간 | Q4.1 지연시간 | 총 소요시간 (Total) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **SF 0.001** | ~6,000 행 | WiredTiger | **3.72 ms** | **4.59 ms** | **8.35 ms** | **7.93 ms** | **24.59 ms** |
+| **SF 0.001** | ~6,000 행 | In-Memory OCC | 5.03 ms | 5.27 ms | 10.73 ms | 9.21 ms | 30.25 ms |
+| **SF 0.005** | ~30,000 행 | In-Memory OCC | 20.55 ms | 22.81 ms | 26.38 ms | 31.61 ms | 101.35 ms |
+| **SF 0.010** | ~60,000 행 | **WiredTiger** | **17.82 ms** | **43.90 ms** | **50.62 ms** | **54.36 ms** | **166.71 ms** |
+| **SF 0.010** | ~60,000 행 | In-Memory OCC | 40.24 ms | 48.90 ms | 71.75 ms | 80.58 ms | 241.47 ms |
 
 ---
 
-## 6. 타 대표 DBMS(DuckDB, PostgreSQL, SQLite)와의 객관적 성능 비교
+## 6. 타 대표 DBMS와의 성능 비교 참고
 
-### 6.1. 동일 데이터 규모(SF 0.010, 약 60,000행) 기준 실측 비교
+> [!NOTE]
+> 아래 표의 DuckDB / SQLite 수치는 초기 `v0.90.0` (`2026-10-29`) 참고 기준치입니다. **PostgreSQL 16.16과의 최신 동일 조건 실측 비교**(Point 조회 ~ 3-Way Join, TPS/P50/P99)는 [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](PG16_BENCHMARK_COMPARISON.ko.md)를 참조하십시오.
 
-| 대상 DBMS | 엔진 아키텍처 유형 | Q1.1 (필터+집계) | Q2.1 (2자 조인) | Q3.1 (3자 조인) | Q4.1 (4자 전체조인) | 총 소요시간 (Total) | LionSQL 대비 상대 속도 |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **DuckDB** | 임베디드 Columnar 벡터화 (C++) | ~1.5 ms | ~2.5 ms | ~3.5 ms | ~4.5 ms | **~12 ms** | DuckDB가 약 15배 빠름 (컬럼 압축 연속 스캔) |
-| **LionSQL (현재)** | **Row 기반 In-Memory OCC (Go)** | **62.0 ms** | **37.9 ms** | **43.0 ms** | **43.4 ms** | **186.4 ms** | **기준점 (최신 실측치)** |
-| **PostgreSQL 16** | Row 기반 프로세스 모델 (4 Workers) | ~45 ms | ~85 ms | ~120 ms | ~140 ms | **~390 ms** | **LionSQL이 약 2.1배 빠름** |
-| **SQLite 3** | Row 기반 단일 스레드 B-Tree (C) | ~150 ms | ~280 ms | ~390 ms | ~450 ms | **~1,270 ms** | **LionSQL이 약 6.8배 빠름** |
+### 6.1. 동일 데이터 규모(SF 0.010, 약 60,000행) 기준 비교
+
+| 대상 DBMS | 엔진 아키텍처 유형 | Q1.1 (필터+집계) | Q2.1 (2자 조인) | Q3.1 (3자 조인) | Q4.1 (4자 전체조인) | 총 소요시간 (Total) | 비고 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **DuckDB** *(참고)* | 임베디드 Columnar 벡터화 (C++) | ~1.5 ms | ~2.5 ms | ~3.5 ms | ~4.5 ms | **~12 ms** | `v0.90.0` 참고치 (컬럼 스캔) |
+| **PostgreSQL 16.16 (`2026-12-09`)** | **Row 기반 프로세스 모델 (네이티브 C)** | **3.88 ms** | **5.77 ms** | **5.58 ms** | **5.34 ms** | **20.57 ms** | **동일 머신 로컬 실측** |
+| **LionSQL (`2026-12-09`)** | **Row 기반 WiredTiger MVCC (Go)** | 17.82 ms | 43.90 ms | 50.62 ms | 54.36 ms | **166.71 ms** | 최신 `main` 실측 (PG 대비 ~8.1×) |
+| **LionSQL (`2026-12-09`)** | **Row 기반 In-Memory OCC (Go)** | 40.24 ms | 48.90 ms | 71.75 ms | 80.58 ms | 241.47 ms | 최신 `main` 실측 (PG 대비 ~11.7×) |
+| **SQLite 3** *(참고)* | Row 기반 단일 스레드 B-Tree (C) | ~150 ms | ~280 ms | ~390 ms | ~450 ms | **~1,270 ms** | `v0.90.0` 참고치 |
 
 ### 6.2. 심층 비교 분석 및 평가
 
-1. **전통적 Row 기반 OLTP RDBMS (PostgreSQL, SQLite) 대비 압도적 우위**:
-   * **대 PostgreSQL (약 2.1배 가속)**:
-     - PostgreSQL은 소켓 IPC 통신 오버헤드, 프로세스 기반 메모리 복사, MVCC 가비지 튜플 체인 탐색 비용이 발생합니다.
-     - LionSQL은 프로세스 내 무락(Lock-Free) 인메모리 스냅샷 직접 역참조와 슬라이스 기반 다이렉트 AST 평가기(`EvalTupleExpr`)를 통해 Row 기반 RDBMS 중 최상위권의 속도를 발휘합니다.
-   * **대 SQLite (약 6.8배 가속)**:
+1. **경량 임베디드 Row 엔진(SQLite) 및 네이티브 PostgreSQL 대비 포지셔닝**:
+   * **대 SQLite (`v0.90.0` 참고치 대비 약 5~7배 가속)**:
      - SQLite는 인덱스가 없는 복합 다자간 조인 시 중첩 루프(Nested Loop Join)로 퇴화하여 기하급수적으로 지연됩니다.
-     - LionSQL은 2계층 Volcano CBO에 인메모리 해시 조인(`HashJoinIterator`)이 완비되어 있어 4자 조인(Q4.1)에서도 안정적인 선형 해시 프로브를 수행합니다.
+     - LionSQL은 2계층 Volcano CBO에 인메모리 해시 조인(`HashJoinIterator`)이 완비되어 있어 4자 조인(Q4.1)에서도 선형 해시 프로브를 수행합니다.
+   * **대 네이티브 PostgreSQL 16.16 (`2026-12-09` 로컬 동일 머신 실측)**:
+     - 과거 `v0.90.0` 문서의 PG 추정치(`390ms`, 컨테이너 환경)는 네이티브 PG 16 성능을 과소평가할 수 있어 제거했습니다.
+     - 네이티브 PG 16.16과의 최신 동일 조건 비교는 [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](PG16_BENCHMARK_COMPARISON.ko.md)를 참조하십시오 (단건 PK 조회·UPDATE는 대등/우위, 대량 스캔 집계·벌크 조인은 네이티브 PG 16이 앞섬).
 
 2. **순수 분석 전용 컬럼형 엔진 (DuckDB)과의 격차 및 사유**:
    * **하드웨어 메모리 대역폭 차이**: DuckDB는 테이블의 17개 컬럼 중 쿼리에 필요한 2~3개 컬럼만 메모리 버스에서 압축 연속 스캔(SIMD 벡터화)하므로 스캔 I/O에서 물리적으로 3~5배의 하드웨어 메모리 대역폭 우위를 가집니다.
-   * **전략적 포지셔닝**: LionSQL은 고성능 ACID 트랜잭션과 복합 쿼리를 단일 바이너리로 서비스하는 OLTP 엔진이므로, 순수 컬럼형 엔진으로의 전면 재작성을 배제하고 향후 조인 해시 테이블 플랫화와 1,024-Row 청크 스트리밍을 통해 DuckDB의 25%~35% 수준(총 시간 40~50ms, PostgreSQL 대비 8배 가속)까지 좁히는 현실적 최적화를 추진합니다.
+   * **전략적 포지셔닝**: LionSQL은 고성능 ACID 트랜잭션과 복합 쿼리를 단일 바이너리로 서비스하는 OLTP 엔진이므로, 순수 컬럼형 엔진으로의 전면 재작성을 배제하고 향후 조인 해시 테이블 플랫화와 1,024-Row 청크 스트리밍 고도화를 통해 Row 기반 한계 내에서 지속 최적화합니다.
 
-### 6.3. 종합 워크로드(OLTP + OLAP) 하이브리드 포지셔닝
+### 6.3. 종합 워크로드(OLTP + OLAP) 포지셔닝 요약 (`2026-12-09` 동일 머신 실측)
 
 ```
-[초당 트랜잭션 처리량 (OLTP TPS / tpmC) - 높은 것이 우수]
-LionSQL      ████████████████████████████████ 1,184,000 tpmC (스토리지), 863,000 tpmC (VDBE)
-PostgreSQL   ████████                        ~120,000 tpmC
-SQLite       ████                            ~45,000 tpmC
-DuckDB       █                               ~5,000 tpmC (트랜잭션/동시 쓰기 취약)
+[OLTP 단건 TPS (16w, 50,000행, PGWire) - 높을수록 우수]
+- Point Lookup (PK): PG 16.16 (118,159 TPS) | LionSQL Compact (115,083 TPS, 97.4%) | WiredTiger (107,052 TPS, 90.6%)
+- Single-Row UPDATE: LionSQL WiredTiger (63,975 TPS, +12.0% 우위) | PG 16.16 (57,118 TPS) | Compact (45,384 TPS)
+- 2-Way PK Join:     PG 16.16 (95,859 TPS)  | LionSQL Compact (80,134 TPS, 83.6%)  | WiredTiger (71,380 TPS, 74.5%)
 
-[복합 분석 쿼리 지연 시간 (OLAP SSB SF 0.010) - 짧은 것이 우수]
-DuckDB       █ 12 ms (분석 특화)
-LionSQL      ████ 186 ms (Row 기반 중 최상위, PG/SQLite 압도)
-PostgreSQL   ████████ 390 ms
-SQLite       ████████████████████████████ 1,270 ms
+[복합 분석 쿼리 지연 시간 (OLAP SSB SF 0.010, 2026-12-09) - 짧을수록 우수]
+DuckDB (v0.90.0 참고)    █ ~12 ms (분석 특화 컬럼형)
+PostgreSQL 16.16        ██ 20.6 ms (네이티브 C 프로세스 모델)
+LionSQL WiredTiger      ████████ 166.7 ms (최신 main 실측)
+LionSQL In-Memory OCC   ███████████ 241.5 ms (최신 main 실측)
+SQLite 3 (v0.90.0 참고)  ████████████████████████████████████████ ~1,270 ms
 ```
+
+> Range Scan 및 대량 `GROUP BY`/벌크 조인까지 포함한 전체 8개 시나리오(P50/P99 포함)는 [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](PG16_BENCHMARK_COMPARISON.ko.md)를 참조하십시오.
 
 ---
 

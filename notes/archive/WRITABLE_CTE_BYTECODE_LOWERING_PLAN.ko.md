@@ -1,5 +1,9 @@
 # Writable CTE Stored Procedure 바이트코드 Lowering 가속 설계 계획서 (`notes/WRITABLE_CTE_BYTECODE_LOWERING_PLAN.ko.md`)
 
+> [!NOTE]
+> **HISTORICAL SNAPSHOT / OBSOLETE BENCHMARK NUMBERS (`2026-11-02`, `v0.92.0` 시기)**: 본 문서의 벤치마크 수치는 당시 Lowering 구현 직후 스냅샷이며 현재 `main` 브랜치 최신 측정치와 다를 수 있습니다.
+> 최신 실측치는 [`doc/BENCHMARK.ko.md`](../../doc/BENCHMARK.ko.md) 및 [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](../../doc/PG16_BENCHMARK_COMPARISON.ko.md)를 참조하십시오.
+
 > - **최종 갱신일**: 2026-11-02
 > - **최초 작성일**: 2026-11-02
 > - **상태**: 구현 완료 및 검증 통과 (Completed & Verified)
