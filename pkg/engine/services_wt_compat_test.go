@@ -3,7 +3,9 @@
 package engine_test
 
 import (
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"lionsql/pkg/catalog"
@@ -339,5 +341,167 @@ FROM (
 		if tbl, gerr := eng.GetTable("permissions_group"); gerr == nil && tbl != nil {
 			t.Logf("after stmt %d permissions_group.id identity=%v", i, tbl.Columns[0].Identity)
 		}
+	}
+}
+
+func TestWT_Engine_Redmine_ActiveRecord(t *testing.T) {
+	coord, _, cleanup := startTestWTCoordinator(t)
+	defer cleanup()
+
+	sess := "wt_redmine_pg"
+	cs, _ := coord.GetOrCreateSession(sess)
+	cs.Dialect = engine.DialectPostgres
+
+	stmts := []string{
+		`CREATE TABLE "projects" ("id" SERIAL PRIMARY KEY, "name" VARCHAR(255) NOT NULL, "identifier" VARCHAR(100) NOT NULL)`,
+		`CREATE UNIQUE INDEX "index_projects_on_identifier" ON "projects" ("identifier")`,
+		`CREATE TABLE "issues" ("id" SERIAL PRIMARY KEY, "project_id" INT NOT NULL REFERENCES "projects"("id"), "subject" VARCHAR(255) NOT NULL, "status_id" INT NOT NULL DEFAULT 1)`,
+		`CREATE INDEX "index_issues_on_project_id" ON "issues" ("project_id")`,
+	}
+	for _, s := range stmts {
+		if _, err := coord.ExecuteSessionSQL(sess, s); err != nil {
+			t.Fatalf("Redmine DDL failed: %v\nSQL: %s", err, s)
+		}
+	}
+
+	insProj, err := coord.ExecuteSessionSQL(sess, `INSERT INTO "projects" ("name", "identifier") VALUES ('LionSQL Core', 'lionsql-core') RETURNING "id"`)
+	if err != nil || len(insProj.Rows) != 1 {
+		t.Fatalf("Redmine INSERT RETURNING project failed: %v (%+v)", err, insProj)
+	}
+	if _, err := coord.ExecuteSessionSQL(sess, fmt.Sprintf(`INSERT INTO "issues" ("project_id", "subject", "status_id") VALUES (%v, 'WiredTiger ActiveRecord check', 2)`, insProj.Rows[0]["id"])); err != nil {
+		t.Fatalf("Redmine INSERT issue failed: %v", err)
+	}
+
+	res, err := coord.ExecuteSessionSQL(sess, `SELECT i."subject", p."identifier" FROM "issues" i INNER JOIN "projects" p ON p."id" = i."project_id" WHERE i."status_id" = 2 ORDER BY i."id" DESC LIMIT 10`)
+	if err != nil || len(res.Rows) != 1 || res.Rows[0]["identifier"] != "lionsql-core" {
+		t.Fatalf("Redmine JOIN SELECT failed: %v (%+v)", err, res)
+	}
+}
+
+func TestWT_Engine_Outline_Sequelize(t *testing.T) {
+	coord, _, cleanup := startTestWTCoordinator(t)
+	defer cleanup()
+
+	sess := "wt_outline_pg"
+	cs, _ := coord.GetOrCreateSession(sess)
+	cs.Dialect = engine.DialectPostgres
+
+	stmts := []string{
+		`CREATE TABLE "teams" ("id" UUID PRIMARY KEY, "name" VARCHAR(128) NOT NULL, "preferences" JSONB)`,
+		`CREATE TABLE "documents" ("id" UUID PRIMARY KEY, "teamId" UUID NOT NULL, "title" VARCHAR(255) NOT NULL, "text" TEXT, "searchVector" tsvector)`,
+		`CREATE OR REPLACE FUNCTION documents_wt_fts_trg() RETURNS trigger AS $$
+		BEGIN
+			new."searchVector" := setweight(to_tsvector('english', coalesce(new.title, '')), 'A') || setweight(to_tsvector('english', coalesce(new.text, '')), 'D');
+			return new;
+		END
+		$$ LANGUAGE plpgsql;`,
+		`CREATE OR REPLACE TRIGGER documents_wt_fts_update BEFORE INSERT OR UPDATE OF title, text ON "documents" FOR EACH ROW EXECUTE PROCEDURE documents_wt_fts_trg();`,
+		`INSERT INTO "teams" ("id", "name", "preferences") VALUES ('11111111-1111-1111-1111-111111111111', 'Core', '{"theme":{"mode":"dark"}}')`,
+		`INSERT INTO "documents" ("id", "teamId", "title", "text") VALUES ('22222222-2222-2222-2222-222222222222', '11111111-1111-1111-1111-111111111111', 'Architecture', 'WiredTiger lock-free B-Tree engine')`,
+	}
+	for _, s := range stmts {
+		if _, err := coord.ExecuteSessionSQL(sess, s); err != nil {
+			t.Fatalf("Outline stmt failed: %v\nSQL: %s", err, s)
+		}
+	}
+
+	res, err := coord.ExecuteSessionSQL(sess, `SELECT d."title", t."preferences" #>> '{theme,mode}' AS mode FROM "documents" d INNER JOIN "teams" t ON t."id" = d."teamId" WHERE d."searchVector" @@ to_tsquery('english', 'wiredtiger:*') FOR NO KEY UPDATE`)
+	if err != nil || len(res.Rows) != 1 || res.Rows[0]["mode"] != "dark" {
+		t.Fatalf("Outline FTS/JSONB query failed: %v (%+v)", err, res)
+	}
+}
+
+func TestWT_Engine_Plane_Django(t *testing.T) {
+	coord, _, cleanup := startTestWTCoordinator(t)
+	defer cleanup()
+
+	sess := "wt_plane_pg"
+	cs, _ := coord.GetOrCreateSession(sess)
+	cs.Dialect = engine.DialectPostgres
+
+	stmts := []string{
+		`CREATE TABLE "workspaces" ("id" UUID PRIMARY KEY, "slug" VARCHAR(64) NOT NULL)`,
+		`CREATE TABLE "plane_issues" ("id" UUID PRIMARY KEY, "workspace_id" UUID NOT NULL REFERENCES "workspaces"("id"), "name" VARCHAR(255) NOT NULL, "priority" VARCHAR(32) NOT NULL)`,
+		`CREATE INDEX "idx_plane_issues_ws" ON "plane_issues" ("workspace_id")`,
+		`INSERT INTO "workspaces" ("id", "slug") VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'eng')`,
+		`INSERT INTO "plane_issues" ("id", "workspace_id", "name", "priority") VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'WT Django check', 'high')`,
+	}
+	for _, s := range stmts {
+		if _, err := coord.ExecuteSessionSQL(sess, s); err != nil {
+			t.Fatalf("Plane stmt failed: %v\nSQL: %s", err, s)
+		}
+	}
+
+	res, err := coord.ExecuteSessionSQL(sess, `SELECT DISTINCT "priority", COUNT(*) AS cnt FROM "plane_issues" WHERE "workspace_id" = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid GROUP BY "priority" ORDER BY "priority" ASC`)
+	if err != nil || len(res.Rows) != 1 || fmt.Sprintf("%v", res.Rows[0]["cnt"]) != "1" {
+		t.Fatalf("Plane UUID cast/GROUP BY query failed: %v (%+v)", err, res)
+	}
+}
+
+func TestWT_Engine_Docmost_Kysely(t *testing.T) {
+	coord, _, cleanup := startTestWTCoordinator(t)
+	defer cleanup()
+
+	sess := "wt_docmost_pg"
+	cs, _ := coord.GetOrCreateSession(sess)
+	cs.Dialect = engine.DialectPostgres
+
+	stmts := []string{
+		`CREATE TABLE "spaces" ("id" UUID PRIMARY KEY DEFAULT gen_uuid_v7(), "name" VARCHAR(128) NOT NULL)`,
+		`CREATE TABLE "pages" ("id" UUID PRIMARY KEY DEFAULT gen_uuid_v7(), "spaceId" UUID NOT NULL, "slugId" VARCHAR(32) NOT NULL, "title" VARCHAR(255) NOT NULL, "deletedAt" TIMESTAMP)`,
+		`CREATE UNIQUE INDEX "uq_pages_slug_active" ON "pages" ("slugId") WHERE "deletedAt" IS NULL`,
+		`INSERT INTO "spaces" ("name") VALUES ('Engineering')`,
+	}
+	for _, s := range stmts {
+		if _, err := coord.ExecuteSessionSQL(sess, s); err != nil {
+			t.Fatalf("Docmost stmt failed: %v\nSQL: %s", err, s)
+		}
+	}
+	spRes, err := coord.ExecuteSessionSQL(sess, `SELECT "id" FROM "spaces" LIMIT 1`)
+	if err != nil || len(spRes.Rows) != 1 {
+		t.Fatalf("Docmost select space failed: %v", err)
+	}
+	spaceID := fmt.Sprintf("%v", spRes.Rows[0]["id"])
+	if _, err := coord.ExecuteSessionSQL(sess, fmt.Sprintf(`INSERT INTO "pages" ("spaceId", "slugId", "title", "deletedAt") VALUES ('%s', 's1', 'Old', '2025-01-01 00:00:00')`, spaceID)); err != nil {
+		t.Fatalf("Docmost soft-deleted insert failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sess, fmt.Sprintf(`INSERT INTO "pages" ("spaceId", "slugId", "title", "deletedAt") VALUES ('%s', 's1', 'Active', NULL)`, spaceID)); err != nil {
+		t.Fatalf("Docmost active insert with partial unique index failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sess, fmt.Sprintf(`INSERT INTO "pages" ("spaceId", "slugId", "title", "deletedAt") VALUES ('%s', 's1', 'DupActive', NULL)`, spaceID)); err == nil {
+		t.Fatalf("Docmost duplicate active partial unique index should fail")
+	}
+
+	res, err := coord.ExecuteSessionSQL(sess, `SELECT p."title", to_json(s) AS space FROM "pages" p LEFT JOIN "spaces" s ON s."id" = p."spaceId" WHERE p."deletedAt" IS NULL`)
+	if err != nil || len(res.Rows) != 1 || !strings.Contains(fmt.Sprintf("%v", res.Rows[0]["space"]), "Engineering") {
+		t.Fatalf("Docmost to_json LEFT JOIN failed: %v (%+v)", err, res)
+	}
+}
+
+func TestWT_Engine_n8n_TypeORM(t *testing.T) {
+	coord, _, cleanup := startTestWTCoordinator(t)
+	defer cleanup()
+
+	sess := "wt_n8n_pg"
+	cs, _ := coord.GetOrCreateSession(sess)
+	cs.Dialect = engine.DialectPostgres
+
+	stmts := []string{
+		`BEGIN`,
+		`CREATE TABLE "n8n_user" ("id" UUID PRIMARY KEY DEFAULT gen_uuid_v7(), "email" VARCHAR(255) NOT NULL, "settings" JSONB)`,
+		`ALTER TABLE "n8n_user" ADD COLUMN "role" VARCHAR(32) NOT NULL DEFAULT 'member'`,
+		`INSERT INTO "n8n_user" AS "u" ("email", "settings") VALUES ('owner@n8n.local', '{"isOwner":false}')`,
+		`UPDATE "n8n_user" SET "settings" = jsonb_set("settings", '{isOwner}', 'true'::jsonb, true) WHERE "email" = 'owner@n8n.local'`,
+		`COMMIT`,
+	}
+	for _, s := range stmts {
+		if _, err := coord.ExecuteSessionSQL(sess, s); err != nil {
+			t.Fatalf("n8n stmt failed: %v\nSQL: %s", err, s)
+		}
+	}
+
+	res, err := coord.ExecuteSessionSQL(sess, `SELECT "role", json_build_object('email', "email", 'settings', "settings") AS profile FROM "n8n_user" WHERE "email" = 'owner@n8n.local'`)
+	if err != nil || len(res.Rows) != 1 || res.Rows[0]["role"] != "member" || !strings.Contains(fmt.Sprintf("%v", res.Rows[0]["profile"]), "true") {
+		t.Fatalf("n8n TypeORM query failed: %v (%+v)", err, res)
 	}
 }

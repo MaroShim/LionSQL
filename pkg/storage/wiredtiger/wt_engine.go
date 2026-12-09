@@ -1727,6 +1727,9 @@ func (e *Engine) DropPartition(tableName, partitionName string) error {
 				return fmt.Errorf("open index cursor %s failed: %d", idx.Name, ret)
 			}
 			for _, dr := range deletedRows {
+				if !storage.MatchPartialIndexRecord(&idx, dr.rec) {
+					continue
+				}
 				k, _, _ := formatIndexKeyValue(dr.rec, &idx, dr.pkStr)
 				if err := removeIndexEntry(idxCur, k); err != nil {
 					C.go_wt_cursor_close(idxCur)
@@ -2413,6 +2416,9 @@ func buildIndexEntries(sess *C.WT_SESSION, t *storage.TableSchema, index *storag
 			return fmt.Errorf("index build: decode record pk %s: %w", pkStr, err)
 		}
 
+		if !storage.MatchPartialIndexRecord(index, rec) {
+			continue
+		}
 		k, v, isNull := formatIndexKeyValue(rec, index, pkStr)
 		if index.Unique && !isNull {
 			var kData unsafe.Pointer
@@ -3761,14 +3767,20 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 				continue
 			}
 
-			entries := make([]batchIndexEntry, len(prepRows))
-			for i, p := range prepRows {
+			entries := make([]batchIndexEntry, 0, len(prepRows))
+			for _, p := range prepRows {
+				if !storage.MatchPartialIndexRow(tbl, &idx, p.row) {
+					continue
+				}
 				k, v, _ := formatIndexKeyValueFromRow(tbl, p.row, &idx, p.pkStr)
-				entries[i] = batchIndexEntry{
+				entries = append(entries, batchIndexEntry{
 					key:   k,
 					value: v,
 					uri:   tbl.IndexFileURI(),
-				}
+				})
+			}
+			if len(entries) == 0 {
+				continue
 			}
 
 			// Pre-sort index entries in ascending order for optimal B-Tree sequential leaf insertion
@@ -3924,7 +3936,7 @@ func (tx *WTTx) insertRowLocked(tableName string, tbl *storage.TableSchema, row 
 		}
 
 		for _, idx := range tbl.Indexes {
-			if idx.Disabled {
+			if idx.Disabled || !storage.MatchPartialIndexRow(tbl, &idx, row) {
 				continue
 			}
 			if tx.testFailIndexOp != nil {
@@ -4098,7 +4110,7 @@ func (tx *WTTx) insertLocked(tableName string, tbl *storage.TableSchema, record 
 		}
 
 		for _, idx := range tbl.Indexes {
-			if idx.Disabled {
+			if idx.Disabled || !storage.MatchPartialIndexRecord(&idx, record) {
 				continue
 			}
 			if tx.testFailIndexOp != nil {
@@ -4432,9 +4444,14 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 			if idx.Disabled {
 				continue
 			}
+			hadOld := storage.MatchPartialIndexRecord(&idx, oldRec)
+			hasNew := storage.MatchPartialIndexRecord(&idx, existing)
+			if !hadOld && !hasNew {
+				continue
+			}
 			oldKey, oldVal, _ := formatIndexKeyValue(oldRec, &idx, pkStr)
 			newKey, newVal, _ := formatIndexKeyValue(existing, &idx, pkStr)
-			if oldKey == newKey && oldVal == newVal {
+			if hadOld && hasNew && oldKey == newKey && oldVal == newVal {
 				continue
 			}
 			idxURI := tbl.IndexFileURI()
@@ -4443,45 +4460,60 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 				rollbackUpdated()
 				return err
 			}
-			if tx.testFailIndexOp != nil {
-				if err := tx.testFailIndexOp("remove", idx.Name); err != nil {
+			if hadOld {
+				if tx.testFailIndexOp != nil {
+					if err := tx.testFailIndexOp("remove", idx.Name); err != nil {
+						rollbackUpdated()
+						return err
+					}
+				}
+				if err := removeIndexEntry(idxCur, oldKey); err != nil {
 					rollbackUpdated()
 					return err
 				}
 			}
-			if err := removeIndexEntry(idxCur, oldKey); err != nil {
-				rollbackUpdated()
-				return err
-			}
-			if tx.testFailIndexOp != nil {
-				if err := tx.testFailIndexOp("insert", idx.Name); err != nil {
-					_ = insertIndexEntry(idxCur, oldKey, oldVal)
+			if hasNew {
+				if tx.testFailIndexOp != nil {
+					if err := tx.testFailIndexOp("insert", idx.Name); err != nil {
+						if hadOld {
+							_ = insertIndexEntry(idxCur, oldKey, oldVal)
+						}
+						rollbackUpdated()
+						return err
+					}
+				}
+				if err := insertIndexEntry(idxCur, newKey, newVal); err != nil {
+					if hadOld {
+						_ = insertIndexEntry(idxCur, oldKey, oldVal)
+					}
 					rollbackUpdated()
 					return err
 				}
 			}
-			if err := insertIndexEntry(idxCur, newKey, newVal); err != nil {
-				_ = insertIndexEntry(idxCur, oldKey, oldVal)
-				rollbackUpdated()
-				return err
+			undoEntry := idxUpdateUndo{uri: idxURI}
+			if hadOld {
+				undoEntry.oldKey = oldKey
+				undoEntry.oldVal = oldVal
 			}
-			undos = append(undos, idxUpdateUndo{
-				uri:    idxURI,
-				oldKey: oldKey,
-				oldVal: oldVal,
-				newKey: newKey,
-			})
+			if hasNew {
+				undoEntry.newKey = newKey
+			}
+			undos = append(undos, undoEntry)
 			if physRec != nil {
-				physRec.OldIdx = append(physRec.OldIdx, storage.IndexImage{
-					URI:   idxURI,
-					Key:   oldKey,
-					Value: oldVal,
-				})
-				physRec.NewIdx = append(physRec.NewIdx, storage.IndexImage{
-					URI:   idxURI,
-					Key:   newKey,
-					Value: newVal,
-				})
+				if hadOld {
+					physRec.OldIdx = append(physRec.OldIdx, storage.IndexImage{
+						URI:   idxURI,
+						Key:   oldKey,
+						Value: oldVal,
+					})
+				}
+				if hasNew {
+					physRec.NewIdx = append(physRec.NewIdx, storage.IndexImage{
+						URI:   idxURI,
+						Key:   newKey,
+						Value: newVal,
+					})
+				}
 			}
 		}
 	}
@@ -4616,7 +4648,7 @@ func (tx *WTTx) deleteLocked(tableName string, pk storage.Value) error {
 		}
 
 		for _, idx := range tbl.Indexes {
-			if idx.Disabled {
+			if idx.Disabled || !storage.MatchPartialIndexRecord(&idx, existingRec) {
 				continue
 			}
 			if tx.testFailIndexOp != nil {
@@ -4674,7 +4706,7 @@ func (tx *WTTx) deleteLocked(tableName string, pk storage.Value) error {
 func (tx *WTTx) checkUniqueIndexesLocked(tableName string, tbl *storage.TableSchema, currentPK storage.Value, rec storage.Record) error {
 	pkStr := currentPK.String()
 	for _, idx := range tbl.Indexes {
-		if !idx.Unique {
+		if idx.Disabled || !idx.Unique || !storage.MatchPartialIndexRecord(&idx, rec) {
 			continue
 		}
 		keyVal := storage.ExtractIndexKeyFromRecord(rec, &idx)
@@ -4720,7 +4752,7 @@ func (tx *WTTx) checkUniqueIndexesLocked(tableName string, tbl *storage.TableSch
 func (tx *WTTx) checkUniqueIndexesFromRowLocked(tableName string, tbl *storage.TableSchema, currentPK storage.Value, row storage.Row) error {
 	pkStr := currentPK.String()
 	for _, idx := range tbl.Indexes {
-		if !idx.Unique {
+		if idx.Disabled || !idx.Unique || !storage.MatchPartialIndexRow(tbl, &idx, row) {
 			continue
 		}
 		keyVal := storage.ExtractIndexKeyFromRow(tbl, row, &idx)
@@ -6180,7 +6212,7 @@ func (tx *WTTx) putRawBytesLocked(tableName string, pk storage.Value, recBytes [
 			return err
 		}
 		for _, idx := range tbl.Indexes {
-			if idx.Disabled {
+			if idx.Disabled || !storage.MatchPartialIndexRecord(&idx, rec) {
 				continue
 			}
 			idxURI := tbl.IndexFileURI()

@@ -37,11 +37,11 @@
 | **Woodpecker CI** | CI/CD 파이프라인 엔진 | Go + XORM | PGWire (`:5433`) | Compact & WiredTiger | [`WOODPECKER_INTEGRATION_GUIDE.ko.md`](WOODPECKER_INTEGRATION_GUIDE.ko.md) | [`WOODPECKER_INTEGRATION_GUIDE.md`](WOODPECKER_INTEGRATION_GUIDE.md) |
 | **Vikunja** | 프로젝트 및 칸반 관리 | Go + XORM | PGWire (`:5433`) | Compact & WiredTiger | [`VIKUNJA_INTEGRATION_GUIDE.ko.md`](VIKUNJA_INTEGRATION_GUIDE.ko.md) | [`VIKUNJA_INTEGRATION_GUIDE.md`](VIKUNJA_INTEGRATION_GUIDE.md) |
 | **IOTA-SDK ERP** | 엔터프라이즈 ERP 프레임워크 | Go + `pgx/v5` + `goose` | PGWire (`:5433`) | Compact & WiredTiger | [`IOTA_ERP_INTEGRATION_GUIDE.ko.md`](IOTA_ERP_INTEGRATION_GUIDE.ko.md) | [`IOTA_ERP_INTEGRATION_GUIDE.md`](IOTA_ERP_INTEGRATION_GUIDE.md) |
-| **Redmine** | 프로젝트 및 이슈 관리 | Ruby on Rails 8 + ActiveRecord (`pg`) | PGWire (`:5433`) | In-Memory OCC (`memory`) | [`REDMINE_INTEGRATION_GUIDE.ko.md`](REDMINE_INTEGRATION_GUIDE.ko.md) | [`REDMINE_INTEGRATION_GUIDE.md`](REDMINE_INTEGRATION_GUIDE.md) |
-| **Outline** | 팀 위키 및 지식베이스 | Node.js / TypeScript + Sequelize | PGWire (`:5433`) | In-Memory OCC (`compact`) | [`OUTLINE_INTEGRATION_GUIDE.ko.md`](OUTLINE_INTEGRATION_GUIDE.ko.md) | [`OUTLINE_INTEGRATION_GUIDE.md`](OUTLINE_INTEGRATION_GUIDE.md) |
-| **Plane** | 프로젝트 및 이슈 관리 | Python / Django ORM | PGWire (`:5433`) | In-Memory OCC (`compact`) | [`PLANE_INTEGRATION_GUIDE.ko.md`](PLANE_INTEGRATION_GUIDE.ko.md) | [`PLANE_INTEGRATION_GUIDE.md`](PLANE_INTEGRATION_GUIDE.md) |
-| **Docmost** | 협업 위키 및 문서화 | Node.js / TypeScript + Kysely | PGWire (`:5433`) | In-Memory OCC (`compact`) | [`DOCMOST_INTEGRATION_GUIDE.ko.md`](DOCMOST_INTEGRATION_GUIDE.ko.md) | [`DOCMOST_INTEGRATION_GUIDE.md`](DOCMOST_INTEGRATION_GUIDE.md) |
-| **n8n** | 워크플로우 자동화 | Node.js + TypeORM | PGWire (`:5433`) | In-Memory OCC (`compact`) | [`N8N_INTEGRATION_GUIDE.ko.md`](N8N_INTEGRATION_GUIDE.ko.md) | [`N8N_INTEGRATION_GUIDE.md`](N8N_INTEGRATION_GUIDE.md) |
+| **Redmine** | 프로젝트 및 이슈 관리 | Ruby on Rails 8 + ActiveRecord (`pg`) | PGWire (`:5433`) | Compact & WiredTiger | [`REDMINE_INTEGRATION_GUIDE.ko.md`](REDMINE_INTEGRATION_GUIDE.ko.md) | [`REDMINE_INTEGRATION_GUIDE.md`](REDMINE_INTEGRATION_GUIDE.md) |
+| **Outline** | 팀 위키 및 지식베이스 | Node.js / TypeScript + Sequelize | PGWire (`:5433`) | Compact & WiredTiger | [`OUTLINE_INTEGRATION_GUIDE.ko.md`](OUTLINE_INTEGRATION_GUIDE.ko.md) | [`OUTLINE_INTEGRATION_GUIDE.md`](OUTLINE_INTEGRATION_GUIDE.md) |
+| **Plane** | 프로젝트 및 이슈 관리 | Python / Django ORM | PGWire (`:5433`) | Compact & WiredTiger | [`PLANE_INTEGRATION_GUIDE.ko.md`](PLANE_INTEGRATION_GUIDE.ko.md) | [`PLANE_INTEGRATION_GUIDE.md`](PLANE_INTEGRATION_GUIDE.md) |
+| **Docmost** | 협업 위키 및 문서화 | Node.js / TypeScript + Kysely | PGWire (`:5433`) | Compact & WiredTiger | [`DOCMOST_INTEGRATION_GUIDE.ko.md`](DOCMOST_INTEGRATION_GUIDE.ko.md) | [`DOCMOST_INTEGRATION_GUIDE.md`](DOCMOST_INTEGRATION_GUIDE.md) |
+| **n8n** | 워크플로우 자동화 | Node.js + TypeORM | PGWire (`:5433`) | Compact & WiredTiger | [`N8N_INTEGRATION_GUIDE.ko.md`](N8N_INTEGRATION_GUIDE.ko.md) | [`N8N_INTEGRATION_GUIDE.md`](N8N_INTEGRATION_GUIDE.md) |
 | **SSMS** | 공식 데이터베이스 관리 도구 | Microsoft Windows GUI | TDS (`:1433`) | Compact & WiredTiger | [`SSMS_INTEGRATION_GUIDE.ko.md`](SSMS_INTEGRATION_GUIDE.ko.md) | [`SSMS_INTEGRATION_GUIDE.md`](SSMS_INTEGRATION_GUIDE.md) |
 
 ---
