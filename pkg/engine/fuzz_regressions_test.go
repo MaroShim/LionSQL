@@ -156,3 +156,28 @@ func TestFuzz_NoREC_TrailingSpace(t *testing.T) {
 		}
 	}
 }
+
+func TestFuzz_INList_Plus_EqualityFilter(t *testing.T) {
+	eng := memengine.New()
+	_ = eng.Open("")
+	defer eng.Close()
+	coord := NewCoordinator(catalog.New(eng), eng, Config{})
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`CREATE TABLE t_in_eq (id INT PRIMARY KEY, c1 INT);`); err != nil {
+		t.Fatalf("ddl: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`CREATE INDEX idx_t_in_eq_c1 ON t_in_eq(c1);`); err != nil {
+		t.Fatalf("idx: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO t_in_eq VALUES (1, 32767), (2, -32767), (3, -1), (4, 32766);`); err != nil {
+		t.Fatalf("ins: %v", err)
+	}
+	res, err := coord.ExecuteSQL(`SELECT COUNT(*) AS total FROM t_in_eq WHERE ((c1 = 32766) AND (c1 IN (32767, -32767, -1)));`)
+	if err != nil {
+		t.Fatalf("select: %v", err)
+	}
+	if fmt.Sprintf("%v", res.Rows[0]["total"]) != "0" {
+		t.Fatalf("expected 0 rows for contradictory c1=32766 AND c1 IN (...), got %v", res.Rows)
+	}
+}

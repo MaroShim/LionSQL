@@ -1445,6 +1445,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 	var chosenEstRows int64
 	var chosenCost float64
 	var chosenCovering bool
+	var chosenInList bool
 
 	forceIndex, forceTableScan := parseIndexHint(q.TableHints)
 
@@ -1728,6 +1729,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 										chosenEstRows = estRows
 										chosenCost = indexScanCost
 										chosenCovering = false
+										chosenInList = true
 									}
 								}
 							}
@@ -1802,6 +1804,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 					chosenEstRows = estimatedTotal
 					chosenCost = 0.25 + float64(estimatedTotal)*CPUIndexTupleCost
 					chosenCovering = false
+					chosenInList = false
 					break
 				}
 			}
@@ -1834,7 +1837,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 
 		var remainingPrimary []string
 		matchedPrefixCols := make(map[string]bool)
-		if chosenVal == "" && chosenCol != "" {
+		if !chosenInList && chosenVal == "" && chosenCol != "" {
 			for _, pCol := range strings.Split(chosenCol, ",") {
 				matchedPrefixCols[strings.ToLower(strings.TrimSpace(pCol))] = true
 			}
@@ -1842,7 +1845,11 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 		usedEqCols := make(map[string]bool)
 		for _, c := range pushdownRes.PrimaryConds {
 			isUsedInIndex := false
-			if chosenVal == "" {
+			if chosenInList {
+				if c == chosenCond && !(p != nil && p.Dialect == DialectPostgres && isVarCharColumn(schema, chosenCol)) {
+					isUsedInIndex = true
+				}
+			} else if chosenVal == "" {
 				if rawCol, op, _, ok := parseASTComparison(c); ok && (op == "=" || op == "==") {
 					if idxDot := strings.Index(rawCol, "."); idxDot != -1 {
 						rawCol = rawCol[idxDot+1:]
