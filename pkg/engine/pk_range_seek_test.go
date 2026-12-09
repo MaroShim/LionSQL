@@ -97,6 +97,37 @@ func runPKRangeSeekSuite(t *testing.T, coord *engine.Coordinator) {
 	if len(nonLitRes.Rows) != 1 || fmt.Sprintf("%v", nonLitRes.Rows[0]["cnt"]) != "0" {
 		t.Fatalf("expected 0 rows for val BETWEEN 100 AND id*5, got %v", nonLitRes.Rows)
 	}
+
+	// Regression: wide integer PK range (>= maxPKRangeSeek=4096) falls back to unsorted
+	// table scan, so ORDER BY id must NOT be bypassed by __pk__ IndexScan.
+	wideRes, err := coord.ExecuteSQL(`SELECT id FROM pk_range_items WHERE id BETWEEN -1 AND 2147483647 ORDER BY id LIMIT 15;`)
+	if err != nil {
+		t.Fatalf("wide PK BETWEEN ORDER BY failed: %v", err)
+	}
+	if len(wideRes.Rows) != 15 {
+		t.Fatalf("expected 15 rows from wide PK BETWEEN ORDER BY, got %d", len(wideRes.Rows))
+	}
+	for i, row := range wideRes.Rows {
+		want := fmt.Sprintf("%d", i+1)
+		if got := fmt.Sprintf("%v", row["id"]); got != want {
+			t.Fatalf("wide PK BETWEEN ORDER BY row %d: expected id=%s, got %s", i, want, got)
+		}
+	}
+
+	// Regression: IN (...) multi-seek must NOT bypass ORDER BY id.
+	inOrderRes, err := coord.ExecuteSQL(`SELECT id FROM pk_range_items WHERE id IN (11, 2, 10, 1) ORDER BY id;`)
+	if err != nil {
+		t.Fatalf("IN multi-seek ORDER BY failed: %v", err)
+	}
+	wantIn := []string{"1", "2", "10", "11"}
+	if len(inOrderRes.Rows) != len(wantIn) {
+		t.Fatalf("expected %d rows for IN ORDER BY, got %d", len(wantIn), len(inOrderRes.Rows))
+	}
+	for i, w := range wantIn {
+		if got := fmt.Sprintf("%v", inOrderRes.Rows[i]["id"]); got != w {
+			t.Fatalf("IN ORDER BY row %d: expected id=%s, got %s", i, w, got)
+		}
+	}
 }
 
 func TestPKRangeSeek_Compact(t *testing.T) {

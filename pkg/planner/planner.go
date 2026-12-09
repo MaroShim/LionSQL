@@ -275,6 +275,23 @@ func bareCol(s string) string {
 	return strings.Trim(strings.TrimSpace(s), "\"`[]")
 }
 
+// indexScanPreservesOrder reports whether an Index Scan / Index-Only Scan node
+// guarantees rows in index key order. Synthetic "__pk__" scans fall back to
+// unsorted full-table scans on wide ranges (>= 4096), and IN (...) multi-seeks
+// emit keys in literal list order rather than sorted order.
+func indexScanPreservesOrder(node *PlanNode) bool {
+	if node == nil || (node.Type != NodeIndexScan && node.Type != NodeIndexOnlyScan) {
+		return false
+	}
+	if node.IndexName == "__pk__" {
+		return false
+	}
+	if sqlutil.ContainsKeyword(node.IndexCond, "IN", false) {
+		return false
+	}
+	return true
+}
+
 // [PERF-ORDER-BY-INDEX-SCAN-BYPASS-1] checkAndSetOrderBypass checks whether node or its underlying
 // index scan already provides the requested sort order, and sets IndexDesc on the scan node if needed.
 func checkAndSetOrderBypass(node *PlanNode, schema *storage.TableSchema, orderCol string, isDesc bool) bool {
@@ -285,6 +302,9 @@ func checkAndSetOrderBypass(node *PlanNode, schema *storage.TableSchema, orderCo
 	curr := node
 	for curr != nil {
 		if curr.Type == NodeIndexScan || curr.Type == NodeIndexOnlyScan {
+			if !indexScanPreservesOrder(curr) {
+				return false
+			}
 			matched := false
 			if leadCol := ExtractIndexLeadingColumn(curr.IndexCond); leadCol != "" {
 				if strings.EqualFold(cleanIdent(leadCol), cleanOrder) {
@@ -3458,7 +3478,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 		cleanRightKey = strings.ToLower(cleanIdent(cleanRightKey))
 
 		isOuterSorted := false
-		if (currentNode.Type == NodeIndexScan || currentNode.Type == NodeIndexOnlyScan) && strings.EqualFold(ExtractIndexLeadingColumn(currentNode.IndexCond), cleanLeftKey) {
+		if indexScanPreservesOrder(currentNode) && strings.EqualFold(ExtractIndexLeadingColumn(currentNode.IndexCond), cleanLeftKey) {
 			isOuterSorted = true
 		} else if currentNode.Type == NodeSort && strings.EqualFold(cleanIdent(currentNode.SortKey), cleanLeftKey) {
 			isOuterSorted = true
@@ -3468,7 +3488,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 		}
 
 		isInnerSorted := false
-		if innerIndex != nil && len(innerIndex.Columns) > 0 && strings.EqualFold(innerIndex.Columns[0], cleanRightKey) {
+		if innerIndex != nil && innerIndex.Name != "__pk__" && len(innerIndex.Columns) > 0 && strings.EqualFold(innerIndex.Columns[0], cleanRightKey) {
 			isInnerSorted = true
 		}
 		if !isInnerSorted {
