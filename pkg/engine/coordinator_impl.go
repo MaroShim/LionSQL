@@ -1422,8 +1422,22 @@ func (c *Coordinator) getTable(cs *ClientSession, name string) (*storage.TableSc
 
 // getTableGetter returns an execution.TableGetter closure scoped to the provided ClientSession.
 func (c *Coordinator) getTableGetter(cs *ClientSession) execution.TableGetter {
+	var cache map[string]*storage.TableSchema
 	return func(name string) (*storage.TableSchema, error) {
-		return c.getTable(cs, name)
+		if cache != nil {
+			if sch, ok := cache[name]; ok {
+				return sch, nil
+			}
+		}
+		sch, err := c.getTable(cs, name)
+		if err != nil {
+			return nil, err
+		}
+		if cache == nil {
+			cache = make(map[string]*storage.TableSchema, 4)
+		}
+		cache[name] = sch
+		return sch, nil
 	}
 }
 

@@ -1179,6 +1179,7 @@ type IndexNestedLoopJoinIterator struct {
 	leftKeyIdx       int
 	joinType         string
 	filterCond       string
+	filterExpr       proc.Expr
 	sessionVars      map[string]any
 	currentOuter     Tuple
 	innerCursor      storage.Cursor
@@ -1219,6 +1220,27 @@ func NewIndexNestedLoopJoinIterator(outer Iterator, tx storage.Transaction, inne
 // SetFilter sets an optional filter condition evaluated on inner tuples.
 func (n *IndexNestedLoopJoinIterator) SetFilter(cond string) {
 	n.filterCond = strings.TrimSpace(cond)
+	n.filterExpr = nil
+	if n.filterCond != "" {
+		p := proc.NewParser(proc.NewLexer(n.filterCond))
+		if expr := p.ParseExpr(); expr != nil && len(p.Errors()) == 0 {
+			n.filterExpr = proc.FoldConstants(expr)
+		}
+	}
+}
+
+func (n *IndexNestedLoopJoinIterator) matchesFilter(t Tuple) bool {
+	if n.filterCond == "" {
+		return true
+	}
+	if n.filterExpr != nil {
+		matched, err := EvalTupleBoolExprWithContextErr(t, n.filterExpr, nil, n.sessionVars)
+		if err != nil {
+			return false
+		}
+		return matched
+	}
+	return EvalConditionTupleWithContext(t, n.filterCond, nil, n.sessionVars)
 }
 
 // SetSessionVars sets session variables for evaluating variable expressions (@var) in inner filters.
@@ -1317,7 +1339,7 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 					break
 				}
 				innerTuple := FormatRecord(rec, n.innerSchema, n.innerAlias, n.innerColIndexMap)
-				if n.filterCond != "" && !EvalConditionTupleWithContext(innerTuple, n.filterCond, nil, n.sessionVars) {
+				if !n.matchesFilter(innerTuple) {
 					continue
 				}
 
@@ -1444,7 +1466,7 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 					}, nil
 				}
 				innerTuple := FormatRow(row, n.innerSchema, n.innerAlias, n.innerColIndexMap)
-				if n.filterCond == "" || EvalConditionTupleWithContext(innerTuple, n.filterCond, nil, n.sessionVars) {
+				if n.matchesFilter(innerTuple) {
 					n.hasMatch = true
 					if n.innerPlan != nil {
 						n.innerPlan.ActualRows++
