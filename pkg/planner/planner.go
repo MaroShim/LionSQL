@@ -1466,6 +1466,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 	var chosenCost float64
 	var chosenCovering bool
 	var chosenInList bool
+	eqColConds := make(map[string]string)
 
 	forceIndex, forceTableScan := parseIndexHint(q.TableHints)
 
@@ -1527,6 +1528,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 					col := strings.ToLower(cleanIdent(rawCol))
 					eqColSet[col] = true
 					eqColVals[col] = val
+					eqColConds[col] = cond
 				}
 			}
 			if len(eqColSet) >= 2 {
@@ -1919,7 +1921,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 						rawCol = rawCol[idxDot+1:]
 					}
 					colLower := strings.ToLower(cleanIdent(rawCol))
-					if matchedPrefixCols[colLower] && !usedEqCols[colLower] {
+					if matchedPrefixCols[colLower] && !usedEqCols[colLower] && (eqColConds[colLower] == "" || c == eqColConds[colLower]) {
 						usedEqCols[colLower] = true
 						if !(p != nil && p.Dialect == DialectPostgres && isVarCharColumn(schema, colLower)) {
 							isUsedInIndex = true
