@@ -107,6 +107,7 @@ type HashJoinIterator struct {
 	joinFilter          string
 	parsedJoinFilter    proc.Expr
 	hasJoinFilter       bool
+	sessionVars         map[string]any
 	parallelProbeActive bool
 	fusedWithParentAgg  bool
 	bloomFilter         *FastBloomFilter
@@ -180,14 +181,19 @@ func (h *HashJoinIterator) SetJoinFilter(filter string) {
 	}
 }
 
+// SetSessionVars sets session variables for evaluating variable expressions (@var) in join filters.
+func (h *HashJoinIterator) SetSessionVars(vars map[string]any) {
+	h.sessionVars = vars
+}
+
 func (h *HashJoinIterator) evalJoinFilter(merged Tuple) bool {
 	if !h.hasJoinFilter {
 		return true
 	}
 	if h.parsedJoinFilter != nil {
-		return EvalTupleBoolExprWithContext(merged, h.parsedJoinFilter, nil, nil)
+		return EvalTupleBoolExprWithContext(merged, h.parsedJoinFilter, nil, h.sessionVars)
 	}
-	return EvalConditionTupleWithContext(merged, h.joinFilter, nil, nil)
+	return EvalConditionTupleWithContext(merged, h.joinFilter, nil, h.sessionVars)
 }
 
 func (h *HashJoinIterator) Open(ctx context.Context) error {
@@ -1181,6 +1187,7 @@ type IndexNestedLoopJoinIterator struct {
 	filterCond       string
 	filterExpr       proc.Expr
 	sessionVars      map[string]any
+	arena            *storage.Arena
 	currentOuter     Tuple
 	innerCursor      storage.Cursor
 	hasMatch         bool
@@ -1242,6 +1249,11 @@ func (n *IndexNestedLoopJoinIterator) matchesFilter(t Tuple) (bool, error) {
 // SetSessionVars sets session variables for evaluating variable expressions (@var) in inner filters.
 func (n *IndexNestedLoopJoinIterator) SetSessionVars(vars map[string]any) {
 	n.sessionVars = vars
+}
+
+// SetArena configures an optional memory arena for zero-GC tuple allocation.
+func (n *IndexNestedLoopJoinIterator) SetArena(a *storage.Arena) {
+	n.arena = a
 }
 
 // SetInnerPlan sets an optional inner PlanNode for profiling inner loop execution.
@@ -1449,7 +1461,12 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 					out := n.currentOuter
 					n.currentOuter = Tuple{}
 					out.Materialize()
-					vals := make([]any, len(n.fusedProj))
+					var vals []any
+					if n.arena != nil {
+						vals = n.arena.AllocAnySlice(len(n.fusedProj))
+					} else {
+						vals = make([]any, len(n.fusedProj))
+					}
 					for i, slot := range n.fusedProj {
 						if slot.FromInner {
 							if slot.Idx < len(row.Values) {
@@ -1466,7 +1483,7 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 						Index:  n.fusedColMap,
 					}, nil
 				}
-				innerTuple := FormatRow(row, n.innerSchema, n.innerAlias, n.innerColIndexMap)
+				innerTuple := FormatRowWithArena(row, n.innerSchema, n.innerAlias, n.innerColIndexMap, n.arena)
 				matched, filterErr := n.matchesFilter(innerTuple)
 				if filterErr != nil {
 					return Tuple{}, filterErr

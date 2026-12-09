@@ -348,6 +348,9 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 		if opts.Arena != nil {
 			hIter.SetArena(opts.Arena)
 		}
+		if opts.SessionVars != nil {
+			hIter.SetSessionVars(opts.SessionVars)
+		}
 		op = hIter
 
 	case planner.NodeMergeJoin:
@@ -438,6 +441,9 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 			}
 			if opts.SessionVars != nil {
 				nIter.SetSessionVars(opts.SessionVars)
+			}
+			if opts.Arena != nil {
+				nIter.SetArena(opts.Arena)
 			}
 			if instrument {
 				nIter.SetInnerPlan(innerPlan)

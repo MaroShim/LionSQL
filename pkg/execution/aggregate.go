@@ -1885,7 +1885,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 			}
 		}
 		emptyTuple := Tuple{Values: vals, Index: a.colIndexMap}
-		if a.havingCond == "" || EvalConditionTupleWithSubquery(emptyTuple, a.havingCond, a.subqueryExec) {
+		if a.havingCond == "" || EvalConditionTupleWithContext(emptyTuple, a.havingCond, a.subqueryExec, a.sessionVars) {
 			if len(vals) > len(a.schema) {
 				emptyTuple.Values = vals[:len(a.schema)]
 			}
@@ -2220,12 +2220,15 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 					}
 				}
 			}
+			for k, v := range a.sessionVars {
+				hEvalMap[k] = v
+			}
 			havingPass := true
 			if a.parsedHaving != nil {
 				havingPass = proc.EvalBoolExpr(a.parsedHaving, hEvalMap, a.subExecForMap(hEvalMap))
 			} else {
 				row := Tuple{Values: vals, Index: a.colIndexMap}
-				havingPass = EvalConditionTupleWithSubquery(row, a.havingCond, a.subExecForMap(hEvalMap))
+				havingPass = EvalConditionTupleWithContext(row, a.havingCond, a.subExecForMap(hEvalMap), a.sessionVars)
 			}
 			if !havingPass {
 				continue
@@ -2326,11 +2329,14 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				}
 			}
 
+			for k, v := range a.sessionVars {
+				evalMap[k] = v
+			}
 			if a.parsedHaving != nil {
 				havingPass = proc.EvalBoolExpr(a.parsedHaving, evalMap, a.subExecForMap(evalMap))
 			} else {
 				row := Tuple{Values: vals, Index: a.colIndexMap}
-				havingPass = EvalConditionTupleWithSubquery(row, a.havingCond, a.subExecForMap(evalMap))
+				havingPass = EvalConditionTupleWithContext(row, a.havingCond, a.subExecForMap(evalMap), a.sessionVars)
 			}
 		}
 

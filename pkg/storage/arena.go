@@ -67,6 +67,9 @@ type Arena struct {
 	currAnyOffset  int
 	largeAnyBlocks [][]any
 
+	// Child arenas owned by this parent arena (e.g. per-worker parallel scan arenas)
+	subArenas []*Arena
+
 	// Metrics
 	totalAllocated int64
 	totalCapacity  int64
@@ -248,13 +251,25 @@ func (a *Arena) AllocAnySlice(n int) []any {
 	return res
 }
 
+// NewSubArena creates a dedicated child Arena bound to the lifecycle of this parent Arena.
+// Useful for lock-free per-worker allocations inside parallel operators (e.g. GatherIterator).
+func (a *Arena) NewSubArena() *Arena {
+	if a == nil {
+		return nil
+	}
+	sub := NewArena()
+	a.mu.Lock()
+	a.subArenas = append(a.subArenas, sub)
+	a.mu.Unlock()
+	return sub
+}
+
 // Reset clears all allocations and recycles slabs back to sync.Pool.
 func (a *Arena) Reset() {
 	if a == nil {
 		return
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 
 	// Return byte slabs
 	for _, slabPtr := range a.byteSlabs {
@@ -287,6 +302,13 @@ func (a *Arena) Reset() {
 
 	a.totalAllocated = 0
 	a.totalCapacity = 0
+	subs := a.subArenas
+	a.subArenas = nil
+	a.mu.Unlock()
+
+	for _, sub := range subs {
+		sub.Reset()
+	}
 }
 
 // Release is an alias for Reset to release all arena resources.

@@ -262,7 +262,8 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 
 	for w := 0; w < workers; w++ {
 		g.wg.Add(1)
-		go func() {
+		workerArena := g.arena.NewSubArena()
+		go func(wArena *storage.Arena) {
 			defer g.wg.Done()
 
 			for job := range jobCh {
@@ -284,15 +285,15 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 
 						var t Tuple
 						if hasSelection {
-							if row, dErr := storage.DecodeTupleSelectedWithArena(g.schema, rawData, g.requiredCols, g.arena); dErr == nil {
-								t = FormatRowWithSelectedCols(row, g.schema, g.alias, g.colIndexMap, g.requiredCols, g.arena)
+							if row, dErr := storage.DecodeTupleSelectedWithArena(g.schema, rawData, g.requiredCols, wArena); dErr == nil {
+								t = FormatRowWithSelectedCols(row, g.schema, g.alias, g.colIndexMap, g.requiredCols, wArena)
 							}
 						}
 						if t.IsNil() {
 							if lazy, lErr := storage.NewLazyTuple(g.schema, rawData); lErr == nil {
 								var vals []any
-								if g.arena != nil {
-									vals = g.arena.AllocAnySlice(len(g.schema.Columns))
+								if wArena != nil {
+									vals = wArena.AllocAnySlice(len(g.schema.Columns))
 								} else {
 									vals = make([]any, len(g.schema.Columns))
 								}
@@ -306,7 +307,7 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 
 						if !t.IsNil() {
 							if g.parallelJoin != nil {
-								g.probeAndAppendJoinTuple(chunk, t)
+								g.probeAndAppendJoinTuple(chunk, t, wArena)
 							} else {
 								chunk.Tuples = append(chunk.Tuples, t)
 							}
@@ -325,9 +326,9 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 					for _, row := range job.rows {
 						var t Tuple
 						if hasSelection {
-							t = FormatRowWithSelectedCols(row, g.schema, g.alias, g.colIndexMap, g.requiredCols, g.arena)
+							t = FormatRowWithSelectedCols(row, g.schema, g.alias, g.colIndexMap, g.requiredCols, wArena)
 						} else {
-							t = FormatRowWithArena(row, g.schema, g.alias, g.colIndexMap, g.arena)
+							t = FormatRowWithArena(row, g.schema, g.alias, g.colIndexMap, wArena)
 						}
 						if g.filterExpr != nil {
 							matched, _ := EvalTupleBoolExprWithContextErr(t, g.filterExpr, nil, g.sessionVars)
@@ -336,7 +337,7 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 							}
 						}
 						if g.parallelJoin != nil {
-							g.probeAndAppendJoinTuple(chunk, t)
+							g.probeAndAppendJoinTuple(chunk, t, wArena)
 						} else {
 							chunk.Tuples = append(chunk.Tuples, t)
 						}
@@ -365,7 +366,7 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 					PutChunk(chunk)
 				}
 			}
-		}()
+		}(workerArena)
 	}
 
 	// 3. Collector Sentinel: Closes chunkCh when all workers finish ([RULE:ZeroOrphan])
@@ -486,7 +487,7 @@ func (g *GatherIterator) ColIndexMap() *ColumnIndexMap {
 	return g.colIndexMap
 }
 
-func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple) {
+func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *storage.Arena) {
 	cfg := g.parallelJoin
 	if cfg == nil {
 		chunk.Tuples = append(chunk.Tuples, t)
@@ -495,7 +496,7 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple) {
 	val, ok := t.GetIdx(cfg.ProbeKeyIdx)
 	if !ok || val == nil {
 		if cfg.JoinType == "LEFT" && cfg.BuildRight {
-			merged := mergeTuplesWithNullsAndArena(t, cfg.BuildColsCount, cfg.JoinColMap, g.arena)
+			merged := mergeTuplesWithNullsAndArena(t, cfg.BuildColsCount, cfg.JoinColMap, arena)
 			chunk.Tuples = append(chunk.Tuples, merged)
 		}
 		return
@@ -503,7 +504,7 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple) {
 	iKey, isInt := toInt64Fast(val)
 	if !isInt {
 		if cfg.JoinType == "LEFT" && cfg.BuildRight {
-			merged := mergeTuplesWithNullsAndArena(t, cfg.BuildColsCount, cfg.JoinColMap, g.arena)
+			merged := mergeTuplesWithNullsAndArena(t, cfg.BuildColsCount, cfg.JoinColMap, arena)
 			chunk.Tuples = append(chunk.Tuples, merged)
 		}
 		return
@@ -516,7 +517,7 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple) {
 			if cfg.FlatIntTable[slot].key == iKey {
 				found = true
 				buildTuple := cfg.FlatIntTable[slot].tuple
-				merged := mergeTuplesDirect(t, buildTuple, cfg.BuildRight, cfg.JoinColMap, g.arena)
+				merged := mergeTuplesDirect(t, buildTuple, cfg.BuildRight, cfg.JoinColMap, arena)
 				if cfg.ParsedJoinFilter == nil || g.evalJoinFilter(merged, cfg.ParsedJoinFilter) {
 					chunk.Tuples = append(chunk.Tuples, merged)
 				}
@@ -527,7 +528,7 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple) {
 		if matches, exists := cfg.IntHashTable[iKey]; exists {
 			for _, m := range matches {
 				found = true
-				merged := mergeTuplesDirect(t, m.tuple, cfg.BuildRight, cfg.JoinColMap, g.arena)
+				merged := mergeTuplesDirect(t, m.tuple, cfg.BuildRight, cfg.JoinColMap, arena)
 				if cfg.ParsedJoinFilter == nil || g.evalJoinFilter(merged, cfg.ParsedJoinFilter) {
 					chunk.Tuples = append(chunk.Tuples, merged)
 				}
@@ -536,7 +537,7 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple) {
 	}
 
 	if !found && cfg.JoinType == "LEFT" && cfg.BuildRight {
-		merged := mergeTuplesWithNullsAndArena(t, cfg.BuildColsCount, cfg.JoinColMap, g.arena)
+		merged := mergeTuplesWithNullsAndArena(t, cfg.BuildColsCount, cfg.JoinColMap, arena)
 		chunk.Tuples = append(chunk.Tuples, merged)
 	}
 }

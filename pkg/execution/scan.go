@@ -428,11 +428,18 @@ func FormatRowWithSelectedCols(row storage.Row, schema *storage.TableSchema, ali
 		vals = make([]any, n)
 	}
 	numVals := len(row.Values)
+	hasComputed := false
 	for _, i := range selectedCols {
-		if i < 0 || i >= n || i >= numVals {
+		if i < 0 || i >= n {
 			continue
 		}
 		c := schema.Columns[i]
+		if c.HasComputedExpr() {
+			hasComputed = true
+		}
+		if i >= numVals {
+			continue
+		}
 		stVal := row.Values[i]
 		if !stVal.IsNull && stVal.Type == storage.TypeInt && c.Precision > 0 {
 			stVal.Precision = c.Precision
@@ -447,15 +454,17 @@ func FormatRowWithSelectedCols(row storage.Row, schema *storage.TableSchema, ali
 		Index:  colMap,
 	}
 
-	for _, i := range selectedCols {
-		if i < 0 || i >= n {
-			continue
-		}
-		c := schema.Columns[i]
-		if c.HasComputedExpr() && (i >= numVals || row.Values[i].IsNull || vals[i] == nil) {
-			if expr, err := getOrParseComputedExpr(c.ComputedExpr); err == nil && expr != nil {
-				if compVal, ok := EvalTupleExpr(t, expr); ok {
-					vals[i] = compVal
+	if hasComputed {
+		for _, i := range selectedCols {
+			if i < 0 || i >= n {
+				continue
+			}
+			c := schema.Columns[i]
+			if c.HasComputedExpr() && (i >= numVals || row.Values[i].IsNull || vals[i] == nil) {
+				if expr, err := getOrParseComputedExpr(c.ComputedExpr); err == nil && expr != nil {
+					if compVal, ok := EvalTupleExpr(t, expr); ok {
+						vals[i] = compVal
+					}
 				}
 			}
 		}
