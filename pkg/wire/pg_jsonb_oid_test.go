@@ -25,6 +25,15 @@ func TestPGWire_JSONAndJSONBOIDs(t *testing.T) {
 	if got := inferExprPgOID("array_agg(a.attname)", "column_names", nil, nil, 0); got != 1003 {
 		t.Fatalf("expected inferExprPgOID(array_agg(a.attname)) = 1003 (_name), got %d", got)
 	}
+	if got := inferExprPgOID(`('{"a": {"b": 1}}'::jsonb @> '{"a": {"b": 1}}'::jsonb)`, "has_sub", nil, nil, 0); got != 16 {
+		t.Fatalf("expected inferExprPgOID(@>) = 16 (bool), got %d", got)
+	}
+	if got := inferExprPgOID(`('{"k": 42, "arr": [1, 2]}'::jsonb ->> 'k')`, "kval", nil, nil, 0); got != 25 {
+		t.Fatalf("expected inferExprPgOID(->>) = 25 (text), got %d", got)
+	}
+	if got := inferExprPgOID(`('{"a": {"b": 1}}'::jsonb -> 'a')`, "sub", nil, nil, 0); got != 3802 {
+		t.Fatalf("expected inferExprPgOID(->) = 3802 (jsonb), got %d", got)
+	}
 }
 
 func TestPGWire_ResolveColumnOIDs_WildcardWithJoinAliases(t *testing.T) {

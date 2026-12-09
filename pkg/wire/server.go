@@ -3732,12 +3732,6 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 		return oid
 	}
 
-	if strings.HasSuffix(upperRaw, "::JSONB") {
-		return 3802
-	}
-	if strings.HasSuffix(upperRaw, "::JSON") {
-		return 114
-	}
 	if strings.HasPrefix(trimmed, "(") && strings.HasSuffix(trimmed, ")") && sqlutil.FindMatchingParen(trimmed, 0) == len(trimmed)-1 {
 		inner := strings.TrimSpace(trimmed[1 : len(trimmed)-1])
 		if sqlutil.HasPrefixKeyword(inner, "SELECT") {
@@ -3758,6 +3752,31 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 			}
 		}
 		return inferExprPgOID(inner, lookupName, tbl, extraTables, depth+1)
+	}
+
+	if expr := proc.ParseExprLowest(trimmed); expr != nil {
+		switch e := expr.(type) {
+		case *proc.BinaryExpr:
+			switch e.Op {
+			case proc.TokenJSONContains, proc.TokenJSONContained, proc.TokenTSMatch,
+				proc.TokenEq, proc.TokenAssign, proc.TokenNeq, proc.TokenLt, proc.TokenGt, proc.TokenLte, proc.TokenGte,
+				proc.TokenAnd, proc.TokenOr:
+				return 16
+			case proc.TokenJSONExtractText, proc.TokenJSONPathText:
+				return 25
+			case proc.TokenJSONExtract, proc.TokenJSONPath:
+				return 3802
+			}
+		case *proc.IsNullExpr, *proc.BetweenExpr, *proc.LikeExpr, *proc.InExpr, *proc.ExistsExpr, *proc.IsDistinctExpr:
+			return 16
+		}
+	}
+
+	if strings.HasSuffix(upperRaw, "::JSONB") {
+		return 3802
+	}
+	if strings.HasSuffix(upperRaw, "::JSON") {
+		return 114
 	}
 	if strings.HasSuffix(upperRaw, "::BIGINT") || strings.HasSuffix(upperRaw, "::INT8") {
 		return 20
