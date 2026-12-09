@@ -1131,9 +1131,7 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 	}
 
 	// COLUMNPROPERTY(object_id, 'column_name', 'property')
-	if strings.HasPrefix(upper, "COLUMNPROPERTY(") && strings.HasSuffix(upper, ")") {
-		inner := strings.TrimSpace(trimmed[len("COLUMNPROPERTY(") : len(trimmed)-1])
-		parts := strings.Split(inner, ",")
+	if parts, ok := extractSingleCallArgs(trimmed, upper, "COLUMNPROPERTY("); ok {
 		if len(parts) >= 3 {
 			objIDStr := strings.TrimSpace(parts[0])
 			colName := strings.Trim(strings.TrimSpace(parts[1]), "'\"[]")
@@ -1199,12 +1197,10 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 	}
 
 	// CHARINDEX(sub, target [, start])
-	if strings.HasPrefix(upper, "CHARINDEX(") && strings.HasSuffix(upper, ")") {
-		inner := strings.TrimSpace(trimmed[len("CHARINDEX(") : len(trimmed)-1])
-		parts := strings.Split(inner, ",")
+	if parts, ok := extractSingleCallArgs(trimmed, upper, "CHARINDEX("); ok {
 		if len(parts) >= 2 {
-			sub := strings.Trim(strings.TrimSpace(parts[0]), "'\"")
-			target := strings.Trim(strings.TrimSpace(parts[1]), "'\"")
+			sub := sqlutil.UnquoteSQLString(strings.TrimSpace(parts[0]))
+			target := sqlutil.UnquoteSQLString(strings.TrimSpace(parts[1]))
 			start := 1
 			if len(parts) >= 3 {
 				if s, err := strconv.Atoi(strings.TrimSpace(parts[2])); err == nil {
@@ -1219,23 +1215,22 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 				return int64(0), "charindex"
 			}
 			subSlice := string(runes[start-1:])
-			idx := strings.Index(strings.ToUpper(subSlice), strings.ToUpper(sub))
+			upperSub := strings.ToUpper(subSlice)
+			idx := strings.Index(upperSub, strings.ToUpper(sub))
 			if idx == -1 {
 				return int64(0), "charindex"
 			}
-			runeOffset := len([]rune(subSlice[:idx]))
+			runeOffset := len([]rune(upperSub[:idx]))
 			return int64(start + runeOffset), "charindex"
 		}
 		return int64(0), "charindex"
 	}
 
 	// PATINDEX(pattern, target)
-	if strings.HasPrefix(upper, "PATINDEX(") && strings.HasSuffix(upper, ")") {
-		inner := strings.TrimSpace(trimmed[len("PATINDEX(") : len(trimmed)-1])
-		parts := strings.Split(inner, ",")
+	if parts, ok := extractSingleCallArgs(trimmed, upper, "PATINDEX("); ok {
 		if len(parts) >= 2 {
-			pattern := strings.Trim(strings.TrimSpace(parts[0]), "'\"")
-			target := strings.Trim(strings.TrimSpace(parts[1]), "'\"")
+			pattern := sqlutil.UnquoteSQLString(strings.TrimSpace(parts[0]))
+			target := sqlutil.UnquoteSQLString(strings.TrimSpace(parts[1]))
 			idx := proc.ComputePatindex(pattern, target)
 			return idx, "patindex"
 		}
@@ -1243,14 +1238,12 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 	}
 
 	// STUFF(str, start, length, replace)
-	if strings.HasPrefix(upper, "STUFF(") && strings.HasSuffix(upper, ")") {
-		inner := strings.TrimSpace(trimmed[len("STUFF(") : len(trimmed)-1])
-		parts := strings.Split(inner, ",")
+	if parts, ok := extractSingleCallArgs(trimmed, upper, "STUFF("); ok {
 		if len(parts) >= 4 {
-			str := strings.Trim(strings.TrimSpace(parts[0]), "'\"")
+			str := sqlutil.UnquoteSQLString(strings.TrimSpace(parts[0]))
 			start, err1 := strconv.Atoi(strings.TrimSpace(parts[1]))
 			length, err2 := strconv.Atoi(strings.TrimSpace(parts[2]))
-			replace := strings.Trim(strings.TrimSpace(parts[3]), "'\"")
+			replace := sqlutil.UnquoteSQLString(strings.TrimSpace(parts[3]))
 			if err1 == nil && err2 == nil {
 				runes := []rune(str)
 				if start >= 1 && start <= len(runes)+1 && length >= 0 {
@@ -2560,7 +2553,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 			if err == nil && fnMeta != nil && fnMeta.IsTableValued {
 				var argVals []string
 				if strings.TrimSpace(argsRaw) != "" {
-					for _, arg := range strings.Split(argsRaw, ",") {
+					for _, arg := range sqlutil.SplitTopLevel(argsRaw, ',') {
 						argVals = append(argVals, strings.TrimSpace(arg))
 					}
 				}
@@ -4044,6 +4037,22 @@ func expandRowToJSONProjections(qInfo *planner.QueryInfo, schemas []*storage.Tab
 	}
 	return expandedAny
 }
+
+// extractSingleCallArgs checks whether trimmed is a single top-level function call matching funcPrefix
+// (e.g. "CHARINDEX(") with its matching closing ')' at the end of the string, and splits its
+// top-level comma-separated arguments respecting quotes and nested parentheses (Invariant 12).
+func extractSingleCallArgs(trimmed, upper, funcPrefix string) ([]string, bool) {
+	if !strings.HasPrefix(upper, funcPrefix) || !strings.HasSuffix(upper, ")") {
+		return nil, false
+	}
+	openIdx := len(funcPrefix) - 1
+	if sqlutil.FindMatchingParen(trimmed, openIdx) != len(trimmed)-1 {
+		return nil, false
+	}
+	inner := strings.TrimSpace(trimmed[openIdx+1 : len(trimmed)-1])
+	return sqlutil.SplitTopLevel(inner, ','), true
+}
+
 
 
 

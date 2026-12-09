@@ -2204,12 +2204,15 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 				sortAfterProj = true
 				break
 			}
+			cleanName := cleanIdent(clean)
 			for _, p := range q.Projections {
-				parts := strings.Split(p, " AS ")
-				if len(parts) == 2 && strings.EqualFold(strings.TrimSpace(parts[1]), clean) {
+				if _, alias, hasAlias := sqlutil.SplitProjectionAlias(p); hasAlias && strings.EqualFold(cleanIdent(alias), cleanName) {
 					sortAfterProj = true
 					break
 				}
+			}
+			if sortAfterProj {
+				break
 			}
 		}
 	}
