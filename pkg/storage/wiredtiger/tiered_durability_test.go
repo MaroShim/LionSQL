@@ -98,3 +98,90 @@ func TestWiredTiger_TieredDurability_SyncAlwaysEscalatesSync(t *testing.T) {
 		t.Fatalf("expected SyncCount=%d after mixed SYNC_ALWAYS commit, got %d", baseSyncs+2, got)
 	}
 }
+
+func TestWiredTiger_MemoryOnlyDurability_ResetOnRestart(t *testing.T) {
+	dir := t.TempDir()
+
+	// Phase 1: Create MEMORY_ONLY and SYNC_EVERY_SEC tables, insert rows, and close.
+	eng1 := New()
+	if err := eng1.Open(dir); err != nil {
+		t.Fatalf("Open(1) failed: %v", err)
+	}
+	if err := eng1.CreateTable(&storage.TableSchema{
+		Name:       "wt_cache",
+		Durability: storage.DurabilityMemoryOnly,
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "tok", Type: storage.TypeVarChar},
+		},
+		Indexes: []storage.IndexSchema{
+			{Name: "idx_wt_cache_tok", TableName: "wt_cache", Columns: []string{"tok"}, Unique: true},
+		},
+	}); err != nil {
+		t.Fatalf("CreateTable(wt_cache) failed: %v", err)
+	}
+	if err := eng1.CreateTable(&storage.TableSchema{
+		Name:       "wt_persist",
+		Durability: storage.DurabilitySyncEverySec,
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "val", Type: storage.TypeVarChar},
+		},
+	}); err != nil {
+		t.Fatalf("CreateTable(wt_persist) failed: %v", err)
+	}
+
+	sess1, err := eng1.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession(1): %v", err)
+	}
+	tx1, err := sess1.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx(1): %v", err)
+	}
+	if err := tx1.Insert("wt_cache", storage.Record{"id": storage.IntValue(1), "tok": storage.StringValue("t1")}); err != nil {
+		t.Fatalf("Insert(wt_cache): %v", err)
+	}
+	if err := tx1.Insert("wt_persist", storage.Record{"id": storage.IntValue(1), "val": storage.StringValue("keep")}); err != nil {
+		t.Fatalf("Insert(wt_persist): %v", err)
+	}
+	if err := tx1.Commit(); err != nil {
+		t.Fatalf("Commit(1): %v", err)
+	}
+	sess1.Close()
+	if err := eng1.Close(); err != nil {
+		t.Fatalf("Close(1): %v", err)
+	}
+
+	// Phase 2: Re-open and verify wt_cache is reset to 0 rows while schema/index & wt_persist remain intact.
+	eng2 := New()
+	if err := eng2.Open(dir); err != nil {
+		t.Fatalf("Open(2) failed: %v", err)
+	}
+	defer eng2.Close()
+
+	sess2, err := eng2.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession(2): %v", err)
+	}
+	defer sess2.Close()
+
+	tx2, err := sess2.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx(2): %v", err)
+	}
+	if _, err := tx2.Get("wt_cache", storage.IntValue(1)); err == nil {
+		t.Fatalf("expected wt_cache row 1 to be reset on restart")
+	}
+	persisted, err := tx2.Get("wt_persist", storage.IntValue(1))
+	if err != nil || persisted["val"].String() != "keep" {
+		t.Fatalf("expected wt_persist row 1 to survive restart, got %+v (err=%v)", persisted, err)
+	}
+	// Unique index on wt_cache must also have been reset so reusing 't1' succeeds cleanly.
+	if err := tx2.Insert("wt_cache", storage.Record{"id": storage.IntValue(1), "tok": storage.StringValue("t1")}); err != nil {
+		t.Fatalf("re-insert into reset wt_cache failed: %v", err)
+	}
+	if err := tx2.Commit(); err != nil {
+		t.Fatalf("Commit(2): %v", err)
+	}
+}

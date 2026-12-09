@@ -355,6 +355,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -588,6 +589,7 @@ func (e *Engine) startPeriodicSync(stopCh <-chan struct{}) {
 
 	var sess *C.WT_SESSION
 	if ret := C.go_wt_open_session(e.conn, &sess); ret != 0 {
+		log.Printf("[WiredTiger][ERROR] failed to open periodic sync session (code=%d)", int(ret))
 		return
 	}
 	defer C.go_wt_session_close(sess)
@@ -595,6 +597,7 @@ func (e *Engine) startPeriodicSync(stopCh <-chan struct{}) {
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
 	lastReset := time.Now()
+	var lastSyncErrLog time.Time
 
 	for {
 		select {
@@ -604,7 +607,12 @@ func (e *Engine) startPeriodicSync(stopCh <-chan struct{}) {
 			if e.FsyncPolicy() == memengine.FsyncEverySec {
 				seq := e.writeSeq.Load()
 				if seq > e.syncedSeq.Load() {
-					_ = e.syncUpTo(sess, seq)
+					if err := e.syncUpTo(sess, seq); err != nil {
+						if time.Since(lastSyncErrLog) >= 10*time.Second {
+							log.Printf("[WiredTiger][WARN] periodic log sync failed: %v", err)
+							lastSyncErrLog = time.Now()
+						}
+					}
 					lastReset = time.Now()
 				}
 			}
@@ -789,6 +797,14 @@ func (e *Engine) Open(dir string) error {
 
 	e.cleanupOrphanTableFiles()
 
+	if err := e.resetMemoryOnlyTablesLocked(); err != nil {
+		_ = C.go_wt_close(conn)
+		e.conn = nil
+		e.closed = true
+		e.connClosed.Store(true)
+		return fmt.Errorf("reset memory-only tables failed: %w", err)
+	}
+
 	e.dropMu.Lock()
 	e.pendingDrops = make(map[string]struct{})
 	e.dropMu.Unlock()
@@ -801,6 +817,65 @@ func (e *Engine) Open(dir string) error {
 	go e.startPeriodicSync(stopCh)
 	go e.runDropWorker(stopCh, dropCh)
 
+	return nil
+}
+
+// resetMemoryOnlyTablesLocked empties row data and secondary index entries for
+// DURABILITY = 'MEMORY_ONLY' (SCHEMA_ONLY) tables upon engine restart while preserving
+// their catalog schemas and index definitions, matching memengine parity.
+func (e *Engine) resetMemoryOnlyTablesLocked() error {
+	if e.conn == nil {
+		return nil
+	}
+	var targets []*storage.TableSchema
+	for _, tbl := range e.tables {
+		if tbl != nil && storage.IsMemoryOnlyDurability(tbl.Durability) {
+			targets = append(targets, tbl)
+		}
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+
+	var sess *C.WT_SESSION
+	if ret := C.go_wt_open_session(e.conn, &sess); ret != 0 {
+		return wtOpError("open_session during memory-only reset", int(ret))
+	}
+	defer C.go_wt_session_close(sess)
+
+	for _, tbl := range targets {
+		uri := C.CString(tbl.TableURI())
+		if dropRet := C.go_wt_session_drop(sess, uri); dropRet != 0 {
+			if dropRet == 16 {
+				if curRet := C.go_wt_truncate_by_cursor(sess, uri); curRet != 0 {
+					C.free(unsafe.Pointer(uri))
+					return fmt.Errorf("wiredtiger memory-only reset cursor fallback failed for %q: code %d", tbl.Name, curRet)
+				}
+			} else {
+				C.free(unsafe.Pointer(uri))
+				return fmt.Errorf("wiredtiger memory-only reset drop failed for %q: code %d", tbl.Name, dropRet)
+			}
+		} else {
+			cfg := C.CString("key_format=S,value_format=u")
+			createRet := C.go_wt_session_create(sess, uri, cfg)
+			C.free(unsafe.Pointer(cfg))
+			if createRet != 0 {
+				C.free(unsafe.Pointer(uri))
+				return fmt.Errorf("wiredtiger memory-only reset recreate failed for %q: code %d", tbl.Name, createRet)
+			}
+		}
+		C.free(unsafe.Pointer(uri))
+
+		if len(tbl.Indexes) > 0 {
+			if err := truncateIndexFile(sess, tbl); err != nil {
+				return err
+			}
+		}
+		if cnt := e.getRowCountAtomicLocked(tbl.Name); cnt != nil {
+			cnt.Store(0)
+		}
+		_ = C.go_wt_session_reset(sess)
+	}
 	return nil
 }
 
