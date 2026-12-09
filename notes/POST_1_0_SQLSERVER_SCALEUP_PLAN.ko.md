@@ -80,6 +80,30 @@ SQL Server의 무거운 SQLOS나 2PL을 복제하지 않고, LionSQL 기존 모�
 - **검증 계획**:
   - 반복 리터럴 `SELECT` 벤치마크 및 DDL(`ALTER TABLE`/`DROP INDEX`) 이후 캐시 무효화 정합성 테스트.
 
+### Item 6: PGWire / TDS 응답 Zero-Map 직렬화 (난이도: 중 / 효과: 큼 - 네트워크 OLTP)
+- **현황**:
+  - 인프로세스 VDBE 런타임(`tpcc-runtime`, ~33k TPS)과 네트워크 클라이언트-서버(`tpcc-client`, ~10.6k TPS) 간 처리량 격차의 상당 부분이 TCP 왕복 외에 `storage.Row` → `[]map[string]any` 변환 및 GC 할당에서 발생한다.
+- **개선 내용**:
+  - Prepared / 단건 `SELECT` 결과를 `map[string]any` 중간 할당 없이 `[]storage.Value`에서 곧바로 PGWire/TDS 스크래치 버퍼로 바이너리·텍스트 인코딩하는 Zero-Map 패스트패스를 도입한다.
+- **검증 계획**:
+  - `cmd/tpcc_client` (PGWire / TDS) 처리량 및 `allocs/op` 감소 측정, 프로토콜 대칭성 테스트(`pkg/wire`, `pkg/wire/tds`) 100% 통과 확인.
+
+### Item 7: 정수 단일 PK `int64` 직결 경로 (`pk.String()` 제거) (난이도: 중 / 효과: 중~큼 - 고경합 OLTP)
+- **현황**:
+  - 현재 핫패스(조회, 갱신, `activeWriters` 락 키, 샤드 해싱 등) 곳곳에서 정수 PK를 `pk.String()`(`strconv.FormatInt`)으로 문자열 변환해 `map[string]` 룩업을 수행한다.
+- **개선 내용**:
+  - 단일 `TypeInt` PK 테이블에 한해 문자열 변환 없이 `int64` 키로 직접 샤드 선택·조회·락 획득을 수행하는 전용 경로를 추가해 고동시성(100~200 워커) 구간의 힙 할당과 캐시 미스를 절감한다.
+- **검증 계획**:
+  - `cmd/tpcc_runtime` 100W/200W 및 `go test -bench` 기반 `allocs/op` 감소와 `-race` 무결성 검증.
+
+### Item 8: 배치(벡터화) 스캔·필터·집계 평가 (난이도: 상 / 효과: 매우 큼 - OLAP/SSB)
+- **현황**:
+  - 현재 Volcano 실행 엔진은 행 단위(`Next()`)로 표현식을 평가하고 컬럼별 `storage.Value` 언박싱을 수행해, 대용량 풀스캔·필터·집계(SSB 등)에서 CPU 오버헤드가 크다.
+- **개선 내용**:
+  - 청크(예: 1,024행) 단위로 `int64`/`float64` 원시 슬라이스에 대해 단순 비교 필터 및 `COUNT`/`SUM`/`MIN`/`MAX` 집계를 일괄 평가하는 배치 연산자를 단계적으로 도입한다.
+- **검증 계획**:
+  - `cmd/ssb` 벤치마크(Q1~Q4) 처리 시간 단축 측정 및 `test/slt`, `test/spec_defects` 결과 100% 동등성 검증.
+
 ---
 
 ## 4. 보류 / 기존 별도 플랜 연계 항목 (Post-1.0 2차)
