@@ -1586,14 +1586,16 @@ func parseOutputClause(raw string) []outputProj {
 		}
 		source := ""
 		col := expr
-		if dot := strings.LastIndex(expr, "."); dot != -1 {
-			prefix := strings.ToUpper(cleanIdentifier(expr[:dot]))
-			if prefix == "INSERTED" || prefix == "DELETED" {
-				source = prefix
+		if !strings.ContainsAny(expr, "()+-*/ ") {
+			if dot := strings.LastIndex(expr, "."); dot != -1 {
+				prefix := strings.ToUpper(cleanIdentifier(expr[:dot]))
+				if prefix == "INSERTED" || prefix == "DELETED" {
+					source = prefix
+				}
+				col = cleanIdentifier(expr[dot+1:])
+			} else {
+				col = cleanIdentifier(col)
 			}
-			col = cleanIdentifier(expr[dot+1:])
-		} else {
-			col = cleanIdentifier(col)
 		}
 		if alias == "" {
 			alias = col

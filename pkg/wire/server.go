@@ -1307,7 +1307,7 @@ func decodeBinaryParamValue(b []byte, oid int32) storage.Value {
 			return storage.DecimalValueFromDecimal(dec)
 		}
 		return storage.BinaryValue(b)
-	case 1009, 1015, 1002, 1028, 1007, 1005, 1016: // array types: _text, _varchar, _char, _oid, _int4, _int2, _int8
+	case 1009, 1015, 1002, 1028, 1007, 1005, 1016, 1000, 1021, 1022, 1231, 2951: // array types: _text, _varchar, _char, _oid, _int4, _int2, _int8, _bool, _float4, _float8, _numeric, _uuid
 		return storage.StringValue(decodeBinaryArray(b, oid))
 	default:
 		return storage.BinaryValue(b)
@@ -3090,7 +3090,7 @@ func isStandaloneVersionQuery(query string) bool {
 	return false
 }
 
-func decodeBinaryArray(b []byte, elemOID int32) string {
+func decodeBinaryArray(b []byte, arrayOID int32) string {
 	if len(b) < 12 {
 		return "{}"
 	}
@@ -3102,25 +3102,60 @@ func decodeBinaryArray(b []byte, elemOID int32) string {
 	if ndims <= 0 || ndims > 6 {
 		return "{}"
 	}
-	var dim, lbound int32
-	if err := binary.Read(r, binary.BigEndian, &dim); err != nil {
-		return "{}"
-	}
-	if err := binary.Read(r, binary.BigEndian, &lbound); err != nil {
-		return "{}"
-	}
-	if dim <= 0 || dim > 100000 {
-		return "{}"
+	// Support multi-dimensional headers by computing total element count across dimensions.
+	totalElems := int64(1)
+	for d := 0; d < int(ndims); d++ {
+		var dim, lbound int32
+		if err := binary.Read(r, binary.BigEndian, &dim); err != nil {
+			return "{}"
+		}
+		if err := binary.Read(r, binary.BigEndian, &lbound); err != nil {
+			return "{}"
+		}
+		if dim <= 0 || dim > 100000 {
+			return "{}"
+		}
+		totalElems *= int64(dim)
+		if totalElems > 100000 {
+			return "{}"
+		}
 	}
 
-	var elements []string
-	for i := 0; i < int(dim); i++ {
+	if elemType == 0 {
+		switch arrayOID {
+		case 1007:
+			elemType = 23
+		case 1016:
+			elemType = 20
+		case 1005:
+			elemType = 21
+		case 1000:
+			elemType = 16
+		case 1021:
+			elemType = 700
+		case 1022:
+			elemType = 701
+		case 1231:
+			elemType = 1700
+		case 2951:
+			elemType = 2950
+		case 1028:
+			elemType = 26
+		default:
+			elemType = 25
+		}
+	}
+
+	elements := make([]string, 0, totalElems)
+	nulls := make([]bool, 0, totalElems)
+	for i := int64(0); i < totalElems; i++ {
 		var elemLen int32
 		if err := binary.Read(r, binary.BigEndian, &elemLen); err != nil {
 			break
 		}
 		if elemLen == -1 {
-			elements = append(elements, "NULL")
+			elements = append(elements, "")
+			nulls = append(nulls, true)
 			continue
 		}
 		if elemLen < 0 || int(elemLen) > r.Len() {
@@ -3130,7 +3165,65 @@ func decodeBinaryArray(b []byte, elemOID int32) string {
 		if _, err := io.ReadFull(r, elemBytes); err != nil {
 			break
 		}
-		elements = append(elements, string(elemBytes))
+		var elemStr string
+		switch elemType {
+		case 23, 26: // INT4, OID
+			if len(elemBytes) == 4 {
+				elemStr = strconv.FormatInt(int64(int32(binary.BigEndian.Uint32(elemBytes))), 10)
+			} else {
+				elemStr = string(elemBytes)
+			}
+		case 20: // INT8
+			if len(elemBytes) == 8 {
+				elemStr = strconv.FormatInt(int64(binary.BigEndian.Uint64(elemBytes)), 10)
+			} else {
+				elemStr = string(elemBytes)
+			}
+		case 21: // INT2
+			if len(elemBytes) == 2 {
+				elemStr = strconv.FormatInt(int64(int16(binary.BigEndian.Uint16(elemBytes))), 10)
+			} else {
+				elemStr = string(elemBytes)
+			}
+		case 16: // BOOL
+			if len(elemBytes) == 1 {
+				if elemBytes[0] != 0 {
+					elemStr = "true"
+				} else {
+					elemStr = "false"
+				}
+			} else {
+				elemStr = string(elemBytes)
+			}
+		case 700: // FLOAT4
+			if len(elemBytes) == 4 {
+				elemStr = strconv.FormatFloat(float64(math.Float32frombits(binary.BigEndian.Uint32(elemBytes))), 'g', -1, 32)
+			} else {
+				elemStr = string(elemBytes)
+			}
+		case 701: // FLOAT8
+			if len(elemBytes) == 8 {
+				elemStr = strconv.FormatFloat(math.Float64frombits(binary.BigEndian.Uint64(elemBytes)), 'g', -1, 64)
+			} else {
+				elemStr = string(elemBytes)
+			}
+		case 1700: // NUMERIC
+			if dec, err := decodePgBinaryNumeric(elemBytes); err == nil {
+				elemStr = dec.String()
+			} else {
+				elemStr = string(elemBytes)
+			}
+		case 2950: // UUID
+			if len(elemBytes) == 16 {
+				elemStr = fmt.Sprintf("%x-%x-%x-%x-%x", elemBytes[0:4], elemBytes[4:6], elemBytes[6:8], elemBytes[8:10], elemBytes[10:16])
+			} else {
+				elemStr = string(elemBytes)
+			}
+		default:
+			elemStr = string(elemBytes)
+		}
+		elements = append(elements, elemStr)
+		nulls = append(nulls, false)
 	}
 	var sb strings.Builder
 	sb.WriteString("{")
@@ -3138,10 +3231,12 @@ func decodeBinaryArray(b []byte, elemOID int32) string {
 		if i > 0 {
 			sb.WriteString(",")
 		}
-		if el == "NULL" {
+		if nulls[i] {
 			sb.WriteString("NULL")
 		} else {
-			sb.WriteString("\"" + strings.ReplaceAll(el, "\"", "\\\"") + "\"")
+			escaped := strings.ReplaceAll(el, "\\", "\\\\")
+			escaped = strings.ReplaceAll(escaped, "\"", "\\\"")
+			sb.WriteString("\"" + escaped + "\"")
 		}
 	}
 	sb.WriteString("}")

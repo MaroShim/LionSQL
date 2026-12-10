@@ -2524,6 +2524,11 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		return s.execJsonbArrayElementsSelect(cleaned, start, cs)
 	}
 
+	// 0.67. PostgreSQL UNNEST(arr1, arr2, ...) table-valued function
+	if qc.HasParens && isUnnestSelect(cleaned) {
+		return s.execUnnestSelect(cleaned, start, cs)
+	}
+
 	p := s.newPlannerForSession(cs)
 	qInfo, parseErr := p.ParseSelect(cleaned)
 	if parseErr == nil && qInfo != nil {

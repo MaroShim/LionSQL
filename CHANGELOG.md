@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- add multi-array `FROM UNNEST(arr1, arr2, ...)` table-valued function support (including `WITH ORDINALITY`, `AS t(col1, ...)`, `INSERT ... SELECT * FROM UNNEST(...)`, and binary PG array parameter decoding for `_int2/_int4/_int8/_bool/_float4/_float8/_numeric/_uuid`)
 - expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
@@ -15,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - propagate ColumnTypes from engine QueryResult and PreparedPlan to PGWire resolveColumnOIDsWithTypes
 
 ### Fixed
+- preserve qualified column and decimal scalar expressions (e.g. `COALESCE(t.warehouse_id, 'wh_default')`) in `RETURNING`/`OUTPUT` projections by guarding `parseOutputClause` against splitting function/expression dots
 - fix TDS toTime() fallback returning time.Now() on storage.Value and Go time.Time.String() formats by delegating to storage.ParseDateTime
 - eliminate WiredTiger DropTable EBUSY stalls via generational PhysicalName separation, lock-free deferred physical drop worker, and startup orphan .wt GC
 - reset PGWire hasError after SimpleQuery and fix WiredTiger acquireCursor lock hierarchy (s.mu vs e.mu)

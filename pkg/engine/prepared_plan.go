@@ -195,7 +195,8 @@ func (s *Coordinator) PrepareQueryPlanForDialect(rawQuery string, dialect Dialec
 
 	// 2. VDBE bytecode fast-path or prepared stored procedure
 	qc, tokens := proc.TokenizeWithCharacteristics(rawQuery)
-	canVDBE := CanCompileToVDBE(rawQuery, qc, s.catalog)
+	isUnnest := isUnnestSelect(rawQuery)
+	canVDBE := !isUnnest && CanCompileToVDBE(rawQuery, qc, s.catalog)
 	if canVDBE && sqlutil.HasPrefixKeyword(strings.TrimSpace(rawQuery), "SELECT") {
 		if err := s.ValidatePreparedStatementSchemaForDialect(rawQuery, dialect); err != nil {
 			canVDBE = false
@@ -247,7 +248,7 @@ func (s *Coordinator) PrepareQueryPlanForDialect(rawQuery string, dialect Dialec
 	}
 
 	// 3. LinearWritableCTE / SelectPlan / DMLPlan fast-paths
-	if plan.PointLookup == nil && plan.Program == nil {
+	if plan.PointLookup == nil && plan.Program == nil && !isUnnest {
 		if prog, cols, ok := tryPrepareLinearWritableCTE(rawQuery); ok {
 			plan.LinearCTEProg = prog
 			plan.LinearCTECols = cols
