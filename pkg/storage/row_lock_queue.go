@@ -182,6 +182,18 @@ func (q *RowLockQueue) HasActiveOrHot() bool {
 	return q != nil && (q.activeLocks.Load() > 0 || q.lastHotNano.Load() != 0)
 }
 
+// MarkHot marks the stripe for (tableName, pkBytes) as hot for DefaultRowLockHotTTL
+// without acquiring or blocking on the lock, enabling proactive serialization on subsequent transactions.
+func (q *RowLockQueue) MarkHot(tableName string, pkBytes []byte) {
+	if q == nil || tableName == "" || len(pkBytes) == 0 {
+		return
+	}
+	idx := rowLockStripeIndex(tableName, pkBytes)
+	until := time.Now().UnixNano() + int64(DefaultRowLockHotTTL)
+	q.stripes[idx].hotUntilNano.Store(until)
+	q.lastHotNano.Store(until)
+}
+
 // AcquireProactive acquires the stripe lock only when the queue has active locks or a recent
 // hotspot, avoiding hashing and mutex overhead on cold paths.
 func (q *RowLockQueue) AcquireProactive(ctx context.Context, tableName string, pkBytes []byte, timeout time.Duration) (RowLockToken, error) {

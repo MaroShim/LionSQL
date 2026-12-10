@@ -1053,7 +1053,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 	effectiveMaxRetries := maxRetries
 	commitsAtStart := e.commitSeq.Load()
 	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
-		if attempt == 0 && maxRetries > 0 && e.rowLockQueue != nil && e.rowLockQueue.HasActiveOrHot() {
+		if attempt == 0 && e.rowLockQueue != nil && e.rowLockQueue.HasActiveOrHot() {
 			if tbl, pkBytes, ok := e.extractAmbientDMLKey(prog, params); ok {
 				tok, lockErr := e.rowLockQueue.AcquireIfContended(ctx, tbl, pkBytes, storage.DefaultRowLockTimeout)
 				if lockErr != nil {
@@ -1083,12 +1083,16 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			return nil, err
 		}
 		// [ARCH-SAME-ROW-LOCK-QUEUE-1] Passive FIFO lock queue on first conflict for pure ambient SPs.
-		if attempt == 0 && !heldLock.Acquired() && maxRetries > 0 && e.rowLockQueue != nil && conflictTbl != "" && len(conflictPK) > 0 {
-			tok, lockErr := e.rowLockQueue.Acquire(ctx, conflictTbl, conflictPK, storage.DefaultRowLockTimeout)
-			if lockErr != nil {
-				return nil, lockErr
+		if attempt == 0 && !heldLock.Acquired() && e.rowLockQueue != nil && conflictTbl != "" && len(conflictPK) > 0 {
+			if maxRetries > 0 {
+				tok, lockErr := e.rowLockQueue.Acquire(ctx, conflictTbl, conflictPK, storage.DefaultRowLockTimeout)
+				if lockErr != nil {
+					return nil, lockErr
+				}
+				heldLock = tok
+			} else {
+				e.rowLockQueue.MarkHot(conflictTbl, conflictPK)
 			}
-			heldLock = tok
 		}
 		if e.rowLockQueue.ShouldExtendRetry(heldLock, e.commitSeq.Load() > commitsAtStart) && effectiveMaxRetries == maxRetries {
 			effectiveMaxRetries = maxRetries + 12

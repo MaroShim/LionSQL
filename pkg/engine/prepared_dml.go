@@ -221,6 +221,21 @@ func resolveDMLParamStorageValue(paramVals []storage.Value, paramStrs []string, 
 	return storage.NullValue(targetType)
 }
 
+func extractPreparedDMLKey(plan *PreparedDMLPlan, paramVals []storage.Value, paramStrs []string) ([]byte, bool) {
+	if plan == nil {
+		return nil, false
+	}
+	if plan.PKParamIdx >= 0 && (plan.PKParamIdx < len(paramVals) || plan.PKParamIdx < len(paramStrs)) {
+		pkVal := resolveDMLParamStorageValue(paramVals, paramStrs, plan.PKParamIdx, plan.PKColType)
+		if !pkVal.IsNull {
+			return []byte(pkVal.String()), true
+		}
+	} else if plan.HasStaticPK && !plan.StaticPKVal.IsNull {
+		return []byte(plan.StaticPKVal.String()), true
+	}
+	return nil, false
+}
+
 // ExecutePreparedDMLPlan executes a pre-validated, pre-parsed PreparedDMLPlan with bound
 // parameters, bypassing SQL string substitution, re-parsing, and schema scope allocation.
 // Top-level autocommit executions use RowLockQueue + spin/yield conflict retry; explicit
@@ -258,16 +273,7 @@ func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPla
 	var lockPKBytes []byte
 	hasLockKey := false
 	if maxRetries > 0 && s.rowLockQueue != nil {
-		if plan.PKParamIdx >= 0 && (plan.PKParamIdx < len(paramVals) || plan.PKParamIdx < len(paramStrs)) {
-			pkVal := resolveDMLParamStorageValue(paramVals, paramStrs, plan.PKParamIdx, plan.PKColType)
-			if !pkVal.IsNull {
-				lockPKBytes = []byte(pkVal.String())
-				hasLockKey = true
-			}
-		} else if plan.HasStaticPK && !plan.StaticPKVal.IsNull {
-			lockPKBytes = []byte(plan.StaticPKVal.String())
-			hasLockKey = true
-		}
+		lockPKBytes, hasLockKey = extractPreparedDMLKey(plan, paramVals, paramStrs)
 	}
 
 	var heldLock storage.RowLockToken
