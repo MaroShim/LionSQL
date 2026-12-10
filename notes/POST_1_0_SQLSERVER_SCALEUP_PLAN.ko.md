@@ -72,7 +72,8 @@ SQL Server의 무거운 SQLOS나 2PL을 복제하지 않고, LionSQL 기존 모�
 - **검증 계획**:
   - 대량 `INSERT` -> `DELETE` / `TTL` 만료 후 `compact` 실행 시 `.wt` 파일 크기 감소 및 데이터 무결성 확인.
 
-### Item 5: Ad-hoc `SELECT` 경량 정규화 플랜 캐시 (Simple Parameterization) (난이도: 중 / 효과: 중~큼)
+### Item 5: Ad-hoc `SELECT` 경량 정규화 플랜 캐시 (Simple Parameterization) (난이도: 중 / 효과: 중~큼) — **[Spec-Out]**
+- **결정 (Spec-Out)**: 현대 ORM(GORM, TypeORM, Prisma, ActiveRecord 등) 및 주요 클라이언트는 이미 Prepared Statement(`PreparedSelectPlan` / `PlanCache`)를 사용하므로 실익이 제한적인 반면, 리터럴 정규화 과정의 오치환(`ORDER BY 1`, `LIMIT`, 문자열 리터럴 등) 및 DDL 무효화 복잡도·오답 리스크가 커 `[RULE:RadicalKISS]`에 따라 Spec-Out한다.
 - **현황**:
   - 프로시저용 `PlanCache`와 Prepared용 `PreparedSelectPlan`(`pkg/engine/prepared_select.go`)은 존재하나, 리터럴만 바꿔 반복 실행하는 Non-prepared `SELECT`는 매번 파싱/플래닝을 수행한다.
 - **개선 내용**:
@@ -88,7 +89,8 @@ SQL Server의 무거운 SQLOS나 2PL을 복제하지 않고, LionSQL 기존 모�
 - **검증 계획**:
   - `cmd/tpcc_client` (PGWire / TDS) 처리량 및 `allocs/op` 감소 측정, 프로토콜 대칭성 테스트(`pkg/wire`, `pkg/wire/tds`) 100% 통과 확인.
 
-### Item 7: 정수 단일 PK `int64` 직결 경로 (`pk.String()` 제거) (난이도: 중 / 효과: 중~큼 - 고경합 OLTP)
+### Item 7: 정수 단일 PK `int64` 직결 경로 (`pk.String()` 제거) (난이도: 중 / 효과: 중~큼 - 고경합 OLTP) — **[Spec-Out]**
+- **결정 (Spec-Out)**: `tableShard`, `activeWriters`, `tx.local`, `tx.changes`, `savepoint`, `WAL` 등 스토리지 전반이 `string` 키 단일 모델로 통합되어 있어 `int64` 전용 맵을 병렬 도입하면 버그 표면적과 유지보수 비용이 크게 증가한다. 인프로세스 처리량(~33k TPS)이 이미 네트워크 계층(~10.6k TPS) 대비 3배 이상이므로 ROI가 낮아 Spec-Out한다.
 - **현황**:
   - 현재 핫패스(조회, 갱신, `activeWriters` 락 키, 샤드 해싱 등) 곳곳에서 정수 PK를 `pk.String()`(`strconv.FormatInt`)으로 문자열 변환해 `map[string]` 룩업을 수행한다.
 - **개선 내용**:
@@ -96,7 +98,8 @@ SQL Server의 무거운 SQLOS나 2PL을 복제하지 않고, LionSQL 기존 모�
 - **검증 계획**:
   - `cmd/tpcc_runtime` 100W/200W 및 `go test -bench` 기반 `allocs/op` 감소와 `-race` 무결성 검증.
 
-### Item 8: 배치(벡터화) 스캔·필터·집계 평가 (난이도: 상 / 효과: 매우 큼 - OLAP/SSB)
+### Item 8: 배치(벡터화) 스캔·필터·집계 평가 (난이도: 상 / 효과: 매우 큼 - OLAP/SSB) — **[Spec-Out]**
+- **결정 (Spec-Out)**: 기존 행 기반 평가기(`pkg/proc/eval.go`)와 별개로 벡터화 평가기를 이중 유지하며 3VL NULL·정수 오버플로·PG/T-SQL 방언 차이를 100% 일치시키는 비용과 Fuzz 불일치 리스크가 과도하다. OLTP 중심 엔진인 LionSQL에서는 기존 병렬 `GatherIterator` 및 CDC/HTAP 연계를 유지하고 전면 벡터화는 Spec-Out한다.
 - **현황**:
   - 현재 Volcano 실행 엔진은 행 단위(`Next()`)로 표현식을 평가하고 컬럼별 `storage.Value` 언박싱을 수행해, 대용량 풀스캔·필터·집계(SSB 등)에서 CPU 오버헤드가 크다.
 - **개선 내용**:
