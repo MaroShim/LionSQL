@@ -56,6 +56,19 @@
 
 ---
 
+### 6. [x] `Transaction.GetRows` 배치 PK 조회 및 `IndexScanIterator` 연동 (`6146a34f` 완료)
+- **대상**: `pkg/storage/engine.go`, `pkg/storage/memengine/tx.go`, `pkg/storage/wiredtiger/wt_engine.go`, `pkg/engine/session.go`, `pkg/execution/scan.go`
+- **현상**: `IndexScanIterator.NextChunk`의 `pkRangeMode` 및 `multiSeek && pkMode`가 범위 내 정수 PK마다 `tx.GetRow()`를 건별로 호출해 100행 Range Scan 시 락·테이블 조회·CGo 커서 경계를 100회 반복 왕복했다.
+- **조치**:
+  - `storage.Transaction`에 `GetRows(tableName string, pks []Value) ([]Row, error)`를 추가해 MemEngine / WiredTiger(`strconv.AppendInt` 스택 키 포맷 포함) / `sessionTxWrapper`에서 단일 락·커서 진입으로 배치 조회하도록 구현.
+  - `IndexScanIterator`에서 재사용 버퍼(`seekBuf`)로 최대 1024개 키를 묶어 `GetRows`로 조회하도록 전환.
+- **실측 효과 (100행 PK 조회 기준, Apple M1)**:
+  - `MemEngine`: `15,599 ns/op (240 allocs)` → **`10,624 ns/op (161 allocs)`** (약 32% 단축)
+  - `WiredTiger`: `58,815 ns/op (50,682 B/op, 647 allocs)` → **`43,213 ns/op (26,414 B/op, 450 allocs)`** (약 26.5% 단축, 메모리 할당량 48% 감소)
+- **검증**: `TestMemEngine_GetRows`, `TestWT_GetRows`, `TestIndexScanIterator_PKRangeAndMultiSeek_BatchGetRows` 및 `./pkg/storage/memengine`, `./pkg/execution`, `./pkg/engine` `-race` 전체 통과.
+
+---
+
 ## 검증 기준 (`[RULE:PipelineVerification]`)
 - 각 항목 구현 시 `go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql`
 - `go test -tags wiredtiger -race -count=1 ./pkg/engine ./pkg/wire ./pkg/wire/tds` 100% 통과
