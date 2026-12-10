@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - qualify sliding window PK ORDER BY with t1 alias and skip non-associative float8 SUM in SpecKit generator (TEST-SPECKIT-SLIDING-WINDOW-PK-ORDER-1, BUG-PG-WINDOW-SUM-PARTITION-1)
 
 ### Performance
+- add `Transaction.GetRows` batch primary-key lookup across MemEngine, WiredTiger, and sessionTxWrapper and wire `IndexScanIterator` (`pkRangeMode` / `multiSeek`) to batch up to 1024 keys per storage call
 - add 32KB bufio.Reader/Writer buffering and batched flush to PGWire connection loop
 
 ## [0.96.0] - 2026-12-07

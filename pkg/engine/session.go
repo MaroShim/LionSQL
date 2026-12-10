@@ -1747,6 +1747,53 @@ func (w *sessionTxWrapper) GetRow(tableName string, pk storage.Value) (storage.R
 	return row, nil
 }
 
+func (w *sessionTxWrapper) GetRows(tableName string, pks []storage.Value) ([]storage.Row, error) {
+	if w.isDropped(tableName) {
+		return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
+	}
+	if len(pks) == 0 {
+		return nil, nil
+	}
+	var rows []storage.Row
+	var err error
+	if w.cs != nil {
+		if eph := w.cs.GetEphemeralTable(tableName); eph != nil {
+			rows = make([]storage.Row, 0, len(pks))
+			for i := range pks {
+				pkStr := pks[i].String()
+				for _, r := range eph.Rows {
+					if len(r.Values) > 0 && r.Values[0].String() == pkStr {
+						rows = append(rows, r)
+						break
+					}
+				}
+			}
+			goto checkTTL
+		}
+	}
+	rows, err = w.Transaction.GetRows(tableName, pks)
+	if err != nil {
+		return nil, err
+	}
+
+checkTTL:
+	if len(rows) > 0 {
+		if sch, gErr := w.GetTable(tableName); gErr == nil && sch != nil && sch.TTLColumn != "" {
+			if _, ttlIdx, ok := sch.FindColumn(sch.TTLColumn); ok {
+				now := time.Now().UTC()
+				kept := rows[:0]
+				for _, r := range rows {
+					if !isRowExpiredByIdx(r, ttlIdx, now) {
+						kept = append(kept, r)
+					}
+				}
+				rows = kept
+			}
+		}
+	}
+	return rows, nil
+}
+
 func (w *sessionTxWrapper) IndexScan(tableName string, indexName string, low, high *storage.Value) (storage.Cursor, error) {
 	if w.isDropped(tableName) {
 		return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)

@@ -1666,6 +1666,7 @@ type Transaction interface {
 	Delete(tableName string, pk Value) error
 	Get(tableName string, pk Value) (Record, error)
 	GetRow(tableName string, pk Value) (Row, error)
+	GetRows(tableName string, pks []Value) ([]Row, error)
 	Scan(tableName string) (Cursor, error)
 	ScanPartitions(tableName string, partitions []string) (Cursor, error)
 	IndexScan(tableName string, indexName string, low, high *Value) (Cursor, error)

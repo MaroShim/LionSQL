@@ -5079,6 +5079,104 @@ func (tx *WTTx) GetRow(tableName string, pk storage.Value) (storage.Row, error) 
 	return tx.getRowLocked(tableName, pk)
 }
 
+// GetRows retrieves multiple rows by primary key within a single transaction lock,
+// table lookup, cursor acquisition, and session lock pass. Missing keys are omitted.
+func (tx *WTTx) GetRows(tableName string, pks []storage.Value) ([]storage.Row, error) {
+	tx.mu.Lock()
+	defer tx.mu.Unlock()
+	if tx.closed {
+		return nil, storage.ErrTxClosed
+	}
+	if storage.IsTemporaryTable(tableName) {
+		ttx, err := tx.ensureTempTxLocked()
+		if err != nil {
+			return nil, err
+		}
+		return ttx.GetRows(tableName, pks)
+	}
+	tbl, err := tx.getTableLocked(tableName)
+	if err != nil {
+		return nil, err
+	}
+	if len(pks) == 0 {
+		return nil, nil
+	}
+	uri := tbl.TableURI()
+	cur, err := tx.getTxCursor(uri)
+	if err != nil {
+		return nil, err
+	}
+
+	bufPtr := storage.GetTupleBuffer()
+	defer storage.PutTupleBuffer(bufPtr)
+
+	tx.sess.mu.Lock()
+	if tx.sess.closed || tx.sess.sess == nil {
+		tx.sess.mu.Unlock()
+		return nil, storage.ErrTxClosed
+	}
+	defer tx.sess.mu.Unlock()
+
+	rows := make([]storage.Row, 0, len(pks))
+	var keyBuf [256]byte
+	for i := range pks {
+		pk := pks[i]
+		var pkStr string
+		if tx.readCache != nil {
+			pkStr = pk.String()
+			if entry, ok := tx.readCache.Get(tableName, pkStr); ok {
+				if len(entry.Row.Values) > 0 {
+					rows = append(rows, entry.Row.Clone())
+					continue
+				}
+				if entry.Record != nil {
+					row := tbl.RecordToRow(entry.Record)
+					tx.readCache.PutRow(tableName, pkStr, row, 0)
+					rows = append(rows, row.Clone())
+					continue
+				}
+			}
+		}
+
+		var cKey *C.char
+		var cleanup func()
+		if pkStr == "" && pk.Type == storage.TypeInt {
+			b := strconv.AppendInt(keyBuf[:0], pk.IVal, 10)
+			b = append(b, 0)
+			cKey = (*C.char)(unsafe.Pointer(&b[0]))
+		} else {
+			if pkStr == "" {
+				pkStr = pk.String()
+			}
+			cKey, cleanup = fastCString(pkStr, keyBuf[:])
+		}
+
+		var pData unsafe.Pointer
+		var sz C.size_t
+		ret := C.go_wt_cursor_get(cur, cKey, &pData, &sz)
+		if cleanup != nil {
+			cleanup()
+		}
+		if ret != 0 || pData == nil {
+			if ret == wtRollback {
+				return nil, wtOpError("cursor_get", int(ret))
+			}
+			continue
+		}
+		cSlice := unsafe.Slice((*byte)(pData), int(sz))
+		*bufPtr = append((*bufPtr)[:0], cSlice...)
+		row, decErr := decodeRow(tbl, *bufPtr)
+		if decErr != nil {
+			return nil, decErr
+		}
+		if tx.readCache != nil {
+			tx.readCache.PutRow(tableName, pkStr, row, 0)
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
 func (tx *WTTx) getRawBytesLocked(tableName string, pk storage.Value) ([]byte, error) {
 	return tx.getRawBytesToBufferLocked(tableName, pk, nil)
 }

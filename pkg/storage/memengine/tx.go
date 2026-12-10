@@ -1816,6 +1816,66 @@ func (tx *Transaction) GetRow(tableName string, pk storage.Value) (storage.Row, 
 	return row, err
 }
 
+// GetRows retrieves multiple rows by primary key within a single lock/table resolution pass.
+// Missing keys (ErrKeyNotFound) are omitted from the returned slice.
+func (tx *Transaction) GetRows(tableName string, pks []storage.Value) ([]storage.Row, error) {
+	if tx.opts.ReadOnly {
+		tx.mu.Lock()
+		closed := tx.closed
+		tx.mu.Unlock()
+		if closed {
+			return nil, storage.ErrTxClosed
+		}
+		td, err := tx.getTableReadOnly(tableName)
+		if err != nil {
+			return nil, err
+		}
+		if len(pks) == 0 {
+			return nil, nil
+		}
+		rows := make([]storage.Row, 0, len(pks))
+		for i := range pks {
+			pkKey := pks[i].String()
+			row, _, err := td.getRowAndVer(pkKey)
+			if err != nil {
+				if errors.Is(err, storage.ErrKeyNotFound) {
+					continue
+				}
+				return nil, err
+			}
+			rows = append(rows, row)
+		}
+		return rows, nil
+	}
+
+	tx.mu.Lock()
+	defer tx.mu.Unlock()
+
+	if tx.closed {
+		return nil, storage.ErrTxClosed
+	}
+	if _, err := tx.getTableLocked(tableName); err != nil {
+		return nil, err
+	}
+	if len(pks) == 0 {
+		return nil, nil
+	}
+	rows := make([]storage.Row, 0, len(pks))
+	for i := range pks {
+		pkKey := pks[i].String()
+		row, ver, err := tx.getRowAndVerUnderLock(tableName, pkKey, true)
+		if err != nil {
+			if errors.Is(err, storage.ErrKeyNotFound) {
+				continue
+			}
+			return nil, err
+		}
+		tx.setBaseVer(tableName, pkKey, ver)
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
 func (tx *Transaction) getRowAndVerUnderLock(tableName, pkKey string, clone bool) (storage.Row, int64, error) {
 	if !tx.opts.ReadOnly {
 		if tx.isLocallyDeleted(tableName, pkKey) {
