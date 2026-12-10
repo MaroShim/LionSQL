@@ -368,10 +368,10 @@ func (s *Coordinator) ExecutePreparedNonVDBEPlan(
 					anyVal = paramStrs[i]
 				}
 			}
-			pName := fmt.Sprintf("p%d", i+1)
+			pName, atName, dollarName := positionalParamNames(i)
 			paramMap[pName] = anyVal
-			paramMap["@"+pName] = anyVal
-			paramMap[fmt.Sprintf("$%d", i+1)] = anyVal
+			paramMap[atName] = anyVal
+			paramMap[dollarName] = anyVal
 			if i < len(paramNames) && paramNames[i] != "" {
 				clean := strings.TrimPrefix(paramNames[i], "@")
 				paramMap[clean] = anyVal

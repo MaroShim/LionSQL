@@ -19,11 +19,93 @@ import (
 // PreparedSelectPlan caches the parsed QueryInfo and optimized PlanNode for a parameterized
 // SELECT query so repeated Execute calls bypass lexing, parsing, scope validation, and planning.
 type PreparedSelectPlan struct {
-	NormalizedSQL string
-	QueryInfo     *planner.QueryInfo
-	Plan          *planner.PlanNode
-	TableNames    []string
-	SchemaVersion uint64
+	NormalizedSQL  string
+	QueryInfo      *planner.QueryInfo
+	Plan           *planner.PlanNode
+	TableNames     []string
+	SchemaVersion  uint64
+	HasSessionVars bool
+}
+
+var precomputedParamKeys [64]struct {
+	p      string
+	at     string
+	dollar string
+}
+
+func init() {
+	for i := 0; i < len(precomputedParamKeys); i++ {
+		n := i + 1
+		p := fmt.Sprintf("p%d", n)
+		precomputedParamKeys[i] = struct {
+			p      string
+			at     string
+			dollar string
+		}{
+			p:      p,
+			at:     "@" + p,
+			dollar: fmt.Sprintf("$%d", n),
+		}
+	}
+}
+
+func positionalParamNames(idx int) (pName, atName, dollarName string) {
+	if idx >= 0 && idx < len(precomputedParamKeys) {
+		k := precomputedParamKeys[idx]
+		return k.p, k.at, k.dollar
+	}
+	p := fmt.Sprintf("p%d", idx+1)
+	return p, "@" + p, fmt.Sprintf("$%d", idx+1)
+}
+
+func hasNonParamSessionVars(sql string) bool {
+	inSingle := false
+	inDouble := false
+	for i := 0; i < len(sql); i++ {
+		c := sql[i]
+		if inSingle {
+			if c == '\'' {
+				inSingle = false
+			}
+			continue
+		}
+		if inDouble {
+			if c == '"' {
+				inDouble = false
+			}
+			continue
+		}
+		if c == '\'' {
+			inSingle = true
+			continue
+		}
+		if c == '"' {
+			inDouble = true
+			continue
+		}
+		if c != '@' {
+			continue
+		}
+		if i+1 >= len(sql) {
+			continue
+		}
+		if sql[i+1] == '@' {
+			return true
+		}
+		// Allow @p1, @p2, ... positional markers without triggering full EvalContextMap copy
+		if (sql[i+1] == 'p' || sql[i+1] == 'P') && i+2 < len(sql) && sql[i+2] >= '0' && sql[i+2] <= '9' {
+			j := i + 2
+			for j < len(sql) && sql[j] >= '0' && sql[j] <= '9' {
+				j++
+			}
+			if j >= len(sql) || !((sql[j] >= 'a' && sql[j] <= 'z') || (sql[j] >= 'A' && sql[j] <= 'Z') || sql[j] == '_') {
+				i = j - 1
+				continue
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // PrepareSelectPlan analyzes and plans a read-only SELECT query once for reuse across
@@ -192,11 +274,12 @@ func (s *Coordinator) PrepareSelectPlanForDialect(rawQuery string, dialect Diale
 	}
 
 	return &PreparedSelectPlan{
-		NormalizedSQL: normalized,
-		QueryInfo:     qInfo,
-		Plan:          plan,
-		TableNames:    tableNames,
-		SchemaVersion: s.SchemaVersion(),
+		NormalizedSQL:  normalized,
+		QueryInfo:      qInfo,
+		Plan:           plan,
+		TableNames:     tableNames,
+		SchemaVersion:  s.SchemaVersion(),
+		HasSessionVars: hasNonParamSessionVars(normalized),
 	}, nil
 }
 
@@ -219,6 +302,8 @@ func (s *Coordinator) ExecutePreparedSelectPlan(sessID string, prep *PreparedSel
 	cs.Mu.Lock()
 	_, hasQT := cs.Vars["query_timeout"]
 	_, hasST := cs.Vars["statement_timeout"]
+	hasCustomVars := len(cs.Vars) > 0
+	isPG := cs.Dialect == DialectPostgres
 	canFast := cs.Tx() == nil && !cs.IsTxFailed() && !hasQT && !hasST && cs.activeQueries == 0 && len(cs.TempTableMap) == 0
 	cs.Mu.Unlock()
 
@@ -280,11 +365,21 @@ func (s *Coordinator) ExecutePreparedSelectPlan(sessID string, prep *PreparedSel
 		opts.WorkMem = wm
 	}
 
-	vars := cs.EvalContextMap()
-	if vars == nil {
-		vars = make(map[string]any, max(len(paramVals), len(paramStrs))*4+4)
-	}
 	numParams := max(len(paramVals), len(paramStrs))
+	var vars map[string]any
+	if prep.HasSessionVars || hasCustomVars {
+		vars = cs.EvalContextMap()
+	}
+	if vars == nil {
+		capHint := numParams*2 + 1
+		if len(paramNames) > 0 {
+			capHint = numParams*4 + 4
+		}
+		vars = make(map[string]any, capHint)
+		if isPG {
+			vars["__postgres_compat__"] = true
+		}
+	}
 	for i := 0; i < numParams; i++ {
 		var val any
 		if i < len(paramVals) && paramVals[i].Type != storage.TypeUnknown {
@@ -297,8 +392,7 @@ func (s *Coordinator) ExecutePreparedSelectPlan(sessID string, prep *PreparedSel
 			}
 		}
 
-		pName := fmt.Sprintf("p%d", i+1)
-		atName := "@" + pName
+		pName, atName, _ := positionalParamNames(i)
 		vars[pName] = val
 		vars[atName] = val
 
