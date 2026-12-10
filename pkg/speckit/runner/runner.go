@@ -110,11 +110,6 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 			var wtDir string
 			var cat2 *catalog.Catalog
 
-			defer func() {
-				if coord2 != nil {
-					coord2.Close()
-				}
-			}()
 			if cfg.OracleType == "dualengine" || cfg.OracleType == "all" {
 				// Try WiredTiger first for true heterogeneous differential testing
 				wtDir = filepath.Join(os.TempDir(), fmt.Sprintf("wt_spec_fuzz_%d_%d", wid, time.Now().UnixNano()))
@@ -142,9 +137,14 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 					coord2 = engine.NewCoordinator(cat2, eng2, engine.Config{})
 					engine2Name = "MemEngine2"
 				}
+				// Register coord2.Close() after engine Close() so LIFO runs coord2.Close() first.
+				defer func() {
+					if coord2 != nil {
+						coord2.Close()
+					}
+				}()
 				sessID2 = fmt.Sprintf("spec_runner_worker2_%d", wid)
 				_, _ = coord2.GetOrCreateSession(sessID2)
-				defer coord2.CloseSession(sessID2)
 			}
 
 			for {
