@@ -950,16 +950,10 @@ func evalMergeExpr(expr string, evalMap map[string]any, targetType storage.DataT
 	// 1. Check direct variable or column identifier
 	cleaned := cleanIdentifier(expr)
 	if val, ok := evalMap[cleaned]; ok {
-		if val == nil {
-			return storage.NullValue(targetType)
-		}
-		return parseValueToType(fmt.Sprintf("%v", val), targetType)
+		return storage.ValueFromAny(val, targetType)
 	}
 	if val, ok := evalMap[strings.ToLower(cleaned)]; ok {
-		if val == nil {
-			return storage.NullValue(targetType)
-		}
-		return parseValueToType(fmt.Sprintf("%v", val), targetType)
+		return storage.ValueFromAny(val, targetType)
 	}
 
 	// 2. Evaluator via Pratt parser
@@ -968,10 +962,7 @@ func evalMergeExpr(expr string, evalMap map[string]any, targetType storage.DataT
 	if astExpr != nil && len(p.Errors()) == 0 {
 		resVal, err := proc.EvalRowExpr(astExpr, evalMap, nil)
 		if err == nil {
-			if resVal == nil {
-				return storage.NullValue(targetType)
-			}
-			return parseValueToType(fmt.Sprintf("%v", resVal), targetType)
+			return storage.ValueFromAny(resVal, targetType)
 		}
 	}
 

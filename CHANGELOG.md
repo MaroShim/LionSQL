@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - propagate ColumnTypes from engine QueryResult and PreparedPlan to PGWire resolveColumnOIDsWithTypes
 
 ### Fixed
+- preserve leading/trailing whitespace strings (e.g. `N' '`) in `MERGE` `evalMergeExpr` by converting evaluated values via `storage.ValueFromAny` instead of `parseValueToType`
 - enforce strict SQL validation in `FROM UNNEST(...)` (unknown columns even on empty arrays, alias count mismatch, negative `LIMIT`/`OFFSET`, empty `WHERE`, and projection eval errors)
 - enforce scalar subquery multi-row error (`Msg 512`) in `HAVING` (`AggregateIterator`), `INSERT ... VALUES ((SELECT ...))` (`evalDMLValueExpr`), and VDBE `OpSelectInto` (`EnforceScalar`)
 - preserve qualified column and decimal scalar expressions (e.g. `COALESCE(t.warehouse_id, 'wh_default')`) in `RETURNING`/`OUTPUT` projections by guarding `parseOutputClause` against splitting function/expression dots
