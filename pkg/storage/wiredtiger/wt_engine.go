@@ -424,6 +424,8 @@ type Engine struct {
 	walHook     func(rec memengine.WALRecord)
 	hasHook     atomic.Bool
 	walOrderMu  sync.Mutex
+	lsnSaveMu   sync.Mutex
+	lastSavedLSN atomic.Int64
 	fsyncPolicy atomic.Int32
 	syncMu      sync.Mutex
 	writeSeq    atomic.Int64
@@ -606,6 +608,9 @@ func (e *Engine) startPeriodicSync(stopCh <-chan struct{}) {
 		case <-stopCh:
 			return
 		case <-ticker.C:
+			if curLSN := e.nextLSN.Load(); curLSN > e.lastSavedLSN.Load() {
+				_ = e.saveLSN()
+			}
 			if e.FsyncPolicy() == memengine.FsyncEverySec {
 				seq := e.writeSeq.Load()
 				if seq > e.syncedSeq.Load() {
@@ -636,6 +641,73 @@ func (e *Engine) Type() string {
 // CurrentLSN returns the latest assigned Log Sequence Number.
 func (e *Engine) CurrentLSN() int64 {
 	return e.nextLSN.Load()
+}
+
+// SetAppliedLSN advances the engine LSN to at least lsn (used by replication replay)
+// and persists it atomically so a restarted replica resumes from the right LSN.
+func (e *Engine) SetAppliedLSN(lsn int64) {
+	if e == nil || lsn <= 0 {
+		return
+	}
+	for {
+		cur := e.nextLSN.Load()
+		if cur >= lsn {
+			break
+		}
+		if e.nextLSN.CompareAndSwap(cur, lsn) {
+			break
+		}
+	}
+	_ = e.saveLSN()
+}
+
+func (e *Engine) lsnPath() string {
+	return filepath.Join(e.homeDir, "lionsql.lsn")
+}
+
+func (e *Engine) loadLSN() {
+	if e.homeDir == "" {
+		return
+	}
+	data, err := os.ReadFile(filepath.Clean(e.lsnPath()))
+	if err != nil {
+		return
+	}
+	if lsn, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64); err == nil && lsn > 0 {
+		for {
+			cur := e.nextLSN.Load()
+			if cur >= lsn {
+				break
+			}
+			if e.nextLSN.CompareAndSwap(cur, lsn) {
+				break
+			}
+		}
+		e.lastSavedLSN.Store(lsn)
+	}
+}
+
+func (e *Engine) saveLSN() error {
+	if e.homeDir == "" {
+		return nil
+	}
+	e.lsnSaveMu.Lock()
+	defer e.lsnSaveMu.Unlock()
+
+	lsn := e.nextLSN.Load()
+	if lsn <= e.lastSavedLSN.Load() {
+		return nil
+	}
+	target := filepath.Clean(e.lsnPath())
+	tmp := target + ".tmp"
+	if err := os.WriteFile(tmp, []byte(strconv.FormatInt(lsn, 10)+"\n"), 0644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		return err
+	}
+	e.lastSavedLSN.Store(lsn)
+	return nil
 }
 
 // SetWALHook registers a callback that is synchronously invoked whenever a transaction commits or DDL executes.
@@ -786,6 +858,7 @@ func (e *Engine) Open(dir string) error {
 		e.connClosed.Store(true)
 		return fmt.Errorf("load catalog failed: %w", err)
 	}
+	e.loadLSN()
 
 	e.cleanupOrphanTempFiles()
 
@@ -1206,6 +1279,8 @@ func (e *Engine) Close() error {
 	defer e.syncMu.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
+
+	_ = e.saveLSN()
 
 	// Mark connection closed so any concurrent or deferred session close safely no-ops
 	e.connClosed.Store(true)

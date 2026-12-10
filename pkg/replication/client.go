@@ -241,6 +241,9 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 		if err := backup.ApplyWALRecordToEngine(c.eng, rec); err != nil {
 			return fmt.Errorf("failed to apply WAL record (LSN=%d): %w", rec.LSN, err)
 		}
+		if setter, ok := c.eng.(interface{ SetAppliedLSN(int64) }); ok {
+			setter.SetAppliedLSN(rec.LSN)
+		}
 
 		c.lastLSN.Store(rec.LSN)
 		if c.onLSNProgress != nil {

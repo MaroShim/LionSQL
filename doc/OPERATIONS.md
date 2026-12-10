@@ -350,25 +350,37 @@ Start the primary node with a unique node identifier and cluster authentication 
     -cluster-token="prod-cluster-secret-token"
 ```
 
-### 7.2. Launching Read Replicas
+### 7.2. Launching Read Replicas (1W + 2R Multi-Replica Example)
 
-Launch one or more secondary replicas pointing to the primary's HTTP address via `-replica-of`, supplying the identical `-cluster-token`:
+Launch one or more secondary replicas pointing to the primary's HTTP address via `-replica-of`, supplying the identical `-cluster-token` and distinct `-node-id`, `-dir`, `-http`, `-pg`, and `-tds` values per node:
 
 ```bash
+# Replica 1
 /usr/local/bin/lionsql \
     -node-id=prod-replica-01 \
-    -replica-of=http://primary-host.internal:8090 \
-    -dir=/var/lib/lionsql/replica_data \
+    -replica-of=http://127.0.0.1:8090 \
+    -dir=/var/lib/lionsql/replica_data_01 \
     -engine=wiredtiger \
-    -http=0.0.0.0:8090 \
-    -pg=0.0.0.0:5433 \
-    -tds=0.0.0.0:1433 \
+    -http=127.0.0.1:8091 \
+    -pg=127.0.0.1:5434 \
+    -tds=127.0.0.1:1434 \
+    -cluster-token="prod-cluster-secret-token"
+
+# Replica 2
+/usr/local/bin/lionsql \
+    -node-id=prod-replica-02 \
+    -replica-of=http://127.0.0.1:8090 \
+    -dir=/var/lib/lionsql/replica_data_02 \
+    -engine=wiredtiger \
+    -http=127.0.0.1:8092 \
+    -pg=127.0.0.1:5435 \
+    -tds=127.0.0.1:1435 \
     -cluster-token="prod-cluster-secret-token"
 ```
 
-Upon boot, the replica:
+Upon boot, each replica:
 1. Connects to `http://primary-host.internal:8090/api/replication/stream`.
-2. Establishes a persistent chunked stream from its last replayed LSN.
+2. Restores its persisted applied LSN from `lionsql.lsn` (updated atomically via `SetAppliedLSN`) and resumes streaming from that point to catch up on missed writes after restarts.
 3. Spawns a background thread dispatching LSN acknowledgments to `/api/replication/ack`.
 4. Enforces strict read-only execution across PGWire, TDS, and HTTP REST (`ErrReadOnlyReplica`).
 

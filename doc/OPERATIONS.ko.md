@@ -308,26 +308,48 @@ LionSQL은 단일 프라이머리 노드가 모든 쓰기 트랜잭션을 처리
     -cluster-token="prod-cluster-secret-token"
 ```
 
-### 7.2 읽기 전용 복제본(Read Replica) 기동
+### 7.2 읽기 전용 복제본(Read Replica) 기동 (1W + 2R 구성 예시)
+
+동일 호스트에서 1 Primary + 2 Replica(1W + 2R)를 띄울 때는 노드마다 `-node-id`, `-dir`, `-http`, `-pg`, `-tds` 포트를 분리하고 동일한 `-cluster-token`을 지정합니다:
 
 ```bash
+# Replica 1
 /usr/local/bin/lionsql serve \
     -node-id=prod-replica-01 \
-    -replica-of=http://primary-host.internal:8090 \
-    -dir=/var/lib/lionsql/replica_data \
+    -replica-of=http://127.0.0.1:8090 \
+    -dir=/var/lib/lionsql/replica_data_01 \
     -engine=wiredtiger \
-    -http=0.0.0.0:8090 \
-    -pg=0.0.0.0:5433 \
-    -tds="" \
+    -http=127.0.0.1:8091 \
+    -pg=127.0.0.1:5434 \
+    -tds=127.0.0.1:1434 \
+    -cluster-token="prod-cluster-secret-token"
+
+# Replica 2
+/usr/local/bin/lionsql serve \
+    -node-id=prod-replica-02 \
+    -replica-of=http://127.0.0.1:8090 \
+    -dir=/var/lib/lionsql/replica_data_02 \
+    -engine=wiredtiger \
+    -http=127.0.0.1:8092 \
+    -pg=127.0.0.1:5435 \
+    -tds=127.0.0.1:1435 \
     -cluster-token="prod-cluster-secret-token"
 ```
 
 복제본 노드는 부팅 즉시:
 1. 프라이머리의 `/api/replication/stream`으로 지속 스트림 연결.
-2. 최종 리플레이 LSN부터 순차 재생.
+2. WiredTiger 데이터 디렉터리의 `lionsql.lsn`에 영속화된 최종 적용 LSN(`SetAppliedLSN`)부터 순차 재생(재기동 시 누락 구간 자동 추격).
 3. 읽기 전용 제약(`ErrReadOnlyReplica`)을 강제하여 무결성 유지.
 
-### 7.3 무중단 승격(Promotion) 및 장애조치
+### 7.3 복제 상태 및 지연 모니터링
+
+프라이머리 또는 복제본의 `/api/replication/status` 엔드포인트에 `X-Cluster-Token` 헤더를 포함해 상태를 조회합니다:
+```bash
+curl -fsS -H "X-Cluster-Token: prod-cluster-secret-token" \
+    http://127.0.0.1:8090/api/replication/status
+```
+
+### 7.4 무중단 승격(Promotion) 및 장애조치
 
 프라이머리 노드 장애 시, 가장 최신 LSN을 보유한 복제본에 승격 API를 호출합니다:
 ```bash
