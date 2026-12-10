@@ -38,12 +38,11 @@
 
 ---
 
-### 4. [ ] 네트워크 파이프라이닝 및 다중 왕복(`BEGIN ... COMMIT`) 구조 최적화
-- **대상**: `pkg/wire/server.go` (PGWire Extended Query), `pkg/wire/tds/`
-- **현상**: `BEGIN` -> DML N회 -> `COMMIT` 패턴은 커널 처리 속도와 무관하게 소켓 왕복(RTT)과 세션 `TxMgr` 락 전환이 성능을 지배하며, 클라이언트 왕복 사이에 행 락을 오래 유지할 경우 교차 갱신 데드락/500ms 타임아웃 위험이 크다.
-- **개선 계획**:
-  - **프로토콜 측**: PGWire 파이프라인 모드(`Parse`/`Bind`/`Execute` 연속 수신 후 단일 `Sync` 일괄 응답 플러시) 처리 효율을 점검하여 다중 쿼리 배치의 `Flush` 횟수를 최소화한다.
-  - **워크로드/가이드 측**: 고경합 UOW 트랜잭션은 `BEGIN ... COMMIT` 왕복 대신 단일 Stored Procedure(`sp_CreateOrderAtomic`) 또는 단일 Writable CTE로 통합해 선제 `RowLockQueue`와 단일 RTT를 동시에 활용하도록 권장한다.
+### 4. [x] 네트워크 파이프라이닝 및 다중 왕복(`BEGIN ... COMMIT`) 구조 최적화 (프로토콜 측 기구현 확인)
+- **대상**: `pkg/wire/server.go` (PGWire Extended Query, lines 875-912), `pkg/wire/tds/`
+- **현황 확인**:
+  - **프로토콜 측 (`[x]` 기구현 확인)**: `pkg/wire/server.go`의 Extended Query 루프에서 `Parse('P')`, `Bind('B')`, `Describe('D')`, `Execute('E')`, `Close('C')`는 모두 `bufio.Writer`(`pgConn.bw`)에 버퍼링하고 **`Sync('S')` 또는 `Flush('H')` 수신 시점에만 `pgConn.Flush()`**를 호출하도록 이미 구현되어 있다. 따라서 `pgx.Batch` 등 파이프라인 요청 시 단일 플러시로 일괄 응답한다.
+  - **워크로드/가이드 측**: 고경합 UOW 트랜잭션은 `BEGIN ... COMMIT` 왕복 대신 단일 Stored Procedure(`sp_CreateOrderAtomic`) 또는 단일 Writable CTE로 통합해 선제 `RowLockQueue`와 단일 RTT를 동시에 활용한다.
 
 ---
 
