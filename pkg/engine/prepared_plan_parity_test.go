@@ -101,3 +101,82 @@ func fmtInt(v any) int64 {
 		return -1
 	}
 }
+
+func TestPreparedPlan_LinearWritableCTE_AndNullParams(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("open memengine: %v", err)
+	}
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL(`CREATE TABLE inv_cte (item_id VARCHAR(64) PRIMARY KEY, quantity INT NOT NULL, reserved_quantity INT NOT NULL, updated_by VARCHAR(64));`); err != nil {
+		t.Fatalf("CREATE inv_cte failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`CREATE TABLE tx_cte (id VARCHAR(64) PRIMARY KEY, item_id VARCHAR(64), actor VARCHAR(64));`); err != nil {
+		t.Fatalf("CREATE tx_cte failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL(`INSERT INTO inv_cte VALUES ('sku-1', 100, 0, 'seed');`); err != nil {
+		t.Fatalf("seed failed: %v", err)
+	}
+
+	const reserveSQL = `
+	-- name: ReserveInventory :one
+	WITH upd_inv AS (
+		UPDATE inv_cte
+		SET reserved_quantity = reserved_quantity + $2,
+		    updated_by = $3
+		WHERE item_id = $1
+		  AND (quantity - reserved_quantity) >= $2
+		RETURNING item_id, quantity, reserved_quantity, updated_by
+	), ins_tx AS (
+		INSERT INTO tx_cte (id, item_id, actor)
+		SELECT $4, item_id, updated_by
+		FROM upd_inv
+	)
+	SELECT item_id, quantity, reserved_quantity, updated_by
+	FROM upd_inv`
+
+	plan := coord.PrepareQueryPlanForDialect(reserveSQL, DialectPostgres)
+	if plan.Tier != PlanTierLinearCTE {
+		t.Fatalf("expected PlanTierLinearCTE, got %s", plan.Tier)
+	}
+
+	// Execute with typed values
+	res1, handled, err := coord.ExecutePreparedNonVDBEPlan("s-cte", plan, nil, []storage.Value{
+		storage.StringValue("sku-1"),
+		storage.IntValue(3),
+		storage.StringValue("alice"),
+		storage.StringValue("tx-1"),
+	}, nil)
+	if !handled || err != nil || len(res1.Rows) != 1 {
+		t.Fatalf("CTE execution 1 failed: handled=%v err=%v res=%+v", handled, err, res1)
+	}
+	if fmtInt(res1.Rows[0]["reserved_quantity"]) != 3 || res1.Rows[0]["updated_by"] != "alice" {
+		t.Fatalf("unexpected row 1: %+v", res1.Rows[0])
+	}
+
+	// Execute with NULL parameter ($3 = NULL)
+	res2, handled2, err2 := coord.ExecutePreparedNonVDBEPlan("s-cte", plan, nil, []storage.Value{
+		storage.StringValue("sku-1"),
+		storage.IntValue(2),
+		storage.NullValue(storage.TypeVarChar),
+		storage.StringValue("tx-2"),
+	}, nil)
+	if !handled2 || err2 != nil || len(res2.Rows) != 1 {
+		t.Fatalf("CTE execution 2 (NULL) failed: handled=%v err=%v res=%+v", handled2, err2, res2)
+	}
+	if fmtInt(res2.Rows[0]["reserved_quantity"]) != 5 || res2.Rows[0]["updated_by"] != nil {
+		t.Fatalf("expected reserved=5 and updated_by=nil, got %+v", res2.Rows[0])
+	}
+
+	// ANY($1::text[]) must safely stay on PlanTierFallback
+	anySQL := `WITH upd AS (UPDATE inv_cte SET reserved_quantity = reserved_quantity + 1 WHERE item_id = ANY($1::text[]) RETURNING item_id) SELECT item_id FROM upd`
+	anyPlan := coord.PrepareQueryPlanForDialect(anySQL, DialectPostgres)
+	if anyPlan.Tier == PlanTierLinearCTE {
+		t.Fatalf("expected ANY($1::text[]) to stay off PlanTierLinearCTE, got %s", anyPlan.Tier)
+	}
+}

@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"lionsql/pkg/planner"
 	"lionsql/pkg/proc"
@@ -23,6 +25,7 @@ const (
 	PlanTierVDBE
 	PlanTierSelect
 	PlanTierDML
+	PlanTierLinearCTE
 )
 
 // String returns a human-readable tier name for diagnostics and parity tests.
@@ -36,6 +39,8 @@ func (t PreparedPlanTier) String() string {
 		return "Select"
 	case PlanTierDML:
 		return "DML"
+	case PlanTierLinearCTE:
+		return "LinearCTE"
 	default:
 		return "Fallback"
 	}
@@ -64,6 +69,8 @@ type PreparedPlan struct {
 	ColumnTypes    []storage.DataType
 	SelectPlan     *PreparedSelectPlan
 	DMLPlan        *PreparedDMLPlan
+	LinearCTEProg  *proc.Program
+	LinearCTECols  []string
 }
 
 // MaxPreparedPlanCacheEntries bounds the in-memory PreparedPlan cache ([RULE:BoundedBuffers]).
@@ -239,9 +246,13 @@ func (s *Coordinator) PrepareQueryPlanForDialect(rawQuery string, dialect Dialec
 		}
 	}
 
-	// 3. SelectPlan / DMLPlan fast-paths
+	// 3. LinearWritableCTE / SelectPlan / DMLPlan fast-paths
 	if plan.PointLookup == nil && plan.Program == nil {
-		if selPlan, err := s.PrepareSelectPlanForDialect(rawQuery, dialect); err == nil && selPlan != nil {
+		if prog, cols, ok := tryPrepareLinearWritableCTE(rawQuery); ok {
+			plan.LinearCTEProg = prog
+			plan.LinearCTECols = cols
+			plan.Tier = PlanTierLinearCTE
+		} else if selPlan, err := s.PrepareSelectPlanForDialect(rawQuery, dialect); err == nil && selPlan != nil {
 			plan.SelectPlan = selPlan
 			plan.Tier = PlanTierSelect
 		} else if dmlPlan, err := s.PrepareDMLPlan(rawQuery); err == nil && dmlPlan != nil {
@@ -332,6 +343,49 @@ func (s *Coordinator) ExecutePreparedNonVDBEPlan(
 		}
 		res, err := s.ExecutePreparedDMLPlan(sessID, plan.DMLPlan, paramVals, paramStrs)
 		return res, true, err
+
+	case PlanTierLinearCTE:
+		if plan.LinearCTEProg == nil || s.SchemaVersion() != plan.SchemaVersion {
+			return nil, false, nil
+		}
+		cs, err := s.GetOrCreateSession(sessID)
+		if err != nil {
+			return nil, true, err
+		}
+		numParams := max(len(paramVals), len(paramStrs))
+		paramMap := make(map[string]any, numParams*3+1)
+		if cs != nil && cs.IsPostgres() {
+			paramMap["__postgres_compat__"] = true
+		}
+		for i := 0; i < numParams; i++ {
+			var anyVal any
+			if i < len(paramVals) && paramVals[i].Type != storage.TypeUnknown {
+				if !paramVals[i].IsNull {
+					anyVal = paramVals[i]
+				}
+			} else if i < len(paramStrs) {
+				if !strings.EqualFold(paramStrs[i], "NULL") {
+					anyVal = paramStrs[i]
+				}
+			}
+			pName := fmt.Sprintf("p%d", i+1)
+			paramMap[pName] = anyVal
+			paramMap["@"+pName] = anyVal
+			paramMap[fmt.Sprintf("$%d", i+1)] = anyVal
+			if i < len(paramNames) && paramNames[i] != "" {
+				clean := strings.TrimPrefix(paramNames[i], "@")
+				paramMap[clean] = anyVal
+				paramMap["@"+clean] = anyVal
+			}
+		}
+		res, err := s.executeLoweredLinearCTEProgram(context.Background(), plan.LinearCTEProg, plan.LinearCTECols, paramMap, cs, time.Now())
+		if err != nil {
+			return nil, true, err
+		}
+		if res == nil {
+			return nil, false, nil
+		}
+		return res, true, nil
 
 	default:
 		return nil, false, nil

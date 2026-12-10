@@ -446,6 +446,25 @@ func rewriteExprWithVars(expr proc.Expr, colToVar map[string]string) proc.Expr {
 	}
 }
 
+// tryPrepareLinearWritableCTE attempts to classify and compile a WITH ... writable CTE
+// into a reusable VDBE bytecode program at Prepare/Parse time.
+func tryPrepareLinearWritableCTE(rawQuery string) (*proc.Program, []string, bool) {
+	cleaned := strings.TrimRight(strings.TrimSpace(StripLeadingComments(rawQuery)), ";")
+	if !sqlutil.HasPrefixKeyword(cleaned, "WITH") {
+		return nil, nil, false
+	}
+	translated := sqlutil.TranslatePgParamsToAtParams(cleaned)
+	ctes, mainSQL := planner.ParseCTEs(translated)
+	if len(ctes) == 0 || !detectLinearWritableCTE(ctes, mainSQL) {
+		return nil, nil, false
+	}
+	prog, colNames, err := compileLinearWritableCTE(ctes, mainSQL)
+	if err != nil || prog == nil {
+		return nil, nil, false
+	}
+	return prog, colNames, true
+}
+
 // tryExecuteLoweredLinearWritableCTE attempts to lower and execute the CTE using the VDBE VM fast path.
 // If lowering compilation fails due to incompatible grammar, it returns (nil, nil) so the caller can fall back to Volcano.
 func (s *Coordinator) tryExecuteLoweredLinearWritableCTE(ctx context.Context, ctes []planner.CTEInfo, mainSQL string, cs *ClientSession, start time.Time) (*QueryResult, error) {
@@ -458,6 +477,20 @@ func (s *Coordinator) tryExecuteLoweredLinearWritableCTE(ctx context.Context, ct
 		return nil, nil
 	}
 
+	return s.executeLoweredLinearCTEProgram(ctx, prog, colNames, nil, cs, start)
+}
+
+func (s *Coordinator) executeLoweredLinearCTEProgram(
+	ctx context.Context,
+	prog *proc.Program,
+	colNames []string,
+	params map[string]any,
+	cs *ClientSession,
+	start time.Time,
+) (*QueryResult, error) {
+	if s.executor == nil || prog == nil {
+		return nil, nil
+	}
 	if cs == nil {
 		cs, _ = s.GetOrCreateSession("default")
 	}
@@ -479,7 +512,7 @@ func (s *Coordinator) tryExecuteLoweredLinearWritableCTE(ctx context.Context, ct
 			return nil, err
 		}
 		defer closeFn()
-		execRes, err := s.executor.RunContext(ctx, prog, "LINEAR_WRITABLE_CTE", nil, sess)
+		execRes, err := s.executor.RunContext(ctx, prog, "LINEAR_WRITABLE_CTE", params, sess)
 		if err != nil {
 			return nil, err
 		}
@@ -487,7 +520,7 @@ func (s *Coordinator) tryExecuteLoweredLinearWritableCTE(ctx context.Context, ct
 	}
 
 	// Active transaction exists: execute within activeTx
-	execRes, err := s.executor.ExecuteInTxWithSessionContext(ctx, prog, nil, activeTx, session, nil)
+	execRes, err := s.executor.ExecuteInTxWithSessionContext(ctx, prog, params, activeTx, session, nil)
 	if err != nil {
 		return nil, err
 	}
