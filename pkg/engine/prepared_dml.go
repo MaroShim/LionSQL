@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -297,7 +296,7 @@ func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPla
 			if s.Metrics() != nil {
 				s.Metrics().RecordConflictRetry()
 			}
-			runtime.Gosched()
+			_ = storage.WaitConflictRetryBackoff(context.Background(), heldLock, attempt)
 		}
 
 		res, err = s.execPreparedDMLPlanOnce(cs, plan, paramVals, paramStrs)

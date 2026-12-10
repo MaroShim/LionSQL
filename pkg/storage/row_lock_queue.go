@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -296,4 +297,30 @@ func (q *RowLockQueue) Release(tok RowLockToken) {
 		q.activeLocks.Add(-1)
 	}
 	s.mu.Unlock()
+}
+
+// WaitConflictRetryBackoff yields or pauses briefly on repeated conflict retries while holding
+// a RowLockToken so an in-flight unqueued writer can finish committing.
+func WaitConflictRetryBackoff(ctx context.Context, heldLock RowLockToken, attempt int) error {
+	if heldLock.Acquired() && attempt >= 3 {
+		shift := attempt - 3
+		if shift > 3 {
+			shift = 3
+		}
+		backoff := time.Duration(25<<shift) * time.Microsecond
+		if ctx != nil {
+			timer := time.NewTimer(backoff)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			}
+		} else {
+			time.Sleep(backoff)
+		}
+		return nil
+	}
+	runtime.Gosched()
+	return nil
 }

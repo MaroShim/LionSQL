@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	goruntime "runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -1021,7 +1020,7 @@ func (e *Executor) extractDMLKeyFromInst(inst *proc.Instruction, prog *proc.Prog
 // If the program is marked RetrySafe at compile time and encounters a transient write-write conflict,
 // it performs bounded zero-sleep micro-yield retries (runtime.Gosched) with a fresh transaction snapshot.
 func (e *Executor) extractAmbientDMLKey(prog *proc.Program, params map[string]any) (string, []byte, bool) {
-	if prog == nil || len(params) == 0 {
+	if prog == nil {
 		return "", nil, false
 	}
 	for i := range prog.Instructions {
@@ -1068,7 +1067,9 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 				return nil, ctx.Err()
 			}
 			e.emitRetryEvent(ConflictRetryAttempt)
-			goruntime.Gosched()
+			if err := storage.WaitConflictRetryBackoff(ctx, heldLock, attempt); err != nil {
+				return nil, err
+			}
 		}
 
 		res, conflictTbl, conflictPK, err := e.runAmbientOnce(ctx, prog, params, session, opts, heldLock.Acquired())

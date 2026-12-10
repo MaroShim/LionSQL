@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"runtime"
 	"runtime/debug"
 	"sort"
 	"strconv"
@@ -77,7 +76,9 @@ func (s *Coordinator) execDMLWithConflictRetry(queryCtx context.Context, cs *Cli
 			if s.Metrics() != nil {
 				s.Metrics().RecordConflictRetry()
 			}
-			runtime.Gosched()
+			if err := storage.WaitConflictRetryBackoff(queryCtx, heldLock, attempt); err != nil {
+				return nil, err
+			}
 		}
 		res, err = s.execSingleStatement(cs, stmt)
 		if err == nil {

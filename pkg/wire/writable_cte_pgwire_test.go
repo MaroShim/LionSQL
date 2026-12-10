@@ -1,11 +1,17 @@
 package wire
 
 import (
+	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
+	"net"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"lionsql/pkg/catalog"
 	"lionsql/pkg/storage/memengine"
 )
@@ -396,5 +402,120 @@ func TestPGWireWritableCTEGroveIntegration(t *testing.T) {
 	}
 	if len(rowsCast) != 1 || rowsCast[0][3] != "30" { // 25 + 5 = 30
 		t.Fatalf("expected post-update reserved_quantity=30 with :: casts, got %v", rowsCast)
+	}
+}
+
+// TestPGWire_WritableCTE_ReserveContention verifies that pgx Extended Query Protocol
+// multi-CTE Reserve (UPDATE ... RETURNING + INSERT ... FROM upd_inv) activates RowLockQueue
+// and completes high single-row contention with zero 40001 serialization failures.
+func TestPGWire_WritableCTE_ReserveContention(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("memengine open failed: %v", err)
+	}
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	srv := NewServer("127.0.0.1:0", cat, eng)
+	if err := srv.Start(); err != nil {
+		t.Fatalf("server start failed: %v", err)
+	}
+	defer srv.Close()
+
+	port := srv.Addr().(*net.TCPAddr).Port
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	dsn := fmt.Sprintf("postgres://sa:secret@127.0.0.1:%d/lionsql?sslmode=disable", port)
+	poolCfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("pgxpool.ParseConfig failed: %v", err)
+	}
+	poolCfg.MaxConns = 32
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	if err != nil {
+		t.Fatalf("pgxpool.NewWithConfig failed: %v", err)
+	}
+	defer pool.Close()
+
+	if _, err := pool.Exec(ctx, `CREATE TABLE inventories (
+		item_id VARCHAR(64) PRIMARY KEY,
+		warehouse_id VARCHAR(64),
+		quantity INT NOT NULL,
+		reserved_quantity INT NOT NULL,
+		updated_by VARCHAR(64),
+		updated_at TIMESTAMP
+	);`); err != nil {
+		t.Fatalf("CREATE inventories failed: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `CREATE TABLE inventory_transactions (
+		id VARCHAR(64) PRIMARY KEY,
+		item_id VARCHAR(64),
+		warehouse_id VARCHAR(64),
+		transaction_type VARCHAR(32),
+		quantity INT,
+		balance_after INT,
+		reference_id VARCHAR(64),
+		created_by VARCHAR(64),
+		updated_by VARCHAR(64)
+	);`); err != nil {
+		t.Fatalf("CREATE inventory_transactions failed: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO inventories VALUES ('sku-hot', 'wh-1', 100000, 0, 'seed', CURRENT_TIMESTAMP);`); err != nil {
+		t.Fatalf("seed failed: %v", err)
+	}
+
+	const reserveSQL = `
+	WITH upd_inv AS (
+		UPDATE inventories
+		SET reserved_quantity = reserved_quantity + $2,
+		    updated_by = $3,
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE item_id = $1
+		  AND (quantity - reserved_quantity) >= $2
+		RETURNING item_id, warehouse_id, quantity, reserved_quantity, updated_by
+	), ins_tx AS (
+		INSERT INTO inventory_transactions (
+			id, item_id, warehouse_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
+		)
+		SELECT $4, item_id, $5, 'RESERVE', $2, (quantity - reserved_quantity), $3, $3, $3
+		FROM upd_inv
+	)
+	SELECT item_id, warehouse_id, quantity, reserved_quantity, updated_by
+	FROM upd_inv`
+
+	const workers = 24
+	const iters = 20
+	var wg sync.WaitGroup
+	errCh := make(chan error, workers*iters)
+
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(wid int) {
+			defer wg.Done()
+			for i := 0; i < iters; i++ {
+				txID := fmt.Sprintf("tx-%d-%d", wid, i)
+				var itemID, whID, updBy string
+				var qty, resQty int
+				if err := pool.QueryRow(ctx, reserveSQL, "sku-hot", 1, fmt.Sprintf("w%d", wid), txID, "wh-1").Scan(&itemID, &whID, &qty, &resQty, &updBy); err != nil {
+					errCh <- fmt.Errorf("worker %d iter %d failed: %w", wid, i, err)
+					return
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+	close(errCh)
+
+	for e := range errCh {
+		t.Fatalf("concurrent writable CTE reserve error: %v", e)
+	}
+
+	var finalReserved int
+	if err := pool.QueryRow(ctx, `SELECT reserved_quantity FROM inventories WHERE item_id = 'sku-hot'`).Scan(&finalReserved); err != nil {
+		t.Fatalf("final check failed: %v", err)
+	}
+	if finalReserved != workers*iters {
+		t.Fatalf("expected reserved_quantity=%d, got %d", workers*iters, finalReserved)
 	}
 }
