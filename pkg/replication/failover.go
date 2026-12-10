@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"sync"
@@ -27,32 +28,96 @@ func (m *Manager) runFailoverLoop(ctx context.Context) {
 		checkInterval = 100 * time.Millisecond
 	}
 
-	ticker := time.NewTicker(checkInterval)
-	defer ticker.Stop()
+	jitterMax := m.electionTimeout / 2
+	if jitterMax < 100*time.Millisecond {
+		jitterMax = 100 * time.Millisecond
+	}
+	if m.heartbeatTimeout > 0 && jitterMax > m.heartbeatTimeout {
+		jitterMax = m.heartbeatTimeout
+	}
 
-	for {
+	sleepCtx := func(d time.Duration) bool {
+		if d <= 0 {
+			return true
+		}
+		timer := time.NewTimer(d)
+		defer timer.Stop()
 		select {
 		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return true
+		}
+	}
+
+	for {
+		// Add small jitter to check interval so replicas do not poll in lockstep.
+		wait := checkInterval + time.Duration(rand.Int64N(int64(checkInterval/2)+1))
+		if !sleepCtx(wait) {
 			return
-		case <-ticker.C:
-			m.mu.RLock()
-			isReplica := m.role == RoleReplica
-			autoFailover := m.autoFailover
-			closed := m.closed
-			hbTimeout := m.heartbeatTimeout
-			m.mu.RUnlock()
+		}
 
-			if !isReplica || !autoFailover || closed {
-				continue
-			}
+		m.mu.RLock()
+		isReplica := m.role == RoleReplica
+		autoFailover := m.autoFailover
+		closed := m.closed
+		hbTimeout := m.heartbeatTimeout
+		m.mu.RUnlock()
 
-			lastHB := m.LastHeartbeatTime()
-			if !lastHB.IsZero() && time.Since(lastHB) > hbTimeout {
-				// Primary heartbeat timeout detected: trigger election
-				_, _ = m.ElectLeader(ctx)
+		if !isReplica || !autoFailover || closed {
+			continue
+		}
+
+		lastHB := m.LastHeartbeatTime()
+		if lastHB.IsZero() || time.Since(lastHB) <= hbTimeout {
+			continue
+		}
+
+		// Randomized pre-election jitter breaks lockstep split-vote ties.
+		preJitter := time.Duration(rand.Int64N(int64(jitterMax) + 1))
+		if !sleepCtx(preJitter) {
+			return
+		}
+
+		// Re-check after jitter in case a peer already won and reset our heartbeat.
+		m.mu.RLock()
+		stillEligible := m.role == RoleReplica && m.autoFailover && !m.closed
+		m.mu.RUnlock()
+		if !stillEligible {
+			continue
+		}
+		lastHB = m.LastHeartbeatTime()
+		if lastHB.IsZero() || time.Since(lastHB) <= hbTimeout {
+			continue
+		}
+
+		won, err := m.ElectLeader(ctx)
+		if !won && err != nil {
+			// Randomized backoff after failed/split election before retrying.
+			backoff := checkInterval + time.Duration(rand.Int64N(int64(jitterMax*2)+1))
+			if !sleepCtx(backoff) {
+				return
 			}
 		}
 	}
+}
+
+func filterRemotePeers(peers []string, selfURL string) []string {
+	cleanSelf := strings.TrimRight(strings.TrimSpace(selfURL), "/")
+	seen := make(map[string]struct{}, len(peers))
+	out := make([]string, 0, len(peers))
+	for _, peer := range peers {
+		cleanPeer := strings.TrimRight(strings.TrimSpace(peer), "/")
+		if cleanPeer == "" || cleanPeer == cleanSelf {
+			continue
+		}
+		if _, exists := seen[cleanPeer]; exists {
+			continue
+		}
+		seen[cleanPeer] = struct{}{}
+		out = append(out, cleanPeer)
+	}
+	return out
 }
 
 // ElectLeader initiates a leader election cycle adhering to Always On highest-LSN precedence.
@@ -80,12 +145,12 @@ func (m *Manager) ElectLeader(ctx context.Context) (bool, error) {
 		candidateLSN = m.initialLSN
 	}
 
-	peers := make([]string, len(m.peers))
-	copy(peers, m.peers)
+	remotePeers := filterRemotePeers(m.peers, candidateURL)
 
 	quorum := m.quorum
 	if quorum <= 0 {
-		quorum = (len(peers)+1)/2 + 1
+		totalNodes := len(remotePeers) + 1
+		quorum = totalNodes/2 + 1
 	}
 	m.mu.Unlock()
 
@@ -116,12 +181,7 @@ func (m *Manager) ElectLeader(ctx context.Context) (bool, error) {
 	var wg sync.WaitGroup
 	var higherTerm atomic.Int64
 
-	for _, peer := range peers {
-		cleanPeer := strings.TrimRight(strings.TrimSpace(peer), "/")
-		if cleanPeer == "" || cleanPeer == candidateURL {
-			continue
-		}
-
+	for _, peerURL := range remotePeers {
 		wg.Add(1)
 		go func(peerURL string) {
 			defer wg.Done()
@@ -136,7 +196,7 @@ func (m *Manager) ElectLeader(ctx context.Context) (bool, error) {
 			if resp.VoteGranted {
 				votes.Add(1)
 			}
-		}(cleanPeer)
+		}(peerURL)
 	}
 
 	wg.Wait()
@@ -353,12 +413,7 @@ func (m *Manager) broadcastLeaderAnnouncement(term int64, leaderID, leaderURL st
 	client := &http.Client{Timeout: 2 * time.Second}
 	var wg sync.WaitGroup
 
-	for _, peer := range peers {
-		cleanPeer := strings.TrimRight(strings.TrimSpace(peer), "/")
-		if cleanPeer == "" || cleanPeer == leaderURL {
-			continue
-		}
-
+	for _, target := range filterRemotePeers(peers, leaderURL) {
 		wg.Add(1)
 		go func(target string) {
 			defer wg.Done()
@@ -376,7 +431,7 @@ func (m *Manager) broadcastLeaderAnnouncement(term int64, leaderID, leaderURL st
 				return
 			}
 			_ = resp.Body.Close()
-		}(cleanPeer)
+		}(target)
 	}
 
 	wg.Wait()

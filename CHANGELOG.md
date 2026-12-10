@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - propagate ColumnTypes from engine QueryResult and PreparedPlan to PGWire resolveColumnOIDsWithTypes
 
 ### Fixed
+- fix `-auto-failover` quorum calculation (exclude `SelfURL` and duplicates via `filterRemotePeers` so 3-node `-peers` including self computes quorum 2/3) and break split-vote term-race livelock with randomized pre-election jitter and backoff in `runFailoverLoop`
 - persist and restore WiredTiger applied LSN (`lionsql.lsn`) via `SetAppliedLSN` / `loadLSN` / `saveLSN` so restarted replicas resume WAL replication from their last applied LSN instead of LSN 0
 - preserve leading/trailing whitespace strings (e.g. `N' '`) in `MERGE` `evalMergeExpr` by converting evaluated values via `storage.ValueFromAny` instead of `parseValueToType`
 - enforce strict SQL validation in `FROM UNNEST(...)` (unknown columns even on empty arrays, alias count mismatch, negative `LIMIT`/`OFFSET`, empty `WHERE`, and projection eval errors)

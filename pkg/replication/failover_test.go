@@ -313,3 +313,126 @@ func TestLeaderElection_EndToEndAutoFailover(t *testing.T) {
 		t.Fatalf("failed to retrieve record from newly elected primary: %v", err)
 	}
 }
+
+// TestAutomaticFailover_TwoReplicas_PeersIncludesSelf verifies that in a 1W+2R cluster
+// where every node lists all 3 cluster URLs (including SelfURL) in Peers, killing Primary
+// causes one replica to win quorum (2/3) without split-vote livelock.
+func TestAutomaticFailover_TwoReplicas_PeersIncludesSelf(t *testing.T) {
+	priEng := memengine.New()
+	priMgr, err := replication.NewManager(replication.Config{
+		NodeID:       "primary-node",
+		Role:         replication.RolePrimary,
+		Engine:       priEng,
+		AutoFailover: true,
+	})
+	if err != nil {
+		t.Fatalf("failed to create primary: %v", err)
+	}
+	defer priMgr.Close()
+
+	priMux := http.NewServeMux()
+	priMgr.RegisterRoutes(priMux)
+	priServer := httptest.NewServer(priMux)
+	defer priServer.Close()
+	priMgr.SetSelfURL(priServer.URL)
+
+	rep1Eng := memengine.New()
+	rep1Mgr, err := replication.NewManager(replication.Config{
+		NodeID:           "replica-1",
+		Role:             replication.RoleReplica,
+		PrimaryURL:       priServer.URL,
+		Engine:           rep1Eng,
+		AutoFailover:     true,
+		HeartbeatTimeout: 400 * time.Millisecond,
+		ElectionTimeout:  300 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("failed to create rep1: %v", err)
+	}
+	defer rep1Mgr.Close()
+
+	rep1Mux := http.NewServeMux()
+	rep1Mgr.RegisterRoutes(rep1Mux)
+	rep1Server := httptest.NewServer(rep1Mux)
+	defer rep1Server.Close()
+	rep1Mgr.SetSelfURL(rep1Server.URL)
+
+	rep2Eng := memengine.New()
+	rep2Mgr, err := replication.NewManager(replication.Config{
+		NodeID:           "replica-2",
+		Role:             replication.RoleReplica,
+		PrimaryURL:       priServer.URL,
+		Engine:           rep2Eng,
+		AutoFailover:     true,
+		HeartbeatTimeout: 400 * time.Millisecond,
+		ElectionTimeout:  300 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("failed to create rep2: %v", err)
+	}
+	defer rep2Mgr.Close()
+
+	rep2Mux := http.NewServeMux()
+	rep2Mgr.RegisterRoutes(rep2Mux)
+	rep2Server := httptest.NewServer(rep2Mux)
+	defer rep2Server.Close()
+	rep2Mgr.SetSelfURL(rep2Server.URL)
+
+	// Every node has the full 3-node peer list including its own SelfURL.
+	allPeers := []string{priServer.URL, rep1Server.URL, rep2Server.URL}
+	priMgr.SetPeers(allPeers)
+	rep1Mgr.SetPeers(allPeers)
+	rep2Mgr.SetPeers(allPeers)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	if err := priMgr.Start(ctx); err != nil {
+		t.Fatalf("start primary: %v", err)
+	}
+	if err := rep1Mgr.Start(ctx); err != nil {
+		t.Fatalf("start rep1: %v", err)
+	}
+	if err := rep2Mgr.Start(ctx); err != nil {
+		t.Fatalf("start rep2: %v", err)
+	}
+
+	// Kill primary
+	_ = priMgr.Close()
+	priServer.CloseClientConnections()
+	priServer.Close()
+
+	// Wait for exactly one replica to be promoted
+	deadline := time.Now().Add(5 * time.Second)
+	var promoted *replication.Manager
+	var follower *replication.Manager
+	for time.Now().Before(deadline) {
+		r1 := rep1Mgr.Role()
+		r2 := rep2Mgr.Role()
+		if r1 == replication.RolePrimary && r2 == replication.RoleReplica {
+			promoted = rep1Mgr
+			follower = rep2Mgr
+			break
+		}
+		if r2 == replication.RolePrimary && r1 == replication.RoleReplica {
+			promoted = rep2Mgr
+			follower = rep1Mgr
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	if promoted == nil {
+		t.Fatalf("expected exactly one promoted replica within 5s; rep1=(role=%s,term=%d) rep2=(role=%s,term=%d)",
+			rep1Mgr.Role(), rep1Mgr.Term(), rep2Mgr.Role(), rep2Mgr.Term())
+	}
+	if promoted.IsReadOnly() {
+		t.Fatalf("promoted leader should be writable")
+	}
+	if !follower.IsReadOnly() {
+		t.Fatalf("surviving follower should remain read-only")
+	}
+	if promoted.Term() > 20 {
+		t.Fatalf("expected election to converge without term livelock, got term=%d", promoted.Term())
+	}
+}

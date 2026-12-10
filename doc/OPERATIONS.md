@@ -335,6 +335,12 @@ readinessProbe:
 
 LionSQL enforces a **1-Writer Multi-Reader High-Availability Architecture** (GEMINI.md Section 6). The primary node accepts all read/write mutations, while secondary replicas continuously stream and replay WAL records, providing linear horizontal read capacity and rapid failover.
 
+> **Recommended Cluster Topology (3+ Nodes / 1W + 2R)**:
+> For production high availability—especially when `-auto-failover` is enabled—deploy **at least 3 nodes (1 Primary + 2 Replicas, or an odd number such as 3 or 5)**. Automatic leader election uses majority quorum (`N/2 + 1`):
+> - **3 nodes (1W + 2R)**: Quorum is `2`. If the primary fails, the 2 surviving replicas still hold quorum, elect the replica with the highest LSN, and prevent split-brain.
+> - **2 nodes (1W + 1R)**: Quorum is `2`, so if either node fails, the remaining single node cannot reach quorum automatically (manual `/api/replication/promote` is required). Read-scaling-only setups can still use 1W + 1R without `-auto-failover`.
+> - **Heartbeat Timeout (`-heartbeat-timeout-ms`)**: In production, keep `-heartbeat-timeout-ms` at the default **`3000` ms or higher** (e.g., `3000`–`5000` ms). Setting it too low (e.g., `1500` ms) can trigger unnecessary leader elections during disk checkpoints or brief network jitter.
+
 ### 7.1. Launching the Primary Node
 
 Start the primary node with a unique node identifier and cluster authentication token:
