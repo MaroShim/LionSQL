@@ -3155,159 +3155,78 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 		return nil
 	}
 	if !isBinary {
-		switch v := val.(type) {
-		case bool:
-			if v {
+		// Preserve legacy UTC-string timestamp normalization and DATE/BOOL coercion edge cases
+		// before delegating to the zero-alloc fast-path encoder.
+		if s, ok := val.(string); ok && strings.HasSuffix(s, " UTC") {
+			if t, err := time.Parse("2006-01-02 15:04:05.999999999 -0700 MST", s); err == nil {
+				if oid == 1184 {
+					return []byte(t.Format("2006-01-02 15:04:05.999999-07"))
+				}
+				return []byte(t.Format("2006-01-02 15:04:05.999999"))
+			}
+			if t, err := time.Parse("2006-01-02 15:04:05 -0700 MST", s); err == nil {
+				if oid == 1184 {
+					return []byte(t.Format("2006-01-02 15:04:05.999999-07"))
+				}
+				return []byte(t.Format("2006-01-02 15:04:05.999999"))
+			}
+		}
+		if sv, ok := val.(storage.Value); ok {
+			if !sv.IsNull && (sv.Type == storage.TypeDate || oid == 1082) {
+				return []byte(sv.TVal.Format("2006-01-02"))
+			}
+			if !sv.IsNull && oid == 16 && sv.Type != storage.TypeBool {
+				if sv.BVal {
+					return []byte("t")
+				}
+				return []byte("f")
+			}
+		} else if sv, ok := val.(*storage.Value); ok && sv != nil && !sv.IsNull {
+			if oid == 16 && sv.Type != storage.TypeBool {
+				if sv.BVal {
+					return []byte("t")
+				}
+				return []byte("f")
+			}
+		}
+	}
+	if out, handled, isNull := appendColumnValueFast(nil, val, oid, isBinary); handled {
+		if isNull {
+			return nil
+		}
+		return out
+	}
+	if !isBinary {
+		if oid == 16 {
+			str := strings.ToLower(fmt.Sprintf("%v", val))
+			if str == "true" || str == "t" || str == "1" {
 				return []byte("t")
 			}
 			return []byte("f")
-		case time.Time:
-			if oid == 1082 {
-				return []byte(v.Format("2006-01-02"))
-			}
-			if oid == 1184 { // TIMESTAMPTZ
-				return []byte(v.Format("2006-01-02 15:04:05.999999-07"))
-			}
-			return []byte(v.Format("2006-01-02 15:04:05.999999"))
-		case *time.Time:
-			if v == nil {
-				return nil
-			}
-			if oid == 1082 {
-				return []byte(v.Format("2006-01-02"))
-			}
-			if oid == 1184 {
-				return []byte(v.Format("2006-01-02 15:04:05.999999-07"))
-			}
-			return []byte(v.Format("2006-01-02 15:04:05.999999"))
-		case storage.Value:
-			if v.IsNull {
-				return nil
-			}
-			if v.Type == storage.TypeDate || oid == 1082 {
-				return []byte(v.TVal.Format("2006-01-02"))
-			}
-			if v.Type == storage.TypeDateTime {
-				if oid == 1184 {
-					return []byte(v.TVal.Format("2006-01-02 15:04:05.999999-07"))
-				}
-				return []byte(v.TVal.Format("2006-01-02 15:04:05.999999"))
-			}
-			if oid == 17 || v.Type == storage.TypeBinary {
-				return []byte("\\x" + hex.EncodeToString([]byte(v.BinVal)))
-			}
-			if oid == 16 || v.Type == storage.TypeBool {
-				if v.BVal {
-					return []byte("t")
-				}
-				return []byte("f")
-			}
-			return []byte(v.String())
-		case *storage.Value:
-			if v == nil || v.IsNull {
-				return nil
-			}
-			if v.Type == storage.TypeDateTime {
-				if oid == 1184 {
-					return []byte(v.TVal.Format("2006-01-02 15:04:05.999999-07"))
-				}
-				return []byte(v.TVal.Format("2006-01-02 15:04:05.999999"))
-			}
-			if oid == 17 || v.Type == storage.TypeBinary {
-				return []byte("\\x" + hex.EncodeToString([]byte(v.BinVal)))
-			}
-			if oid == 16 || v.Type == storage.TypeBool {
-				if v.BVal {
-					return []byte("t")
-				}
-				return []byte("f")
-			}
-			return []byte(v.String())
-		case []byte:
-			if oid == 17 {
-				return []byte("\\x" + hex.EncodeToString(v))
-			}
-			return v
-		case string:
-			if oid == 17 {
-				if strings.HasPrefix(v, "0x") || strings.HasPrefix(v, "0X") {
-					return []byte("\\x" + v[2:])
-				}
-				if strings.HasPrefix(v, "\\x") || strings.HasPrefix(v, "\\X") {
-					return []byte(v)
-				}
-				return []byte("\\x" + hex.EncodeToString([]byte(v)))
-			}
-			if strings.HasSuffix(v, " UTC") {
-				if t, err := time.Parse("2006-01-02 15:04:05.999999999 -0700 MST", v); err == nil {
-					if oid == 1184 {
-						return []byte(t.Format("2006-01-02 15:04:05.999999-07"))
-					}
-					return []byte(t.Format("2006-01-02 15:04:05.999999"))
-				}
-				if t, err := time.Parse("2006-01-02 15:04:05 -0700 MST", v); err == nil {
-					if oid == 1184 {
-						return []byte(t.Format("2006-01-02 15:04:05.999999-07"))
-					}
-					return []byte(t.Format("2006-01-02 15:04:05.999999"))
-				}
-			}
-			return []byte(v)
-		default:
-			if oid == 16 {
-				str := strings.ToLower(fmt.Sprintf("%v", val))
-				if str == "true" || str == "t" || str == "1" {
-					return []byte("t")
-				}
-				return []byte("f")
-			}
-			return []byte(fmt.Sprintf("%v", val))
 		}
+		return []byte(fmt.Sprintf("%v", val))
 	}
 	switch oid {
-	case 23: // INT4
+	case 23: // INT4 fallback for non-standard numeric/string types
 		var n int32
-		switch v := val.(type) {
-		case int:
-			n = int32(v)
-		case int32:
-			n = v
-		case int64:
-			n = int32(v)
-		default:
-			if i, err := strconv.ParseInt(fmt.Sprintf("%v", val), 10, 32); err == nil {
-				n = int32(i)
-			}
+		if i, err := strconv.ParseInt(fmt.Sprintf("%v", val), 10, 32); err == nil {
+			n = int32(i)
 		}
 		b := make([]byte, 4)
 		binary.BigEndian.PutUint32(b, uint32(n))
 		return b
-	case 20: // INT8
+	case 20: // INT8 fallback
 		var n int64
-		switch v := val.(type) {
-		case int:
-			n = int64(v)
-		case int64:
-			n = v
-		default:
-			if i, err := strconv.ParseInt(fmt.Sprintf("%v", val), 10, 64); err == nil {
-				n = i
-			}
+		if i, err := strconv.ParseInt(fmt.Sprintf("%v", val), 10, 64); err == nil {
+			n = i
 		}
 		b := make([]byte, 8)
 		binary.BigEndian.PutUint64(b, uint64(n))
 		return b
-	case 21: // INT2
+	case 21: // INT2 fallback
 		var n int16
-		switch v := val.(type) {
-		case int:
-			n = int16(v)
-		case int16:
-			n = v
-		default:
-			if i, err := strconv.ParseInt(fmt.Sprintf("%v", val), 10, 16); err == nil {
-				n = int16(i)
-			}
+		if i, err := strconv.ParseInt(fmt.Sprintf("%v", val), 10, 16); err == nil {
+			n = int16(i)
 		}
 		b := make([]byte, 2)
 		binary.BigEndian.PutUint16(b, uint16(n))
@@ -3316,72 +3235,30 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 		if b, ok := val.([]byte); ok {
 			return b
 		}
-		if sv, ok := val.(storage.Value); ok && sv.Type == storage.TypeBinary {
-			return []byte(sv.BinVal)
-		}
-		if sv, ok := val.(*storage.Value); ok && sv != nil && sv.Type == storage.TypeBinary {
-			return []byte(sv.BinVal)
-		}
 		if str, ok := val.(string); ok {
 			if b, err := storage.ParseBinaryBytes(str); err == nil {
 				return b
 			}
 		}
 		return []byte(fmt.Sprintf("%v", val))
-	case 16: // BOOL
-		b := byte(0)
-		switch v := val.(type) {
-		case bool:
-			if v {
-				b = 1
-			}
-		case storage.Value:
-			if v.BVal {
-				b = 1
-			}
-		case *storage.Value:
-			if v != nil && v.BVal {
-				b = 1
-			}
-		default:
-			str := strings.ToLower(fmt.Sprintf("%v", val))
-			if str == "true" || str == "1" || str == "t" {
-				b = 1
-			}
+	case 16: // BOOL fallback
+		str := strings.ToLower(fmt.Sprintf("%v", val))
+		if str == "true" || str == "1" || str == "t" {
+			return []byte{1}
 		}
-		return []byte{b}
-	case 701: // FLOAT8
+		return []byte{0}
+	case 701: // FLOAT8 fallback
 		var f float64
-		switch v := val.(type) {
-		case float64:
-			f = v
-		case float32:
-			f = float64(v)
-		case int:
-			f = float64(v)
-		case int64:
-			f = float64(v)
-		default:
-			if parsed, err := strconv.ParseFloat(fmt.Sprintf("%v", val), 64); err == nil {
-				f = parsed
-			}
+		if parsed, err := strconv.ParseFloat(fmt.Sprintf("%v", val), 64); err == nil {
+			f = parsed
 		}
 		b := make([]byte, 8)
 		binary.BigEndian.PutUint64(b, math.Float64bits(f))
 		return b
-	case 700: // FLOAT4
+	case 700: // FLOAT4 fallback
 		var f float32
-		switch v := val.(type) {
-		case float32:
-			f = v
-		case float64:
-			f = float32(v)
-		case int:
-			f = float32(v)
-		default:
-			if parsed, err := strconv.ParseFloat(fmt.Sprintf("%v", val), 32); err == nil {
-				f = float32(parsed)
-			}
+		if parsed, err := strconv.ParseFloat(fmt.Sprintf("%v", val), 32); err == nil {
+			f = float32(parsed)
 		}
 		b := make([]byte, 4)
 		binary.BigEndian.PutUint32(b, math.Float32bits(f))
