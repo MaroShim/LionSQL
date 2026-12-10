@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"fmt"
 	"io"
 	"os"
@@ -9,22 +8,19 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"lionsql/pkg/config"
 	"lionsql/pkg/engine"
 	"lionsql/pkg/pathutil"
 )
 
-// Config configures the CLI execution environment.
+// Config configures non-interactive offline SQL execution.
 type Config struct {
-	Execute     string    // -e / --execute inline SQL string
-	File        string    // -f / --file SQL script path
-	Interactive bool      // -i / --interactive REPL mode
-	DataDir     string    // data directory
-	DiskType    string    // disk engine backend
-	MemoryType  string    // memory engine backend
-	In          io.Reader // input stream (defaults to os.Stdin)
-	Out         io.Writer // output stream (defaults to os.Stdout)
-	Err         io.Writer // error stream (defaults to os.Stderr)
+	Execute    string    // inline SQL string
+	File       string    // -f / --file SQL script path
+	DataDir    string    // data directory
+	DiskType   string    // disk engine backend
+	MemoryType string    // memory engine backend
+	Out        io.Writer // output stream (defaults to os.Stdout)
+	Err        io.Writer // error stream (defaults to os.Stderr)
 }
 
 // FormatQueryResult writes tabular query results to the given writer.
@@ -63,19 +59,11 @@ func FormatQueryResult(w io.Writer, res *engine.QueryResult) {
 	}
 }
 
-// RunCLI executes SQL statements non-interactively (-e, -f) or launches the interactive REPL.
+// RunCLI executes SQL statements non-interactively (inline query or -f script file).
 func RunCLI(cfg Config, coord *engine.Coordinator) error {
-	in := cfg.In
-	if in == nil {
-		in = os.Stdin
-	}
 	out := cfg.Out
 	if out == nil {
 		out = os.Stdout
-	}
-	errOut := cfg.Err
-	if errOut == nil {
-		errOut = os.Stderr
 	}
 
 	// 1. Headless inline query execution (-e / --execute)
@@ -112,101 +100,5 @@ func RunCLI(cfg Config, coord *engine.Coordinator) error {
 		return nil
 	}
 
-	// 3. Interactive REPL Mode
-	return runREPL(in, out, errOut, coord)
-}
-
-func runREPL(in io.Reader, out io.Writer, errOut io.Writer, coord *engine.Coordinator) error {
-	fmt.Fprintf(out, "LionSQL Interactive Shell (v%s)\n", config.Version)
-	fmt.Fprintf(out, "Type \"help\" for help, \"exit\" or \"quit\" to exit.\n\n")
-
-	scanner := bufio.NewScanner(in)
-	var queryBuffer strings.Builder
-	prompt := "LionSQL> "
-
-	for {
-		fmt.Fprint(out, prompt)
-		if !scanner.Scan() {
-			break
-		}
-		line := strings.TrimSpace(scanner.Text())
-
-		// Single-line commands
-		if queryBuffer.Len() == 0 {
-			lower := strings.ToLower(line)
-			switch lower {
-			case "exit", "quit", "\\q", "bye":
-				fmt.Fprintln(out, "Bye")
-				return nil
-			case "help", "\\h", "?":
-				printREPLHelp(out)
-				continue
-			case "clear", "cls":
-				fmt.Fprint(out, "\033[H\033[2J")
-				continue
-			case "":
-				continue
-			}
-		}
-
-		if strings.EqualFold(line, "GO") {
-			// Execute buffered batch
-			q := strings.TrimSpace(queryBuffer.String())
-			queryBuffer.Reset()
-			prompt = "LionSQL> "
-			if q != "" {
-				executeAndPrint(out, errOut, coord, q)
-			}
-			continue
-		}
-
-		if queryBuffer.Len() > 0 {
-			queryBuffer.WriteString(" ")
-		}
-		queryBuffer.WriteString(line)
-
-		// If line ends with semicolon, execute immediately
-		if strings.HasSuffix(line, ";") {
-			q := strings.TrimSpace(queryBuffer.String())
-			queryBuffer.Reset()
-			prompt = "LionSQL> "
-			if q != "" {
-				executeAndPrint(out, errOut, coord, q)
-			}
-		} else {
-			// Multi-line continuation prompt
-			prompt = "   ...> "
-		}
-	}
-
-	if err := scanner.Err(); err != nil && err != io.EOF {
-		return err
-	}
-	fmt.Fprintln(out, "\nBye")
-	return nil
-}
-
-func executeAndPrint(out, errOut io.Writer, coord *engine.Coordinator, query string) {
-	res, err := coord.ExecuteSQL(query)
-	if err != nil {
-		fmt.Fprintf(errOut, "Error: %v\n\n", err)
-		return
-	}
-	if res.Error != "" {
-		fmt.Fprintf(errOut, "Error: %s\n\n", res.Error)
-		return
-	}
-	FormatQueryResult(out, res)
-	fmt.Fprintln(out)
-}
-
-func printREPLHelp(w io.Writer) {
-	fmt.Fprintln(w, `LionSQL Shell Commands:
-  help, \h, ?      Show this help text
-  exit, quit, \q   Exit the interactive shell
-  clear, cls       Clear the terminal screen
-  GO               Execute the preceding batch of statements
-
-Enter T-SQL statements ending with a semicolon (;) or type GO on a new line to execute.`)
-	fmt.Fprintln(w)
+	return fmt.Errorf("missing SQL statement or script file")
 }

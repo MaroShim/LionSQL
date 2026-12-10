@@ -21,13 +21,13 @@ Usage:
 Quickstart:
   lionsql start             # Run as background daemon
   lionsql                   # Run foreground server (:5433, :1433, :8090)
-  lionsql -i                # Start interactive SQL shell
+  lionsql sql "SELECT 1;"   # Execute offline SQL statement (when daemon stopped)
 
 Commands:
   start | stop              Start or stop background daemon
   restart | status          Restart daemon or check running status
   serve                     Run database server in foreground (default)
-  cli | sql "<statement>"   Interactive SQL shell or one-off query
+  sql "<statement>"         Execute offline SQL query or -f <file> (daemon stopped)
   doctor                    Run system and storage diagnostic checks
   backup | restore <file>   Point-in-time database backup and restore
   migrate <subcommand>      Manage schema migrations (status, up, down)
@@ -48,8 +48,7 @@ Examples:
   lionsql start             # Start background daemon
   lionsql status            # Check background daemon status
   lionsql stop              # Stop background daemon
-  lionsql -i                # Start interactive SQL REPL shell
-  lionsql sql "SELECT 1;"   # Execute one-off SQL statement
+  lionsql sql "SELECT 1;"   # Execute offline SQL statement (daemon stopped)
 
 For full options and comprehensive manual (Replication, Outbox, Memory, TLS), run:
   lionsql --help
@@ -73,8 +72,7 @@ Commands (기본 명령체계):
   doctor                 Run self-diagnostic health checks on host, ports, and storage
   init-config [path]     Generate a default lionsql.json configuration file
   migrate <subcommand>   Manage declarative database schema migrations (status, up, down)
-  cli                    Start interactive SQL shell or execute batch SQL
-  sql "<statement>"      Execute one-off SQL statements against the local database
+  sql "<statement>"      Execute offline SQL query or -f <file> against local data (daemon stopped)
   get [key]              Query runtime configuration parameter(s) from running instance
   set <key> <val>        Update runtime configuration parameter (sudo-like password prompt)
   backup <file>          Create a point-in-time database snapshot backup archive
@@ -85,11 +83,6 @@ Commands (기본 명령체계):
   help                   Show this help message
 
 Options by Category (옵션 상세):
-
-  [Interactive & Batch SQL Execution]
-    -i, -interactive           Start interactive SQL REPL shell (aliases: cli, -shell)
-    -e, -execute <query>       Execute inline SQL statement and print results
-    -f, -file <path>           Execute SQL statements from a file
 
   [Network & Wire Protocols]
     -http <addr>               HTTP service & Web Studio address (default: 127.0.0.1:8090, empty to disable)
@@ -166,10 +159,8 @@ Examples:
   lionsql -dir=./mydb -http=:8090 # Start server on custom directory and port
   lionsql doctor                  # Run system health and diagnostic checks
   lionsql init-config             # Create default lionsql.json configuration
-  lionsql -i                      # Start interactive SQL REPL shell
-  lionsql -e "SELECT 1;"          # Execute inline SQL statement
-  lionsql -f ./schema.sql         # Execute SQL statements from file
-  lionsql sql "SELECT 1;"         # Execute one-off SQL statement
+  lionsql sql "SELECT 1;"         # Execute offline SQL statement (daemon stopped)
+  lionsql sql -f ./schema.sql     # Execute offline SQL file (daemon stopped)
 `, config.Version, config.CompactVersion())
 }
 
@@ -179,27 +170,6 @@ func printUsage() {
 
 func printVersion() {
 	fmt.Println(config.DetailedVersion())
-}
-
-func isCLICall(args []string) bool {
-	for _, arg := range args {
-		name := arg
-		if strings.HasPrefix(name, "--") {
-			name = name[2:]
-		} else if strings.HasPrefix(name, "-") {
-			name = name[1:]
-		} else {
-			continue
-		}
-		if eq := strings.IndexByte(name, '='); eq != -1 {
-			name = name[:eq]
-		}
-		switch strings.ToLower(name) {
-		case "i", "interactive", "shell", "e", "execute", "f", "file":
-			return true
-		}
-	}
-	return false
 }
 
 func main() {
@@ -220,18 +190,6 @@ func main() {
 	// Intercept version flags immediately
 	if len(os.Args) > 1 && (os.Args[1] == "-v" || os.Args[1] == "-version" || os.Args[1] == "--version" || os.Args[1] == "version") {
 		printVersion()
-		return
-	}
-
-	// Intercept CLI flags (-i, --interactive, -e, --execute, -f, --file, -shell, --shell)
-	if len(os.Args) > 1 && isCLICall(os.Args[1:]) {
-		if err := runCLI(os.Args[1:]); err != nil {
-			if err == flag.ErrHelp {
-				return
-			}
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
-		}
 		return
 	}
 
@@ -294,31 +252,16 @@ func main() {
 		}
 		fmt.Printf("\n[LionSQL] Default configuration generated successfully: %s\n\n", targetPath)
 
-	case "cli":
-		if err := runCLI(subargs); err != nil {
-			if err == flag.ErrHelp {
-				return
-			}
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
-		}
 	case "migrate":
 		if err := runMigrate(subargs); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
 	case "sql":
-		if len(subargs) == 0 || isCLICall(subargs) {
-			if err := runCLI(subargs); err != nil {
-				if err == flag.ErrHelp {
-					return
-				}
-				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-				os.Exit(1)
-			}
-			return
-		}
 		if err := runSQL(subargs); err != nil {
+			if err == flag.ErrHelp {
+				return
+			}
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}

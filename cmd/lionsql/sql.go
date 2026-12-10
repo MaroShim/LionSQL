@@ -42,82 +42,40 @@ func runSQL(args []string) error {
 	engineType := fs.String("engine", config.DefaultEngine(), "Storage engine backend: wiredtiger or memory")
 	diskType := fs.String("disk", "", "Low-level disk persistence backend (compact, wiredtiger)")
 	memoryType := fs.String("memory", config.DefaultMemory(), "In-memory tuple representation: compact (default) or performance [Deprecated]")
+	fileSQL := fs.String("f", "", "Execute SQL batch file")
+	fs.StringVar(fileSQL, "file", "", "Execute SQL batch file")
 	if err := fs.Parse(reorderArgs(args)); err != nil {
 		return err
 	}
 
 	queries := fs.Args()
-	if len(queries) == 0 {
-		return fmt.Errorf("missing SQL statement (e.g. lionsql sql \"SELECT * FROM users\")")
+	if *fileSQL == "" && len(queries) == 0 {
+		return fmt.Errorf("missing SQL statement or -f <file> (e.g. lionsql sql \"SELECT * FROM users\")")
 	}
+
+	resolvedDisk, resolvedMem := resolveEngineOptions(fs, *engineType, *diskType, *memoryType)
+
+	eng, coord, err := openCoordinatorWithOptions(*dataDir, resolvedDisk, resolvedMem)
+	if err != nil {
+		return err
+	}
+	defer eng.Close()
+	defer coord.Close()
+
+	if *fileSQL != "" {
+		return cli.RunCLI(cli.Config{
+			File: *fileSQL,
+			Out:  os.Stdout,
+			Err:  os.Stderr,
+		}, coord)
+	}
+
 	query := strings.Join(queries, " ")
-
-	resolvedDisk, resolvedMem := resolveEngineOptions(fs, *engineType, *diskType, *memoryType)
-
-	eng, coord, err := openCoordinatorWithOptions(*dataDir, resolvedDisk, resolvedMem)
-	if err != nil {
-		return err
-	}
-	defer eng.Close()
-	defer coord.Close()
-
-	res, err := coord.ExecuteSQL(query)
-	if err != nil {
-		return err
-	}
-	if res.Error != "" {
-		return fmt.Errorf("sql execution error: %s", res.Error)
-	}
-
-	cli.FormatQueryResult(os.Stdout, res)
-	return nil
-}
-
-func runCLI(args []string) error {
-	fs := flag.NewFlagSet("cli", flag.ContinueOnError)
-	dataDir := fs.String("data", "data", "Path to database data directory")
-	fs.StringVar(dataDir, "data-dir", "data", "Path to database data directory")
-	fs.StringVar(dataDir, "dir", "data", "Path to database data directory")
-	engineType := fs.String("engine", config.DefaultEngine(), "Storage engine backend: wiredtiger or memory")
-	diskType := fs.String("disk", "", "Low-level disk persistence backend (compact, wiredtiger)")
-	memoryType := fs.String("memory", config.DefaultMemory(), "In-memory tuple representation: compact (default) or performance [Deprecated]")
-
-	execSQL := fs.String("e", "", "Execute inline SQL query")
-	fs.StringVar(execSQL, "execute", "", "Execute inline SQL query")
-	fileSQL := fs.String("f", "", "Execute SQL batch file")
-	fs.StringVar(fileSQL, "file", "", "Execute SQL batch file")
-	interactive := fs.Bool("i", false, "Start interactive SQL REPL shell")
-	fs.BoolVar(interactive, "interactive", false, "Start interactive SQL REPL shell")
-	fs.BoolVar(interactive, "shell", false, "Start interactive SQL REPL shell")
-
-	if err := fs.Parse(reorderArgs(args)); err != nil {
-		return err
-	}
-
-	remaining := fs.Args()
-	if *execSQL == "" && *fileSQL == "" && len(remaining) > 0 && !*interactive {
-		*execSQL = strings.Join(remaining, " ")
-	}
-
-	resolvedDisk, resolvedMem := resolveEngineOptions(fs, *engineType, *diskType, *memoryType)
-
-	eng, coord, err := openCoordinatorWithOptions(*dataDir, resolvedDisk, resolvedMem)
-	if err != nil {
-		return err
-	}
-	defer eng.Close()
-	defer coord.Close()
-
-	cfg := cli.Config{
-		Execute:     *execSQL,
-		File:        *fileSQL,
-		Interactive: *interactive || (*execSQL == "" && *fileSQL == ""),
-		In:          os.Stdin,
-		Out:         os.Stdout,
-		Err:         os.Stderr,
-	}
-
-	return cli.RunCLI(cfg, coord)
+	return cli.RunCLI(cli.Config{
+		Execute: query,
+		Out:     os.Stdout,
+		Err:     os.Stderr,
+	}, coord)
 }
 
 func resolveEngineOptions(fs *flag.FlagSet, engineType, diskType, memoryType string) (resolvedDisk, resolvedMem string) {

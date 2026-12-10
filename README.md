@@ -448,11 +448,9 @@ LionSQL provides a modern, unified CLI with first-class lifecycle commands:
 ./bin/lionsql                   # Start immediately using ./data
 ./bin/lionsql serve -dir=./data # Explicit serve subcommand
 
-# Interactive SQL Terminal Shell & CLI (Dual Entrypoints)
-./bin/lionsql -i                # Interactive T-SQL prompt (short flag)
-./bin/lionsql cli               # Interactive T-SQL prompt (subcommand)
-./bin/lionsql -i -e "SELECT 1;" # Headless one-off query execution
-./bin/lionsql cli -f script.sql # Headless batch script execution
+# Offline single-shot / batch SQL execution (when daemon is stopped)
+./bin/lionsql sql "SELECT 1;"      # Headless one-off SQL execution
+./bin/lionsql sql -f script.sql    # Headless batch script execution
 
 # Background daemon management
 ./bin/lionsql start -dev        # Start daemon in background (creates lionsql.pid & lionsql.log)
@@ -464,37 +462,31 @@ LionSQL provides a modern, unified CLI with first-class lifecycle commands:
 ./bin/lionsql version           # Display engine version and build tags
 ./bin/lionsql doctor            # Verify environment, ports, and permissions
 ./bin/lionsql init-config       # Generate default lionsql.json configuration file
-./bin/lionsql sql "SELECT 1"    # Quick interactive query execution
+./bin/lionsql sql "SELECT 1"    # Offline one-off query execution (daemon stopped)
 ./bin/lionsql get [key]         # Query runtime configuration parameter(s) from running instance
 ./bin/lionsql set <key> <val>   # Dynamically update configuration (sudo-style password verification)
 ```
 
-### Interactive SQL REPL Shell & Headless CLI (`lionsql cli`)
+### Offline SQL Runner (`lionsql sql`)
 
-Execute interactive REPL sessions, inline SQL queries (`-e`), and batch script files (`-f`) directly against the local database using the single binary without external client tools (`psql`, `sqlcmd`). OS-level directory locking (`dirlock`) automatically prevents concurrent process conflicts with running daemons.
+Execute inline SQL statements or batch script files (`-f`) directly against a local data directory when the daemon is stopped. If a running daemon (`lionsql.pid`) is detected, access is blocked to prevent data corruption; connect to a running server via `psql -h 127.0.0.1 -p 5433 -U admin -d lionsql`, `sqlcmd`, or Web Studio (`http://127.0.0.1:8090/_/`).
 
 | Option / Flag | Aliases | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `cli` / `-i` | `--interactive`, `-shell` | `false` | Start interactive SQL/T-SQL REPL shell (`exit`, `quit`, `.exit` to quit) |
-| `-e "<sql>"` | `--execute`, `sql "<sql>"` | `""` | Execute inline SQL/T-SQL statement headlessly and format tabular output |
-| `-f <path>` | `--file` | `""` | Read and execute a `.sql` batch script file sequentially (`GO` batch separator supported) |
+| `"<sql>"` | - | `""` | Execute inline SQL/T-SQL statement headlessly and format tabular output |
+| `-f <path>` | `--file` | `""` | Read and execute a `.sql` batch script file |
 | `-dir <path>` | `-data`, `-data-dir` | `data` | Target database data directory path |
 | `-engine <type>` | `--engine` | `wiredtiger` | Storage engine backend (`wiredtiger` or `memory`) |
 | `-disk <type>` | `--disk` | Platform default | Low-level disk persistence backend (`wiredtiger` or `compact`) |
 | `-memory <mode>` | `--memory` | `compact` | In-memory tuple layout mode (`compact` recommended) |
 
 ```bash
-# 1. Interactive REPL Shell (multi-line input, execute with semicolon (;) or GO)
-./bin/lionsql cli -dir=./data
-./bin/lionsql -i -engine=memory -dir=./data
+# 1. Offline Inline Query Execution
+./bin/lionsql sql "SELECT 1 + 1 AS result, @@VERSION AS version;"
+./bin/lionsql sql -dir=./data "CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50)); INSERT INTO items VALUES (1, 'LionSQL'); SELECT * FROM items;"
 
-# 2. Headless Inline Query Execution (CI/CD and script automation)
-./bin/lionsql -e "SELECT 1 + 1 AS result, @@VERSION AS version;"
-./bin/lionsql cli -dir=./data -e "CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(50)); INSERT INTO items VALUES (1, 'LionSQL'); SELECT * FROM items;"
-
-# 3. Batch SQL Script File Execution
-./bin/lionsql -f ./scripts/demo_seed.sql
-./bin/lionsql cli -dir=./data -f ./migrations/init_schema.sql
+# 2. Batch SQL Script File Execution
+./bin/lionsql sql -dir=./data -f ./migrations/init_schema.sql
 ```
 
 ### Declarative Schema Migrations CLI (`lionsql migrate`)

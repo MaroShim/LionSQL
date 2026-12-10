@@ -409,26 +409,20 @@ CLI tool managing database schema revisions encoded as reproducible migration sc
   | `down` | Roll back the most recently applied migration (specify steps via `-steps <n>`) |
   | `status` | Display currently applied migration versions and pending file list |
 
-#### 9. `cli` / `sql` (Interactive SQL Shell & Inline/Batch Query Runner)
-Executes SQL statements directly against a local LionSQL server and renders results as formatted terminal tables without requiring external client tools like `psql` or `sqlcmd`, or opens an interactive SQL REPL prompt (`lionsql>`).
+#### 9. `sql` (Offline Inline/Batch Query Runner)
+Executes SQL statements or script files directly against a local data directory when the daemon is stopped and renders results as formatted terminal tables. If a running daemon (`lionsql.pid`) is detected, execution is rejected to prevent data corruption; connect to a running server via `psql`, `sqlcmd`, or Web Studio.
 
 * **Syntax**:
   ```bash
-  # Enter interactive SQL REPL (aliases: lionsql -i, lionsql shell)
-  lionsql cli [-dir <path>]
-
-  # Execute inline SQL query directly (-e or positional string)
-  lionsql cli -e "<SQL_STATEMENT>" [-dir <path>]
-  lionsql sql -query "<SQL_STATEMENT>" [-dir <path>]
+  # Execute inline SQL query directly
+  lionsql sql "<SQL_STATEMENT>" [-dir <path>]
 
   # Execute SQL batch file (-f)
-  lionsql cli -f <batch_file.sql> [-dir <path>]
+  lionsql sql -f <batch_file.sql> [-dir <path>]
   ```
 * **Options**:
   | Flag | Short Alias | Default | Description |
   | :--- | :---: | :---: | :--- |
-  | `-interactive` | `-i`, `-shell` | `false` | Start interactive SQL REPL shell |
-  | `-execute <sql>` | `-e` | `""` | Execute a single inline SQL statement and exit |
   | `-file <path>` | `-f` | `""` | Execute a batch SQL script file |
   | `-dir <path>` | `-data`, `-data-dir` | `data` | Path to data directory |
   | `-engine <type>` | - | `auto` | Storage engine backend (`wiredtiger`, `memory`) |
@@ -436,23 +430,8 @@ Executes SQL statements directly against a local LionSQL server and renders resu
 
 * **Execution Example**:
   ```bash
-  # 1. Interactive REPL Shell
-  $ lionsql cli
-  LionSQL v0.90.0 Interactive SQL Shell (T-SQL / ANSI)
-  Type "help" or "\?" for help. Type "exit" or "quit" to quit.
-
-  lionsql> SELECT @@VERSION;
-  +-----------------------------------------------------------------+
-  | @@version                                                       |
-  +-----------------------------------------------------------------+
-  | Microsoft SQL Server 2019 (RTM) - 15.0.2000.5 - LionSQL Engine  |
-  +-----------------------------------------------------------------+
-  (1 row affected in 0.45ms)
-
-  lionsql> exit
-
-  # 2. Inline Query Execution
-  $ lionsql sql -query "SELECT table_name, row_count FROM sys.tables WHERE is_user_table = 1;"
+  # Inline Query Execution
+  $ lionsql sql "SELECT table_name, row_count FROM sys.tables WHERE is_user_table = 1;"
   +--------------+-----------+
   | table_name   | row_count |
   +--------------+-----------+

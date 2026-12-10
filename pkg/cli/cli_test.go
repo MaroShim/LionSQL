@@ -83,33 +83,12 @@ SELECT name FROM users ORDER BY id;
 	}
 }
 
-func TestCLI_Interactive_Exit(t *testing.T) {
+func TestCLI_EmptyConfigReturnsError(t *testing.T) {
 	coord, cleanup := setupTestCoordinator(t)
 	defer cleanup()
 
-	input := "SELECT 100 AS num;\nexit\n"
-	inReader := strings.NewReader(input)
-	var outBuf bytes.Buffer
-	var errBuf bytes.Buffer
-
-	cfg := cli.Config{
-		Interactive: true,
-		In:          inReader,
-		Out:         &outBuf,
-		Err:         &errBuf,
-	}
-
-	err := cli.RunCLI(cfg, coord)
-	if err != nil {
-		t.Fatalf("RunCLI interactive failed: %v", err)
-	}
-
-	out := outBuf.String()
-	if !strings.Contains(out, "LionSQL Interactive Shell") {
-		t.Fatalf("expected banner in interactive output, got: %s", out)
-	}
-	if !strings.Contains(out, "100") {
-		t.Fatalf("expected query result in interactive output, got: %s", out)
+	if err := cli.RunCLI(cli.Config{}, coord); err == nil {
+		t.Fatalf("expected error for empty CLI config, got nil")
 	}
 }
 

@@ -407,26 +407,20 @@ LionSQL 서버를 운영체제 백그라운드 데몬 프로세스로 분기(For
   | `down` | 직전에 적용된 마이그레이션을 롤백 (`-steps <n>`으로 단계 지정 가능) |
   | `status` | 현재 적용된 마이그레이션 버전과 대기 중인 파일 목록 출력 |
 
-#### 9. `cli` / `sql` (대화형 SQL 셸 및 인라인/배치 쿼리 실행기)
-별도의 `psql`이나 `sqlcmd` 설치 없이 로컬 LionSQL 서버에 즉시 SQL 구문을 전송하여 결과를 터미널 표 형태로 조회하거나, 대화형 SQL REPL 프롬프트(`lionsql>`)에 진입합니다.
+#### 9. `sql` (오프라인 인라인/배치 쿼리 실행기)
+데몬이 정지된 상태에서 로컬 데이터 디렉터리에 직접 SQL 구문이나 스크립트 파일을 실행하고 결과를 터미널 표 형태로 출력합니다. 실행 중인 데몬(`lionsql.pid`)이 있으면 데이터 충돌 방지를 위해 실행이 거부되며, 실행 중인 서버에는 `psql`, `sqlcmd`, 또는 Web Studio로 접속합니다.
 
 * **구문(Syntax)**:
   ```bash
-  # 대화형 SQL REPL 진입 (alias: lionsql -i, lionsql shell)
-  lionsql cli [-dir <path>]
-
-  # 인라인 SQL 쿼리 즉시 실행 (-e 또는 따옴표 인자)
-  lionsql cli -e "<SQL_STATEMENT>" [-dir <path>]
-  lionsql sql -query "<SQL_STATEMENT>" [-dir <path>]
+  # 인라인 SQL 쿼리 즉시 실행
+  lionsql sql "<SQL_STATEMENT>" [-dir <path>]
 
   # SQL 배치 파일 실행 (-f)
-  lionsql cli -f <batch_file.sql> [-dir <path>]
+  lionsql sql -f <batch_file.sql> [-dir <path>]
   ```
 * **옵션 상세**:
   | 플래그 | 단축 플래그 | 기본값 | 설명 |
   | :--- | :---: | :---: | :--- |
-  | `-interactive` | `-i`, `-shell` | `false` | 대화형 SQL REPL 프롬프트 진입 |
-  | `-execute <sql>` | `-e` | `""` | 단일 인라인 SQL 구문 실행 후 즉시 종료 |
   | `-file <path>` | `-f` | `""` | 지정된 SQL 배치 스크립트 파일 실행 |
   | `-dir <path>` | `-data`, `-data-dir` | `data` | 데이터 디렉토리 경로 지정 |
   | `-engine <type>` | - | `auto` | 스토리지 엔진 지정 (`wiredtiger`, `memory`) |
@@ -434,23 +428,8 @@ LionSQL 서버를 운영체제 백그라운드 데몬 프로세스로 분기(For
 
 * **실행 예시**:
   ```bash
-  # 1. 대화형 셸 진입
-  $ lionsql cli
-  LionSQL v0.90.0 Interactive SQL Shell (T-SQL / ANSI)
-  Type "help" or "\?" for help. Type "exit" or "quit" to quit.
-
-  lionsql> SELECT @@VERSION;
-  +-----------------------------------------------------------------+
-  | @@version                                                       |
-  +-----------------------------------------------------------------+
-  | Microsoft SQL Server 2019 (RTM) - 15.0.2000.5 - LionSQL Engine  |
-  +-----------------------------------------------------------------+
-  (1 row affected in 0.45ms)
-
-  lionsql> exit
-
-  # 2. 인라인 단일 쿼리 실행
-  $ lionsql sql -query "SELECT table_name, row_count FROM sys.tables WHERE is_user_table = 1;"
+  # 인라인 단일 쿼리 실행
+  $ lionsql sql "SELECT table_name, row_count FROM sys.tables WHERE is_user_table = 1;"
   +--------------+-----------+
   | table_name   | row_count |
   +--------------+-----------+

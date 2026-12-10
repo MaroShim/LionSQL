@@ -372,26 +372,16 @@ $ curl -s http://127.0.0.1:8090/api/health
 
 ---
 
-### 2.3.1. Interactive SQL Terminal Shell (CLI Entrypoint)
+### 2.3.1. Offline Single-Shot / Batch SQL Execution (`lionsql sql`)
 
-LionSQL provides two simultaneous entrypoints to enter the interactive SQL prompt (REPL) using the single binary without requiring external client installation:
+When the daemon is running, connect via `psql`, `sqlcmd`, or Web Studio (`/_/`). When the daemon is stopped and you need to run recovery queries or initialization scripts directly against the local data directory, use `lionsql sql` ([RULE:HeadlessParity]):
 
 ```bash
-# Option 1: Short Flag (-i, --interactive, --shell)
-./bin/lionsql -i
-
-# Option 2: Subcommand (cli, sql, shell)
-./bin/lionsql cli
-```
-
-#### Headless Query Execution and Batch Scripting ([RULE:HeadlessParity])
-Execute single queries or batch files directly in CI/CD pipelines and shell scripts without interactive terminal prompts:
-```bash
-# Inline T-SQL execution (-e)
-./bin/lionsql -i -e "SELECT @@VERSION;"
+# Inline T-SQL execution (daemon stopped)
+./bin/lionsql sql "SELECT @@VERSION;"
 
 # Batch SQL script execution (-f)
-./bin/lionsql cli -f setup.sql
+./bin/lionsql sql -f setup.sql
 ```
 
 ---

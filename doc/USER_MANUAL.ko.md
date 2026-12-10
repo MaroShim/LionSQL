@@ -377,26 +377,16 @@ $ curl -s http://127.0.0.1:8090/api/health
 
 ---
 
-### 2.3.1. 대화형 터미널 셸(Interactive SQL CLI) 진입
+### 2.3.1. 오프라인 단건/배치 SQL 실행 (`lionsql sql`)
 
-LionSQL은 데이터베이스 서버를 백그라운드나 컨테이너로 띄운 후, 별도의 외부 클라이언트 설치 없이 즉시 단일 바이너리로 대화형 SQL 프롬프트(REPL)에 진입할 수 있는 2가지 진입 경로를 동시 제공합니다:
+데몬이 실행 중일 때는 `psql`, `sqlcmd`, 또는 Web Studio(`/_/`)로 접속합니다. 데몬을 정지한 상태에서 로컬 데이터 디렉터리에 직접 복구 쿼리나 초기화 스크립트를 실행해야 할 때는 `lionsql sql`을 사용합니다([RULE:HeadlessParity]):
 
 ```bash
-# 방법 1: 단축 플래그 (-i, --interactive, --shell)
-./bin/lionsql -i
-
-# 방법 2: 서브커맨드 (cli, sql, shell)
-./bin/lionsql cli
-```
-
-#### 헤드리스 쿼리 실행 및 배치 스크립트 ([RULE:HeadlessParity])
-CI/CD 파이프라인이나 셸 스크립트에서 터미널 열람 없이 즉시 단일 쿼리나 스크립트를 실행할 수 있습니다:
-```bash
-# 인라인 T-SQL 쿼리 즉시 실행 (-e)
-./bin/lionsql -i -e "SELECT @@VERSION;"
+# 인라인 T-SQL 쿼리 즉시 실행 (데몬 정지 상태)
+./bin/lionsql sql "SELECT @@VERSION;"
 
 # SQL 배치 스크립트 파일 실행 (-f)
-./bin/lionsql cli -f setup.sql
+./bin/lionsql sql -f setup.sql
 ```
 
 ---
