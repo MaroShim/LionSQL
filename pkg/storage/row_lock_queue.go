@@ -316,8 +316,8 @@ func (q *RowLockQueue) Release(tok RowLockToken) {
 func WaitConflictRetryBackoff(ctx context.Context, heldLock RowLockToken, attempt int) error {
 	if heldLock.Acquired() && attempt >= 3 {
 		shift := attempt - 3
-		if shift > 3 {
-			shift = 3
+		if shift > 5 {
+			shift = 5
 		}
 		backoff := time.Duration(25<<shift) * time.Microsecond
 		if ctx != nil {
