@@ -3172,9 +3172,6 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 			}
 		}
 		if sv, ok := val.(storage.Value); ok {
-			if !sv.IsNull && (sv.Type == storage.TypeDate || oid == 1082) {
-				return []byte(sv.TVal.Format("2006-01-02"))
-			}
 			if !sv.IsNull && oid == 16 && sv.Type != storage.TypeBool {
 				if sv.BVal {
 					return []byte("t")

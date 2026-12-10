@@ -29,12 +29,10 @@ func TestCLI_ExecuteFlag(t *testing.T) {
 	defer cleanup()
 
 	var outBuf bytes.Buffer
-	var errBuf bytes.Buffer
 
 	cfg := cli.Config{
 		Execute: "SELECT 42 AS answer, 'LionSQL' AS engine_name;",
 		Out:     &outBuf,
-		Err:     &errBuf,
 	}
 
 	err := cli.RunCLI(cfg, coord)
@@ -64,12 +62,10 @@ SELECT name FROM users ORDER BY id;
 	}
 
 	var outBuf bytes.Buffer
-	var errBuf bytes.Buffer
 
 	cfg := cli.Config{
 		File: sqlFile,
 		Out:  &outBuf,
-		Err:  &errBuf,
 	}
 
 	err := cli.RunCLI(cfg, coord)
@@ -97,12 +93,10 @@ func TestCLI_ExecuteError(t *testing.T) {
 	defer cleanup()
 
 	var outBuf bytes.Buffer
-	var errBuf bytes.Buffer
 
 	cfg := cli.Config{
 		Execute: "SELECT * FROM missing_table_12345;",
 		Out:     &outBuf,
-		Err:     &errBuf,
 	}
 
 	err := cli.RunCLI(cfg, coord)

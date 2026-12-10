@@ -14,13 +14,9 @@ import (
 
 // Config configures non-interactive offline SQL execution.
 type Config struct {
-	Execute    string    // inline SQL string
-	File       string    // -f / --file SQL script path
-	DataDir    string    // data directory
-	DiskType   string    // disk engine backend
-	MemoryType string    // memory engine backend
-	Out        io.Writer // output stream (defaults to os.Stdout)
-	Err        io.Writer // error stream (defaults to os.Stderr)
+	Execute string    // inline SQL string
+	File    string    // -f / --file SQL script path
+	Out     io.Writer // output stream (defaults to os.Stdout)
 }
 
 // FormatQueryResult writes tabular query results to the given writer.

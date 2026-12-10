@@ -49,6 +49,9 @@ func runSQL(args []string) error {
 	}
 
 	queries := fs.Args()
+	if *fileSQL != "" && len(queries) > 0 {
+		return fmt.Errorf("cannot specify both -f <file> and inline SQL query")
+	}
 	if *fileSQL == "" && len(queries) == 0 {
 		return fmt.Errorf("missing SQL statement or -f <file> (e.g. lionsql sql \"SELECT * FROM users\")")
 	}
@@ -66,7 +69,6 @@ func runSQL(args []string) error {
 		return cli.RunCLI(cli.Config{
 			File: *fileSQL,
 			Out:  os.Stdout,
-			Err:  os.Stderr,
 		}, coord)
 	}
 
@@ -74,7 +76,6 @@ func runSQL(args []string) error {
 	return cli.RunCLI(cli.Config{
 		Execute: query,
 		Out:     os.Stdout,
-		Err:     os.Stderr,
 	}, coord)
 }
 

@@ -235,6 +235,16 @@ func TestPGWire_FarFutureDateTimeBinaryRoundTrip(t *testing.T) {
 		if !decodedDate.TVal.UTC().Equal(wantDate) {
 			t.Fatalf("date %v binary round-trip mismatch: got %v", wantDate, decodedDate.TVal.UTC())
 		}
+
+		// Text format for both value and pointer storage.DateValue
+		dv := storage.DateValue(want)
+		wantStr := want.Format("2006-01-02")
+		if got := string(formatColumnValue(dv, 1082, false)); got != wantStr {
+			t.Fatalf("date value text mismatch: got %q, want %q", got, wantStr)
+		}
+		if got := string(formatColumnValue(&dv, 1082, false)); got != wantStr {
+			t.Fatalf("date pointer text mismatch: got %q, want %q", got, wantStr)
+		}
 	}
 }
 

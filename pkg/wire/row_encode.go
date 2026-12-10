@@ -223,8 +223,19 @@ func appendStorageValueText(dst []byte, v storage.Value, oid int32) ([]byte, boo
 			return append(dst, 't'), true, false
 		}
 		return append(dst, 'f'), true, false
+	case storage.TypeDate:
+		if !v.TVal.IsZero() {
+			return v.TVal.AppendFormat(dst, "2006-01-02"), true, false
+		}
+		if v.SVal != "" {
+			return append(dst, v.SVal...), true, false
+		}
+		return dst, false, false
 	case storage.TypeDateTime:
 		if !v.TVal.IsZero() {
+			if oid == 1082 {
+				return v.TVal.AppendFormat(dst, "2006-01-02"), true, false
+			}
 			if oid == 1184 {
 				return v.TVal.AppendFormat(dst, "2006-01-02 15:04:05.999999-07"), true, false
 			}
