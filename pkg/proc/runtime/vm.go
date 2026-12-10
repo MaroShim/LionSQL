@@ -3263,6 +3263,8 @@ func (f *VMFrame) execSelectInto(data *proc.SelectIntoData) (storage.Value, erro
 	lowerTable := strings.ToLower(data.Table)
 
 	if rows, isTransient := f.transientTables[lowerTable]; isTransient {
+		found := false
+		result := storage.NullValue(storage.TypeUnknown)
 		for _, r := range rows {
 			if data.WhereVal != nil {
 				rowContext := f.buildRowEvalMap(r)
@@ -3270,19 +3272,27 @@ func (f *VMFrame) execSelectInto(data *proc.SelectIntoData) (storage.Value, erro
 					continue
 				}
 			}
+			if found {
+				return storage.NullValue(storage.TypeUnknown), fmt.Errorf("Msg 512, Level 16, State 4: Subquery returned more than 1 value. This is not permitted when the subquery follows =, !=, <, <= , >, >= or when the subquery is used as an expression.")
+			}
 			if data.Column == "1" || data.Column == "*" || data.Column == "" {
-				return storage.IntValue(1), nil
-			}
-			if val, ok := r[data.Column]; ok {
-				return toStorageValue(val), nil
-			}
-			for k, v := range r {
-				if strings.EqualFold(k, data.Column) {
-					return toStorageValue(v), nil
+				result = storage.IntValue(1)
+			} else if val, ok := r[data.Column]; ok {
+				result = toStorageValue(val)
+			} else {
+				for k, v := range r {
+					if strings.EqualFold(k, data.Column) {
+						result = toStorageValue(v)
+						break
+					}
 				}
 			}
+			if !data.EnforceScalar {
+				return result, nil
+			}
+			found = true
 		}
-		return storage.NullValue(storage.TypeUnknown), nil
+		return result, nil
 	}
 
 	if data.WhereCol != "" && data.WhereVal != nil {
@@ -3323,6 +3333,8 @@ func (f *VMFrame) execSelectInto(data *proc.SelectIntoData) (storage.Value, erro
 	fastChecks := f.extractFastEqConditions(tableSchema, data.WhereVal)
 	rawCur, hasRaw := cursor.(storage.RawTupleCursor)
 
+	found := false
+	result := storage.NullValue(storage.TypeUnknown)
 	for cursor.Next() {
 		if hasRaw && canSkipRawTuple(rawCur, tableSchema, fastChecks) {
 			continue
@@ -3341,22 +3353,30 @@ func (f *VMFrame) execSelectInto(data *proc.SelectIntoData) (storage.Value, erro
 			}
 		}
 
+		if found {
+			return storage.NullValue(storage.TypeUnknown), fmt.Errorf("Msg 512, Level 16, State 4: Subquery returned more than 1 value. This is not permitted when the subquery follows =, !=, <, <= , >, >= or when the subquery is used as an expression.")
+		}
 		if data.Column == "1" || data.Column == "*" || data.Column == "" {
-			return storage.IntValue(1), nil
-		}
-		if v, ok := rec[data.Column]; ok {
-			return v, nil
-		}
-		for k, v := range rec {
-			if strings.EqualFold(k, data.Column) {
-				return v, nil
+			result = storage.IntValue(1)
+		} else if v, ok := rec[data.Column]; ok {
+			result = v
+		} else {
+			for k, v := range rec {
+				if strings.EqualFold(k, data.Column) {
+					result = v
+					break
+				}
 			}
 		}
+		if !data.EnforceScalar {
+			return result, nil
+		}
+		found = true
 	}
 	if err := cursor.Err(); err != nil {
 		return storage.NullValue(storage.TypeUnknown), fmt.Errorf("failed during scan: %w", err)
 	}
-	return storage.NullValue(storage.TypeUnknown), nil
+	return result, nil
 }
 
 func (f *VMFrame) execSelectAssign(data *proc.SelectAssignData) error {

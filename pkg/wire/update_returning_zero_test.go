@@ -168,4 +168,19 @@ func TestPGX_MultiArrayUnnest(t *testing.T) {
 	if len(got) != 2 || got[0].k != "a" || *got[0].v != 100 || got[0].ord != 1 || got[1].k != "b" || got[1].v != nil || got[1].ord != 2 {
 		t.Fatalf("unexpected UNNEST WITH ORDINALITY result: %+v", got)
 	}
+
+	// 3. Validation checks (unknown column even on empty array, extra alias, negative limit, empty WHERE)
+	invalidQueries := []string{
+		`SELECT missing_col FROM UNNEST(ARRAY['a']) AS t(x)`,
+		`SELECT missing_col FROM UNNEST('{}'::text[]) AS t(x)`,
+		`SELECT x FROM UNNEST(ARRAY['a']) AS t(x) WHERE bad_col = 'a'`,
+		`SELECT x FROM UNNEST(ARRAY['a']) AS t(x, y)`,
+		`SELECT x FROM UNNEST(ARRAY['a']) AS t(x) LIMIT -1`,
+		`SELECT x FROM UNNEST(ARRAY['a']) AS t(x) WHERE`,
+	}
+	for _, iq := range invalidQueries {
+		if _, qErr := conn.Exec(ctx, iq); qErr == nil {
+			t.Fatalf("expected validation error for %q, got nil", iq)
+		}
+	}
 }

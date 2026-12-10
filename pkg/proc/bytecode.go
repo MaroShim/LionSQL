@@ -423,11 +423,12 @@ type TableVarData struct {
 
 // SelectIntoData holds metadata for SELECT INTO operations.
 type SelectIntoData struct {
-	Column   string
-	IntoVar  string
-	Table    string
-	WhereCol string
-	WhereVal Expr
+	Column        string
+	IntoVar       string
+	Table         string
+	WhereCol      string
+	WhereVal      Expr
+	EnforceScalar bool
 }
 
 // SelectAssignItem defines a single variable assignment target in SELECT @var = expr.

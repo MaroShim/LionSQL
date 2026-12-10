@@ -1915,9 +1915,10 @@ func (c *Compiler) compileExpr(expr Expr) (int32, error) {
 		}
 		r := c.allocReg()
 		c.emit(OpSelectInto, r, 0, 0, &SelectIntoData{
-			Column:   col,
-			Table:    tbl,
-			WhereVal: whereVal,
+			Column:        col,
+			Table:         tbl,
+			WhereVal:      whereVal,
+			EnforceScalar: true,
 		})
 		return r, nil
 

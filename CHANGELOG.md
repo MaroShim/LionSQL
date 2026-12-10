@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - propagate ColumnTypes from engine QueryResult and PreparedPlan to PGWire resolveColumnOIDsWithTypes
 
 ### Fixed
+- enforce strict SQL validation in `FROM UNNEST(...)` (unknown columns even on empty arrays, alias count mismatch, negative `LIMIT`/`OFFSET`, empty `WHERE`, and projection eval errors)
+- enforce scalar subquery multi-row error (`Msg 512`) in `HAVING` (`AggregateIterator`), `INSERT ... VALUES ((SELECT ...))` (`evalDMLValueExpr`), and VDBE `OpSelectInto` (`EnforceScalar`)
 - preserve qualified column and decimal scalar expressions (e.g. `COALESCE(t.warehouse_id, 'wh_default')`) in `RETURNING`/`OUTPUT` projections by guarding `parseOutputClause` against splitting function/expression dots
 - fix TDS toTime() fallback returning time.Now() on storage.Value and Go time.Time.String() formats by delegating to storage.ParseDateTime
 - eliminate WiredTiger DropTable EBUSY stalls via generational PhysicalName separation, lock-free deferred physical drop worker, and startup orphan .wt GC

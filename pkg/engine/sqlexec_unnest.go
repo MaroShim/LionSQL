@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"lionsql/pkg/execution"
+	"lionsql/pkg/planner"
 	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
@@ -102,6 +103,9 @@ func (s *Coordinator) execUnnestSelect(query string, start time.Time, cs *Client
 				}
 			}
 			whereClause = strings.TrimSpace(afterWhere[:wEnd])
+			if whereClause == "" {
+				return nil, fmt.Errorf("syntax error: empty WHERE clause in UNNEST query")
+			}
 		}
 		if limIdx := sqlutil.FindTopLevelKeyword(tailPart, "LIMIT"); limIdx != -1 {
 			afterLim := strings.TrimSpace(tailPart[limIdx+5:])
@@ -111,9 +115,15 @@ func (s *Coordinator) execUnnestSelect(query string, start time.Time, cs *Client
 					lEnd = idx
 				}
 			}
-			if n, err := strconv.ParseInt(strings.TrimSpace(afterLim[:lEnd]), 10, 64); err == nil && n >= 0 {
-				limitCount = n
+			limStr := strings.TrimSpace(afterLim[:lEnd])
+			n, err := strconv.ParseInt(limStr, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("invalid LIMIT value %q in UNNEST query", limStr)
 			}
+			if n < 0 {
+				return nil, fmt.Errorf("LIMIT must not be negative")
+			}
+			limitCount = n
 		}
 		if offIdx := sqlutil.FindTopLevelKeyword(tailPart, "OFFSET"); offIdx != -1 {
 			afterOff := strings.TrimSpace(tailPart[offIdx+6:])
@@ -123,9 +133,15 @@ func (s *Coordinator) execUnnestSelect(query string, start time.Time, cs *Client
 					oEnd = idx
 				}
 			}
-			if n, err := strconv.ParseInt(strings.TrimSpace(afterOff[:oEnd]), 10, 64); err == nil && n >= 0 {
-				offsetCount = n
+			offStr := strings.TrimSpace(afterOff[:oEnd])
+			n, err := strconv.ParseInt(offStr, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("invalid OFFSET value %q in UNNEST query", offStr)
 			}
+			if n < 0 {
+				return nil, fmt.Errorf("OFFSET must not be negative")
+			}
+			offsetCount = n
 		}
 	}
 
@@ -138,18 +154,28 @@ func (s *Coordinator) execUnnestSelect(query string, start time.Time, cs *Client
 		}
 		if lp := sqlutil.FindTopLevelChar(aliasPart, '('); lp != -1 {
 			rp := sqlutil.FindMatchingParen(aliasPart, lp)
-			if rp != -1 {
-				if tName := strings.TrimSpace(aliasPart[:lp]); tName != "" {
-					alias = cleanIdentifier(tName)
-				}
-				colsStr := aliasPart[lp+1 : rp]
-				for _, c := range sqlutil.SplitTopLevel(colsStr, ',') {
-					if col := cleanIdentifier(c); col != "" {
-						colAliases = append(colAliases, col)
-					}
+			if rp == -1 {
+				return nil, fmt.Errorf("invalid UNNEST column alias list: unclosed parenthesis")
+			}
+			if trailing := strings.TrimSpace(aliasPart[rp+1:]); trailing != "" {
+				return nil, fmt.Errorf("syntax error near %q in UNNEST alias", trailing)
+			}
+			if tName := strings.TrimSpace(aliasPart[:lp]); tName != "" {
+				alias = cleanIdentifier(tName)
+			}
+			colsStr := aliasPart[lp+1 : rp]
+			for _, c := range sqlutil.SplitTopLevel(colsStr, ',') {
+				if col := cleanIdentifier(c); col != "" {
+					colAliases = append(colAliases, col)
 				}
 			}
+			if len(colAliases) == 0 {
+				return nil, fmt.Errorf("invalid UNNEST column alias list: empty column list")
+			}
 		} else if aliasPart != "" {
+			if len(sqlutil.SplitTopLevel(aliasPart, ' ')) > 1 {
+				return nil, fmt.Errorf("syntax error near %q in UNNEST alias", aliasPart)
+			}
 			alias = cleanIdentifier(aliasPart)
 		}
 	}
@@ -176,6 +202,9 @@ func (s *Coordinator) execUnnestSelect(query string, start time.Time, cs *Client
 	if withOrdinality {
 		numSrcCols++
 	}
+	if len(colAliases) > numSrcCols {
+		return nil, fmt.Errorf("table %q has %d columns available but %d columns specified", alias, numSrcCols, len(colAliases))
+	}
 	srcColNames := make([]string, numSrcCols)
 	for i := 0; i < len(arrays); i++ {
 		if i < len(colAliases) {
@@ -200,7 +229,17 @@ func (s *Coordinator) execUnnestSelect(query string, start time.Time, cs *Client
 		}
 	}
 
-	// Parse WHERE expression if present
+	validCols := make(map[string]struct{}, len(srcColNames))
+	for _, cn := range srcColNames {
+		validCols[strings.ToLower(cn)] = struct{}{}
+	}
+
+	var sessionVars map[string]any
+	if cs != nil {
+		sessionVars = cs.EvalContextMap()
+	}
+
+	// Parse & validate WHERE expression if present
 	var whereExpr proc.Expr
 	if whereClause != "" {
 		wp := proc.NewParser(proc.NewLexer(whereClause))
@@ -208,9 +247,12 @@ func (s *Coordinator) execUnnestSelect(query string, start time.Time, cs *Client
 		if len(wp.Errors()) > 0 || whereExpr == nil {
 			return nil, fmt.Errorf("invalid WHERE expression in UNNEST query: %s", whereClause)
 		}
+		if err := validateUnnestExprCols(whereClause, alias, validCols, sessionVars); err != nil {
+			return nil, err
+		}
 	}
 
-	// Parse projection list
+	// Parse & validate projection list
 	projParts := sqlutil.SplitTopLevel(projStr, ',')
 	isWildcard := len(projParts) == 0 || (len(projParts) == 1 && (strings.TrimSpace(projParts[0]) == "*" || strings.EqualFold(strings.TrimSpace(projParts[0]), alias+".*")))
 
@@ -241,6 +283,12 @@ func (s *Coordinator) execUnnestSelect(query string, start time.Time, cs *Client
 			}
 			ep := proc.NewParser(proc.NewLexer(exprPart))
 			parsed := ep.ParseExpr()
+			if len(ep.Errors()) > 0 || parsed == nil {
+				return nil, fmt.Errorf("invalid projection expression %q in UNNEST query", exprPart)
+			}
+			if err := validateUnnestExprCols(exprPart, alias, validCols, sessionVars); err != nil {
+				return nil, err
+			}
 			projs = append(projs, unnestProj{
 				colName: colOut,
 				expr:    parsed,
@@ -252,11 +300,6 @@ func (s *Coordinator) execUnnestSelect(query string, start time.Time, cs *Client
 
 	rows := make([]map[string]any, 0, maxLen)
 	values := make([][]any, 0, maxLen)
-
-	var sessionVars map[string]any
-	if cs != nil {
-		sessionVars = cs.EvalContextMap()
-	}
 
 	var matchedCount int64
 	for r := 0; r < maxLen; r++ {
@@ -322,9 +365,11 @@ func (s *Coordinator) execUnnestSelect(query string, start time.Time, cs *Client
 			for i, pr := range projs {
 				var v any
 				if pr.expr != nil {
-					if evalVal, err := proc.EvalRowExpr(pr.expr, rowMap, nil); err == nil {
-						v = normalizeUnnestEvalValue(evalVal)
+					evalVal, evalErr := proc.EvalRowExpr(pr.expr, rowMap, nil)
+					if evalErr != nil {
+						return nil, evalErr
 					}
+					v = normalizeUnnestEvalValue(evalVal)
 				} else if mv, ok := rowMap[pr.raw]; ok {
 					v = mv
 				}
@@ -344,6 +389,35 @@ func (s *Coordinator) execUnnestSelect(query string, start time.Time, cs *Client
 		Values:     values,
 		DurationUS: time.Since(start).Microseconds(),
 	}, nil
+}
+
+func validateUnnestExprCols(exprStr, alias string, validCols map[string]struct{}, sessionVars map[string]any) error {
+	refs := planner.ExtractColumnRefs(exprStr)
+	for _, ref := range refs {
+		if ref.Column == "*" {
+			if ref.TableOrAlias != "" && !strings.EqualFold(ref.TableOrAlias, alias) {
+				return fmt.Errorf("missing FROM-clause entry for table %q", ref.TableOrAlias)
+			}
+			continue
+		}
+		if ref.TableOrAlias != "" && !strings.EqualFold(ref.TableOrAlias, alias) {
+			return fmt.Errorf("missing FROM-clause entry for table %q", ref.TableOrAlias)
+		}
+		lowerCol := strings.ToLower(ref.Column)
+		if _, ok := validCols[lowerCol]; ok {
+			continue
+		}
+		if sessionVars != nil {
+			if _, ok := sessionVars[ref.Column]; ok {
+				continue
+			}
+			if _, ok := sessionVars[lowerCol]; ok {
+				continue
+			}
+		}
+		return fmt.Errorf("column %q does not exist", ref.Column)
+	}
+	return nil
 }
 
 func splitUnnestArgs(s string) []string {

@@ -1885,7 +1885,15 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 			}
 		}
 		emptyTuple := Tuple{Values: vals, Index: a.colIndexMap}
-		if a.havingCond == "" || EvalConditionTupleWithContext(emptyTuple, a.havingCond, a.subqueryExec, a.sessionVars) {
+		havingPass := true
+		if a.havingCond != "" {
+			var err error
+			havingPass, err = EvalConditionTupleWithContextErr(emptyTuple, a.havingCond, a.subqueryExec, a.sessionVars)
+			if err != nil {
+				return err
+			}
+		}
+		if havingPass {
 			if len(vals) > len(a.schema) {
 				emptyTuple.Values = vals[:len(a.schema)]
 			}
@@ -2224,11 +2232,15 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				hEvalMap[k] = v
 			}
 			havingPass := true
+			var havingErr error
 			if a.parsedHaving != nil {
-				havingPass = proc.EvalBoolExpr(a.parsedHaving, hEvalMap, a.subExecForMap(hEvalMap))
+				havingPass, havingErr = proc.EvalBoolExprWithErr(a.parsedHaving, hEvalMap, a.subExecForMap(hEvalMap))
 			} else {
 				row := Tuple{Values: vals, Index: a.colIndexMap}
-				havingPass = EvalConditionTupleWithContext(row, a.havingCond, a.subExecForMap(hEvalMap), a.sessionVars)
+				havingPass, havingErr = EvalConditionTupleWithContextErr(row, a.havingCond, a.subExecForMap(hEvalMap), a.sessionVars)
+			}
+			if havingErr != nil {
+				return havingErr
 			}
 			if !havingPass {
 				continue
@@ -2332,11 +2344,15 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 			for k, v := range a.sessionVars {
 				evalMap[k] = v
 			}
+			var havingErr error
 			if a.parsedHaving != nil {
-				havingPass = proc.EvalBoolExpr(a.parsedHaving, evalMap, a.subExecForMap(evalMap))
+				havingPass, havingErr = proc.EvalBoolExprWithErr(a.parsedHaving, evalMap, a.subExecForMap(evalMap))
 			} else {
 				row := Tuple{Values: vals, Index: a.colIndexMap}
-				havingPass = EvalConditionTupleWithContext(row, a.havingCond, a.subExecForMap(evalMap), a.sessionVars)
+				havingPass, havingErr = EvalConditionTupleWithContextErr(row, a.havingCond, a.subExecForMap(evalMap), a.sessionVars)
+			}
+			if havingErr != nil {
+				return havingErr
 			}
 		}
 
