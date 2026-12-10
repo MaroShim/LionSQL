@@ -22,6 +22,9 @@ func CheckAlgebraic(
 
 	// Error parity check
 	if (errA != nil) != (errB != nil) {
+		if IsDataDomainError(errA) || IsDataDomainError(errB) {
+			return nil, nil // Data-domain overflow/short-circuit difference (e.g. IndexScan vs SeqScan)
+		}
 		return &Discrepancy{
 			Type:            DiscrepancyAlgebraic,
 			Table:           pair.Table,
