@@ -3034,6 +3034,37 @@ func (tx *Transaction) Commit() error {
 		})
 	}
 
+	// Guardrail: enforce MaxPartitionsPerTable (1024) before mutating any shard.
+	var pendingPartsByTable map[*TableData]map[string]struct{}
+	for _, item := range items {
+		if !item.td.Schema.IsPartitioned() || item.newPartID == "" {
+			continue
+		}
+		if pendingPartsByTable == nil {
+			pendingPartsByTable = make(map[*TableData]map[string]struct{})
+		}
+		set := pendingPartsByTable[item.td]
+		if set == nil {
+			set = make(map[string]struct{})
+			pendingPartsByTable[item.td] = set
+		}
+		set[item.newPartID] = struct{}{}
+	}
+	for td, newSet := range pendingPartsByTable {
+		td.partMu.Lock()
+		newCount := 0
+		for pID := range newSet {
+			if _, exists := td.Partitions[pID]; !exists {
+				newCount++
+			}
+		}
+		overLimit := len(td.Partitions)+newCount > storage.MaxPartitionsPerTable
+		td.partMu.Unlock()
+		if overLimit {
+			return storage.ErrTooManyPartitions
+		}
+	}
+
 	type undoKind uint8
 	const (
 		undoRestoreShardEntry undoKind = iota

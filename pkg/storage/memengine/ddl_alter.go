@@ -468,6 +468,10 @@ func buildPartitionsMapLocked(td *TableData, rowSchema, partSchema *storage.Tabl
 			}
 			pksSet, exists := partitions[pKey]
 			if !exists {
+				if len(partitions) >= storage.MaxPartitionsPerTable {
+					scanErr = storage.ErrTooManyPartitions
+					break
+				}
 				pksSet = make(map[string]struct{})
 				partitions[pKey] = pksSet
 			}

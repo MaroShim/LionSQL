@@ -437,8 +437,10 @@ type Engine struct {
 	connClosed  atomic.Bool
 	sessMu      sync.Mutex
 	sessions    map[*WTSession]struct{}
-	rowCounts   map[string]*atomic.Int64
-	tainted     atomic.Bool
+	rowCounts       map[string]*atomic.Int64
+	partitionKeysMu sync.Mutex
+	partitionKeys   map[string]map[string]struct{}
+	tainted         atomic.Bool
 	taintMu     sync.RWMutex
 	taintErr    error
 	cacheSize    string
@@ -1370,6 +1372,7 @@ func (e *Engine) DropTable(tableName string) error {
 	tbl.Generation++
 	sqlutil.MapDeleteFold(e.tables, targetName)
 	sqlutil.MapDeleteFold(e.rowCounts, targetName)
+	e.invalidatePartitionCache(targetName)
 	e.schemaEpoch.Add(1)
 	e.refreshTablesSnapLocked()
 	if err := e.saveCatalog(); err != nil {
@@ -1823,6 +1826,7 @@ func (e *Engine) DropPartition(tableName, partitionName string) error {
 	txCommitted = true
 
 	if !storage.IsTemporaryTable(tbl.Name) {
+		e.dropCachedPartition(tbl.Name, partitionName)
 		if cnt := e.getRowCountAtomicLocked(tbl.Name); cnt != nil {
 			newCnt := cnt.Add(-int64(matched))
 			if newCnt < 0 {
@@ -2130,6 +2134,16 @@ func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.Table
 			if err := e.reencodeTableRowsLocked(t, &trialSchema); err != nil {
 				return fmt.Errorf("failed to re-encode rows on DROP COLUMN: %w", err)
 			}
+		}
+	}
+
+	if !t.IsPartitioned() && trialSchema.IsPartitioned() {
+		keys, partErr := e.ensurePartitionKeysLoaded(&trialSchema)
+		if partErr != nil {
+			return partErr
+		}
+		if len(keys) > storage.MaxPartitionsPerTable {
+			return storage.ErrTooManyPartitions
 		}
 	}
 
@@ -3243,6 +3257,163 @@ type WTTx struct {
 	testFailIndexOp   func(op string, idxName string) error
 	readCache         *storage.TxReadCache
 	txCursors         map[string]*C.WT_CURSOR
+	pendingPartitions map[string]map[string]struct{}
+}
+
+func (e *Engine) invalidatePartitionCache(tableName string) {
+	if e == nil {
+		return
+	}
+	e.partitionKeysMu.Lock()
+	delete(e.partitionKeys, strings.ToLower(tableName))
+	e.partitionKeysMu.Unlock()
+}
+
+func (e *Engine) dropCachedPartition(tableName, partKey string) {
+	if e == nil {
+		return
+	}
+	e.partitionKeysMu.Lock()
+	if set, ok := e.partitionKeys[strings.ToLower(tableName)]; ok {
+		delete(set, partKey)
+	}
+	e.partitionKeysMu.Unlock()
+}
+
+func (e *Engine) ensurePartitionKeysLoaded(tbl *storage.TableSchema) (map[string]struct{}, error) {
+	lowerTbl := strings.ToLower(tbl.Name)
+	e.partitionKeysMu.Lock()
+	if set, ok := e.partitionKeys[lowerTbl]; ok {
+		e.partitionKeysMu.Unlock()
+		return set, nil
+	}
+	e.partitionKeysMu.Unlock()
+
+	var sess *C.WT_SESSION
+	if ret := C.go_wt_open_session(e.conn, &sess); ret != 0 {
+		return nil, fmt.Errorf("open_session failed: %d", ret)
+	}
+	defer C.go_wt_session_close(sess)
+
+	uri := C.CString(tbl.TableURI())
+	defer C.free(unsafe.Pointer(uri))
+
+	var cur *C.WT_CURSOR
+	if ret := C.go_wt_open_cursor(sess, uri, &cur); ret != 0 {
+		return nil, fmt.Errorf("open_cursor failed: %d", ret)
+	}
+	defer C.go_wt_cursor_close(cur)
+
+	set := make(map[string]struct{})
+	for {
+		nret := C.go_wt_cursor_next(cur)
+		if nret != 0 {
+			if nret != C.WT_NOTFOUND {
+				return nil, wtOpError("cursor_next during partition scan", int(nret))
+			}
+			break
+		}
+		var pData unsafe.Pointer
+		var sz C.size_t
+		if ret := C.go_wt_cursor_get_val_raw(cur, &pData, &sz); ret == 0 && pData != nil {
+			row, err := decodeRow(tbl, unsafe.Slice((*byte)(pData), int(sz)))
+			if err == nil {
+				if pKey, err := tbl.ComputePartitionKeyFromRow(row); err == nil {
+					set[pKey] = struct{}{}
+				}
+			}
+		}
+	}
+
+	e.partitionKeysMu.Lock()
+	if e.partitionKeys == nil {
+		e.partitionKeys = make(map[string]map[string]struct{})
+	}
+	if existing, ok := e.partitionKeys[lowerTbl]; ok {
+		e.partitionKeysMu.Unlock()
+		return existing, nil
+	}
+	e.partitionKeys[lowerTbl] = set
+	e.partitionKeysMu.Unlock()
+	return set, nil
+}
+
+func (e *Engine) commitTxPartitions(pending map[string]map[string]struct{}) {
+	if e == nil || len(pending) == 0 {
+		return
+	}
+	e.partitionKeysMu.Lock()
+	if e.partitionKeys == nil {
+		e.partitionKeys = make(map[string]map[string]struct{})
+	}
+	for lowerTbl, newSet := range pending {
+		set, ok := e.partitionKeys[lowerTbl]
+		if !ok {
+			set = make(map[string]struct{}, len(newSet))
+			e.partitionKeys[lowerTbl] = set
+		}
+		for pk := range newSet {
+			set[pk] = struct{}{}
+		}
+	}
+	e.partitionKeysMu.Unlock()
+}
+
+func (tx *WTTx) checkPartitionLimitLocked(tbl *storage.TableSchema, pKey string) error {
+	if tbl == nil || !tbl.IsPartitioned() || pKey == "" {
+		return nil
+	}
+	eng := tx.sess.engine
+	set, err := eng.ensurePartitionKeysLoaded(tbl)
+	if err != nil {
+		return err
+	}
+	lowerTbl := strings.ToLower(tbl.Name)
+	eng.partitionKeysMu.Lock()
+	_, known := set[pKey]
+	knownCount := len(set)
+	eng.partitionKeysMu.Unlock()
+	if known {
+		return nil
+	}
+	pendingSet := tx.pendingPartitions[lowerTbl]
+	if _, inPending := pendingSet[pKey]; inPending {
+		return nil
+	}
+	if knownCount+len(pendingSet) >= storage.MaxPartitionsPerTable {
+		return storage.ErrTooManyPartitions
+	}
+	if tx.pendingPartitions == nil {
+		tx.pendingPartitions = make(map[string]map[string]struct{})
+	}
+	if pendingSet == nil {
+		pendingSet = make(map[string]struct{})
+		tx.pendingPartitions[lowerTbl] = pendingSet
+	}
+	pendingSet[pKey] = struct{}{}
+	return nil
+}
+
+func (tx *WTTx) checkPartitionLimitForRowLocked(tbl *storage.TableSchema, row storage.Row) error {
+	if tbl == nil || !tbl.IsPartitioned() {
+		return nil
+	}
+	pKey, err := tbl.ComputePartitionKeyFromRow(row)
+	if err != nil {
+		return err
+	}
+	return tx.checkPartitionLimitLocked(tbl, pKey)
+}
+
+func (tx *WTTx) checkPartitionLimitForRecordLocked(tbl *storage.TableSchema, rec storage.Record) error {
+	if tbl == nil || !tbl.IsPartitioned() {
+		return nil
+	}
+	pKey, err := tbl.ComputePartitionKey(rec)
+	if err != nil {
+		return err
+	}
+	return tx.checkPartitionLimitLocked(tbl, pKey)
 }
 
 // getTxCursor returns a cached cursor for uri within this transaction, acquiring one from
@@ -3284,6 +3455,10 @@ func (tx *WTTx) closeOpenCursorsLocked() {
 
 func (tx *WTTx) tryAcquireWriteLockLocked(tableName string, pkKey string) error {
 	eng := tx.sess.engine
+	if len(tx.pendingPartitions) > 0 {
+		eng.commitTxPartitions(tx.pendingPartitions)
+		tx.pendingPartitions = nil
+	}
 	if eng == nil {
 		return nil
 	}
@@ -3322,6 +3497,10 @@ func (tx *WTTx) releaseAcquiredLocksLocked() {
 		return
 	}
 	eng := tx.sess.engine
+	if len(tx.pendingPartitions) > 0 {
+		eng.commitTxPartitions(tx.pendingPartitions)
+		tx.pendingPartitions = nil
+	}
 	if eng == nil {
 		tx.acquiredLocks = nil
 		return
@@ -3373,6 +3552,10 @@ func (tx *WTTx) releaseLocksSinceLocked(targetLocks int) {
 		return
 	}
 	eng := tx.sess.engine
+	if len(tx.pendingPartitions) > 0 {
+		eng.commitTxPartitions(tx.pendingPartitions)
+		tx.pendingPartitions = nil
+	}
 	if eng == nil {
 		tx.acquiredLocks = tx.acquiredLocks[:targetLocks]
 		return
@@ -3440,6 +3623,10 @@ func (tx *WTTx) markTableWrittenLocked(tbl *storage.TableSchema) error {
 
 func (tx *WTTx) getTableLocked(tableName string) (*storage.TableSchema, error) {
 	eng := tx.sess.engine
+	if len(tx.pendingPartitions) > 0 {
+		eng.commitTxPartitions(tx.pendingPartitions)
+		tx.pendingPartitions = nil
+	}
 	var currentEpoch uint64
 	if eng != nil {
 		currentEpoch = eng.schemaEpoch.Load()
@@ -3946,6 +4133,9 @@ func (tx *WTTx) insertRowLocked(tableName string, tbl *storage.TableSchema, row 
 	if err := tx.checkUniqueIndexesFromRowLocked(tableName, tbl, pkVal, row); err != nil {
 		return err
 	}
+	if err := tx.checkPartitionLimitForRowLocked(tbl, row); err != nil {
+		return err
+	}
 
 	pkStr := pkVal.String()
 	uri := tbl.TableURI()
@@ -4108,6 +4298,9 @@ func (tx *WTTx) insertLocked(tableName string, tbl *storage.TableSchema, record 
 			colName = pkCol.Name
 		}
 		return fmt.Errorf("%w: missing primary key %s", storage.ErrNotNullViolation, colName)
+	}
+	if err := tx.checkPartitionLimitForRecordLocked(tbl, record); err != nil {
+		return err
 	}
 
 	if err := tx.tryAcquireWriteLockLocked(tbl.Name, pkVal.String()); err != nil {
@@ -4324,6 +4517,9 @@ func (tx *WTTx) UpdateRow(tableName string, pk storage.Value, row storage.Row) e
 				row.Values[rvIdx] = storage.BinaryValue(storage.NextRowVersion())
 			}
 		}
+		if err := tx.checkPartitionLimitForRowLocked(tbl, row); err != nil {
+			return err
+		}
 
 		uri := tbl.TableURI()
 		cur, err := tx.getTxCursor(uri)
@@ -4431,6 +4627,9 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 
 	if rvCol, _, hasRV := tbl.RowVersionColumn(); hasRV {
 		existing[rvCol.Name] = storage.BinaryValue(storage.NextRowVersion())
+	}
+	if err := tx.checkPartitionLimitForRecordLocked(tbl, existing); err != nil {
+		return err
 	}
 
 	var normErr error
@@ -6026,6 +6225,10 @@ func (tx *WTTx) Commit() error {
 	}
 
 	eng := tx.sess.engine
+	if len(tx.pendingPartitions) > 0 {
+		eng.commitTxPartitions(tx.pendingPartitions)
+		tx.pendingPartitions = nil
+	}
 	if len(rowDeltas) > 0 {
 		for tblName, delta := range rowDeltas {
 			if delta != 0 {

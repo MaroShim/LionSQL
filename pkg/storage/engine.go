@@ -16,6 +16,9 @@ import (
 // MaxColumnsPerTable is the standard SQL Server parity maximum column limit per table (1,024).
 const MaxColumnsPerTable = 1024
 
+// MaxPartitionsPerTable caps dynamic auto-rolling partitions per table to prevent partition explosion on high-cardinality keys.
+const MaxPartitionsPerTable = 1024
+
 // MaxInlineRowSize is the standard SQL Server parity maximum in-row inline byte limit (8,060 bytes).
 const MaxInlineRowSize = 8060
 
@@ -69,6 +72,7 @@ var (
 	ErrTableFull             = errors.New("table data limit exceeded (SQLSTATE 53200)")
 	ErrEngineTainted         = errors.New("storage: engine is tainted due to unrecoverable I/O or fsync failure")
 	ErrTooManyColumns        = errors.New("table exceeds maximum column limit (1024 columns)")
+	ErrTooManyPartitions     = errors.New("table exceeds maximum partition limit (1024 partitions)")
 	ErrInlineRowTooLarge     = errors.New("table exceeds maximum in-row inline size (8060 bytes)")
 	ErrRowTooLarge           = errors.New("row size exceeds maximum limit (16MB)")
 	ErrIdentifierTooLong     = errors.New("identifier exceeds maximum length limit (128 characters, SQLSTATE 42622, Msg 103)")

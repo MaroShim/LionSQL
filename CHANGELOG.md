@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- enforce `storage.MaxPartitionsPerTable = 1024` guardrail across MemEngine and WiredTiger (`INSERT`, `UPDATE`, and `ALTER TABLE ... PARTITION BY`) to prevent high-cardinality partition explosion
 - add multi-array `FROM UNNEST(arr1, arr2, ...)` table-valued function support (including `WITH ORDINALITY`, `AS t(col1, ...)`, `INSERT ... SELECT * FROM UNNEST(...)`, and binary PG array parameter decoding for `_int2/_int4/_int8/_bool/_float4/_float8/_numeric/_uuid`)
 - expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 

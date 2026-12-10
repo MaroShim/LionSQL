@@ -251,7 +251,10 @@ Partition "202608" dropped from table "audit_logs"
 
 ## 8. Best Practices & Operational Recommendations
 
-1. **Choose the Granularity That Matches Your Query Access Patterns**:
+1. **Maximum Partition Guardrail (`1,024` Partitions per Table)**:
+   - To prevent accidental partition explosion on high-cardinality columns (such as `user_id` or `amount`), both MemEngine and WiredTiger enforce `storage.MaxPartitionsPerTable = 1024`.
+   - Any `INSERT`, `UPDATE`, or `ALTER TABLE ... PARTITION BY` operation that would exceed 1,024 distinct partitions fails closed with `ErrTooManyPartitions`. Use coarse-grained expressions (e.g. `toYYYYMM(created_at)` or `YEAR(created_at)`) rather than raw high-cardinality columns.
+2. **Choose the Granularity That Matches Your Query Access Patterns**:
    - For queries filtering by day or hour, use `DAY(logged_at)` or `toYYYYMMDD(logged_at)`.
    - For general OLTP systems with monthly reporting or archiving, use `toYYYYMM(created_at)`.
 2. **Combine with Secondary Indexes**:
