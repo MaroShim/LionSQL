@@ -55,6 +55,19 @@ func (e *Engine) applySchemaMigrationLocked(td *TableData, trialSchema *storage.
 		return err
 	}
 
+	var stagedPartitions map[string]map[string]struct{}
+	updatePartitions := false
+	if !oldSchema.IsPartitioned() && nextSchema.IsPartitioned() {
+		updatePartitions = true
+		stagedPartitions, err = buildPartitionsMapLocked(td, &oldSchema, &nextSchema)
+		if err != nil {
+			return err
+		}
+	} else if oldSchema.IsPartitioned() && !nextSchema.IsPartitioned() {
+		updatePartitions = true
+		stagedPartitions = make(map[string]map[string]struct{})
+	}
+
 	if persistWAL {
 		walSchema := nextSchema.Clone()
 		if _, err := e.recordWALLocked([]WALOp{{
@@ -71,6 +84,9 @@ func (e *Engine) applySchemaMigrationLocked(td *TableData, trialSchema *storage.
 		td.layout = newLayout
 	}
 	td.refreshSnapSchemaLocked()
+	if updatePartitions {
+		td.Partitions = stagedPartitions
+	}
 	if diff.needReencode {
 		for i := 0; i < numTableShards; i++ {
 			sh := &td.shards[i]
@@ -431,4 +447,36 @@ func stageMigratedShardsLocked(
 	}
 
 	return staged, rebuiltIndexes, nil
+}
+
+func buildPartitionsMapLocked(td *TableData, rowSchema, partSchema *storage.TableSchema) (map[string]map[string]struct{}, error) {
+	partitions := make(map[string]map[string]struct{})
+	for i := 0; i < numTableShards; i++ {
+		sh := &td.shards[i]
+		sh.mu.RLock()
+		var scanErr error
+		for pk, entry := range sh.entries {
+			row, err := entry.materializeWithLayout(td.mode, rowSchema, td.layout, nil)
+			if err != nil {
+				scanErr = err
+				break
+			}
+			pKey, err := partSchema.ComputePartitionKeyFromRow(row)
+			if err != nil {
+				scanErr = err
+				break
+			}
+			pksSet, exists := partitions[pKey]
+			if !exists {
+				pksSet = make(map[string]struct{})
+				partitions[pKey] = pksSet
+			}
+			pksSet[pk] = struct{}{}
+		}
+		sh.mu.RUnlock()
+		if scanErr != nil {
+			return nil, scanErr
+		}
+	}
+	return partitions, nil
 }

@@ -344,17 +344,11 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 	}
 
 	if stmt.Partition != nil {
-		colFound := false
-		for _, c := range schema.Columns {
-			if strings.EqualFold(c.Name, stmt.Partition.Column) {
-				colFound = true
-				break
-			}
+		validatedPart, err := validatePartitionDef(schema, tableName, stmt.Partition)
+		if err != nil {
+			return nil, err
 		}
-		if !colFound {
-			return nil, fmt.Errorf("partition column %q not found in table %q", stmt.Partition.Column, tableName)
-		}
-		schema.Partition = stmt.Partition
+		schema.Partition = validatedPart
 	}
 
 	if stmt.TTLColumn != "" {
@@ -1535,6 +1529,36 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			Messages:   []string{fmt.Sprintf("Partition %q dropped from table %q", act.PartitionName, tableName)},
 		}, nil
 
+	case proc.AlterPartitionBy:
+		if err := s.checkTableAccess(cs, tableName, auth.PrivUpdate); err != nil {
+			return nil, err
+		}
+		if act.Partition == nil {
+			return nil, fmt.Errorf("missing PARTITION BY definition")
+		}
+		var exprDesc string
+		if err := s.engine.AlterTable(tableName, func(schema *storage.TableSchema) error {
+			if schema.IsPartitioned() {
+				return fmt.Errorf("table %q is already partitioned (%s)", tableName, schema.Partition.Expr)
+			}
+			validatedPart, err := validatePartitionDef(schema, tableName, act.Partition)
+			if err != nil {
+				return err
+			}
+			schema.Partition = validatedPart
+			exprDesc = validatedPart.Expr
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		s.InvalidatePKBypassCache()
+		return &QueryResult{
+			Success:    true,
+			Command:    "ALTER TABLE",
+			DurationUS: time.Since(start).Microseconds(),
+			Messages:   []string{fmt.Sprintf("Table %q partitioned by %s", tableName, exprDesc)},
+		}, nil
+
 	case proc.AlterAddUnique:
 		if err := s.checkTableAccess(cs, tableName, auth.PrivUpdate); err != nil {
 			return nil, err
@@ -2458,4 +2482,32 @@ func validateTTLColumn(schema *storage.TableSchema, ttlColName string) (string, 
 		return "", fmt.Errorf("TTL_COLUMN %q must be a DATETIME/TIMESTAMP/DATE column (got %s)", ttlCol.Name, ttlCol.Type.String())
 	}
 	return ttlCol.Name, nil
+}
+
+func validatePartitionDef(schema *storage.TableSchema, tableName string, part *storage.PartitionDef) (*storage.PartitionDef, error) {
+	if part == nil || strings.TrimSpace(part.Column) == "" {
+		return nil, fmt.Errorf("invalid PARTITION BY definition for table %q", tableName)
+	}
+	col, _, found := schema.FindColumn(part.Column)
+	if !found || col == nil {
+		return nil, fmt.Errorf("partition column %q not found in table %q", part.Column, tableName)
+	}
+	fn := strings.ToUpper(strings.TrimSpace(part.Func))
+	if fn == "" {
+		fn = "COLUMN"
+	}
+	switch fn {
+	case "TOYYYYMM", "MONTH", "TOYYYYMMDD", "DAY", "TOYYYY", "YEAR", "TOYEAR", "COLUMN":
+	default:
+		return nil, fmt.Errorf("unsupported partition function %q in PARTITION BY", part.Func)
+	}
+	expr := col.Name
+	if fn != "COLUMN" {
+		expr = fmt.Sprintf("%s(%s)", fn, col.Name)
+	}
+	return &storage.PartitionDef{
+		Expr:   expr,
+		Column: col.Name,
+		Func:   fn,
+	}, nil
 }

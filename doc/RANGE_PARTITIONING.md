@@ -1,7 +1,7 @@
 # ClickHouse-Style Auto Rolling Range Partitioning & O(1) Fast Drop Partition
 
 > - **Created**: 2026-10-24
-> - **Last Updated**: 2026-10-24
+> - **Last Updated**: 2026-12-10
 
 
 This document specifies the architecture, DDL syntax, lifecycle management, Cost-Based Optimizer (CBO) partition pruning, and storage engine mechanics of **ClickHouse-style Auto Rolling Range Partitioning** in LionSQL.
@@ -74,6 +74,25 @@ CREATE TABLE regional_inventory (
 
 > [!NOTE]
 > The column referenced in `PARTITION BY` must exist in the table definition; otherwise, LionSQL rejects the statement with `partition column "<col>" not found in table schema`.
+
+### 2.2. Enabling Partitioning on Existing Tables (`ALTER TABLE ... PARTITION BY`)
+
+Non-partitioned tables can be converted to partitioned tables without creating a new table or copying data:
+
+```sql
+ALTER TABLE table_name PARTITION BY partition_expression;
+```
+
+**Example:**
+```sql
+ALTER TABLE audit_logs PARTITION BY toYYYYMM(created_at);
+```
+
+- **Allowed Transition**: Only **non-partitioned -> partitioned** conversion is permitted. Executing `ALTER TABLE ... PARTITION BY` on an already partitioned table is rejected to prevent ambiguous re-partitioning states.
+- **Validation**: The referenced column must exist in the table schema and use a supported partition expression (`toYYYYMM`, `MONTH`, `toYYYYMMDD`, `DAY`, `toYYYY`, `YEAR`, or `<column_name>`).
+- **Engine Behavior**:
+  - **WiredTiger**: Updates catalog metadata (`catalog.json` + WAL `OpAlterTable`) in place without moving existing B+Tree records.
+  - **MemEngine**: Scans existing rows once under table lock to backfill `TableData.Partitions` and records `OpAlterTable` to the WAL for crash recovery.
 
 ---
 

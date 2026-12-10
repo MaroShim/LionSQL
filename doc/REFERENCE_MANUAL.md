@@ -74,7 +74,7 @@ For an introductory installation guide, quick start, and application tutorials, 
 
 ### Chapter 4. SQL Statement Reference
 * **4.1. Data Definition Language (DDL)**
-  * `CREATE TABLE` (supports automated rolling `PARTITION BY`), `ALTER TABLE` (supports `DROP PARTITION`)
+  * `CREATE TABLE` (supports automated rolling `PARTITION BY`), `ALTER TABLE` (supports `PARTITION BY`, `DROP PARTITION`)
   * `SHOW PARTITIONS` (inspect partition status and row count)
   * `DROP TABLE`, `TRUNCATE TABLE`
   * `CREATE INDEX`, `DROP INDEX`
@@ -891,6 +891,7 @@ Appends new columns to existing tables, drops deprecated columns, and prunes exp
   ```sql
   ALTER TABLE table_name ADD column_name data_type [DEFAULT default_value] [NOT NULL];
   ALTER TABLE table_name DROP COLUMN column_name;
+  ALTER TABLE table_name PARTITION BY partition_expression;
   ALTER TABLE table_name DROP PARTITION 'partition_id';
   ```
 * **DDL Constraints & Semantics**:
@@ -907,6 +908,9 @@ Appends new columns to existing tables, drops deprecated columns, and prunes exp
 
   -- Instant O(1) physical drop of August 2026 partition (auto-cleans secondary indexes)
   ALTER TABLE audit_logs DROP PARTITION '202608';
+
+  -- Enable rolling partitioning on an existing non-partitioned table
+  ALTER TABLE raw_events PARTITION BY toYYYYMM(created_at);
   ```
 
 #### 2.1. `SHOW PARTITIONS` (Inspect Partition Status & Row Count)

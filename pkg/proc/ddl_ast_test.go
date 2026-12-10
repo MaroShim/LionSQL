@@ -240,3 +240,22 @@ func TestParser_AlterTable_PostgresOnlyAndMultiPart(t *testing.T) {
 		t.Fatalf("expected constraint cols ['id'], got %v", act.ConstraintCols)
 	}
 }
+
+func TestParser_AlterTable_PartitionBy(t *testing.T) {
+	sql := `ALTER TABLE logs PARTITION BY toYYYYMM(created_at);`
+	p := NewParser(NewLexer(sql))
+	stmt, err := p.ParseAlterTable()
+	if err != nil {
+		t.Fatalf("ParseAlterTable failed: %v", err)
+	}
+	if stmt.Table != "logs" || len(stmt.Actions) != 1 {
+		t.Fatalf("unexpected alter stmt: %+v", stmt)
+	}
+	act := stmt.Actions[0]
+	if act.Type != AlterPartitionBy || act.Partition == nil {
+		t.Fatalf("expected AlterPartitionBy with PartitionDef, got %+v", act)
+	}
+	if act.Partition.Func != "TOYYYYMM" || act.Partition.Column != "created_at" {
+		t.Fatalf("unexpected partition def: %+v", act.Partition)
+	}
+}

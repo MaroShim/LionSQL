@@ -1385,6 +1385,7 @@ const (
 	AlterDropConstraint     AlterActionType = "DROP_CONSTRAINT"
 	AlterValidateConstraint AlterActionType = "VALIDATE_CONSTRAINT"
 	AlterDropPartition     AlterActionType = "DROP_PARTITION"
+	AlterPartitionBy       AlterActionType = "PARTITION_BY"
 	AlterSetStorageParams  AlterActionType = "SET_STORAGE_PARAMS"
 )
 
@@ -1404,6 +1405,7 @@ type AlterTableAction struct {
 	ForeignKey     *storage.ForeignKeySchema
 	CheckExpr      string
 	PartitionName  string
+	Partition      *storage.PartitionDef
 	Cascade        bool
 	SetDurability  bool
 	Durability     string
@@ -1464,6 +1466,11 @@ func (a AlterTableAction) String() string {
 		return fmt.Sprintf("DROP CONSTRAINT %s", a.ConstraintName)
 	case AlterDropPartition:
 		return fmt.Sprintf("DROP PARTITION %s", a.PartitionName)
+	case AlterPartitionBy:
+		if a.Partition != nil {
+			return fmt.Sprintf("PARTITION BY %s", a.Partition.Expr)
+		}
+		return "PARTITION BY"
 	case AlterSetStorageParams:
 		var parts []string
 		if a.SetDurability {

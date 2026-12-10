@@ -1873,6 +1873,21 @@ func (p *Parser) parseAlterTableAction(tableName string) ([]AlterTableAction, er
 			NewName:    newCol,
 		}}, nil
 
+	case "PARTITION":
+		p.nextToken() // eat PARTITION
+		if !p.curTokenIs(TokenBy) && !strings.EqualFold(p.curToken.Literal, "BY") {
+			return nil, fmt.Errorf("expected BY after PARTITION in ALTER TABLE")
+		}
+		p.nextToken() // eat BY
+		partDef, err := p.parsePartitionByClause()
+		if err != nil {
+			return nil, err
+		}
+		return []AlterTableAction{{
+			Type:      AlterPartitionBy,
+			Partition: partDef,
+		}}, nil
+
 	case "SET":
 		p.nextToken() // eat SET
 		act := AlterTableAction{

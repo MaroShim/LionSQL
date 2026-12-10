@@ -72,7 +72,7 @@
 
 ### 제4장. SQL 구문 및 명령문 사양 (SQL Statement Reference)
 * **4.1. 데이터 정의어 (DDL: Data Definition Language)**
-  * `CREATE TABLE` (자동 롤링 `PARTITION BY` 지원), `ALTER TABLE` (`DROP PARTITION` 지원)
+  * `CREATE TABLE` (자동 롤링 `PARTITION BY` 지원), `ALTER TABLE` (`PARTITION BY`, `DROP PARTITION` 지원)
   * `SHOW PARTITIONS` (파티션 현황 및 행 수 조회)
   * `DROP TABLE`, `TRUNCATE TABLE`
   * `CREATE INDEX`, `DROP INDEX`
@@ -888,6 +888,7 @@ LionSQL의 스토리지 엔진(인메모리 OCC 및 WiredTiger)은 디스크 용
   ```sql
   ALTER TABLE table_name ADD column_name data_type [DEFAULT default_value] [NOT NULL];
   ALTER TABLE table_name DROP COLUMN column_name;
+  ALTER TABLE table_name PARTITION BY partition_expression;
   ALTER TABLE table_name DROP PARTITION 'partition_id';
   ```
 * **DDL 제약 및 동작 원칙**:
@@ -904,6 +905,9 @@ LionSQL의 스토리지 엔진(인메모리 OCC 및 WiredTiger)은 디스크 용
 
   -- 2026년 8월 파티션 O(1) 초고속 물리 삭제 (보조 인덱스 자동 정리)
   ALTER TABLE audit_logs DROP PARTITION '202608';
+
+  -- 기존 비파티션 테이블에 자동 롤링 파티셔닝 활성화 (재파티셔닝은 차단)
+  ALTER TABLE raw_events PARTITION BY toYYYYMM(created_at);
   ```
 
 #### 2.1. `SHOW PARTITIONS` (파티션 목록 및 행 수 확인)

@@ -123,6 +123,7 @@ const (
 	AlterDropConstraint     = ast.AlterDropConstraint
 	AlterValidateConstraint = ast.AlterValidateConstraint
 	AlterDropPartition     = ast.AlterDropPartition
+	AlterPartitionBy       = ast.AlterPartitionBy
 	AlterSetStorageParams  = ast.AlterSetStorageParams
 )
 
