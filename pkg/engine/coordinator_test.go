@@ -2455,6 +2455,57 @@ END;`); err != nil {
 	}
 }
 
+func TestRegression_ExecuteProgram_RollbackReplacementNoDoubleClose(t *testing.T) {
+	const workers = 4
+	const iters = 30
+	errCh := make(chan error, workers)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(wid int) {
+			defer wg.Done()
+			eng := memengine.New()
+			if err := eng.Open(""); err != nil {
+				errCh <- err
+				return
+			}
+			defer eng.Close()
+			cat := catalog.New(eng)
+			coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
+			defer coord.Close()
+
+			sess := fmt.Sprintf("rb_sess_%d", wid)
+			if _, err := coord.ExecuteSessionSQL(sess, "CREATE TABLE rb_tbl (id INT PRIMARY KEY, v INT);"); err != nil {
+				errCh <- err
+				return
+			}
+			for i := 0; i < iters; i++ {
+				if _, err := coord.ExecuteSessionSQL(sess, "BEGIN TRAN;"); err != nil {
+					errCh <- err
+					return
+				}
+				if _, err := coord.ExecuteSessionSQL(sess, fmt.Sprintf("INSERT INTO rb_tbl VALUES (%d, %d);", i+1, i)); err != nil {
+					errCh <- err
+					return
+				}
+				if _, err := coord.ExecuteSessionSQL(sess, "IF @@TRANCOUNT > 0 ROLLBACK;"); err != nil {
+					errCh <- err
+					return
+				}
+				if _, err := coord.ExecuteSessionSQL(sess, fmt.Sprintf("INSERT INTO rb_tbl VALUES (%d, %d);", 1000+i, i)); err != nil {
+					errCh <- fmt.Errorf("worker %d iter %d post-rollback INSERT failed: %w", wid, i, err)
+					return
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("rollback replacement failed: %v", err)
+	}
+}
+
 func TestRegression_AUDIT_093_015_ReadOnlySessionRejectsMergeAndAnonymousBlock(t *testing.T) {
 	eng := memengine.New()
 	if err := eng.Open(""); err != nil {

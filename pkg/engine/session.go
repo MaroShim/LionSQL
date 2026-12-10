@@ -1433,7 +1433,8 @@ func (cs *ClientSession) ExecuteProgram(
 		cs.sessInUse = true
 		cs.Mu.Unlock()
 
-		res, err = exec.ExecuteInTxWithSessionContext(ctx, prog, paramMap, wrapSessionTx(cs, tx), wrapSessionForTTL(cs, sess), nil)
+		wrappedTx := wrapSessionTx(cs, tx)
+		res, err = exec.ExecuteInTxWithSessionContext(ctx, prog, paramMap, wrappedTx, wrapSessionForTTL(cs, sess), nil)
 
 		cs.Mu.Lock()
 		cs.sessInUse = false
@@ -1441,6 +1442,9 @@ func (cs *ClientSession) ExecuteProgram(
 		if res != nil {
 			if res.TranCount == 0 || (res.ActiveTx == nil && tx != nil) {
 				if cs.TxMgr != nil {
+					if res.ActiveTx != nil && res.ActiveTx != wrappedTx {
+						cs.TxMgr.SetActiveStorageTx(res.ActiveTx)
+					}
 					_ = cs.TxMgr.Rollback(context.Background())
 				}
 				cs.ClearTxFailed()

@@ -60,7 +60,12 @@ func (s *Session) BeginTx(opts storage.TxOptions) (storage.Transaction, error) {
 		snapTS = time.Now().UnixNano()
 	}
 
-	tx := txPool.Get().(*Transaction)
+	var tx *Transaction
+	if v := s.engine.txPool.Get(); v != nil {
+		tx = v.(*Transaction)
+	} else {
+		tx = newPooledTransaction().(*Transaction)
+	}
 	tx.mu.Lock()
 	tx.engine = s.engine
 	tx.txID = s.engine.nextTxID.Add(1)
@@ -187,23 +192,21 @@ type lockRef struct {
 
 type shardMask [numTableShards / 64]uint64
 
-var txPool = sync.Pool{
-	New: func() any {
-		return &Transaction{
-			tableCache:   make(map[string]*TableData, 4),
-			baseVers:     make(map[string]map[string]int64, 4),
-			local:        make(map[string]map[string]storage.Row, 4),
-			deleted:      make(map[string]map[string]bool, 4),
-			changes:      make(map[string]rowChange, 16),
-			savepoints:   make(map[string]savepointState, 2),
-			tableSet:     make(map[string]*TableData, 4),
-			shardMasks:   make(map[string]shardMask, 4),
-			tableNames:   make([]string, 0, 4),
-			neededShards: make([]shardRef, 0, 16),
-			acquiredLocks: make([]lockRef, 0, 16),
-			readCache:    storage.NewTxReadCache(16),
-		}
-	},
+func newPooledTransaction() any {
+	return &Transaction{
+		tableCache:    make(map[string]*TableData, 4),
+		baseVers:      make(map[string]map[string]int64, 4),
+		local:         make(map[string]map[string]storage.Row, 4),
+		deleted:       make(map[string]map[string]bool, 4),
+		changes:       make(map[string]rowChange, 16),
+		savepoints:    make(map[string]savepointState, 2),
+		tableSet:      make(map[string]*TableData, 4),
+		shardMasks:    make(map[string]shardMask, 4),
+		tableNames:    make([]string, 0, 4),
+		neededShards:  make([]shardRef, 0, 16),
+		acquiredLocks: make([]lockRef, 0, 16),
+		readCache:     storage.NewTxReadCache(16),
+	}
 }
 
 // Transaction handles copy-on-write delta mutations with zero start overhead, OCC validation, and atomic commit.
@@ -487,9 +490,12 @@ func (tx *Transaction) releaseToPoolLocked() {
 	if tx.inPool {
 		return
 	}
+	eng := tx.engine
 	tx.resetForPoolLocked()
 	tx.inPool = true
-	txPool.Put(tx)
+	if eng != nil {
+		eng.txPool.Put(tx)
+	}
 }
 
 // SnapshotLSN captures the engine LSN at transaction start for replication boundary and metadata purposes.

@@ -135,6 +135,7 @@ type Engine struct {
 	compacting       atomic.Bool
 	diskMu           sync.Mutex
 	walOrderMu       sync.Mutex
+	txPool           sync.Pool
 }
 
 // SetMaxDataBytes sets the maximum capacity in bytes allowed for storage in the in-memory engine.
