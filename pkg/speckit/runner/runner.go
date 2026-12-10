@@ -95,6 +95,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 			defer eng.Close()
 			cat := catalog.New(eng)
 			coord := engine.NewCoordinator(cat, eng, engine.Config{})
+			defer coord.Close()
 
 			sessID := fmt.Sprintf("spec_runner_worker_%d", wid)
 			_, _ = coord.GetOrCreateSession(sessID)
@@ -109,6 +110,11 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 			var wtDir string
 			var cat2 *catalog.Catalog
 
+			defer func() {
+				if coord2 != nil {
+					coord2.Close()
+				}
+			}()
 			if cfg.OracleType == "dualengine" || cfg.OracleType == "all" {
 				// Try WiredTiger first for true heterogeneous differential testing
 				wtDir = filepath.Join(os.TempDir(), fmt.Sprintf("wt_spec_fuzz_%d_%d", wid, time.Now().UnixNano()))
@@ -1030,6 +1036,8 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 					// Dimension 5: Crash & Reopen Duality (WiredTiger Runtime Engine Reopen)
 					if disc == nil && coord2 != nil && engine2Name == "WiredTiger" && wtEng != nil && wtDir != "" && rng.Float64() < 0.05 {
+						coord2.Close()
+						coord2 = nil
 						_ = wtEng.Close()
 						wtEng = wiredtiger.New()
 						if errOpen := wtEng.Open(wtDir); errOpen == nil {
