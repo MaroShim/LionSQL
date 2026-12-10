@@ -745,6 +745,9 @@ func (p *Parser) ParseCreateTable() (*CreateTableStmt, error) {
 
 	var nameTokens []string
 	for !p.curTokenIs(TokenLParen) && !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEOF) {
+		if strings.EqualFold(p.curToken.Literal, "PARTITION") && strings.EqualFold(p.peekToken.Literal, "OF") {
+			break
+		}
 		nameTokens = append(nameTokens, p.curToken.IdentLiteral())
 		p.nextToken()
 	}
@@ -773,6 +776,42 @@ func (p *Parser) ParseCreateTable() (*CreateTableStmt, error) {
 	tableName := cleanSchemaPrefix(rawTableName)
 	if tableName == "" {
 		return nil, fmt.Errorf("invalid CREATE TABLE syntax: missing table name")
+	}
+
+	// PostgreSQL declarative child partition syntax:
+	// CREATE TABLE [IF NOT EXISTS] child PARTITION OF parent { FOR VALUES ... | DEFAULT }
+	if strings.EqualFold(p.curToken.Literal, "PARTITION") && strings.EqualFold(p.peekToken.Literal, "OF") {
+		p.nextToken() // eat PARTITION
+		p.nextToken() // eat OF
+		var parentTokens []string
+		for !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEOF) {
+			if p.curTokenIs(TokenFor) || strings.EqualFold(p.curToken.Literal, "FOR") ||
+				strings.EqualFold(p.curToken.Literal, "DEFAULT") ||
+				p.curTokenIs(TokenWith) || strings.EqualFold(p.curToken.Literal, "WITH") ||
+				p.curTokenIs(TokenLParen) {
+				break
+			}
+			parentTokens = append(parentTokens, p.curToken.IdentLiteral())
+			p.nextToken()
+		}
+		parentName := cleanSchemaPrefix(strings.ReplaceAll(strings.Join(parentTokens, ""), " ", ""))
+		if parentName == "" {
+			return nil, fmt.Errorf("invalid CREATE TABLE ... PARTITION OF syntax: missing parent table name")
+		}
+		// Consume remaining FOR VALUES (...) / DEFAULT / sub-partition clauses cleanly.
+		for !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEOF) {
+			p.nextToken()
+		}
+		if p.curTokenIs(TokenSemicolon) {
+			p.nextToken()
+		}
+		return &CreateTableStmt{
+			Name:        tableName,
+			IfNotExists: ifNotExists,
+			Temporary:   isTemp,
+			PartitionOf: parentName,
+			Durability:  storage.DurabilitySchemaAndData,
+		}, nil
 	}
 
 	if !p.curTokenIs(TokenLParen) {

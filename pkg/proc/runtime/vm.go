@@ -1094,7 +1094,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 				e.rowLockQueue.MarkHot(conflictTbl, conflictPK)
 			}
 		}
-		if effectiveMaxRetries == maxRetries && (e.rowLockQueue.ShouldExtendRetry(heldLock, e.commitSeq.Load() > commitsAtStart) || (heldLock.Acquired() && attempt >= 1)) {
+		if e.rowLockQueue.ShouldExtendRetry(heldLock, e.commitSeq.Load() > commitsAtStart) && effectiveMaxRetries == maxRetries {
 			effectiveMaxRetries = maxRetries + 16
 		}
 		if attempt == effectiveMaxRetries {

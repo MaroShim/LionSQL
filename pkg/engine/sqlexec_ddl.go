@@ -233,6 +233,25 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 	}
 
 	tableName := stmt.Name
+	if stmt.PartitionOf != "" {
+		parentSch, err := s.getTable(cs, stmt.PartitionOf)
+		if err != nil || parentSch == nil {
+			if stmt.IfNotExists {
+				return &QueryResult{
+					Success:    true,
+					Command:    "CREATE TABLE",
+					DurationUS: time.Since(start).Microseconds(),
+				}, nil
+			}
+			return nil, fmt.Errorf("relation %q does not exist", stmt.PartitionOf)
+		}
+		return &QueryResult{
+			Success:    true,
+			Command:    "CREATE TABLE",
+			DurationUS: time.Since(start).Microseconds(),
+			Messages:   []string{fmt.Sprintf("Virtual child partition %q registered for %q (auto-rolling managed by parent)", tableName, parentSch.Name)},
+		}, nil
+	}
 	if stmt.Temporary && !strings.HasPrefix(tableName, "#") && !strings.HasPrefix(tableName, "__temp_") {
 		if cs != nil {
 			tableName = cs.RegisterTempTable(tableName)
@@ -2498,6 +2517,14 @@ func validatePartitionDef(schema *storage.TableSchema, tableName string, part *s
 	}
 	switch fn {
 	case "TOYYYYMM", "MONTH", "TOYYYYMMDD", "DAY", "TOYYYY", "YEAR", "TOYEAR", "COLUMN":
+	case "LIST":
+		fn = "COLUMN"
+	case "RANGE":
+		if col.Type == storage.TypeDateTime || col.Type == storage.TypeDate {
+			fn = "TOYYYYMM"
+		} else {
+			fn = "COLUMN"
+		}
 	default:
 		return nil, fmt.Errorf("unsupported partition function %q in PARTITION BY", part.Func)
 	}

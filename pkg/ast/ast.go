@@ -1354,6 +1354,7 @@ type CreateTableStmt struct {
 	CheckConstraints     []string
 	CheckConstraintNames []string
 	Partition        *storage.PartitionDef
+	PartitionOf      string
 	Durability       string
 	MemoryOptimized  bool
 	TTLColumn        string

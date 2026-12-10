@@ -267,3 +267,16 @@ Partition "202608" dropped from table "audit_logs"
      ```
 4. **Avoid High-Cardinality Partition Expressions**:
    - Do not partition on continuous millisecond timestamps (`PARTITION BY created_at`) or unique IDs (`PARTITION BY id`), which would create tens of thousands of single-row partitions and inflate metadata overhead. Use `DAY(col)` or `MONTH(col)` instead.
+
+---
+
+## 9. PostgreSQL Compatibility Syntax
+
+To allow unmodified PostgreSQL / `goose` / ORM migration scripts to run directly against LionSQL while retaining ClickHouse-style Auto-Rolling internals and the `MaxPartitionsPerTable = 1024` guardrail, LionSQL natively accepts the following PostgreSQL declarative partitioning syntax:
+
+| PostgreSQL DDL | LionSQL Internal Mapping | Notes / Safety Constraints |
+| :--- | :--- | :--- |
+| `PARTITION BY LIST (col)` | `PARTITION BY col` (`COLUMN`) | Direct 1:1 semantic match for discrete values. |
+| `PARTITION BY RANGE (col)` (`DATE` / `TIMESTAMP`) | Auto-mapped to `TOYYYYMM(col)` | Prevents millisecond-level partition explosion that would otherwise occur if mapped to raw `col`. |
+| `PARTITION BY RANGE (col)` (other types) | Mapped to `PARTITION BY col` (`COLUMN`) | Protected by `MaxPartitionsPerTable` (`1024`) to guard against high-cardinality explosion. |
+| `CREATE TABLE child PARTITION OF parent { FOR VALUES ... \| DEFAULT }` | Tolerant Virtual No-op | Validates parent existence and allows standard PG migration scripts to succeed without adapters; manage data retention via `ALTER TABLE parent DROP PARTITION <id>`. |
