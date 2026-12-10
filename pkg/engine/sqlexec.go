@@ -560,6 +560,45 @@ func (s *Coordinator) executeNestedSessionSQL(cs *ClientSession, query string) (
 	return s.ExecuteSessionSQLContext(context.WithValue(ctx, reentrantQueryKey{}, true), sessID, query)
 }
 
+// containsFoldASCII reports whether s contains upperSubstr (which must be all uppercase ASCII)
+// using an ASCII case-insensitive scan without heap allocations.
+func containsFoldASCII(s, upperSubstr string) bool {
+	n := len(upperSubstr)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	first := upperSubstr[0]
+	firstLower := first
+	if first >= 'A' && first <= 'Z' {
+		firstLower = first + ('a' - 'A')
+	}
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		c := s[i]
+		if c != first && c != firstLower {
+			continue
+		}
+		matched := true
+		for j := 1; j < n; j++ {
+			sc := s[i+j]
+			if sc >= 'a' && sc <= 'z' {
+				sc -= 'a' - 'A'
+			}
+			if sc != upperSubstr[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
 // isReadOnlyAutocommitSelect checks if query is a single pure read-only SELECT statement
 // safe to execute without AcquireWorker or TxMgr serialization locks.
 func isReadOnlyAutocommitSelect(query string) (string, bool) {
@@ -570,19 +609,18 @@ func isReadOnlyAutocommitSelect(query string) (string, bool) {
 	if strings.ContainsRune(trimmed, ';') || strings.ContainsRune(trimmed, '@') || strings.ContainsRune(trimmed, '#') {
 		return "", false
 	}
-	upper := strings.ToUpper(trimmed)
-	if strings.Contains(upper[6:], "SELECT") ||
-		strings.Contains(upper, "INTO") ||
-		strings.Contains(upper, "NEXTVAL") ||
-		strings.Contains(upper, "SETVAL") ||
-		strings.Contains(upper, "CURRVAL") ||
-		strings.Contains(upper, "LASTVAL") ||
-		strings.Contains(upper, "SET_CONFIG") ||
-		strings.Contains(upper, "PG_ADVISORY") ||
-		strings.Contains(upper, "FOR UPDATE") ||
-		strings.Contains(upper, "FOR SHARE") ||
-		strings.Contains(upper, "PG_CANCEL_BACKEND") ||
-		strings.Contains(upper, "PG_TERMINATE_BACKEND") {
+	if containsFoldASCII(trimmed[6:], "SELECT") ||
+		containsFoldASCII(trimmed, "INTO") ||
+		containsFoldASCII(trimmed, "NEXTVAL") ||
+		containsFoldASCII(trimmed, "SETVAL") ||
+		containsFoldASCII(trimmed, "CURRVAL") ||
+		containsFoldASCII(trimmed, "LASTVAL") ||
+		containsFoldASCII(trimmed, "SET_CONFIG") ||
+		containsFoldASCII(trimmed, "PG_ADVISORY") ||
+		containsFoldASCII(trimmed, "FOR UPDATE") ||
+		containsFoldASCII(trimmed, "FOR SHARE") ||
+		containsFoldASCII(trimmed, "PG_CANCEL_BACKEND") ||
+		containsFoldASCII(trimmed, "PG_TERMINATE_BACKEND") {
 		return "", false
 	}
 	return trimmed, true
@@ -677,9 +715,16 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 				}
 				if pkVal.Type != storage.TypeUnknown && s.engine != nil {
 					cleanTbl := cleanIdentifier(cand.TableName)
-					if sch, schErr := s.engine.GetTable(cleanTbl); schErr == nil && sch != nil && sch.HasPrimaryKey() && !sch.IsCompositePK() {
+					if sch, schErr := s.getTable(cs, cleanTbl); schErr == nil && sch != nil && sch.HasPrimaryKey() && !sch.IsCompositePK() {
 						if pkCol, _ := sch.PrimaryKeyColumn(); pkCol != nil && strings.EqualFold(pkCol.Name, cand.PKColumn) {
-							if res, err := s.ExecutePointLookup(sessionID, cand.TableName, pkVal, cand.Projections); err == nil && res != nil {
+							var res *QueryResult
+							var err error
+							if cs != nil {
+								res, err = s.executePointLookupResolved(cs, cand.TableName, sch, pkVal, cand.Projections, time.Now())
+							} else {
+								res, err = s.ExecutePointLookupWithSchema(sessionID, cand.TableName, sch, pkVal, cand.Projections)
+							}
+							if err == nil && res != nil {
 								return res, nil
 							}
 						}

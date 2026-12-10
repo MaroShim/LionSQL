@@ -2597,7 +2597,17 @@ func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeR
 			if pkVal.Type != storage.TypeUnknown {
 				if sch, err := s.engine.GetTable(cand.TableName); err == nil && sch != nil && sch.HasPrimaryKey() && !sch.IsCompositePK() {
 					if pkCol, _ := sch.PrimaryKeyColumn(); pkCol != nil && strings.EqualFold(pkCol.Name, cand.PKColumn) {
-						if res, err := s.coordinator.ExecutePointLookup(sessID, cand.TableName, pkVal, cand.Projections); err == nil && res != nil {
+						type pointLookupWithSchemaExecutor interface {
+							ExecutePointLookupWithSchema(sessID string, tableName string, schema *storage.TableSchema, pkVal storage.Value, projections []string) (*engine.QueryResult, error)
+						}
+						var res *engine.QueryResult
+						var lookupErr error
+						if withSchema, ok := s.coordinator.(pointLookupWithSchemaExecutor); ok {
+							res, lookupErr = withSchema.ExecutePointLookupWithSchema(sessID, cand.TableName, sch, pkVal, cand.Projections)
+						} else {
+							res, lookupErr = s.coordinator.ExecutePointLookup(sessID, cand.TableName, pkVal, cand.Projections)
+						}
+						if lookupErr == nil && res != nil {
 							txStatus := s.coordinator.GetSessionTxStatus(sessID)
 							if res.Next == nil {
 								if err := s.writeCombinedPointLookupResult(conn, res, trimmed, writeRowDesc, resultFormats, txStatus); err == nil {

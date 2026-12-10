@@ -593,6 +593,18 @@ func (s *Coordinator) ExecutePointLookup(
 	pkVal storage.Value,
 	projections []string,
 ) (*QueryResult, error) {
+	return s.ExecutePointLookupWithSchema(sessID, tableName, nil, pkVal, projections)
+}
+
+// ExecutePointLookupWithSchema executes a direct primary key point lookup reusing an already
+// resolved table schema when provided, avoiding a redundant TableSchema.Clone().
+func (s *Coordinator) ExecutePointLookupWithSchema(
+	sessID string,
+	tableName string,
+	schema *storage.TableSchema,
+	pkVal storage.Value,
+	projections []string,
+) (*QueryResult, error) {
 	start := time.Now()
 
 	cs, err := s.GetOrCreateSession(sessID)
@@ -600,12 +612,25 @@ func (s *Coordinator) ExecutePointLookup(
 		return nil, err
 	}
 
-	cleanTable := cleanIdentifier(tableName)
-	schema, err := s.getTable(cs, cleanTable)
-	if err != nil {
-		return nil, fmt.Errorf("table %q not found: %w", tableName, err)
+	if schema == nil {
+		cleanTable := cleanIdentifier(tableName)
+		schema, err = s.getTable(cs, cleanTable)
+		if err != nil {
+			return nil, fmt.Errorf("table %q not found: %w", tableName, err)
+		}
 	}
 
+	return s.executePointLookupResolved(cs, tableName, schema, pkVal, projections, start)
+}
+
+func (s *Coordinator) executePointLookupResolved(
+	cs *ClientSession,
+	tableName string,
+	schema *storage.TableSchema,
+	pkVal storage.Value,
+	projections []string,
+	start time.Time,
+) (*QueryResult, error) {
 	if !schema.HasPrimaryKey() {
 		return nil, fmt.Errorf("table %q has no primary key defined for point lookup", tableName)
 	}

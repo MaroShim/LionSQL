@@ -247,3 +247,41 @@ func TestParsePointLookupCandidate_AllocBudget(t *testing.T) {
 		t.Fatalf("expected <= 2 allocs for projected point lookup, got %.1f", allocsProj)
 	}
 }
+
+func TestIsReadOnlyAutocommitSelect_AllocBudget(t *testing.T) {
+	var okSink bool
+	var strSink string
+
+	for _, q := range []string{
+		"SELECT id, name FROM users WHERE active = 1;",
+		"select count(*) from orders",
+	} {
+		allocs := testing.AllocsPerRun(100, func() {
+			strSink, okSink = isReadOnlyAutocommitSelect(q)
+		})
+		if !okSink || strSink == "" {
+			t.Fatalf("expected true for %q", q)
+		}
+		if allocs > 0 {
+			t.Fatalf("expected 0 allocs for %q, got %.1f", q, allocs)
+		}
+	}
+
+	for _, q := range []string{
+		"SELECT id INTO tmp FROM users",
+		"select nextval('seq_id')",
+		"SELECT * FROM users FOR UPDATE",
+		"select * from users where id in (select user_id from orders)",
+		"INSERT INTO users VALUES (1, 'a')",
+	} {
+		allocs := testing.AllocsPerRun(100, func() {
+			strSink, okSink = isReadOnlyAutocommitSelect(q)
+		})
+		if okSink {
+			t.Fatalf("expected false for %q", q)
+		}
+		if allocs > 0 {
+			t.Fatalf("expected 0 allocs on reject %q, got %.1f", q, allocs)
+		}
+	}
+}
