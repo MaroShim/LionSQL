@@ -363,6 +363,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 	// RBAC Permission Check
 	dml, parseErr := ParseDMLCommand(cleaned)
 	if dml != nil {
+		dml.Table = s.resolveStorageTableName(cs, dml.Table)
 		if err := s.ValidateDMLTableTarget(dml.Table); err != nil {
 			return nil, err
 		}
@@ -443,7 +444,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 	hasConflict := sqlutil.ContainsKeyword(cleaned, "ON CONFLICT", false) || isUpsert
 	isDefaultValues := dml != nil && strings.EqualFold(strings.TrimSpace(dml.Values), "DEFAULT VALUES")
 	hasSubquery := sqlutil.ContainsKeyword(cleaned, "SELECT", true) || sqlutil.ContainsKeyword(cleaned, "EXISTS", true)
-	if !hasOutput && !hasConflict && !isDefaultValues && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "INSERT") {
+	if s.activeLogicalDB(cs) == "" && !hasOutput && !hasConflict && !isDefaultValues && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "INSERT") {
 		if res, err := s.execVBDEDML("INSERT", cleaned, start, cs); err == nil {
 			return res, nil
 		} else if isRuntimeDMLError(err) || strings.Contains(err.Error(), "IDENTITY_INSERT") || (dml != nil && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(dml.Values)), "EXEC")) {
@@ -1690,6 +1691,15 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 	if parseErr != nil {
 		return nil, parseErr
 	}
+	if dml.Table != "" {
+		_, _, dispName, storName := s.resolveLogicalTable(cs, dml.Table)
+		if storName != dml.Table {
+			if dml.TableAlias == "" && dispName != "" {
+				dml.TableAlias = dispName
+			}
+			dml.Table = storName
+		}
+	}
 	if err := s.ValidateDMLTableTarget(dml.Table); err != nil {
 		return nil, err
 	}
@@ -1743,7 +1753,7 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 	// Primary Fast-Path: Unified VDBE Virtual Machine execution (bypass if OUTPUT, RETURNING, or subquery present)
 	hasOutput := sqlutil.ContainsKeyword(cleaned, "OUTPUT", false) || sqlutil.ContainsKeyword(cleaned, "RETURNING", false)
 	hasSubquery := sqlutil.ContainsKeyword(cleaned, "SELECT", true) || sqlutil.ContainsKeyword(cleaned, "EXISTS", true)
-	if !hasOutput && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "UPDATE") {
+	if s.activeLogicalDB(cs) == "" && !hasOutput && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "UPDATE") {
 		if res, err := s.execVBDEDML("UPDATE", cleaned, start, cs); err == nil {
 			return res, nil
 		} else if isRuntimeDMLError(err) {
@@ -2108,6 +2118,15 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 	if parseErr != nil {
 		return nil, parseErr
 	}
+	if dml.Table != "" {
+		_, _, dispName, storName := s.resolveLogicalTable(cs, dml.Table)
+		if storName != dml.Table {
+			if dml.TableAlias == "" && dispName != "" {
+				dml.TableAlias = dispName
+			}
+			dml.Table = storName
+		}
+	}
 	if err := s.ValidateDMLTableTarget(dml.Table); err != nil {
 		return nil, err
 	}
@@ -2152,7 +2171,7 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 	// Primary Fast-Path: Unified VDBE Virtual Machine execution (bypass if OUTPUT, RETURNING, or subquery present)
 	hasOutput := sqlutil.ContainsKeyword(cleaned, "OUTPUT", false) || sqlutil.ContainsKeyword(cleaned, "RETURNING", false)
 	hasSubquery := sqlutil.ContainsKeyword(cleaned, "SELECT", true) || sqlutil.ContainsKeyword(cleaned, "EXISTS", true)
-	if !hasOutput && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "UPDATE") {
+	if s.activeLogicalDB(cs) == "" && !hasOutput && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "UPDATE") {
 		if res, err := s.execVBDEDML("DELETE", cleaned, start, cs); err == nil {
 			return res, nil
 		} else if isRuntimeDMLError(err) {

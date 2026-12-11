@@ -143,6 +143,31 @@ func (s *Coordinator) PrepareQueryPlanForDialect(rawQuery string, dialect Dialec
 	if s == nil {
 		return &PreparedPlan{Query: rawQuery, Tier: PlanTierFallback}
 	}
+	return s.prepareQueryPlanWithDB("", rawQuery, dialect)
+}
+
+// PrepareQueryPlanForSession classifies and prepares rawQuery scoped to sessID's active logical database.
+func (s *Coordinator) PrepareQueryPlanForSession(sessID, rawQuery string, dialect Dialect) *PreparedPlan {
+	if s == nil {
+		return &PreparedPlan{Query: rawQuery, Tier: PlanTierFallback}
+	}
+	var db string
+	if sessID != "" {
+		db = s.activeLogicalDB(s.GetSession(sessID))
+	}
+	if db != "" {
+		// Route isolated logical-database queries through session-aware execution
+		// so all table references resolve against the active database namespace.
+		return &PreparedPlan{
+			Query:         rawQuery,
+			SchemaVersion: s.SchemaVersion(),
+			Tier:          PlanTierFallback,
+		}
+	}
+	return s.prepareQueryPlanWithDB("", rawQuery, dialect)
+}
+
+func (s *Coordinator) prepareQueryPlanWithDB(_ string, rawQuery string, dialect Dialect) *PreparedPlan {
 	cacheKey := rawQuery
 	if dialect != DialectDefault {
 		cacheKey = fmt.Sprintf("d%d:%s", dialect, rawQuery)

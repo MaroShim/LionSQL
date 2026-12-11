@@ -812,7 +812,8 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 			if !p.curTokenIs(TokenIdent) && !p.curTokenIs(TokenVariable) {
 				return nil, fmt.Errorf("expected table name after FROM, got %s", p.curToken.Literal)
 			}
-			tblName := cleanSchemaPrefix(p.curToken.Literal)
+			rawTblName := p.curToken.Literal
+			tblName := cleanSchemaPrefix(rawTblName)
 			p.nextToken()
 
 			var tvfArgs []Expr
@@ -861,7 +862,7 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 			}
 			colAliases := p.parseColumnAliasList()
 
-			stmt.From = TableRef{Name: tblName, Alias: alias, ColumnAliases: colAliases, IsTVF: isTVF, TVFArgs: tvfArgs, Hints: fromHints}
+			stmt.From = TableRef{Name: tblName, RawName: rawTblName, Alias: alias, ColumnAliases: colAliases, IsTVF: isTVF, TVFArgs: tvfArgs, Hints: fromHints}
 		}
 
 		for fromParens > 0 && p.curTokenIs(TokenRParen) {
@@ -1088,7 +1089,8 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 			if !p.curTokenIs(TokenIdent) && !p.curTokenIs(TokenVariable) {
 				return nil, fmt.Errorf("expected table name in JOIN, got %s", p.curToken.Literal)
 			}
-			jTbl := cleanSchemaPrefix(p.curToken.Literal)
+			rawJTbl := p.curToken.Literal
+			jTbl := cleanSchemaPrefix(rawJTbl)
 			p.nextToken()
 
 			var tvfArgs []Expr
@@ -1198,7 +1200,8 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				if !p.curTokenIs(TokenIdent) && !p.curTokenIs(TokenVariable) {
 					return nil, fmt.Errorf("expected table name in nested JOIN, got %s", p.curToken.Literal)
 				}
-				nTbl := cleanSchemaPrefix(p.curToken.Literal)
+				rawNTbl := p.curToken.Literal
+				nTbl := cleanSchemaPrefix(rawNTbl)
 				p.nextToken()
 				nAlias := nTbl
 				if p.curTokenIs(TokenAs) {
@@ -1227,7 +1230,7 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				}
 				nestedJoins = append(nestedJoins, JoinClause{
 					Type:  nJoinType,
-					Table: TableRef{Name: nTbl, Alias: nAlias},
+					Table: TableRef{Name: nTbl, RawName: rawNTbl, Alias: nAlias},
 					On:    nOn,
 				})
 			}
@@ -1255,7 +1258,7 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 
 			stmt.Joins = append(stmt.Joins, JoinClause{
 				Type:  joinType,
-				Table: TableRef{Name: jTbl, Alias: jAlias, ColumnAliases: colAliases, IsTVF: isTVF, TVFArgs: tvfArgs, Hints: jHints},
+				Table: TableRef{Name: jTbl, RawName: rawJTbl, Alias: jAlias, ColumnAliases: colAliases, IsTVF: isTVF, TVFArgs: tvfArgs, Hints: jHints},
 				On:    onExpr,
 			})
 			stmt.Joins = append(stmt.Joins, nestedJoins...)

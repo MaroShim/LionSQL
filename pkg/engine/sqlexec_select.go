@@ -2338,6 +2338,7 @@ func (s *Coordinator) execSetOpExplain(setQuery *planner.SetOpQuery, analyze boo
 				EstimatedRows: 10,
 			}, nil
 		}
+		s.rewriteQueryInfoTableNames(nil, qInfo)
 		tblName := cleanIdentifier(qInfo.TableName)
 		schema, err := s.engine.GetTable(tblName)
 		if err != nil {
@@ -2534,6 +2535,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 	p := s.newPlannerForSession(cs)
 	qInfo, parseErr := p.ParseSelect(cleaned)
 	if parseErr == nil && qInfo != nil {
+		s.rewriteQueryInfoTableNames(cs, qInfo)
 		if err := p.DecorrelateSubqueries(qInfo, func(tbl string) bool {
 			_, err := s.getTable(cs, cleanIdentifier(tbl))
 			return err == nil
@@ -2689,6 +2691,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 			if resolved != cleaned {
 				cleaned = resolved
 				if newQInfo, pErr := p.ParseSelect(cleaned); pErr == nil && newQInfo != nil {
+					s.rewriteQueryInfoTableNames(cs, newQInfo)
 					qInfo = newQInfo
 				}
 			}
@@ -2724,7 +2727,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		if !hasComplexInProj && (sqlutil.ContainsKeyword(qInfo.HavingClause, "SELECT", true) || sqlutil.ContainsKeyword(qInfo.HavingClause, "EXISTS", true) || sqlutil.ContainsKeyword(qInfo.OrderByClause, "SELECT", true) || sqlutil.ContainsKeyword(qInfo.OrderByClause, "EXISTS", true)) {
 			hasComplexInProj = true
 		}
-		if cs != nil && cs.ID != "internal-vm-subquery" && !hasComplexInProj && len(qInfo.WindowDefs) == 0 && !sqlutil.ContainsKeyword(cleaned, "OVER", true) && !(qInfo.Distinct && (qInfo.LimitCount >= 0 || qInfo.OffsetCount > 0)) {
+		if s.activeLogicalDB(cs) == "" && !strings.HasPrefix(tableName, "__db_") && cs != nil && cs.ID != "internal-vm-subquery" && !hasComplexInProj && len(qInfo.WindowDefs) == 0 && !sqlutil.ContainsKeyword(cleaned, "OVER", true) && !(qInfo.Distinct && (qInfo.LimitCount >= 0 || qInfo.OffsetCount > 0)) {
 			if res, err := s.execVDBESelect(cleaned, start, cs); err == nil {
 				if qInfo.Distinct {
 					res.Rows, res.Values = deduplicateRowsAndValues(res.Rows, res.Values)

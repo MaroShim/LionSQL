@@ -2054,7 +2054,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			portal.Statement.Plan = nil
 			portal.Statement.Program = nil
 			if s.coordinator != nil {
-				portal.Statement.Plan = s.coordinator.PrepareQueryPlanForDialect(portal.Statement.Query, engine.DialectPostgres)
+				portal.Statement.Plan = s.coordinator.PrepareQueryPlanForSession(sessID, portal.Statement.Query, engine.DialectPostgres)
 				if portal.Statement.Plan != nil {
 					portal.Statement.Program = portal.Statement.Plan.Program
 					portal.Statement.ProcParamNames = portal.Statement.Plan.ProcParamNames

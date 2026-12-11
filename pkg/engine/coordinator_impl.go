@@ -70,6 +70,8 @@ type Coordinator struct {
 	sessMu             sync.RWMutex
 	globalTempCreators map[string]globalTempOwner // lowercase table name -> creatorSessionID & instanceID
 	globalTempMu       sync.RWMutex
+	logicalDBs         map[string]bool
+	logicalDBsMu       sync.RWMutex
 	sessionInstanceGen uint64
 	defaultWorkMem     int64
 	spidCounter        int
@@ -177,6 +179,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 		pool:               pool,
 		sessions:           make(map[string]*ClientSession),
 		globalTempCreators: make(map[string]globalTempOwner),
+		logicalDBs:         make(map[string]bool),
 		defaultWorkMem:     cfg.DefaultWorkMem,
 		metrics:            NewMetricsCollector(),
 		slowQueries:        NewSlowQueryLogger(cfg.SlowThreshold),
@@ -193,6 +196,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 		maxConns = 200
 	}
 	coord.maxConnections.Store(int64(maxConns))
+	coord.hydrateLogicalDatabases()
 	maxSpinRetries := DefaultMaxConflictSpinRetries
 	if cfg.MaxConflictSpinRetries < 0 {
 		maxSpinRetries = 0
@@ -1405,6 +1409,9 @@ func (c *Coordinator) getTable(cs *ClientSession, name string) (*storage.TableSc
 		if eph := cs.GetEphemeralTable(name); eph != nil {
 			return eph.Schema, nil
 		}
+	}
+	name = c.resolveStorageTableName(cs, name)
+	if cs != nil {
 		if shadow := cs.GetShadowCatalog(); shadow != nil {
 			if shadow.IsTableDropped(name) {
 				return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, name)

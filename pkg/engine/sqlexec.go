@@ -1478,12 +1478,44 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 		}, nil
 	}
 
-	// 0.006 Tolerant Virtual CREATE DATABASE <name> [ENCODING ...] (No-Op for single-catalog instances)
-	if sqlutil.HasPrefixKeyword(trimmed, "CREATE DATABASE") {
+	// 0.006 Logical Database Lifecycle: CREATE DATABASE / DROP DATABASE
+	if rem, ok := sqlutil.TrimPrefixKeyword(trimmed, "CREATE DATABASE"); ok {
+		ifNotExists := false
+		if rem2, hasINE := sqlutil.TrimPrefixKeyword(rem, "IF NOT EXISTS"); hasINE {
+			ifNotExists = true
+			rem = rem2
+		}
+		toks := strings.Fields(strings.TrimRight(rem, ";"))
+		if len(toks) == 0 {
+			return nil, fmt.Errorf("syntax error: database name required in CREATE DATABASE")
+		}
+		if err := s.CreateLogicalDatabase(toks[0], ifNotExists); err != nil {
+			return nil, err
+		}
 		return &QueryResult{
 			Success:    true,
 			Command:    "CREATE DATABASE",
 			Messages:   []string{"CREATE DATABASE executed successfully."},
+			DurationUS: time.Since(start).Microseconds(),
+		}, nil
+	}
+	if rem, ok := sqlutil.TrimPrefixKeyword(trimmed, "DROP DATABASE"); ok {
+		ifExists := false
+		if rem2, hasIE := sqlutil.TrimPrefixKeyword(rem, "IF EXISTS"); hasIE {
+			ifExists = true
+			rem = rem2
+		}
+		toks := strings.Fields(strings.TrimRight(rem, ";"))
+		if len(toks) == 0 {
+			return nil, fmt.Errorf("syntax error: database name required in DROP DATABASE")
+		}
+		if err := s.DropLogicalDatabase(toks[0], ifExists); err != nil {
+			return nil, err
+		}
+		return &QueryResult{
+			Success:    true,
+			Command:    "DROP DATABASE",
+			Messages:   []string{"DROP DATABASE executed successfully."},
 			DurationUS: time.Since(start).Microseconds(),
 		}, nil
 	}

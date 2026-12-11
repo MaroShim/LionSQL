@@ -101,6 +101,7 @@ type CTEInfo struct {
 type JoinInfo struct {
 	Type     string // "INNER", "LEFT", "SEMI", "ANTI", etc.
 	Table    string
+	RawTable string
 	Alias    string
 	LeftKey  string
 	RightKey string
@@ -194,6 +195,7 @@ type QueryInfo struct {
 	RawQuery      string
 	CTEs          []CTEInfo
 	TableName     string
+	RawTableName  string
 	TableAlias    string
 	TableHints    []string
 	Join          *JoinInfo
@@ -370,14 +372,7 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 	}
 
 	if err := ValidateQueryASTWithArithAbort(stmt, nil, arithAbortOff); err != nil {
-		var distinctOnCols []string
-	for _, de := range stmt.DistinctOn {
-		if de != nil {
-			distinctOnCols = append(distinctOnCols, de.String())
-		}
-	}
-
-	return &QueryInfo{
+		return &QueryInfo{
 			Err:           err,
 			RawQuery:      stmt.RawSQL,
 			ArithAbortOff: arithAbortOff,
@@ -442,9 +437,14 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 		if len(onFilters) > 0 {
 			filterCond = strings.Join(onFilters, " AND ")
 		}
+		rawTbl := ""
+		if !j.Table.IsTVF && strings.Count(j.Table.RawName, ".") >= 2 {
+			rawTbl = j.Table.RawName
+		}
 		joins = append(joins, &JoinInfo{
 			Type:     j.Type,
 			Table:    rTable,
+			RawTable: rawTbl,
 			Alias:    rAlias,
 			LeftKey:  cleanColumnKey(leftKey),
 			RightKey: cleanColumnKey(rightKey),
@@ -584,6 +584,11 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 		fromTable = fmt.Sprintf("%s(%s)", stmt.From.Name, strings.Join(args, ", "))
 	}
 
+	rawFromTable := ""
+	if !stmt.From.IsTVF && strings.Count(stmt.From.RawName, ".") >= 2 {
+		rawFromTable = stmt.From.RawName
+	}
+
 	var distinctOnCols []string
 	for _, de := range stmt.DistinctOn {
 		if de != nil {
@@ -596,6 +601,7 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 		RawQuery:      stmt.RawSQL,
 		CTEs:          ctes,
 		TableName:     fromTable,
+		RawTableName:  rawFromTable,
 		TableAlias:    stmt.From.Alias,
 		TableHints:    stmt.From.Hints,
 		Join:          joinInfo,

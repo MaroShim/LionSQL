@@ -399,6 +399,9 @@ func IsSyncAlwaysDurability(durability string) bool {
 type TableSchema struct {
 	Name             string             `json:"name"`
 	PhysicalName     string             `json:"physical_name,omitempty"`
+	Database         string             `json:"database,omitempty"`
+	Schema           string             `json:"schema,omitempty"`
+	DisplayName      string             `json:"display_name,omitempty"`
 	Columns          []Column           `json:"columns"`
 	Indexes          []IndexSchema      `json:"indexes,omitempty"`
 	ForeignKeys      []ForeignKeySchema `json:"foreign_keys,omitempty"`

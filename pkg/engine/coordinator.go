@@ -111,6 +111,9 @@ type SQLCoordinator interface {
 	// PrepareQueryPlanForDialect classifies and prepares a query for the specified SQL dialect.
 	PrepareQueryPlanForDialect(rawQuery string, dialect Dialect) *PreparedPlan
 
+	// PrepareQueryPlanForSession classifies and prepares a query scoped to sessID's logical database.
+	PrepareQueryPlanForSession(sessID, rawQuery string, dialect Dialect) *PreparedPlan
+
 	// ExecutePreparedNonVDBEPlan executes PointLookup, SelectPlan, or DMLPlan tiers of a PreparedPlan.
 	ExecutePreparedNonVDBEPlan(sessID string, plan *PreparedPlan, paramNames []string, paramVals []storage.Value, paramStrs []string) (*QueryResult, bool, error)
 

@@ -1087,6 +1087,9 @@ func (s *Server) handleLogin7(conn net.Conn, pkt *Packet, sess *ConnectionSessio
 		}
 		s.coordinator.SetSessionUser(sess.SessionID, sess.UserName)
 		sess.clientSession = s.coordinator.GetSession(sess.SessionID)
+		if sess.clientSession != nil && sess.Database != "" {
+			sess.clientSession.Database = sess.Database
+		}
 	}
 
 	sess.authenticated = true
@@ -1802,7 +1805,7 @@ func (s *Server) handleRPCExecuteSQL(conn net.Conn, rpc *parsedRPC, sess *Connec
 	trimmedStmt := strings.TrimSpace(stmt)
 	if trimmedStmt != "" && s.coordinator != nil {
 		normalizedStmt := replaceQuestionPlaceholders(trimmedStmt)
-		plan := s.coordinator.PrepareQueryPlan(normalizedStmt)
+		plan := s.coordinator.PrepareQueryPlanForSession(sess.SessionID, normalizedStmt, engine.DialectDefault)
 		if plan != nil {
 			if plan.Program != nil {
 				procParamNames := plan.ProcParamNames

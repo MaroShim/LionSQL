@@ -1,0 +1,221 @@
+package engine
+
+import (
+	"fmt"
+	"strings"
+
+	"lionsql/pkg/planner"
+	"lionsql/pkg/sqlutil"
+)
+
+// isDefaultLogicalDB reports whether db is a built-in default database whose tables
+// remain unprefixed for 100% backward compatibility with existing catalogs and SLT suites.
+func isDefaultLogicalDB(db string) bool {
+	switch strings.ToLower(strings.TrimSpace(db)) {
+	case "", "master", "lionsql", "postgres", "default":
+		return true
+	default:
+		return false
+	}
+}
+
+func isEphemeralOrInternalTable(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasPrefix(lower, "#") ||
+		strings.HasPrefix(lower, "@") ||
+		strings.HasPrefix(lower, "__temp_") ||
+		strings.HasPrefix(lower, "__sys_") ||
+		strings.HasPrefix(lower, "__var_") ||
+		strings.HasPrefix(lower, "__dt_") ||
+		strings.HasPrefix(lower, "__db_")
+}
+
+func (s *Coordinator) hydrateLogicalDatabases() {
+	if s == nil || s.engine == nil {
+		return
+	}
+	tables, err := s.engine.ListTables()
+	if err != nil {
+		return
+	}
+	s.logicalDBsMu.Lock()
+	defer s.logicalDBsMu.Unlock()
+	for _, t := range tables {
+		if t.Database != "" && !isDefaultLogicalDB(t.Database) {
+			s.logicalDBs[strings.ToLower(t.Database)] = true
+		}
+	}
+}
+
+// CreateLogicalDatabase registers a logical database namespace for CREATE DATABASE.
+func (s *Coordinator) CreateLogicalDatabase(rawName string, ifNotExists bool) error {
+	dbName := strings.ToLower(cleanIdentifier(rawName))
+	if dbName == "" {
+		return fmt.Errorf("invalid database name %q", rawName)
+	}
+	if isDefaultLogicalDB(dbName) {
+		if ifNotExists {
+			return nil
+		}
+		return fmt.Errorf("database %q already exists", dbName)
+	}
+	s.logicalDBsMu.Lock()
+	defer s.logicalDBsMu.Unlock()
+	if s.logicalDBs[dbName] {
+		if ifNotExists {
+			return nil
+		}
+		return fmt.Errorf("database %q already exists", dbName)
+	}
+	s.logicalDBs[dbName] = true
+	return nil
+}
+
+// DropLogicalDatabase removes all tables belonging to dbName and unregisters the logical database.
+func (s *Coordinator) DropLogicalDatabase(rawName string, ifExists bool) error {
+	dbName := strings.ToLower(cleanIdentifier(rawName))
+	if dbName == "" {
+		return fmt.Errorf("invalid database name %q", rawName)
+	}
+	if isDefaultLogicalDB(dbName) {
+		return fmt.Errorf("cannot drop system database %q", dbName)
+	}
+	s.logicalDBsMu.Lock()
+	exists := s.logicalDBs[dbName]
+	if !exists {
+		s.logicalDBsMu.Unlock()
+		if ifExists {
+			return nil
+		}
+		return fmt.Errorf("database %q does not exist", dbName)
+	}
+	delete(s.logicalDBs, dbName)
+	s.logicalDBsMu.Unlock()
+
+	if s.engine != nil {
+		if tables, err := s.engine.ListTables(); err == nil {
+			for _, t := range tables {
+				if strings.EqualFold(t.Database, dbName) {
+					_ = s.engine.DropTable(t.Name)
+				}
+			}
+		}
+	}
+	s.schemaVersion.Add(1)
+	return nil
+}
+
+// IsLogicalDatabase reports whether dbName has been registered via CREATE DATABASE.
+func (s *Coordinator) IsLogicalDatabase(dbName string) bool {
+	if s == nil || dbName == "" {
+		return false
+	}
+	s.logicalDBsMu.RLock()
+	defer s.logicalDBsMu.RUnlock()
+	return s.logicalDBs[strings.ToLower(strings.TrimSpace(dbName))]
+}
+
+func (s *Coordinator) activeLogicalDB(cs *ClientSession) string {
+	if cs == nil || cs.Database == "" || isDefaultLogicalDB(cs.Database) {
+		return ""
+	}
+	if s.IsLogicalDatabase(cs.Database) {
+		return strings.ToLower(cs.Database)
+	}
+	return ""
+}
+
+// resolveLogicalTable resolves a SQL table identifier against the active logical database context
+// (or explicit 3-tier db.schema.table prefix) into (db, schema, displayName, storageName).
+// Default databases and unregistered virtual databases pass through unchanged for 100% backward compatibility.
+func (s *Coordinator) resolveLogicalTable(cs *ClientSession, rawIdent string) (db, schema, displayName, storageName string) {
+	trimmed := strings.TrimSpace(rawIdent)
+	if trimmed == "" || isEphemeralOrInternalTable(trimmed) {
+		return "", "", trimmed, trimmed
+	}
+
+	parts := sqlutil.SplitTopLevel(trimmed, '.')
+	var explicitDB, explicitSchema, tblPart string
+	switch {
+	case len(parts) >= 3:
+		explicitDB = cleanIdentifier(parts[len(parts)-3])
+		explicitSchema = cleanIdentifier(parts[len(parts)-2])
+		tblPart = cleanIdentifier(parts[len(parts)-1])
+	case len(parts) == 2:
+		explicitSchema = cleanIdentifier(parts[0])
+		tblPart = cleanIdentifier(parts[1])
+	default:
+		tblPart = cleanIdentifier(parts[0])
+	}
+
+	if tblPart == "" || isEphemeralOrInternalTable(tblPart) {
+		return "", "", trimmed, trimmed
+	}
+
+	targetDB := ""
+	if explicitDB != "" {
+		if !isDefaultLogicalDB(explicitDB) && s.IsLogicalDatabase(explicitDB) {
+			targetDB = strings.ToLower(explicitDB)
+		}
+	} else {
+		targetDB = s.activeLogicalDB(cs)
+	}
+
+	if targetDB == "" {
+		return "", "", tblPart, rawIdent
+	}
+
+	normSchema := strings.ToLower(explicitSchema)
+	if normSchema == "" {
+		normSchema = "dbo"
+	}
+	storageName = "__db_" + targetDB + "_" + normSchema + "_" + strings.ToLower(tblPart)
+	return targetDB, normSchema, tblPart, storageName
+}
+
+// resolveStorageTableName returns the physical storage table name for rawIdent in cs's database context.
+func (s *Coordinator) resolveStorageTableName(cs *ClientSession, rawIdent string) string {
+	_, _, _, storageName := s.resolveLogicalTable(cs, rawIdent)
+	return storageName
+}
+
+// rewriteQueryInfoTableNames maps table references in qInfo to their logical database storage names
+// while preserving implicit table aliases so qualified column references (e.g. "users.id") remain valid.
+func (s *Coordinator) rewriteQueryInfoTableNames(cs *ClientSession, qInfo *planner.QueryInfo) {
+	if s == nil || qInfo == nil {
+		return
+	}
+	if qInfo.TableName != "" || qInfo.RawTableName != "" {
+		target := qInfo.RawTableName
+		if target == "" {
+			target = qInfo.TableName
+		}
+		_, _, displayName, storageName := s.resolveLogicalTable(cs, target)
+		if storageName != qInfo.TableName {
+			if qInfo.TableAlias == "" && displayName != "" {
+				qInfo.TableAlias = displayName
+			}
+			qInfo.TableName = storageName
+		}
+	}
+	rewriteJoin := func(j *planner.JoinInfo) {
+		if j == nil || (j.Table == "" && j.RawTable == "") {
+			return
+		}
+		target := j.RawTable
+		if target == "" {
+			target = j.Table
+		}
+		_, _, displayName, storageName := s.resolveLogicalTable(cs, target)
+		if storageName != j.Table {
+			if j.Alias == "" && displayName != "" {
+				j.Alias = displayName
+			}
+			j.Table = storageName
+		}
+	}
+	rewriteJoin(qInfo.Join)
+	for _, j := range qInfo.Joins {
+		rewriteJoin(j)
+	}
+}

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- implement Stage 1 of Logical 3-Tier Namespace (`db.schema.table`): add `CREATE DATABASE [IF NOT EXISTS]` / `DROP DATABASE [IF EXISTS]`, logical database isolation via `__db_<db>_<schema>_<table>` prefixing for `USE <db>`, PGWire startup `database`, and TDS `Login7.Database` (preserving unprefixed default databases for 100% backward compatibility), `TableSchema` metadata (`Database`, `Schema`, `DisplayName`), `TableRef.RawName` / `QueryInfo.RawTableName` 3-tier preservation, `PrepareQueryPlanForSession`, and `TestLogicalNamespace_Stage1_DatabaseIsolation`
 - add `go/ast`-based `TestArchGuard_Invariant12_NoNewContainsAnyOrLastIndexDot` in `pkg/engine/invariant12_arch_guard_test.go` to fail Gate 1 if any unallowlisted `strings.ContainsAny` or `strings.LastIndex(..., ".")` is introduced in `pkg/engine`, `pkg/planner`, `pkg/execution`, or `pkg/wire`
 - add PostgreSQL declarative partitioning compatibility: map `PARTITION BY LIST (col)` and `PARTITION BY RANGE (col)` (`DATE`/`TIMESTAMP` -> `TOYYYYMM`) to auto-rolling partitions, and accept `CREATE TABLE ... PARTITION OF ...` as a tolerant virtual no-op
 - enforce `storage.MaxPartitionsPerTable = 1024` guardrail across MemEngine and WiredTiger (`INSERT`, `UPDATE`, and `ALTER TABLE ... PARTITION BY`) to prevent high-cardinality partition explosion

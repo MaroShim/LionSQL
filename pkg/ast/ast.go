@@ -1083,6 +1083,7 @@ func (p Projection) String() string {
 // TableRef represents a referenced table, TVF call, or derived table subquery.
 type TableRef struct {
 	Name          string
+	RawName       string
 	Alias         string
 	ColumnAliases []string
 	IsTVF         bool

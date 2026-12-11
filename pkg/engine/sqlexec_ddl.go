@@ -252,15 +252,29 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 			Messages:   []string{fmt.Sprintf("Virtual child partition %q registered for %q (auto-rolling managed by parent)", tableName, parentSch.Name)},
 		}, nil
 	}
+	var logicalDB, logicalSchema, displayName string
 	if stmt.Temporary && !strings.HasPrefix(tableName, "#") && !strings.HasPrefix(tableName, "__temp_") {
 		if cs != nil {
 			tableName = cs.RegisterTempTable(tableName)
 		} else {
 			tableName = "__temp_default_" + tableName
 		}
+	} else {
+		logicalDB, logicalSchema, displayName, tableName = s.resolveLogicalTable(cs, tableName)
 	}
 	if len(stmt.Columns) == 0 {
 		return nil, fmt.Errorf("no columns defined for table %s", tableName)
+	}
+
+	resolvedFKs := make([]storage.ForeignKeySchema, len(stmt.ForeignKeys))
+	for i, fk := range stmt.ForeignKeys {
+		if fk.ChildTable != "" {
+			fk.ChildTable = s.resolveStorageTableName(cs, fk.ChildTable)
+		}
+		if fk.ParentTable != "" {
+			fk.ParentTable = s.resolveStorageTableName(cs, fk.ParentTable)
+		}
+		resolvedFKs[i] = fk
 	}
 
 	checkConstraints := make([]string, len(stmt.CheckConstraints))
@@ -274,8 +288,11 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 
 	schema := &storage.TableSchema{
 		Name:             tableName,
+		Database:         logicalDB,
+		Schema:           logicalSchema,
+		DisplayName:      displayName,
 		Columns:          make([]storage.Column, 0, len(stmt.Columns)),
-		ForeignKeys:      stmt.ForeignKeys,
+		ForeignKeys:      resolvedFKs,
 		Indexes:          stmt.UniqueIndexes,
 		CheckConstraints: checkConstraints,
 		Durability:       stmt.Durability,
@@ -472,6 +489,7 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 
 	var messages []string
 	for _, tableName := range tablesToDrop {
+		tableName = s.resolveStorageTableName(cs, tableName)
 		msg, err := s.dropSingleTable(tableName, stmt, cs)
 		if err != nil {
 			return nil, err
@@ -659,6 +677,7 @@ func (s *Coordinator) execTruncateTable(query string, start time.Time, cs *Clien
 				tableName = realName
 			}
 		}
+		tableName = s.resolveStorageTableName(cs, tableName)
 		resolvedTables = append(resolvedTables, tableName)
 	}
 
@@ -804,7 +823,7 @@ func (s *Coordinator) execCreateIndex(query string, start time.Time, cs *ClientS
 	if stmt, err := p.ParseCreateIndex(); err == nil && stmt != nil && (len(stmt.Columns) > 0 || stmt.Expression != "") {
 		idxSchema := &storage.IndexSchema{
 			Name:        stmt.Name,
-			TableName:   stmt.Table,
+			TableName:   s.resolveStorageTableName(cs, stmt.Table),
 			Columns:     stmt.Columns,
 			IncludeCols: stmt.IncludeCols,
 			Unique:      stmt.Unique,
@@ -849,6 +868,9 @@ func (s *Coordinator) execDropIndex(query string, start time.Time, cs *ClientSes
 
 	indexName := stmt.Name
 	tableName := stmt.Table
+	if tableName != "" {
+		tableName = s.resolveStorageTableName(cs, tableName)
+	}
 	ifExists := stmt.IfExists
 
 	if tableName == "" {
@@ -856,7 +878,11 @@ func (s *Coordinator) execDropIndex(query string, start time.Time, cs *ClientSes
 		if err != nil {
 			return nil, err
 		}
+		curDB := s.activeLogicalDB(cs)
 		for _, t := range tables {
+			if curDB != "" && !strings.EqualFold(t.Database, curDB) {
+				continue
+			}
 			if _, _, found := t.FindIndex(indexName); found {
 				tableName = t.Name
 				break
@@ -1403,7 +1429,7 @@ func (s *Coordinator) execAlterTable(query string, start time.Time, cs *ClientSe
 		return nil, err
 	}
 
-	tableName := stmt.Table
+	tableName := s.resolveStorageTableName(cs, stmt.Table)
 	if stmt.IfExists {
 		if _, err := s.engine.GetTable(tableName); err != nil && errors.Is(err, storage.ErrTableNotFound) {
 			return &QueryResult{

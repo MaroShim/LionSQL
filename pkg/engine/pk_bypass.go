@@ -193,8 +193,8 @@ func parsePKLookupQuery(query string) (*pkParsedQuery, bool) {
 	tablePart := strings.TrimSpace(restAfterFrom[:whereIdx])
 	wherePart := strings.TrimSpace(restAfterFrom[whereIdx+5:])
 
-	// Disallow multi-table FROM
-	if sqlutil.FindTopLevelChar(tablePart, ',') != -1 || tablePart == "" || projStr == "" || wherePart == "" {
+	// Disallow multi-table FROM or 3-tier db.schema.table references in fast-path bypass
+	if sqlutil.FindTopLevelChar(tablePart, ',') != -1 || tablePart == "" || projStr == "" || wherePart == "" || strings.Count(tablePart, ".") >= 2 {
 		return nil, false
 	}
 
@@ -332,6 +332,10 @@ func (s *Coordinator) tryPKLookupBypass(query string, start time.Time, cs *Clien
 	if !ok {
 		return nil, nil, false
 	}
+	if s.activeLogicalDB(cs) != "" {
+		return nil, nil, false
+	}
+	pq.tableName = s.resolveStorageTableName(cs, pq.tableName)
 
 	cleanTable := cleanIdentifier(pq.tableName)
 	if strings.HasPrefix(cleanTable, "#") || (cs != nil && cs.GetEphemeralTable(cleanTable) != nil) {
