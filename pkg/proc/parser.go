@@ -324,15 +324,9 @@ func CleanSchemaPrefix(name string) string {
 	if s == "" {
 		return ""
 	}
-	// If the string contains arithmetic, logical, or expression operators, it is an expression, not an identifier.
-	if strings.ContainsAny(s, "+-*/(),=><!~^&|;") {
+	// If the string is not a standalone identifier (e.g. contains operators or expressions), return as-is.
+	if _, _, ok := ParseQualifiedIdent(s); !ok {
 		return s
-	}
-	// If it contains whitespace and does not start with bracket or quote, it is not a single identifier.
-	if !strings.HasPrefix(s, "[") && !strings.HasPrefix(s, "\"") && !strings.HasPrefix(s, "`") {
-		if strings.ContainsAny(s, " \t\r\n") {
-			return s
-		}
 	}
 	parts := sqlutil.SplitTopLevel(s, '.')
 	var cleanedParts []string

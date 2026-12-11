@@ -2,7 +2,6 @@ package planner
 
 import (
 	"fmt"
-	"strings"
 
 	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
@@ -18,10 +17,7 @@ func DeriveProjectionOutputAlias(p proc.Projection, index int) string {
 		return sqlutil.CleanIdentifier(p.Alias)
 	}
 	if colRef, ok := p.Expr.(*proc.ColumnRefExpr); ok {
-		clean := strings.TrimSpace(colRef.Name)
-		parts := strings.Split(clean, ".")
-		leaf := sqlutil.CleanIdentifier(parts[len(parts)-1])
-		if leaf != "" && leaf != "*" {
+		if _, leaf, ok := proc.ParseQualifiedIdent(colRef.Name); ok && leaf != "" && leaf != "*" {
 			return leaf
 		}
 	}

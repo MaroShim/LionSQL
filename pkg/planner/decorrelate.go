@@ -74,39 +74,41 @@ func (p *Planner) decorrelateExists(q *QueryInfo, tableExists func(string) bool)
 			if cTrim == "" {
 				continue
 			}
-			eqParts := strings.Split(cTrim, "=")
-			if len(eqParts) == 2 && leftKey == "" {
-				p1 := strings.TrimSpace(eqParts[0])
-				p2 := strings.TrimSpace(eqParts[1])
-				for strings.HasPrefix(p1, "(") && strings.HasSuffix(p1, ")") && sqlutil.FindMatchingParen(p1, 0) == len(p1)-1 {
-					p1 = strings.TrimSpace(p1[1 : len(p1)-1])
-				}
-				for strings.HasPrefix(p2, "(") && strings.HasSuffix(p2, ")") && sqlutil.FindMatchingParen(p2, 0) == len(p2)-1 {
-					p2 = strings.TrimSpace(p2[1 : len(p2)-1])
-				}
+			if eqIdx := sqlutil.FindTopLevelChar(cTrim, '='); eqIdx > 0 && eqIdx < len(cTrim)-1 && leftKey == "" {
+				prev, next := cTrim[eqIdx-1], cTrim[eqIdx+1]
+				if prev != '!' && prev != '<' && prev != '>' && prev != '=' && next != '=' {
+					p1 := strings.TrimSpace(cTrim[:eqIdx])
+					p2 := strings.TrimSpace(cTrim[eqIdx+1:])
+					for strings.HasPrefix(p1, "(") && strings.HasSuffix(p1, ")") && sqlutil.FindMatchingParen(p1, 0) == len(p1)-1 {
+						p1 = strings.TrimSpace(p1[1 : len(p1)-1])
+					}
+					for strings.HasPrefix(p2, "(") && strings.HasSuffix(p2, ")") && sqlutil.FindMatchingParen(p2, 0) == len(p2)-1 {
+						p2 = strings.TrimSpace(p2[1 : len(p2)-1])
+					}
 
-				if isIdent(p1) && isIdent(p2) {
-					p1Outer := hasPrefixTable(p1, outerNames)
-					p2Outer := hasPrefixTable(p2, outerNames)
-					p1Inner := hasPrefixTable(p1, innerNames)
-					p2Inner := hasPrefixTable(p2, innerNames)
+					if isIdent(p1) && isIdent(p2) {
+						p1Outer := hasPrefixTable(p1, outerNames)
+						p2Outer := hasPrefixTable(p2, outerNames)
+						p1Inner := hasPrefixTable(p1, innerNames)
+						p2Inner := hasPrefixTable(p2, innerNames)
 
-					if p1Outer && (p2Inner || !strings.Contains(p2, ".")) {
-						leftKey = p1
-						rightKey = p2
-						continue
-					} else if p2Outer && (p1Inner || !strings.Contains(p1, ".")) {
-						leftKey = p2
-						rightKey = p1
-						continue
-					} else if p1Inner && !strings.Contains(p2, ".") && !p2Inner {
-						leftKey = p2
-						rightKey = p1
-						continue
-					} else if p2Inner && !strings.Contains(p1, ".") && !p1Inner {
-						leftKey = p1
-						rightKey = p2
-						continue
+						if p1Outer && (p2Inner || !strings.Contains(p2, ".")) {
+							leftKey = p1
+							rightKey = p2
+							continue
+						} else if p2Outer && (p1Inner || !strings.Contains(p1, ".")) {
+							leftKey = p2
+							rightKey = p1
+							continue
+						} else if p1Inner && !strings.Contains(p2, ".") && !p2Inner {
+							leftKey = p2
+							rightKey = p1
+							continue
+						} else if p2Inner && !strings.Contains(p1, ".") && !p1Inner {
+							leftKey = p1
+							rightKey = p2
+							continue
+						}
 					}
 				}
 			}
@@ -722,35 +724,17 @@ func isInsideCaseExpr(where string, start int) bool {
 }
 
 func isIdent(s string) bool {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return false
+	if _, ident, ok := proc.ParseQualifiedIdent(s); ok && ident != "*" {
+		return true
 	}
-	if strings.ContainsAny(s, " \t\r\n><!=+-*/%^&|~(),;") {
-		return false
-	}
-	parts := strings.Split(s, ".")
-	for _, p := range parts {
-		p = strings.Trim(p, "\"`'[]")
-		if p == "" {
-			return false
-		}
-		r := p[0]
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '_' || r == '@' || r == '#') {
-			return false
-		}
-		for i := 1; i < len(p); i++ {
-			c := p[i]
-			if !sqlutil.IsIdentChar(c) && c != '@' && c != '#' {
-				return false
-			}
-		}
-	}
-	return true
+	lex := proc.NewLexer(strings.TrimSpace(s))
+	t1 := lex.NextToken()
+	t2 := lex.NextToken()
+	return t1.Type == proc.TokenVariable && t2.Type == proc.TokenEOF
 }
 
 func hasPrefixTable(col string, names []string) bool {
-	parts := strings.Split(col, ".")
+	parts := sqlutil.SplitTopLevel(col, '.')
 	if len(parts) < 2 {
 		return false
 	}

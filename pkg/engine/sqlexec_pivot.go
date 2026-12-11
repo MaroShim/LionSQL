@@ -1260,17 +1260,15 @@ func (s *Coordinator) execForJSONSelect(query string, start time.Time, cs *Clien
 			}
 
 			cleanCol := cleanIdentifier(col)
-			if strings.Contains(cleanCol, ".") {
-				dotParts := strings.Split(cleanCol, ".")
-				// If first segment matches a table name/alias in the query, strip table qualifier
-				if len(dotParts) == 2 && tableAliases[strings.ToLower(dotParts[0])] {
-					cleanCol = dotParts[1]
+			if tbl, colLeaf, ok := proc.ParseQualifiedIdent(col); ok && tbl != "" {
+				// If qualifier matches a table name/alias in the query, strip table qualifier
+				if tableAliases[strings.ToLower(tbl)] {
+					cleanCol = colLeaf
 				}
 			}
 
 			// Support nested dot notation: e.g. "department.name" -> {"department": {"name": ...}}
-			if strings.Contains(cleanCol, ".") {
-				dotParts := strings.Split(cleanCol, ".")
+			if dotParts := sqlutil.SplitTopLevel(cleanCol, '.'); len(dotParts) > 1 {
 				cur := obj
 				for i := 0; i < len(dotParts)-1; i++ {
 					subKey := dotParts[i]

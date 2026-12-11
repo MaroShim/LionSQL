@@ -1300,14 +1300,10 @@ func inspectPKEquality(expr proc.Expr, targetTable, targetAlias, pkColName strin
 }
 
 func isTargetPKRef(exprStr, targetTable, targetAlias, pkColName string) bool {
-	clean := cleanIdentifier(exprStr)
-	if strings.EqualFold(clean, pkColName) {
+	if strings.EqualFold(cleanIdentifier(exprStr), pkColName) {
 		return true
 	}
-	parts := strings.Split(clean, ".")
-	if len(parts) == 2 {
-		tbl := parts[0]
-		col := parts[1]
+	if tbl, col, ok := proc.ParseQualifiedIdent(exprStr); ok && tbl != "" {
 		if strings.EqualFold(col, pkColName) {
 			if strings.EqualFold(tbl, targetTable) || (targetAlias != "" && strings.EqualFold(tbl, targetAlias)) {
 				return true

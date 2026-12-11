@@ -198,13 +198,11 @@ func ParseCopyStmt(query string) (*CopyStmt, error) {
 }
 
 func cleanTableName(s string) string {
-	s = strings.TrimSpace(s)
-	// Handle [dbo].[table] or "dbo"."table"
-	if strings.Contains(s, ".") {
-		parts := strings.Split(s, ".")
-		s = parts[len(parts)-1]
+	parts := sqlutil.SplitTopLevel(strings.TrimSpace(s), '.')
+	if len(parts) == 0 {
+		return ""
 	}
-	return cleanIdentifier(s)
+	return cleanIdentifier(parts[len(parts)-1])
 }
 
 func cleanIdentifier(s string) string {

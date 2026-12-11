@@ -1064,7 +1064,7 @@ func extractArrayElements(rightVal any) []string {
 		raw = strings.Trim(raw, "'\"")
 		raw = strings.TrimPrefix(raw, "{")
 		raw = strings.TrimSuffix(raw, "}")
-		for _, item := range strings.Split(raw, ",") {
+		for _, item := range sqlutil.SplitTopLevel(raw, ',') {
 			cleaned := strings.TrimSpace(strings.Trim(item, "'\""))
 			if cleaned != "" {
 				elements = append(elements, cleaned)
