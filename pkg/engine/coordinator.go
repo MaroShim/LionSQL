@@ -194,6 +194,8 @@ type SQLCoordinator interface {
 
 	// ValidatePreparedStatementSchemaForDialect validates a prepared query under the specified SQL dialect.
 	ValidatePreparedStatementSchemaForDialect(query string, dialect Dialect) error
+	// ValidatePreparedStatementSchemaForSession validates a prepared query scoped to sessID's active logical database.
+	ValidatePreparedStatementSchemaForSession(sessID, query string, dialect Dialect) error
 }
 
 // SessionResetOptions specifies granular options for resetting client session state.

@@ -636,6 +636,14 @@ func (s *Server) ValidatePreparedStatementSchemaForDialect(query string, dialect
 	return nil
 }
 
+// ValidatePreparedStatementSchemaForSession validates a prepared query scoped to sessID's active logical database.
+func (s *Server) ValidatePreparedStatementSchemaForSession(sessID, query string, dialect engine.Dialect) error {
+	if s.coordinator != nil {
+		return s.coordinator.ValidatePreparedStatementSchemaForSession(sessID, query, dialect)
+	}
+	return nil
+}
+
 // SetAppHandler configures a custom HTTP handler for hosting SPA or static assets.
 func (s *Server) SetAppHandler(h http.Handler) {
 	s.appHandler = h

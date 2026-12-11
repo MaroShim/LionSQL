@@ -30,6 +30,7 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 	}); err != nil {
 		return nil, err
 	}
+	s.rewriteQueryInfoTableNames(cs, qInfo)
 
 	outerNames := []string{cleanIdentifier(qInfo.TableName)}
 	if qInfo.TableAlias != "" {
@@ -2542,6 +2543,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		}); err != nil {
 			return nil, err
 		}
+		s.rewriteQueryInfoTableNames(cs, qInfo)
 
 		rawTable := qInfo.TableName
 		tableName := cleanIdentifier(rawTable)

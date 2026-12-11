@@ -208,7 +208,7 @@ func (s *Coordinator) execPreparedStatement(prep *PreparedStatement, rawArgs []s
 		if cs != nil {
 			dialect = cs.Dialect
 		}
-		if err := s.ValidatePreparedStatementSchemaForDialect(prep.Query, dialect); err != nil {
+		if err := s.validatePreparedStatementSchema(cs, prep.Query, dialect); err != nil {
 			return nil, err
 		}
 		var newProg *proc.Program
@@ -633,6 +633,19 @@ func (s *Coordinator) ValidatePreparedStatementSchema(query string) error {
 }
 
 func (s *Coordinator) ValidatePreparedStatementSchemaForDialect(query string, dialect Dialect) error {
+	return s.validatePreparedStatementSchema(nil, query, dialect)
+}
+
+// ValidatePreparedStatementSchemaForSession validates a prepared query scoped to sessID's active logical database.
+func (s *Coordinator) ValidatePreparedStatementSchemaForSession(sessID, query string, dialect Dialect) error {
+	var cs *ClientSession
+	if s != nil && sessID != "" {
+		cs, _ = s.GetOrCreateSession(sessID)
+	}
+	return s.validatePreparedStatementSchema(cs, query, dialect)
+}
+
+func (s *Coordinator) validatePreparedStatementSchema(cs *ClientSession, query string, dialect Dialect) error {
 	p := s.newPlanner()
 	if dialect == DialectPostgres {
 		p.Dialect = int(DialectPostgres)
@@ -643,6 +656,9 @@ func (s *Coordinator) ValidatePreparedStatementSchemaForDialect(query string, di
 	}
 	if dialect == DialectPostgres {
 		qInfo.IsPostgres = true
+	}
+	if cs != nil {
+		s.rewriteQueryInfoTableNames(cs, qInfo)
 	}
 
 	if s.isVirtualCatalogTable(qInfo.TableName) || strings.HasPrefix(qInfo.TableName, "#") ||

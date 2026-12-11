@@ -1418,6 +1418,11 @@ func (cs *ClientSession) ExecuteProgram(
 
 	cs.Mu.Lock()
 	cs.lastUsedAt = time.Now()
+	if activeDB := cs.Database; activeDB != "" && !isDefaultLogicalDB(activeDB) {
+		ctx = runtime.WithTableResolver(ctx, func(raw string) string {
+			return ResolveTableInActiveDB(activeDB, raw)
+		})
+	}
 	if cs.IsTxFailed() {
 		hasRollback := prog != nil && prog.HasOp(proc.OpTxRollback)
 		if !hasRollback {

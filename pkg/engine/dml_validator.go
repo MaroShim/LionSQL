@@ -69,12 +69,31 @@ func (s *Coordinator) ValidateDMLStatementAST(query string, cs *ClientSession) e
 
 func (s *Coordinator) buildValidationSchemas(cs *ClientSession) map[string]*storage.TableSchema {
 	schemas := make(map[string]*storage.TableSchema)
+	curDB := s.activeLogicalDB(cs)
 	if s.engine != nil {
 		if tables, err := s.engine.ListTables(); err == nil {
 			for _, t := range tables {
 				if t != nil {
 					schemas[strings.ToLower(t.Name)] = t
 					schemas[t.Name] = t
+					if t.DisplayName != "" && strings.EqualFold(t.Database, curDB) {
+						schemas[strings.ToLower(t.DisplayName)] = t
+						schemas[t.DisplayName] = t
+					}
+				}
+			}
+		}
+	}
+	if cs != nil {
+		if shadow := cs.GetShadowCatalog(); shadow != nil {
+			for _, t := range shadow.ListCreatedTables() {
+				if t != nil {
+					schemas[strings.ToLower(t.Name)] = t
+					schemas[t.Name] = t
+					if t.DisplayName != "" && strings.EqualFold(t.Database, curDB) {
+						schemas[strings.ToLower(t.DisplayName)] = t
+						schemas[t.DisplayName] = t
+					}
 				}
 			}
 		}

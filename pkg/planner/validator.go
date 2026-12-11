@@ -3081,6 +3081,9 @@ func validateDMLWhereExpr(whereExpr proc.Expr, schema *storage.TableSchema, sche
 	if schema != nil {
 		parentScope = NewTableScope()
 		_ = parentScope.Register(schema.Name, "", schema)
+		if schema.DisplayName != "" && !strings.EqualFold(schema.DisplayName, schema.Name) {
+			_ = parentScope.Register(schema.DisplayName, "", schema)
+		}
 	}
 	if err := ValidateCommonFilterExprWithParent(whereExpr, ScopeWhere, schemas, parentScope); err != nil {
 		return err
@@ -3115,6 +3118,9 @@ func validateDMLScopeExpr(expr proc.Expr, schema *storage.TableSchema, schemas m
 	if schema != nil {
 		parentScope = NewTableScope()
 		_ = parentScope.Register(schema.Name, "", schema)
+		if schema.DisplayName != "" && !strings.EqualFold(schema.DisplayName, schema.Name) {
+			_ = parentScope.Register(schema.DisplayName, "", schema)
+		}
 	}
 	if err := ValidateSubqueryExprsWithParent(expr, schemas, parentScope); err != nil {
 		return err
@@ -3185,7 +3191,8 @@ func resolveDMLQualifiedCol(raw string, schema *storage.TableSchema) (string, er
 	tblPart := strings.ToLower(sqlutil.CleanIdentifier(parts[len(parts)-2]))
 	cleanSchemaName := strings.ToLower(sqlutil.CleanIdentifier(schema.Name))
 	bareSchemaName := strings.ToLower(proc.CleanSchemaPrefix(schema.Name))
-	if tblPart != cleanSchemaName && tblPart != bareSchemaName {
+	dispSchemaName := strings.ToLower(sqlutil.CleanIdentifier(schema.DisplayName))
+	if tblPart != cleanSchemaName && tblPart != bareSchemaName && (dispSchemaName == "" || tblPart != dispSchemaName) {
 		return "", fmt.Errorf("table or alias %q does not exist in query scope", tblPart)
 	}
 	return parts[len(parts)-1], nil

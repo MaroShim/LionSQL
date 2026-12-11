@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- add Stage 3 Cross-DB `SELECT`/`JOIN` regression test and Cross-DB `FOREIGN KEY` (`Msg 1763`) guard (`TestLogicalNamespace_Stage3_CrossDBSelectJoinAndFKGuard`) across `CREATE TABLE` and `ALTER TABLE`
+- support logical DB resolution in VDBE VM (`WithTableResolver`, `VMFrame.resolveTable`), `execInsertSelect`, `EXISTS` decorrelation rewrites, PGWire/TDS `Extended Query` (`PrepareQueryPlanForSession`, `ValidatePreparedStatementSchemaForSession`), `ShadowCatalog.ListCreatedTables`, and `DisplayName` scope resolution (`validator.go`, `dml_validator.go`), verified with 7 simultaneous apps (Gitea, Casdoor, Vikunja, Vaultwarden, Woodpecker, Wiki.js, GoCD) on a single WiredTiger instance
 - re-harvest 15 truncated `tedious_oracle` `.slt` suites (`test/slt_proc/tedious_oracle/`) from `datatypes-in-results-test.ts` using quote-aware parsing, raising `slt_proc_test` passing baseline to `860+` (`861` passing)
 - extend `SplitStatements` (`pkg/engine/query_utils.go`) to split semicolon-less newline-separated `SELECT`/`UPDATE`/`DELETE` batches while preserving SQL continuation clauses and procedural `DECLARE`/`SET` control-flow batches
 - fix `TypeDate` / `time.Time` formatting in `pkg/proc/runtime/vm.go` (`anyToVal`), `pkg/proc/eval.go` (`CONVERT(NVARCHAR, DATE)` style 0/100 -> `YYYY-MM-DD`), `pkg/engine/query_utils.go` (`convertValue`), and `pkg/slt/runner.go` (`FormatCell`) to prevent Go `time.Time.String()` (`+0000 UTC`) leaks

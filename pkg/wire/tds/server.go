@@ -1541,7 +1541,7 @@ func (s *Server) handleRPCExecute(conn net.Conn, rpc *parsedRPC, sess *Connectio
 	currSchemaVer := s.SchemaVersion()
 	if prep.Query != "" && prep.SchemaVersion != currSchemaVer {
 		if s.coordinator != nil {
-			if err := s.coordinator.ValidatePreparedStatementSchema(prep.Query); err != nil {
+			if err := s.coordinator.ValidatePreparedStatementSchemaForSession(sess.SessionID, prep.Query, engine.DialectDefault); err != nil {
 				var buf bytes.Buffer
 				buf.Write(BuildError(207, 1, 16, err.Error(), "LionSQL", "", 1))
 				buf.Write(BuildReturnStatus(-1))

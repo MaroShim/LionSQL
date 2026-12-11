@@ -176,11 +176,55 @@ func (s *Coordinator) resolveLogicalTable(cs *ClientSession, rawIdent string) (d
 	}
 
 	normSchema := strings.ToLower(explicitSchema)
-	if normSchema == "" {
+	if normSchema == "" || normSchema == "public" {
 		normSchema = "dbo"
 	}
 	storageName = "__db_" + targetDB + "_" + normSchema + "_" + strings.ToLower(tblPart)
 	return targetDB, normSchema, tblPart, storageName
+}
+
+// ResolveTableInActiveDB resolves rawIdent against an explicit active logical database name
+// for contexts (such as the VDBE VM) that only hold the session's active database string.
+func ResolveTableInActiveDB(activeDB, rawIdent string) string {
+	if isDefaultLogicalDB(activeDB) {
+		return ""
+	}
+	trimmed := strings.TrimSpace(rawIdent)
+	if trimmed == "" || isEphemeralOrInternalTable(trimmed) {
+		return ""
+	}
+	parts := sqlutil.SplitTopLevel(trimmed, '.')
+	var explicitDB, explicitSchema, tblPart string
+	switch {
+	case len(parts) >= 3:
+		explicitDB = cleanIdentifier(parts[len(parts)-3])
+		explicitSchema = cleanIdentifier(parts[len(parts)-2])
+		tblPart = cleanIdentifier(parts[len(parts)-1])
+	case len(parts) == 2:
+		explicitSchema = cleanIdentifier(parts[0])
+		tblPart = cleanIdentifier(parts[1])
+	default:
+		tblPart = cleanIdentifier(parts[0])
+	}
+	if tblPart == "" || isEphemeralOrInternalTable(tblPart) {
+		return ""
+	}
+	switch strings.ToLower(explicitSchema) {
+	case "sys", "information_schema", "pg_catalog", "system":
+		return ""
+	}
+	targetDB := strings.ToLower(strings.TrimSpace(activeDB))
+	if explicitDB != "" {
+		if isDefaultLogicalDB(explicitDB) {
+			return ""
+		}
+		targetDB = strings.ToLower(explicitDB)
+	}
+	normSchema := strings.ToLower(explicitSchema)
+	if normSchema == "" || normSchema == "public" {
+		normSchema = "dbo"
+	}
+	return "__db_" + targetDB + "_" + normSchema + "_" + strings.ToLower(tblPart)
 }
 
 // resolveStorageTableName returns the physical storage table name for rawIdent in cs's database context.

@@ -876,7 +876,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 			if pgConn.hasError {
 				continue
 			}
-			s.handleParse(pgConn, payload, statements)
+			s.handleParse(pgConn, payload, statements, sessID)
 
 		case 'B': // Bind
 			if pgConn.hasError {
@@ -1078,7 +1078,7 @@ func (s *Server) compileQueryToProgramFromTokens(query string, tokens []proc.Tok
 	return proc.Compile(translated)
 }
 
-func (s *Server) handleParse(conn net.Conn, payload []byte, statements *PreparedStatementCache) {
+func (s *Server) handleParse(conn net.Conn, payload []byte, statements *PreparedStatementCache, sessID string) {
 	r := bytes.NewReader(payload)
 	stmtName, _ := readCString(r)
 	queryStr, _ := readCString(r)
@@ -1124,7 +1124,7 @@ func (s *Server) handleParse(conn net.Conn, payload []byte, statements *Prepared
 	}
 
 	if s.coordinator != nil {
-		prep.Plan = s.coordinator.PrepareQueryPlanForDialect(queryStr, engine.DialectPostgres)
+		prep.Plan = s.coordinator.PrepareQueryPlanForSession(sessID, queryStr, engine.DialectPostgres)
 		if prep.Plan != nil {
 			prep.Program = prep.Plan.Program
 			prep.ProcParamNames = prep.Plan.ProcParamNames
@@ -2043,7 +2043,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		// validate schema and recompile query against current catalog schema.
 		if portal.Statement != nil && portal.Statement.Query != "" && portal.Statement.SchemaVersion != s.SchemaVersion() {
 			if s.coordinator != nil {
-				if err := s.coordinator.ValidatePreparedStatementSchemaForDialect(portal.Statement.Query, engine.DialectPostgres); err != nil {
+				if err := s.coordinator.ValidatePreparedStatementSchemaForSession(sessID, portal.Statement.Query, engine.DialectPostgres); err != nil {
 					_ = WriteError(conn, err.Error())
 					return
 				}

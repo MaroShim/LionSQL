@@ -26,6 +26,22 @@ func NewShadowCatalog() *ShadowCatalog {
 	}
 }
 
+// ListCreatedTables returns a snapshot of uncommitted tables created in this transaction.
+func (s *ShadowCatalog) ListCreatedTables() []*storage.TableSchema {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]*storage.TableSchema, 0, len(s.createdTables))
+	for _, t := range s.createdTables {
+		if t != nil {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // IsTableDropped returns true if the table has been marked dropped within this transaction.
 func (s *ShadowCatalog) IsTableDropped(tableName string) bool {
 	if s == nil {

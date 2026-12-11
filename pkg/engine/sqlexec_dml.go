@@ -1061,7 +1061,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 }
 
 func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect string, start time.Time, cs *ClientSession) (*QueryResult, error) {
-	tableName := cleanIdentifier(rawTable)
+	tableName := cleanIdentifier(s.resolveStorageTableName(cs, rawTable))
 	selectPart := strings.TrimSpace(rawSelect)
 	if strings.HasPrefix(selectPart, "(") && strings.HasSuffix(selectPart, ")") {
 		selectPart = strings.TrimSpace(selectPart[1 : len(selectPart)-1])

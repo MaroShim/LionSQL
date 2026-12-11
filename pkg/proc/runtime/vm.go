@@ -898,6 +898,17 @@ func (f *VMFrame) resolveTable(name string) string {
 			}
 		}
 	}
+	if resolver := TableResolverFromContext(f.ctx); resolver != nil {
+		if resolved := resolver(raw); resolved != "" {
+			if f.executor != nil {
+				if tg := f.executor.getTableGetter(); tg != nil {
+					if schema, err := tg(resolved); err == nil && schema != nil {
+						return resolved
+					}
+				}
+			}
+		}
+	}
 	cleaned := proc.CleanSchemaPrefix(raw)
 	if f.executor != nil {
 		if tg := f.executor.getTableGetter(); tg != nil {
@@ -2121,6 +2132,24 @@ func sanitizeTransientRows(rows []map[string]any) []map[string]any {
 }
 
 type transientTablesCtxKey struct{}
+type tableResolverCtxKey struct{}
+
+// WithTableResolver attaches a logical-database table name resolver to ctx for VDBE VM execution.
+func WithTableResolver(ctx context.Context, resolver func(string) string) context.Context {
+	if resolver == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, tableResolverCtxKey{}, resolver)
+}
+
+// TableResolverFromContext retrieves the logical-database table name resolver from ctx, if any.
+func TableResolverFromContext(ctx context.Context) func(string) string {
+	if ctx == nil {
+		return nil
+	}
+	fn, _ := ctx.Value(tableResolverCtxKey{}).(func(string) string)
+	return fn
+}
 
 // WithTransientTables attaches trigger/VM transient tables to a context for QueryExecutor calls.
 func WithTransientTables(ctx context.Context, tables map[string][]map[string]any) context.Context {
