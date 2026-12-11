@@ -272,12 +272,14 @@ func (p *Parser) parseUpdate() (Statement, error) {
 	outputCols, intoVars, intoTable, intoTableCols := p.parseOutputClause()
 
 	// MSSQL allows UPDATE <table> SET ... [FROM <source_table_or_join>] [WHERE ...]
+	var fromTokens []string
 	if p.curTokenIs(TokenFrom) {
 		p.nextToken()
 		hasFromTokens := false
 		parenDepth := 0
 		for (!p.curTokenIs(TokenWhere) || parenDepth > 0) && !p.curTokenIs(TokenReturning) && !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEOF) {
 			hasFromTokens = true
+			fromTokens = append(fromTokens, p.curToken.Literal)
 			if p.curTokenIs(TokenLParen) {
 				parenDepth++
 			} else if p.curTokenIs(TokenRParen) && parenDepth > 0 {
@@ -289,6 +291,7 @@ func (p *Parser) parseUpdate() (Statement, error) {
 			return nil, fmt.Errorf("expected table name or join after FROM in UPDATE")
 		}
 	}
+	fromClause := strings.Join(fromTokens, " ")
 
 	var whereExpr Expr
 	if p.curTokenIs(TokenWhere) {
@@ -331,6 +334,7 @@ func (p *Parser) parseUpdate() (Statement, error) {
 				IntoVars:      intoVars,
 				IntoTable:     intoTable,
 				IntoTableCols: intoTableCols,
+				FromClause:    fromClause,
 			}, nil
 		}
 	}
@@ -342,6 +346,7 @@ func (p *Parser) parseUpdate() (Statement, error) {
 		IntoVars:      intoVars,
 		IntoTable:     intoTable,
 		IntoTableCols: intoTableCols,
+		FromClause:    fromClause,
 		Where:         whereExpr,
 	}, nil
 }

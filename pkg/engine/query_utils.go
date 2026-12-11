@@ -102,6 +102,66 @@ func hasNextTokenElse(s string, idx int) bool {
 	return false
 }
 
+func stripTrailingLineComment(s string) string {
+	// Strip a trailing -- line comment on the last line without disturbing string literals.
+	lastNL := strings.LastIndexByte(s, '\n')
+	lineStart := 0
+	if lastNL >= 0 {
+		lineStart = lastNL + 1
+	}
+	inQ := false
+	qCh := byte(0)
+	for i := lineStart; i < len(s); i++ {
+		ch := s[i]
+		if inQ {
+			if ch == qCh {
+				if i+1 < len(s) && s[i+1] == qCh {
+					i++
+					continue
+				}
+				inQ = false
+			}
+			continue
+		}
+		if ch == '\'' || ch == '"' {
+			inQ = true
+			qCh = ch
+			continue
+		}
+		if ch == '-' && i+1 < len(s) && s[i+1] == '-' {
+			return s[:i]
+		}
+	}
+	return s
+}
+
+func endsWithContinuationToken(s string) bool {
+	if s == "" {
+		return true
+	}
+	last := s[len(s)-1]
+	switch last {
+	case ',', '(', '=', '+', '-', '*', '/', '<', '>', '!', '|', '&':
+		return true
+	}
+	if !IsIdentChar(last) {
+		return false
+	}
+	end := len(s)
+	start := end
+	for start > 0 && IsIdentChar(s[start-1]) {
+		start--
+	}
+	kw := strings.ToUpper(s[start:end])
+	switch kw {
+	case "AS", "UNION", "ALL", "INTERSECT", "EXCEPT", "AND", "OR", "NOT",
+		"IN", "ON", "JOIN", "BY", "INTO", "FROM", "WHERE", "SET",
+		"VALUES", "CASE", "WHEN", "THEN", "ELSE":
+		return true
+	}
+	return false
+}
+
 // SplitStatements splits a multi-statement SQL batch by semicolons, properly respecting quotes and BEGIN...END blocks.
 // It uses an index-based slice scanner with zero intermediate string builder copies and zero heap allocations during scanning.
 func SplitStatements(query string) []string {
@@ -110,8 +170,9 @@ func SplitStatements(query string) []string {
 		return nil
 	}
 
-	// Fast-path: single statement without semicolons
-	if strings.IndexByte(query, ';') == -1 {
+	hasSemicolon := strings.IndexByte(query, ';') != -1
+	// Fast-path: single statement without semicolons (unless newline-separated DML/SELECT batch)
+	if !hasSemicolon && !(strings.IndexByte(query, '\n') != -1 && (containsFoldASCII(query, "INSERT") || containsFoldASCII(query, "SELECT") || containsFoldASCII(query, "UPDATE") || containsFoldASCII(query, "DELETE"))) {
 		stmt := strings.TrimSpace(query)
 		if stmt != "" && StripLeadingComments(stmt) != "" {
 			return []string{stmt}
@@ -134,6 +195,10 @@ func SplitStatements(query string) []string {
 	isExecStmt := false
 	isDeclareStmt := false
 	isSetStmt := false
+	isInsertStmt := false
+	isSelectStmt := false
+	isUpdateStmt := false
+	isDeleteStmt := false
 	hasHadBegin := false
 	hasHadDollarQuote := false
 	needHeaderCheck := true
@@ -224,20 +289,39 @@ func SplitStatements(query string) []string {
 
 		if needHeaderCheck {
 			if ch > ' ' {
-				isIfStmt = isIfHeader(query[start:])
-				isProcStmt = isProcOrFuncHeader(query[start:])
-				isExecStmt = isExecHeader(query[start:])
-				isDeclareStmt = isDeclareHeader(query[start:])
-				isSetStmt = isSetHeader(query[start:])
+				cleanHeader := StripLeadingComments(query[start:])
+				isIfStmt = isIfHeader(cleanHeader)
+				isProcStmt = isProcOrFuncHeader(cleanHeader)
+				isExecStmt = isExecHeader(cleanHeader)
+				isDeclareStmt = isDeclareHeader(cleanHeader)
+				isSetStmt = isSetHeader(cleanHeader)
+				isInsertStmt = sqlutil.HasPrefixKeyword(cleanHeader, "INSERT")
+				isSelectStmt = sqlutil.HasPrefixKeyword(cleanHeader, "SELECT")
+				isUpdateStmt = sqlutil.HasPrefixKeyword(cleanHeader, "UPDATE")
+				isDeleteStmt = sqlutil.HasPrefixKeyword(cleanHeader, "DELETE")
 				hasHadBegin = false
 				needHeaderCheck = false
 			}
 		}
 
-		canSplitOnNewline := isExecStmt || isDeclareStmt || isSetStmt
+		canSplitOnNewline := (hasSemicolon && (isExecStmt || isDeclareStmt || isSetStmt)) || isInsertStmt || isSelectStmt || isUpdateStmt || isDeleteStmt
 		if ch == '\n' && canSplitOnNewline && blockDepth == 0 && parenDepth == 0 {
-			trimmedPrev := strings.TrimRight(query[start:i], " \t\r")
-			if !strings.HasSuffix(trimmedPrev, ",") && isStatementStart(query[i+1:]) {
+			trimmedPrev := strings.TrimRight(stripTrailingLineComment(query[start:i]), " \t\r")
+			nextRest := query[i+1:]
+			splitHere := !endsWithContinuationToken(trimmedPrev) && isStatementStart(nextRest)
+			if splitHere {
+				nextClean := StripLeadingComments(nextRest)
+				if isInsertStmt && !isExecStmt && !isDeclareStmt && !isSetStmt {
+					if sqlutil.HasAnyPrefixKeyword(nextClean, "SELECT", "VALUES", "WITH", "EXEC", "EXECUTE", "OUTPUT", "DEFAULT") {
+						splitHere = false
+					}
+				} else if isUpdateStmt && sqlutil.HasPrefixKeyword(nextClean, "SET") {
+					splitHere = false
+				} else if (isDeclareStmt || isSetStmt) && sqlutil.HasAnyPrefixKeyword(nextClean, "WHILE", "GOTO", "IF", "BEGIN") {
+					splitHere = false
+				}
+			}
+			if splitHere {
 				stmt := strings.TrimSpace(query[start:i])
 				if stmt != "" && StripLeadingComments(stmt) != "" {
 					stmts = append(stmts, stmt)
@@ -248,6 +332,10 @@ func SplitStatements(query string) []string {
 				isExecStmt = false
 				isDeclareStmt = false
 				isSetStmt = false
+				isInsertStmt = false
+				isSelectStmt = false
+				isUpdateStmt = false
+				isDeleteStmt = false
 				hasHadBegin = false
 				hasHadDollarQuote = false
 				blockDepth = 0
@@ -288,9 +376,16 @@ func SplitStatements(query string) []string {
 			isIfStmt = false
 			isProcStmt = false
 			isExecStmt = false
+			isDeclareStmt = false
+			isSetStmt = false
+			isInsertStmt = false
+			isSelectStmt = false
+			isUpdateStmt = false
+			isDeleteStmt = false
 			hasHadBegin = false
 			hasHadDollarQuote = false
 			blockDepth = 0
+			parenDepth = 0
 			needHeaderCheck = true
 		}
 	}
@@ -522,9 +617,12 @@ func ConvertValue(v any, targetType storage.DataType) storage.Value {
 		case int, int64:
 			return storage.BoolValue(fmt.Sprintf("%v", b) == "1")
 		}
-	case storage.TypeDateTime:
+	case storage.TypeDate, storage.TypeDateTime:
 		switch t := v.(type) {
 		case time.Time:
+			if targetType == storage.TypeDate {
+				return storage.DateValue(t)
+			}
 			return storage.DateTimeValue(t)
 		case string:
 			if t == "" {
@@ -532,10 +630,19 @@ func ConvertValue(v any, targetType storage.DataType) storage.Value {
 			}
 			for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02"} {
 				if parsed, err := time.Parse(layout, t); err == nil {
+					if targetType == storage.TypeDate {
+						return storage.DateValue(parsed)
+					}
 					return storage.DateTimeValue(parsed)
 				}
 			}
 		}
+	}
+	if t, ok := v.(time.Time); ok {
+		if t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 && t.Nanosecond() == 0 {
+			return storage.StringValue(t.Format("2006-01-02"))
+		}
+		return storage.StringValue(t.Format("2006-01-02 15:04:05"))
 	}
 	return storage.StringValue(fmt.Sprintf("%v", v))
 }

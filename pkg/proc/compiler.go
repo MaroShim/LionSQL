@@ -1002,6 +1002,18 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 		for _, v := range s.IntoVars {
 			c.getOrAllocSlot(cleanVarName(v))
 		}
+		if s.FromClause != "" {
+			c.emit(OpUpdateWhere, 0, 0, 0, &DMLData{
+				Table:         s.Table,
+				Assignments:   s.Assignments,
+				OutputCols:    s.OutputCols,
+				IntoVars:      s.IntoVars,
+				IntoTable:     s.IntoTable,
+				IntoTableCols: s.IntoTableCols,
+				RawSQL:        s.String(),
+			})
+			return nil
+		}
 		c.emit(OpUpdate, 0, 0, 0, &DMLData{
 			Table:         s.Table,
 			Assignments:   s.Assignments,
@@ -1018,6 +1030,10 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 		for _, v := range s.IntoVars {
 			c.getOrAllocSlot(cleanVarName(v))
 		}
+		var rawSQL string
+		if s.FromClause != "" {
+			rawSQL = s.String()
+		}
 		c.emit(OpUpdateWhere, 0, 0, 0, &DMLData{
 			Table:         s.Table,
 			Assignments:   s.Assignments,
@@ -1026,6 +1042,7 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 			IntoVars:      s.IntoVars,
 			IntoTable:     s.IntoTable,
 			IntoTableCols: s.IntoTableCols,
+			RawSQL:        rawSQL,
 		})
 		return nil
 

@@ -384,6 +384,8 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 			res, err = coord.execMerge(trimmed, time.Now(), cs)
 		} else if sqlutil.HasPrefixKeyword(trimmed, "ALTER") {
 			res, err = coord.execAlterTable(trimmed, time.Now(), cs)
+		} else if sqlutil.HasPrefixKeyword(trimmed, "UPDATE") {
+			res, err = coord.execUpdate(trimmed, time.Now(), cs)
 		} else {
 			res, err = coord.execSelect(sql, time.Now(), cs)
 		}

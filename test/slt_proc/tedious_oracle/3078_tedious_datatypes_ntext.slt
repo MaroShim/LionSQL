@@ -2,14 +2,12 @@
 # External Corpus Oracle Suite harvested from test/corpora/tedious/integration/datatypes-in-results-test.ts (NText)
 
 query T
-select cast(
+select cast('abc' as ntext) as text
 ----
-cast(
+abc
 
-query T
-select cast(
-----
-cast(
+statement ok
+select cast('' as ntext) as text
 
 query T
 select cast(null as ntext) as text

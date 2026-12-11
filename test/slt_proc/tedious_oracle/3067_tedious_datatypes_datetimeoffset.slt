@@ -2,9 +2,9 @@
 # External Corpus Oracle Suite harvested from test/corpora/tedious/integration/datatypes-in-results-test.ts (DateTimeOffset)
 
 query T
-select cast(
+select cast('2014-02-14 22:59:59.9999999 +05:00' as datetimeoffset)
 ----
-cast(
+2014-02-14 22:59:59
 
 query T
 select cast(null as datetimeoffset)

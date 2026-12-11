@@ -526,6 +526,7 @@ type InsertStmt struct {
 	IntoVars      []string
 	IntoTable     string
 	IntoTableCols []string
+	FromClause    string
 }
 
 func (s *InsertStmt) stmtNode() {}
@@ -554,6 +555,7 @@ type UpdateStmt struct {
 	IntoVars      []string
 	IntoTable     string
 	IntoTableCols []string
+	FromClause    string
 }
 
 func (s *UpdateStmt) stmtNode() {}
@@ -562,8 +564,12 @@ func (s *UpdateStmt) String() string {
 	for i, a := range s.Assignments {
 		assigns[i] = fmt.Sprintf("%s = %s", a.Column, a.Value.String())
 	}
-	return fmt.Sprintf("UPDATE %s SET %s WHERE %s = %s",
-		s.Table, strings.Join(assigns, ", "), s.WhereCol, s.WhereVal.String())
+	fromStr := ""
+	if s.FromClause != "" {
+		fromStr = " FROM " + s.FromClause
+	}
+	return fmt.Sprintf("UPDATE %s SET %s%s WHERE %s = %s",
+		s.Table, strings.Join(assigns, ", "), fromStr, s.WhereCol, s.WhereVal.String())
 }
 
 // DeleteStmt represents DELETE FROM table [OUTPUT ...] WHERE pk_col = expr
@@ -575,6 +581,7 @@ type DeleteStmt struct {
 	IntoVars      []string
 	IntoTable     string
 	IntoTableCols []string
+	FromClause    string
 }
 
 func (s *DeleteStmt) stmtNode() {}
@@ -968,6 +975,7 @@ type UpdateWhereStmt struct {
 	IntoVars      []string
 	IntoTable     string
 	IntoTableCols []string
+	FromClause    string
 	Where         Expr
 }
 
@@ -981,10 +989,14 @@ func (s *UpdateWhereStmt) String() string {
 	if len(s.OutputCols) > 0 {
 		outStr = " OUTPUT " + strings.Join(s.OutputCols, ", ")
 	}
-	if s.Where != nil {
-		return fmt.Sprintf("UPDATE %s SET %s%s WHERE %s", s.Table, strings.Join(assigns, ", "), outStr, s.Where.String())
+	fromStr := ""
+	if s.FromClause != "" {
+		fromStr = " FROM " + s.FromClause
 	}
-	return fmt.Sprintf("UPDATE %s SET %s%s", s.Table, strings.Join(assigns, ", "), outStr)
+	if s.Where != nil {
+		return fmt.Sprintf("UPDATE %s SET %s%s%s WHERE %s", s.Table, strings.Join(assigns, ", "), outStr, fromStr, s.Where.String())
+	}
+	return fmt.Sprintf("UPDATE %s SET %s%s%s", s.Table, strings.Join(assigns, ", "), outStr, fromStr)
 }
 
 // DeleteWhereStmt represents DELETE FROM table [OUTPUT ...] WHERE <arbitrary condition>
@@ -994,6 +1006,7 @@ type DeleteWhereStmt struct {
 	IntoVars      []string
 	IntoTable     string
 	IntoTableCols []string
+	FromClause    string
 	Where         Expr
 }
 

@@ -216,7 +216,7 @@ func FormatCell(val any, colType byte) string {
 			val = sv.FVal
 		case storage.TypeBool:
 			val = sv.BVal
-		case storage.TypeDateTime:
+		case storage.TypeDate, storage.TypeDateTime:
 			val = sv.TVal
 		case storage.TypeBinary:
 			val = sv.Interface()

@@ -1864,7 +1864,7 @@ vmLoop:
 
 		if tableSchema != nil {
 			for _, a := range data.Assignments {
-				if _, _, ok := tableSchema.FindColumn(a.Column); !ok {
+				if _, _, ok := tableSchema.FindColumn(stripQualColName(a.Column)); !ok {
 					if catchErr := f.handleCatch(fmt.Errorf("column %q does not exist in table %q", a.Column, targetTable), &pc); catchErr != nil {
 						return nil, catchErr
 					}
@@ -1929,7 +1929,7 @@ vmLoop:
 						}
 						stVal = toStorageValue(valAny)
 					}
-					if col, colIdx, ok := tableSchema.FindColumn(a.Column); ok && colIdx >= 0 && colIdx < len(updatedRow.Values) {
+					if col, colIdx, ok := tableSchema.FindColumn(stripQualColName(a.Column)); ok && colIdx >= 0 && colIdx < len(updatedRow.Values) {
 						if col.Type == storage.TypeFloat || col.Type == storage.TypeReal {
 							if stVal.Type == storage.TypeInt {
 								stVal = storage.FloatValue(float64(stVal.IVal))
@@ -2001,7 +2001,7 @@ vmLoop:
 				}
 				continue vmLoop
 			}
-			colName := a.Column
+			colName := stripQualColName(a.Column)
 			stVal := toStorageValue(valAny)
 			if tableSchema != nil {
 				if colSchema, _, ok := tableSchema.FindColumn(colName); ok {

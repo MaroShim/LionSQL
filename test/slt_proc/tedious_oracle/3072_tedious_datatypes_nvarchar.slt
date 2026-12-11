@@ -2,9 +2,9 @@
 # External Corpus Oracle Suite harvested from test/corpora/tedious/integration/datatypes-in-results-test.ts (NVarChar)
 
 query T
-select cast(
+select cast('abc' as nvarchar(10))
 ----
-cast(
+abc
 
 query T
 select cast(null as nvarchar(10))
@@ -12,7 +12,12 @@ select cast(null as nvarchar(10))
 NULL
 
 query T
-select cast(
+select cast('abc' as nvarchar(max))
 ----
-cast(
+abc
+
+query T
+select cast(null as nvarchar(max))
+----
+NULL
 

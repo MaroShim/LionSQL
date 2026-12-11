@@ -2,14 +2,14 @@
 # External Corpus Oracle Suite harvested from test/corpora/tedious/integration/datatypes-in-results-test.ts (Bit)
 
 query T
-select cast(
+select cast('false' as bit)
 ----
-cast(
+false
 
 query T
-select cast(
+select cast('true' as bit)
 ----
-cast(
+true
 
 query T
 select cast(null as bit)

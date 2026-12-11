@@ -2,7 +2,12 @@
 # External Corpus Oracle Suite harvested from test/corpora/tedious/integration/datatypes-in-results-test.ts (Time)
 
 query T
-select cast(
+select cast('10:04:23' as time)
 ----
-cast(
+10:04:23
+
+query T
+select cast(null as time)
+----
+NULL
 

@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"regexp"
@@ -528,6 +529,9 @@ func compareValues(a, b storage.Value) int {
 			return 1
 		}
 		return 0
+	}
+	if a.Type == storage.TypeBinary && b.Type == storage.TypeBinary {
+		return bytes.Compare(a.Bytes(), b.Bytes())
 	}
 	return 0
 }

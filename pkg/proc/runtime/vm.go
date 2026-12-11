@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	"container/list"
 	"context"
 	"crypto/sha256"
@@ -2687,7 +2688,17 @@ func (f *VMFrame) validateExprCols(e proc.Expr, schema *storage.TableSchema) err
 	case *proc.UnaryExpr:
 		return f.validateExprCols(node.Expr, schema)
 	case *proc.FunctionCallExpr:
-		for _, arg := range node.Args {
+		fnUpper := strings.ToUpper(node.Name)
+		isDatePartFn := fnUpper == "DATEPART" || fnUpper == "DATE_PART" || fnUpper == "DATENAME" ||
+			fnUpper == "DATEADD" || fnUpper == "DATEDIFF" || fnUpper == "DATEDIFF_BIG" ||
+			fnUpper == "DATE_BUCKET" || fnUpper == "DATEBUCKET" || fnUpper == "DATETRUNC" || fnUpper == "DATE_TRUNC" ||
+			fnUpper == "EXTRACT"
+		for idx, arg := range node.Args {
+			if idx == 0 && isDatePartFn {
+				if colRef, ok := arg.(*proc.ColumnRefExpr); ok && proc.IsDatePart(colRef.Name) {
+					continue
+				}
+			}
 			if err := f.validateExprCols(arg, schema); err != nil {
 				return err
 			}
@@ -2728,13 +2739,27 @@ func (f *VMFrame) evalFastLeafValue(expr proc.Expr) (storage.Value, bool) {
 	}
 }
 
+func stripQualColName(col string) string {
+	if _, ident, ok := proc.ParseQualifiedIdent(col); ok {
+		return ident
+	}
+	return col
+}
+
 func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
+	if data.RawSQL != "" && f.executor != nil {
+		if qe := f.executor.getQueryExecutor(); qe != nil {
+			qeCtx := WithTransientTables(f.ctx, f.transientTables)
+			_, _, err := qe(qeCtx, data.RawSQL, f.tx, nil)
+			return 0, err
+		}
+	}
 	targetTable := f.resolveTable(data.Table)
 	tableSchema, schemaErr := f.getTableSchema(targetTable)
 	hasTriggers := f.executor != nil && f.executor.HasTriggers(targetTable, "UPDATE")
 	if schemaErr == nil && tableSchema != nil {
 		for _, a := range data.Assignments {
-			if _, _, ok := tableSchema.FindColumn(a.Column); !ok {
+			if _, _, ok := tableSchema.FindColumn(stripQualColName(a.Column)); !ok {
 				return 0, fmt.Errorf("column %q does not exist in table %q", a.Column, targetTable)
 			}
 			if err := f.validateExprCols(a.Value, tableSchema); err != nil {
@@ -2792,7 +2817,7 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 					return 0, err
 				}
 				stVal := toStorageValue(vAny)
-				colName := a.Column
+				colName := stripQualColName(a.Column)
 				if tableSchema != nil {
 					if colSchema, _, ok := tableSchema.FindColumn(colName); ok {
 						colName = colSchema.Name
@@ -2943,7 +2968,7 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 				return 0, err
 			}
 			stVal := toStorageValue(val)
-			colName := assign.Column
+			colName := stripQualColName(assign.Column)
 			if tableSchema != nil {
 				if colSchema, _, ok := tableSchema.FindColumn(colName); ok {
 					colName = colSchema.Name
@@ -4520,13 +4545,14 @@ func storageEqCS(a, b storage.Value, cs bool) bool {
 	if ok1 && ok2 {
 		return n1 == n2
 	}
+	if a.Type == storage.TypeBinary && b.Type == storage.TypeBinary {
+		return bytes.Equal(a.Bytes(), b.Bytes())
+	}
 	s1 := strings.TrimRight(valToString(a), " ")
 	s2 := strings.TrimRight(valToString(b), " ")
 	if (strings.HasPrefix(s1, "0x") || strings.HasPrefix(s1, "0X")) &&
 		(strings.HasPrefix(s2, "0x") || strings.HasPrefix(s2, "0X")) {
-		h1 := strings.TrimRight(strings.ToLower(s1[2:]), "0")
-		h2 := strings.TrimRight(strings.ToLower(s2[2:]), "0")
-		return h1 == h2
+		return strings.EqualFold(s1, s2)
 	}
 	if cs {
 		return s1 == s2
@@ -4697,6 +4723,8 @@ func toStorageValue(v any) storage.Value {
 		return storage.BoolValue(val)
 	case []byte:
 		return storage.BinaryValue(val)
+	case time.Time:
+		return storage.DateTimeValue(val)
 	default:
 		return storage.StringValue(fmt.Sprintf("%v", v))
 	}

@@ -19,10 +19,18 @@ var commonDateFormats = []string{
 	time.RFC3339Nano,
 	"2006-01-02T15:04:05",
 	"2006-01-02",
+	"2006-1-2 15:04:05.999999999",
+	"2006-1-2 15:04:05",
+	"2006-1-2",
 	"2006/01/02 15:04:05",
 	"2006/01/02",
 	"01/02/2006 15:04:05",
 	"01/02/2006",
+	"01-02-2006 15:04:05",
+	"01-02-2006",
+	"20060102",
+	"15:04:05.999999999",
+	"15:04:05",
 }
 
 func parseDateValue(v storage.Value) (time.Time, bool) {
@@ -632,6 +640,16 @@ func isValidDatePartUnit(part string, allowEpoch bool) bool {
 	}
 }
 
+func parseDateValueTSQL(v storage.Value) (time.Time, bool) {
+	if v.IsNull {
+		return time.Time{}, false
+	}
+	if v.Type == storage.TypeVarChar && strings.TrimSpace(v.SVal) == "" {
+		return time.Date(1900, 1, 1, 0, 0, 0, 0, time.Local), true
+	}
+	return parseDateValue(v)
+}
+
 func evalDateBuiltinWithErr(upper string, args []storage.Value) (storage.Value, error) {
 	switch upper {
 	case "CURRENT_TIMESTAMP", "NOW", "CURRENT_TIME":
@@ -659,7 +677,7 @@ func evalDateBuiltinWithErr(upper string, args []storage.Value) (storage.Value, 
 			}
 		}
 		if len(args) >= 2 && !args[1].IsNull {
-			if _, ok := parseDateValue(args[1]); !ok {
+			if _, ok := parseDateValueTSQL(args[1]); !ok {
 				return storage.NullValue(storage.TypeInt), fmt.Errorf("Msg 241, Level 16, State 1: Conversion failed when converting date and/or time from character string.")
 			}
 		}
@@ -673,7 +691,7 @@ func evalDateBuiltinWithErr(upper string, args []storage.Value) (storage.Value, 
 			}
 		}
 		if len(args) >= 2 && !args[1].IsNull {
-			if _, ok := parseDateValue(args[1]); !ok {
+			if _, ok := parseDateValueTSQL(args[1]); !ok {
 				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("Msg 241, Level 16, State 1: Conversion failed when converting date and/or time from character string.")
 			}
 		}
@@ -687,7 +705,7 @@ func evalDateBuiltinWithErr(upper string, args []storage.Value) (storage.Value, 
 			}
 		}
 		if len(args) >= 3 && !args[2].IsNull {
-			if _, ok := parseDateValue(args[2]); !ok {
+			if _, ok := parseDateValueTSQL(args[2]); !ok {
 				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("Msg 241, Level 16, State 1: Conversion failed when converting date and/or time from character string.")
 			}
 		}
@@ -701,12 +719,12 @@ func evalDateBuiltinWithErr(upper string, args []storage.Value) (storage.Value, 
 			}
 		}
 		if len(args) >= 2 && !args[1].IsNull {
-			if _, ok := parseDateValue(args[1]); !ok {
+			if _, ok := parseDateValueTSQL(args[1]); !ok {
 				return storage.NullValue(storage.TypeInt), fmt.Errorf("Msg 241, Level 16, State 1: Conversion failed when converting date and/or time from character string.")
 			}
 		}
 		if len(args) >= 3 && !args[2].IsNull {
-			if _, ok := parseDateValue(args[2]); !ok {
+			if _, ok := parseDateValueTSQL(args[2]); !ok {
 				return storage.NullValue(storage.TypeInt), fmt.Errorf("Msg 241, Level 16, State 1: Conversion failed when converting date and/or time from character string.")
 			}
 		}
@@ -972,7 +990,7 @@ func evalDateBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeVarChar)
 		}
 		part := normalizeDatePart(valToString(args[0]))
-		t, ok := parseDateValue(args[1])
+		t, ok := parseDateValueTSQL(args[1])
 		if !ok {
 			return storage.NullValue(storage.TypeVarChar)
 		}
@@ -983,8 +1001,8 @@ func evalDateBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeInt)
 		}
 		part := normalizeDatePart(valToString(args[0]))
-		t1, ok1 := parseDateValue(args[1])
-		t2, ok2 := parseDateValue(args[2])
+		t1, ok1 := parseDateValueTSQL(args[1])
+		t2, ok2 := parseDateValueTSQL(args[2])
 		if !ok1 || !ok2 {
 			return storage.NullValue(storage.TypeInt)
 		}
@@ -995,8 +1013,8 @@ func evalDateBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeInt)
 		}
 		part := normalizeDatePart(valToString(args[0]))
-		t1, ok1 := parseDateValue(args[1])
-		t2, ok2 := parseDateValue(args[2])
+		t1, ok1 := parseDateValueTSQL(args[1])
+		t2, ok2 := parseDateValueTSQL(args[2])
 		if !ok1 || !ok2 {
 			return storage.NullValue(storage.TypeInt)
 		}
@@ -1017,7 +1035,7 @@ func evalDateBuiltin(upper string, args []storage.Value) storage.Value {
 				return storage.NullValue(storage.TypeVarChar)
 			}
 		}
-		t, ok := parseDateValue(args[2])
+		t, ok := parseDateValueTSQL(args[2])
 		if !ok {
 			return storage.NullValue(storage.TypeVarChar)
 		}
@@ -1032,7 +1050,7 @@ func evalDateBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeVarChar)
 		}
 		part := normalizeDatePart(valToString(args[0]))
-		t, ok := parseDateValue(args[1])
+		t, ok := parseDateValueTSQL(args[1])
 		if !ok {
 			return storage.NullValue(storage.TypeVarChar)
 		}

@@ -2,11 +2,6 @@
 # External Corpus Oracle Suite harvested from test/corpora/tedious/integration/datatypes-in-results-test.ts (DateTime2)
 
 query T
-select cast(
-----
-cast(
-
-query T
 select cast(null as datetime2)
 ----
 NULL

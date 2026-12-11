@@ -2,62 +2,7 @@
 # External Corpus Oracle Suite harvested from test/corpora/tedious/integration/datatypes-in-results-test.ts (DateTime)
 
 query T
-select cast(
-----
-cast(
-
-query T
 select cast(null as datetime)
 ----
 NULL
-
-query T
-select cast(
-----
-cast(
-
-query T
-select cast(
-----
-cast(
-
-query T
-select cast(
-----
-cast(
-
-query T
-select cast(
-----
-cast(
-
-query T
-select cast(
-----
-cast(
-
-query T
-select cast(
-----
-cast(
-
-query T
-select cast(
-----
-cast(
-
-query T
-select cast(
-----
-cast(
-
-query T
-select cast(
-----
-cast(
-
-query T
-select cast(
-----
-cast(
 

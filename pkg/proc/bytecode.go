@@ -412,6 +412,7 @@ type DMLData struct {
 	IntoVars      []string
 	IntoTable     string
 	IntoTableCols []string
+	RawSQL        string
 }
 
 // TableVarData holds metadata for table variable declaration.

@@ -2,14 +2,12 @@
 # External Corpus Oracle Suite harvested from test/corpora/tedious/integration/datatypes-in-results-test.ts (VarChar)
 
 query T
-select cast(
+select cast('abcde' as varchar(10))
 ----
-cast(
+abcde
 
-query T
-select cast(
-----
-cast(
+statement ok
+select cast('' as varchar(10))
 
 query T
 select cast(null as varchar(10))
@@ -17,7 +15,12 @@ select cast(null as varchar(10))
 NULL
 
 query T
-select cast(
+select cast('abc' as varchar(max))
 ----
-cast(
+abc
+
+query T
+select cast(null as varchar(max))
+----
+NULL
 

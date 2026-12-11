@@ -9,12 +9,12 @@ select cast(11 as sql_variant)
 query T
 select cast(11.16 as sql_variant)
 ----
-11.160000
+11.16
 
 query T
-select cast(
+select cast('abc' as sql_variant)
 ----
-cast(
+abc
 
 query T
 select cast(cast(0x1234 as varbinary(16)) as sql_variant)
@@ -22,14 +22,14 @@ select cast(cast(0x1234 as varbinary(16)) as sql_variant)
 4
 
 query T
-select cast(cast(
+select cast(cast('2014-02-14 22:59:59.9999999 +05:00' as datetimeoffset) as sql_variant)
 ----
-cast(cast(
+Feb 14 2014 10:59PM
 
 query T
-select N
+select N'abcdШ' as sql_variant
 ----
-N
+abcdШ
 
 query T
 select cast(cast(3148.29 as decimal(20,8)) as sql_variant)
@@ -37,14 +37,9 @@ select cast(cast(3148.29 as decimal(20,8)) as sql_variant)
 3148.29000000
 
 query T
-select cast(cast(
+select cast(cast('01234567-89AB-CDEF-0123-456789ABCDEF' as uniqueidentifier) as sql_variant)
 ----
-cast(cast(
-
-query T
-select cast(cast(
-----
-cast(cast(
+01234567-89ab-cdef-0123-456789abcdef
 
 query T
 select cast(null as sql_variant)
