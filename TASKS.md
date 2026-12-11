@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-11
+> - **Last Synced**: 2026-12-12
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -597,6 +597,7 @@
 | `PENDING` | **`PERF-EXPR-BYTECODE-FLATTENING-1`** | `Post-1.0` | Execution | P1 | 표현식 바이트코드 평탄화 및 0-Alloc 선형 레지스터 평가 엔진 | [`notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-FILTER-AST-SLOT-BIND-1`** | `Post-1.0` | Execution | P2 | FilterIterator Open() 시점 AST 리프 컬럼 정수 슬롯 인플레이스 캐싱 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-FLAT-ARRAY-HASH-JOIN-1`** | `v0.95.0` | Execution | P1 | Flat Array Direct Probe 해시 조인 (소형 빌드 테이블 L1/L2 캐시 상주) | [`notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-GATHER-LOCAL-PARTIAL-AGG-1`** | `v0.98.0` | Execution | P1 | [v0.98.0] GatherIterator 워커 로컬 부분 집계(Partial Aggregate) + Gather 최종 머지 (Phase 3 Fast-Path: COUNT/SUM/AVG/MIN/MAX, 단순 GROUP BY/전역 집계) | [`notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`](notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md) |  |
 | `DONE` | **`PERF-GROUPBY-SLOT-HASH-1`** | `v0.99.0` | Execution | P1 | GROUP BY 및 JOIN 인메모리 정수 슬롯 해시 가속 | [`--priority`](--priority) |  |
 | `DONE` | **`PERF-GROVE-CONCURRENCY-1`** |  | Durability | P2 | Grove 벤치마크 기반 동시성 최적화 및 핫스팟 락 완성 | [`notes/plans/GROVE_BENCHMARK_CONCURRENCY_OPTIMIZATION_PLAN.ko.md`](notes/plans/GROVE_BENCHMARK_CONCURRENCY_OPTIMIZATION_PLAN.ko.md) | - [x] **Phase 2 (`PERF-HOTSPOT-LATCH-... |
 | `DONE` | **`PERF-HASH-JOIN-DIRECT-INT-PROBE-1`** | `v0.95.0` | Execution | P1 | HashJoinIterator 단일 정수 키 직결 Flat Array 프로브 패스트패스 | [`notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md`](notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md) |  |
@@ -639,6 +640,7 @@
 | `DONE` | **`PERF-RESULT-ROW-STREAM-1`** | `v1.10.0` | Engine | P2 | 쿼리 결과셋 Rows 맵 이중 구체화 제거 및 []storage.Row Zero-Boxing 스트리밍 | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
 | `DONE` | **`PERF-RUNTIME-BLOOM-FILTER-1`** | `v0.95.0` | Execution | P2 | Runtime Bloom Filter 푸시다운 (해시 조인 빌드 측 비트셋 기반 대형 프로브 테이블 조기 필터링) | [`notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-RUNTIME-BLOOM-FILTER-JOIN-1`** | `Post-1.0` | Execution | P2 | Runtime Bloom Filter Pushdown (Join Build-side 블룸 필터 Probe Scan 주입) | [`notes/plans/RUNTIME_BLOOM_FILTER_PLAN.ko.md`](notes/plans/RUNTIME_BLOOM_FILTER_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-SCAN-AGG-ZEROALLOC-DECODE-1`** | `v0.98.0` | Execution | P1 | [v0.98.0] RawTuple 선택 컬럼 제로-할당 디코딩 및 워커 로컬 누산기 직접 결합 (Phase 2: DecodeTupleSelectedInto 기반 박싱 제거) | [`notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`](notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md) |  |
 | `DONE` | **`PERF-SCAN-FILTER-FUSION-1`** | `v0.95.0` | Execution | P2 | Scan-Filter Operator Fusion (스캔 루프 내 조건 직결 평가 및 불일치 튜플 객체 생성 스킵) | [`notes/plans/SCAN_FILTER_FUSION_PLAN.ko.md`](notes/plans/SCAN_FILTER_FUSION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-SERVER-PIPELINE-P3-P4`** |  | Ecosystem | P3 | 서버 파이프라인 Phase 3/4 | [`notes/plans/SERVER_PIPELINE_PERFORMANCE_OPTIMIZATION_PLAN.ko.md`](notes/plans/SERVER_PIPELINE_PERFORMANCE_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-SINGLE-PASS-LEXER-POOL-1`** | `v0.96.0` | Engine | P2 | Single-pass NewLexer + pooled token buffer & QueryCharacteristics on PointLookup miss | [`notes/SINGLE_PASS_LEXER_TOKEN_POOL_PLAN.ko.md`](notes/SINGLE_PASS_LEXER_TOKEN_POOL_PLAN.ko.md) |  |
@@ -5734,6 +5736,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
+### [PENDING] [v0.98.0] GatherIterator 워커 로컬 부분 집계(Partial Aggregate) + Gather 최종 머지 (Phase 3 Fast-Path: COUNT/SUM/AVG/MIN/MAX, 단순 GROUP BY/전역 집계) `PERF-GATHER-LOCAL-PARTIAL-AGG-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-11 23:42:40
+- **Milestone**: `v0.98.0`
+- **Plan Doc**: [`notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`](notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md)
+
+---
+
 ### [DONE] GROUP BY 및 JOIN 인메모리 정수 슬롯 해시 가속 `PERF-GROUPBY-SLOT-HASH-1`
 - **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-11-24 04:38:36
 - **Milestone**: `v0.99.0`
@@ -6041,6 +6050,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 - **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-24 05:33:30
 - **Milestone**: `Post-1.0`
 - **Plan Doc**: [`notes/plans/RUNTIME_BLOOM_FILTER_PLAN.ko.md`](notes/plans/RUNTIME_BLOOM_FILTER_PLAN.ko.md)
+
+---
+
+### [PENDING] [v0.98.0] RawTuple 선택 컬럼 제로-할당 디코딩 및 워커 로컬 누산기 직접 결합 (Phase 2: DecodeTupleSelectedInto 기반 박싱 제거) `PERF-SCAN-AGG-ZEROALLOC-DECODE-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-11 23:42:40
+- **Milestone**: `v0.98.0`
+- **Plan Doc**: [`notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`](notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md)
 
 ---
 

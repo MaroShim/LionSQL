@@ -1,7 +1,7 @@
 # 1.0 이후 대량 스캔 및 집계 성능 고도화 통합 플랜 (`POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`)
 
 > **작성 일자**: 2026-12-02  
-> **대상 마일스톤**: `Post-1.0`  
+> **대상 마일스톤**: `v0.98.0` (Phase 3 -> Phase 2) / `Post-1.0` (Phase 1)  
 > **관련 규칙**: `[RULE:PlanPersistence]`, `[RULE:ZeroAllocation]`, `[RULE:ZeroOrphan]`, `[RULE:NonBlockingSink]`, `[RULE:RadicalKISS]`  
 > **선행 관련 문서**:
 > - [PARALLEL_SCAN_AND_GATHER_MERGE_PLAN.ko.md](archive/PARALLEL_SCAN_AND_GATHER_MERGE_PLAN.ko.md) (`ARCH-PARALLEL-SCAN-1`, `GatherIterator` 기본 구현 완료)
@@ -33,7 +33,7 @@ OLTP 포인트 쿼리(1~3번: 49k~61k TPS)는 `0.26~0.32 ms` 수준으로 이미
 
 ## 2. 핵심 개선 과제 (3단계)
 
-### Phase 1: Pure-Go 스토리지(`kittyengine`) 키 범위 분할 기반 멀티 커서 병렬 스캔
+### Phase 1: Pure-Go 스토리지(`kittyengine`) 키 범위 분할 기반 멀티 커서 병렬 스캔 (`Post-1.0`)
 - **구현 대상 엔진**: **WiredTiger(CGO)가 아닌 차기 Pure-Go 스토리지 엔진(`kittyengine`)에서 구현**한다.
   - **선정 사유**:
     1. CGO 경계 왕복 비용(`next()`당 호출 오버헤드)이 0이며, B+Tree 노드/페이지 구조를 Go에서 직접 다뤄 키 범위(`[startKey, endKey)`) 분할을 단순하게 구현할 수 있다.
@@ -48,13 +48,14 @@ OLTP 포인트 쿼리(1~3번: 49k~61k TPS)는 `0.26~0.32 ms` 수준으로 이미
   2. **논리 키 반열린 구간 `[startKey, endKey)`**: 물리 페이지 번호가 아닌 논리 키 값으로 경계를 고정하므로, 스캔 도중 쓰기 트랜잭션의 페이지 분할(Split)/삽입이 발생해도 행 중복이나 누락이 생기지 않는다.
   3. **SMO 및 MVCC GC 보호**: CoW 페이지/Epoch 기반 회수(EBR)로 동시 페이지 분할 중 읽기 커서를 보호하고, 모든 워커가 종료될 때까지 부모 `readTS`를 활성 스냅샷에 유지해 MVCC 구버전 조기 회수를 차단한다(`[RULE:HandleHygiene]`, `[RULE:ZeroOrphan]`).
 
-### Phase 2: `Scan-Aggregate` 제로-할당 융합 적용
+### Phase 2: `Scan-Aggregate` 제로-할당 융합 적용 (`v0.98.0`, `PERF-SCAN-AGG-ZEROALLOC-DECODE-1`)
 - **목표**: [SCAN_AGGREGATE_FUSION_PLAN.ko.md](archive/SCAN_AGGREGATE_FUSION_PLAN.ko.md)의 `DecodeTupleSelectedInto` + 원시 누산기를 병렬 스캔 워커 내부에 직접 결합.
 - **구현 방향**:
   1. `GROUP BY` 키가 단순 컬럼이고 집계 함수가 `COUNT(*)`, `COUNT(col)`, `SUM(col)`, `AVG(col)`, `MIN(col)`, `MAX(col)`인 경우 `FormatRowWithSelectedCols` / `[]any` 박싱 생략.
   2. `RawTuple` 바이트에서 필요한 컬럼(`bid`, `abalance`)만 스택/재사용 버퍼로 읽어 즉시 누산.
 
-### Phase 3: 워커 로컬 부분 집계(Partial Aggregate) + Gather 머지
+### Phase 3: 워커 로컬 부분 집계(Partial Aggregate) + Gather 머지 (`v0.98.0`, `PERF-GATHER-LOCAL-PARTIAL-AGG-1`)
+- **권장 실행 순서**: `v0.98.0`에서는 **Phase 3(워커 로컬 부분 집계 + Gather 머지)**를 먼저 구현해 정합성과 분산 머지 구조를 확립한 뒤, **Phase 2(`RawTuple` 제로-할당 선택 디코딩)**를 워커 내부 핫패스에 결합한다. (미지원 패턴: `DISTINCT` 집계, 표현식 `GROUP BY`, `ROLLUP`/`CUBE`, 서브쿼리 포함 집계의 경우 기존 `AggregateIterator`로 폴백)
 - **목표**: [PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md](archive/PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md)의 `PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1`을 단일 테이블 `GROUP BY`/전역 집계까지 통합 지원.
 - **구현 방향**:
   1. 각 워커가 자신의 키 구간을 스캔하면서 **워커 로컬 해시 테이블(또는 전역 단일 슬롯)**에 부분 상태(`count`, `sum`, `min`, `max`)를 누적.
