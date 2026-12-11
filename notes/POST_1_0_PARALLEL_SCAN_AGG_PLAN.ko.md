@@ -56,6 +56,12 @@ OLTP 포인트 쿼리(1~3번: 49k~61k TPS)는 `0.26~0.32 ms` 수준으로 이미
 
 ### Phase 3: 워커 로컬 부분 집계(Partial Aggregate) + Gather 머지 (`v0.98.0`, `PERF-GATHER-LOCAL-PARTIAL-AGG-1`)
 - **권장 실행 순서**: `v0.98.0`에서는 **Phase 3(워커 로컬 부분 집계 + Gather 머지)**를 먼저 구현해 정합성과 분산 머지 구조를 확립한 뒤, **Phase 2(`RawTuple` 제로-할당 선택 디코딩)**를 워커 내부 핫패스에 결합한다. (미지원 패턴: `DISTINCT` 집계, 표현식 `GROUP BY`, `ROLLUP`/`CUBE`, 서브쿼리 포함 집계의 경우 기존 `AggregateIterator`로 폴백)
+- **Step 1-A (최초 착수 단위 — 전역 집계 + 라우팅)**:
+  1. `GatherIterator.SetParallelAgg(*ParallelAggConfig)` 추가 (`COUNT(*)`, `COUNT(col)`, `SUM`, `AVG(sum, count)`, `MIN`, `MAX` 단일 슬롯 부분 누산 -> EOF 시 워커당 1행만 `chunkCh`로 방출).
+  2. `AggregateIterator`가 `GatherIterator`의 워커별 부분 상태를 머지해 최종 결과 산출.
+  3. **라우팅 조건 정비 (`pkg/engine/sqlexec_select.go`)**: 기본 DB 단일 테이블 쿼리라도 `qInfo.HasAggregates`이면서 추정 행 수가 대량 스캔 기준(예: `estimatedTotal >= 1000` 또는 통계 기반 임계치) 이상이면 단일 스레드 `execVDBESelect`를 건너뛰고 `execVolcanoSelect` (`Gather + PartialAgg`) 경로로 라우팅(소규모 OLTP 테이블은 기존 VDBE 유지).
+- **Step 1-B (후속 확장 — 단순 컬럼 `GROUP BY`)**:
+  - 워커 로컬 그룹 해시 맵 누산 및 `Gather` 그룹별 머지 + `HAVING` / `ORDER BY` 연동.
 - **목표**: [PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md](archive/PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md)의 `PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1`을 단일 테이블 `GROUP BY`/전역 집계까지 통합 지원.
 - **구현 방향**:
   1. 각 워커가 자신의 키 구간을 스캔하면서 **워커 로컬 해시 테이블(또는 전역 단일 슬롯)**에 부분 상태(`count`, `sum`, `min`, `max`)를 누적.
