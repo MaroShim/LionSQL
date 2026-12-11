@@ -45,7 +45,7 @@ func parseDateValue(v storage.Value) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	for _, layout := range commonDateFormats {
-		if t, err := time.ParseInLocation(layout, str, time.Local); err == nil {
+		if t, err := time.ParseInLocation(layout, str, time.UTC); err == nil {
 			return t, true
 		}
 	}
@@ -645,7 +645,7 @@ func parseDateValueTSQL(v storage.Value) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	if v.Type == storage.TypeVarChar && strings.TrimSpace(v.SVal) == "" {
-		return time.Date(1900, 1, 1, 0, 0, 0, 0, time.Local), true
+		return time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC), true
 	}
 	return parseDateValue(v)
 }

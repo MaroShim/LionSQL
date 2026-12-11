@@ -227,9 +227,10 @@ func EvalUpdateExprWithSubquery(exprStr string, rec storage.Record, targetType s
 		if err != nil {
 			return storage.NullValue(targetType), err
 		}
-		if resVal != nil {
-			return ConvertValue(resVal, targetType), nil
+		if resVal == nil {
+			return storage.NullValue(targetType), nil
 		}
+		return ConvertValue(resVal, targetType), nil
 	}
 
 	return parseLiteralValue(exprStr, targetType), nil

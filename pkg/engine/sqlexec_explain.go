@@ -730,7 +730,7 @@ func findSubqueryFromKind(s string, kind subqueryKind, startOffset int) (matchSt
 	return 0, 0, "", "", false
 }
 
-func (s *Coordinator) execAnalyze(query string, start time.Time) (*QueryResult, error) {
+func (s *Coordinator) execAnalyze(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	parts := strings.Fields(strings.TrimSpace(query))
 
 	var targetTable string
@@ -746,11 +746,12 @@ func (s *Coordinator) execAnalyze(query string, start time.Time) (*QueryResult, 
 
 	var tablesToAnalyze []string
 	if targetTable != "" {
-		actualTable := targetTable
-		if _, err := s.engine.GetTable(targetTable); err != nil {
+		resolved := s.resolveStorageTableName(cs, targetTable)
+		actualTable := resolved
+		if _, err := s.engine.GetTable(resolved); err != nil {
 			if all, listErr := s.engine.ListTables(); listErr == nil {
 				for _, t := range all {
-					if strings.EqualFold(t.Name, targetTable) {
+					if strings.EqualFold(t.Name, resolved) || strings.EqualFold(t.Name, targetTable) {
 						actualTable = t.Name
 						break
 					}
@@ -801,7 +802,7 @@ func (s *Coordinator) execAnalyze(query string, start time.Time) (*QueryResult, 
 }
 
 // execVacuum handles PostgreSQL VACUUM statements, optionally triggering ANALYZE if specified.
-func (s *Coordinator) execVacuum(query string, start time.Time) (*QueryResult, error) {
+func (s *Coordinator) execVacuum(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	upper := strings.ToUpper(query)
 	if strings.Contains(upper, "ANALYZE") {
 		fields := strings.Fields(query)
@@ -815,9 +816,9 @@ func (s *Coordinator) execVacuum(query string, start time.Time) (*QueryResult, e
 			break
 		}
 		if targetTable != "" {
-			_, _ = s.execAnalyze("ANALYZE "+targetTable, start)
+			_, _ = s.execAnalyze("ANALYZE "+targetTable, start, cs)
 		} else {
-			_, _ = s.execAnalyze("ANALYZE", start)
+			_, _ = s.execAnalyze("ANALYZE", start, cs)
 		}
 	}
 	return &QueryResult{

@@ -806,6 +806,8 @@ func TestCleanIdentifier_EscapedDelimiters(t *testing.T) {
 		{"`back``tick`", "back`tick"},
 		{"'single''quote'", "single'quote"},
 		{"[col, with, commas]]and]brackets]", "col, with, commas]and]brackets"},
+		{"-- leading comment\n  collection_id", "collection_id"},
+		{"/* block comment */ \"collection_id\"", "collection_id"},
 	}
 
 	for _, tt := range tests {

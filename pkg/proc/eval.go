@@ -2823,8 +2823,10 @@ func EvalCast(v storage.Value, targetType storage.DataType, prec, scale, style i
 		var str string
 		switch v.Type {
 		case storage.TypeDateTime, storage.TypeDate:
-			if v.Type == storage.TypeDate && (style == 0 || style == 100) {
+			if v.Type == storage.TypeDate && (style <= 0 || style == 100) {
 				str = v.TVal.Format("2006-01-02")
+			} else if style == -1 {
+				str = v.TVal.Format("2006-01-02 15:04:05.999999-07:00")
 			} else {
 				formatted, err := formatDateTimeByStyleChecked(v.TVal, style)
 				if err != nil {
@@ -3045,7 +3047,7 @@ func formatDateTimeByStyle(t time.Time, style int) string {
 
 func formatDateTimeByStyleChecked(t time.Time, style int) (string, error) {
 	switch style {
-	case 0, 100:
+	case -1, 0, 100:
 		return t.Format("Jan 02 2006 03:04PM"), nil
 	case 1:
 		return t.Format("01/02/06"), nil
@@ -3114,7 +3116,7 @@ func parseDateTimeByStyle(s string, style int) (time.Time, error) {
 	s = strings.Trim(strings.TrimSpace(s), "'\"")
 	var layout string
 	switch style {
-	case 0, 100:
+	case -1, 0, 100:
 		if t, ok := parseDateValueTSQL(storage.StringValue(s)); ok {
 			return t, nil
 		}

@@ -1584,7 +1584,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 
 	if sqlutil.FindTopLevelKeyword(query, "RETURNING") != -1 {
 		if dml, err := engine.ParseDMLCommand(query); err == nil && dml != nil {
-			if cols := s.describeDMLReturningColumns(dml); len(cols) > 0 {
+			if cols := s.describeDMLReturningColumns(sessID, dml); len(cols) > 0 {
 				recordCols(cols)
 				applyFormats(cols)
 				_ = WriteRowDescription(conn, cols)
@@ -1821,7 +1821,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 			return
 		}
 		if sqlutil.HasPrefixKeyword(query, "WITH") && isWritableWithQuery(query) {
-			cols, hasResult := s.describeWithQueryColumns(query)
+			cols, hasResult := s.describeWithQueryColumns(sessID, query)
 			if !hasResult || len(cols) == 0 {
 				if stmt != nil {
 					stmt.ColumnOIDs = nil
@@ -1865,7 +1865,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 			}
 		}
 		if sqlutil.HasPrefixKeyword(query, "WITH") {
-			if cols, hasResult := s.describeWithQueryColumns(query); hasResult && len(cols) > 0 {
+			if cols, hasResult := s.describeWithQueryColumns(sessID, query); hasResult && len(cols) > 0 {
 				recordCols(cols)
 				applyFormats(cols)
 				_ = WriteRowDescription(conn, cols)
@@ -4020,6 +4020,13 @@ func columnToPgOID(c storage.Column) int32 {
 	}
 	if c.Type == storage.TypeJSON && strings.EqualFold(strings.TrimSpace(c.RawType), "JSON") {
 		return 114 // JSON
+	}
+	if c.Type == storage.TypeDateTime {
+		rawUpper := strings.ToUpper(strings.TrimSpace(c.RawType))
+		if rawUpper == "TIMESTAMPTZ" || rawUpper == "TIMESTAMP WITH TIME ZONE" || rawUpper == "DATETIMEOFFSET" {
+			return 1184 // TIMESTAMPTZ
+		}
+		return 1114 // TIMESTAMP
 	}
 	return typeToPgOID(c.Type)
 }

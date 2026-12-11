@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"lionsql/pkg/auth"
+	"lionsql/pkg/catalog"
 	"lionsql/pkg/catalog/virtual"
 	"lionsql/pkg/execution"
 	"lionsql/pkg/planner"
@@ -443,6 +444,21 @@ func applyPgCast(val any, targetType string) any {
 	return val
 }
 
+func (s *Coordinator) resolveSequenceNameArg(raw string, cs *ClientSession) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if sqlutil.FindTopLevelChar(trimmed, '(') != -1 && strings.HasSuffix(trimmed, ")") {
+		v, _ := s.evalScalarExprCore(trimmed, cs)
+		if err, isErr := v.(error); isErr {
+			return "", err
+		}
+		if v == nil {
+			return "", fmt.Errorf("sequence name evaluated to NULL")
+		}
+		return sqlutil.NormalizeSequenceName(fmt.Sprint(v)), nil
+	}
+	return sqlutil.NormalizeSequenceName(trimmed), nil
+}
+
 func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, string) {
 	trimmed := strings.TrimSpace(expr)
 	upper := strings.ToUpper(trimmed)
@@ -536,10 +552,73 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		return nil, "pg_get_viewdef"
 	}
 
+	// PostgreSQL pg_get_serial_sequence(table_name, column_name) -> text
+	if (strings.HasPrefix(upper, "PG_GET_SERIAL_SEQUENCE(") || strings.HasPrefix(upper, "PG_CATALOG.PG_GET_SERIAL_SEQUENCE(")) && strings.HasSuffix(upper, ")") {
+		openParen := strings.Index(trimmed, "(")
+		inner := strings.TrimSpace(trimmed[openParen+1 : len(trimmed)-1])
+		args := sqlutil.SplitTopLevel(inner, ',')
+		if len(args) < 2 {
+			return fmt.Errorf("pg_get_serial_sequence requires 2 arguments"), "pg_get_serial_sequence"
+		}
+		tblArg := cleanIdentifier(sqlutil.UnquoteSQLString(strings.TrimSpace(args[0])))
+		colArg := cleanIdentifier(sqlutil.UnquoteSQLString(strings.TrimSpace(args[1])))
+		if tblArg == "" || colArg == "" {
+			return nil, "pg_get_serial_sequence"
+		}
+		tblSch, err := s.getTable(cs, tblArg)
+		if err != nil || tblSch == nil {
+			return nil, "pg_get_serial_sequence"
+		}
+		col, _, ok := tblSch.FindColumn(colArg)
+		if !ok || col == nil {
+			return nil, "pg_get_serial_sequence"
+		}
+		if sqlutil.HasPrefixKeyword(col.Default, "nextval") {
+			if startIdx := strings.Index(col.Default, "("); startIdx != -1 {
+				if endIdx := strings.LastIndex(col.Default, ")"); endIdx > startIdx+1 {
+					return sqlutil.NormalizeSequenceName(col.Default[startIdx+1 : endIdx]), "pg_get_serial_sequence"
+				}
+			}
+		}
+		seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(tblSch.Name), strings.ToLower(col.Name))
+		if s.catalog != nil {
+			if _, err := s.catalog.GetSequence(seqName); err == nil {
+				return seqName, "pg_get_serial_sequence"
+			}
+			isSerialOrIdent := col.Identity ||
+				strings.EqualFold(col.RawType, "SERIAL") ||
+				strings.EqualFold(col.RawType, "BIGSERIAL") ||
+				strings.EqualFold(col.RawType, "SMALLSERIAL")
+			if isSerialOrIdent {
+				seqDef := &catalog.SequenceDef{
+					Name:      seqName,
+					StartWith: 1,
+					Increment: 1,
+					MinValue:  1,
+					MaxValue:  math.MaxInt64,
+					Cycle:     false,
+					CreatedAt: time.Now(),
+					UpdatedAt: time.Now(),
+				}
+				_ = s.catalog.RegisterSequence(seqDef)
+				if seq, err := s.catalog.GetSequence(seqName); err == nil && seq != nil {
+					if lastID, ok := s.GetTableLastIdentity(tblSch.Name); ok && lastID > 0 {
+						_, _ = seq.SetVal(lastID, true)
+					}
+					return seqName, "pg_get_serial_sequence"
+				}
+			}
+		}
+		return nil, "pg_get_serial_sequence"
+	}
+
 	// PostgreSQL Sequence Functions: NEXTVAL, CURRVAL, LASTVAL, SETVAL
 	if strings.HasPrefix(upper, "NEXTVAL(") && strings.HasSuffix(upper, ")") {
 		inner := strings.TrimSpace(trimmed[len("NEXTVAL(") : len(trimmed)-1])
-		cleanSeq := sqlutil.NormalizeSequenceName(inner)
+		cleanSeq, seqErr := s.resolveSequenceNameArg(inner, cs)
+		if seqErr != nil {
+			return seqErr, "nextval"
+		}
 		if s.catalog == nil {
 			return fmt.Errorf("catalog not initialized"), "nextval"
 		}
@@ -561,7 +640,10 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 
 	if strings.HasPrefix(upper, "CURRVAL(") && strings.HasSuffix(upper, ")") {
 		inner := strings.TrimSpace(trimmed[len("CURRVAL(") : len(trimmed)-1])
-		cleanSeq := sqlutil.NormalizeSequenceName(inner)
+		cleanSeq, seqErr := s.resolveSequenceNameArg(inner, cs)
+		if seqErr != nil {
+			return seqErr, "currval"
+		}
 		if s.catalog == nil {
 			return fmt.Errorf("catalog not initialized"), "currval"
 		}
@@ -595,7 +677,10 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		if len(parts) < 2 {
 			return fmt.Errorf("setval requires at least 2 arguments"), "setval"
 		}
-		cleanSeq := sqlutil.NormalizeSequenceName(parts[0])
+		cleanSeq, seqErr := s.resolveSequenceNameArg(parts[0], cs)
+		if seqErr != nil {
+			return seqErr, "setval"
+		}
 		if s.catalog == nil {
 			return fmt.Errorf("catalog not initialized"), "setval"
 		}
@@ -609,7 +694,29 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		}
 		newVal, err := strconv.ParseInt(valStr, 10, 64)
 		if err != nil {
-			return fmt.Errorf("invalid setval value: %w", err), "setval"
+			evalV, _ := s.evalScalarExprCore(valStr, cs)
+			if evalErr, isErr := evalV.(error); isErr {
+				return evalErr, "setval"
+			}
+			if evalV == nil {
+				return nil, "setval"
+			}
+			switch v := evalV.(type) {
+			case int64:
+				newVal = v
+			case int:
+				newVal = int64(v)
+			case int32:
+				newVal = int64(v)
+			case float64:
+				newVal = int64(v)
+			default:
+				parsed, pErr := strconv.ParseInt(fmt.Sprint(evalV), 10, 64)
+				if pErr != nil {
+					return fmt.Errorf("invalid setval value: %w", err), "setval"
+				}
+				newVal = parsed
+			}
 		}
 		isCalled := true
 		if len(parts) >= 3 {

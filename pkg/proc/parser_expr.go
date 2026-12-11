@@ -335,6 +335,7 @@ func (p *Parser) parseExpression(precedence int) Expr {
 				TargetType: dt,
 				Precision:  prec,
 				Scale:      scale,
+				Style:      -1,
 				Try:        false,
 				IsFixed:    isFixed,
 				IsInterval: isIntv,
@@ -616,6 +617,16 @@ func (p *Parser) parsePrefix() Expr {
 			if p.curTokenIs(TokenString) {
 				strVal := p.curToken.Literal
 				p.nextToken()
+				if upperIdent == "INTERVAL" && p.curTokenIs(TokenIdent) && isIntervalUnitKeyword(p.curToken.Literal) {
+					unit := strings.ToUpper(p.curToken.Literal)
+					p.nextToken()
+					if strings.EqualFold(p.curToken.Literal, "TO") && p.peekTokenIs(TokenIdent) && isIntervalUnitKeyword(p.peekToken.Literal) {
+						p.nextToken() // eat TO
+						unit = unit + " TO " + strings.ToUpper(p.curToken.Literal)
+						p.nextToken()
+					}
+					strVal = strings.TrimSpace(strVal + " " + unit)
+				}
 				return &CastExpr{
 					Expr:       &LiteralExpr{Val: storage.StringValue(strVal)},
 					TargetType: dt,
@@ -799,6 +810,17 @@ func (p *Parser) parsePrefix() Expr {
 	}
 }
 
+func isIntervalUnitKeyword(lit string) bool {
+	switch strings.ToUpper(lit) {
+	case "YEAR", "YEARS", "MONTH", "MONTHS", "WEEK", "WEEKS", "DAY", "DAYS",
+		"HOUR", "HOURS", "MINUTE", "MINUTES", "SECOND", "SECONDS",
+		"MILLISECOND", "MILLISECONDS", "MICROSECOND", "MICROSECONDS":
+		return true
+	default:
+		return false
+	}
+}
+
 func isTypedLiteralType(upper string) bool {
 	switch upper {
 	case "DATE", "TIME", "TIMETZ", "TIMESTAMP", "TIMESTAMPTZ", "DATETIME", "DATETIME2", "SMALLDATETIME", "DATETIMEOFFSET", "INTERVAL",
@@ -924,6 +946,7 @@ func (p *Parser) parseCast(try bool) Expr {
 		TargetType: dt,
 		Precision:  prec,
 		Scale:      scale,
+		Style:      -1,
 		Try:        try,
 		IsFixed:    isFixed,
 	}
@@ -1009,6 +1032,7 @@ func (p *Parser) parseParse(try bool) Expr {
 		TargetType: dt,
 		Precision:  prec,
 		Scale:      scale,
+		Style:      -1,
 		Try:        try,
 		IsFixed:    isFixed,
 	}

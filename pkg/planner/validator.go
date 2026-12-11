@@ -3082,7 +3082,7 @@ func validateDMLWhereExpr(whereExpr proc.Expr, schema *storage.TableSchema, sche
 		parentScope = NewTableScope()
 		_ = parentScope.Register(schema.Name, "", schema)
 		if schema.DisplayName != "" && !strings.EqualFold(schema.DisplayName, schema.Name) {
-			_ = parentScope.Register(schema.DisplayName, "", schema)
+			parentScope.schemas[strings.ToLower(sqlutil.CleanIdentifier(schema.DisplayName))] = schema
 		}
 	}
 	if err := ValidateCommonFilterExprWithParent(whereExpr, ScopeWhere, schemas, parentScope); err != nil {
@@ -3119,7 +3119,7 @@ func validateDMLScopeExpr(expr proc.Expr, schema *storage.TableSchema, schemas m
 		parentScope = NewTableScope()
 		_ = parentScope.Register(schema.Name, "", schema)
 		if schema.DisplayName != "" && !strings.EqualFold(schema.DisplayName, schema.Name) {
-			_ = parentScope.Register(schema.DisplayName, "", schema)
+			parentScope.schemas[strings.ToLower(sqlutil.CleanIdentifier(schema.DisplayName))] = schema
 		}
 	}
 	if err := ValidateSubqueryExprsWithParent(expr, schemas, parentScope); err != nil {

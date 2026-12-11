@@ -59,6 +59,26 @@ func appendHexBytes(dst []byte, b []byte) []byte {
 	return dst
 }
 
+func appendNormalizedTimestampString(dst []byte, s string, oid int32) ([]byte, bool) {
+	if !strings.HasSuffix(s, " UTC") && !strings.Contains(s, " m=+") && oid != 1114 && oid != 1184 && oid != 1082 {
+		return dst, false
+	}
+	trimmed := s
+	if idx := strings.Index(trimmed, " m="); idx != -1 {
+		trimmed = strings.TrimSpace(trimmed[:idx])
+	}
+	if t, err := time.Parse("2006-01-02 15:04:05.999999999 -0700 MST", trimmed); err == nil {
+		if oid == 1082 {
+			return t.AppendFormat(dst, "2006-01-02"), true
+		}
+		if oid == 1184 {
+			return t.AppendFormat(dst, "2006-01-02 15:04:05.999999-07"), true
+		}
+		return t.AppendFormat(dst, "2006-01-02 15:04:05.999999"), true
+	}
+	return dst, false
+}
+
 // appendColumnValueFast appends a formatted PostgreSQL column value directly into dst.
 // Returns (newDst, handled, isNull). When handled is false, callers fall back to legacy formatColumnValue.
 func appendColumnValueFast(dst []byte, val any, oid int32, isBinary bool) ([]byte, bool, bool) {
@@ -78,6 +98,9 @@ func appendColumnValueFast(dst []byte, val any, oid int32, isBinary bool) ([]byt
 					return append(dst, v...), true, false
 				}
 				return appendHexBytes(dst, []byte(v)), true, false
+			}
+			if out, ok := appendNormalizedTimestampString(dst, v, oid); ok {
+				return out, true, false
 			}
 			return append(dst, v...), true, false
 		case []byte:
@@ -228,6 +251,9 @@ func appendStorageValueText(dst []byte, v storage.Value, oid int32) ([]byte, boo
 			return v.TVal.AppendFormat(dst, "2006-01-02"), true, false
 		}
 		if v.SVal != "" {
+			if out, ok := appendNormalizedTimestampString(dst, v.SVal, oid); ok {
+				return out, true, false
+			}
 			return append(dst, v.SVal...), true, false
 		}
 		return dst, false, false
@@ -242,11 +268,17 @@ func appendStorageValueText(dst []byte, v storage.Value, oid int32) ([]byte, boo
 			return v.TVal.AppendFormat(dst, "2006-01-02 15:04:05.999999"), true, false
 		}
 		if v.SVal != "" {
+			if out, ok := appendNormalizedTimestampString(dst, v.SVal, oid); ok {
+				return out, true, false
+			}
 			return append(dst, v.SVal...), true, false
 		}
 		return dst, false, false
 	case storage.TypeDecimal:
 		if v.SVal != "" {
+			if out, ok := appendNormalizedTimestampString(dst, v.SVal, oid); ok {
+				return out, true, false
+			}
 			return append(dst, v.SVal...), true, false
 		}
 		return append(dst, v.DVal.String()...), true, false

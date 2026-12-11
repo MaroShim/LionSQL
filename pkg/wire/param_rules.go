@@ -177,11 +177,14 @@ func (s *Server) lookupTableSchema(tableName string) *storage.TableSchema {
 	return nil
 }
 
-func (s *Server) describeDMLReturningColumns(dml *engine.DMLStatement) []ColumnMeta {
+func (s *Server) describeDMLReturningColumns(sessID string, dml *engine.DMLStatement) []ColumnMeta {
 	if dml == nil || strings.TrimSpace(dml.Output) == "" {
 		return nil
 	}
-	tbl := s.lookupTableSchema(dml.Table)
+	tbl, _ := s.getTableForSessionOrEngine(sessID, dml.Table)
+	if tbl == nil {
+		tbl = s.lookupTableSchema(dml.Table)
+	}
 	rawCols := sqlutil.SplitTopLevel(dml.Output, ',')
 	var cols []ColumnMeta
 	for _, rc := range rawCols {
@@ -234,7 +237,7 @@ func (s *Server) describeDMLReturningColumns(dml *engine.DMLStatement) []ColumnM
 	return cols
 }
 
-func (s *Server) describeWithQueryColumns(query string) ([]ColumnMeta, bool) {
+func (s *Server) describeWithQueryColumns(sessID, query string) ([]ColumnMeta, bool) {
 	ctes, mainSQL := planner.ParseCTEs(query)
 	if len(ctes) == 0 {
 		return nil, false
@@ -244,7 +247,7 @@ func (s *Server) describeWithQueryColumns(query string) ([]ColumnMeta, bool) {
 	for _, cte := range ctes {
 		var cols []ColumnMeta
 		if dml, err := engine.ParseDMLCommand(cte.InnerSQL); err == nil && dml != nil {
-			cols = s.describeDMLReturningColumns(dml)
+			cols = s.describeDMLReturningColumns(sessID, dml)
 		} else if sqlutil.HasPrefixKeyword(cte.InnerSQL, "SELECT") {
 			if fIdx := sqlutil.FindTopLevelKeyword(cte.InnerSQL, "FROM"); fIdx != -1 {
 				sPart := strings.TrimSpace(cte.InnerSQL[:fIdx])
@@ -292,7 +295,7 @@ func (s *Server) describeWithQueryColumns(query string) ([]ColumnMeta, bool) {
 	mainTrim := strings.TrimSpace(mainSQL)
 	if isWritableStmtPrefix(mainTrim) {
 		if dml, err := engine.ParseDMLCommand(mainTrim); err == nil && dml != nil {
-			cols := s.describeDMLReturningColumns(dml)
+			cols := s.describeDMLReturningColumns(sessID, dml)
 			return cols, len(cols) > 0
 		}
 		return nil, false

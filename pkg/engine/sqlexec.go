@@ -1685,7 +1685,20 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 				if cs.Tx() != nil {
 					return nil, fmt.Errorf("ERROR 25001: DISCARD ALL cannot run inside a transaction block")
 				}
+				cs.Mu.Lock()
+				savedDB := cs.Database
+				isPG := cs.IsPostgres()
+				cs.Mu.Unlock()
 				_ = s.ResetSessionWithOptions(cs.ID, ResetOptionsAll())
+				if isPG && savedDB != "" {
+					cs.Mu.Lock()
+					cs.Database = savedDB
+					if cs.Vars == nil {
+						cs.Vars = make(map[string]any)
+					}
+					cs.Vars["current_database"] = savedDB
+					cs.Mu.Unlock()
+				}
 			}
 			return &QueryResult{
 				Success:    true,
@@ -2464,12 +2477,12 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 
 	// 0.5 CBO Statistics Collection: ANALYZE [TABLE] [table_name]
 	if sqlutil.HasPrefixKeyword(trimmed, "ANALYZE") && !sqlutil.HasPrefixKeyword(trimmed, "ANALYZE SELECT") {
-		return s.execAnalyze(trimmed, start)
+		return s.execAnalyze(trimmed, start, cs)
 	}
 
 	// 0.51 PostgreSQL Vacuum & Maintenance: VACUUM [FULL] [FREEZE] [VERBOSE] [ANALYZE] [table_name]
 	if sqlutil.HasPrefixKeyword(trimmed, "VACUUM") {
-		return s.execVacuum(trimmed, start)
+		return s.execVacuum(trimmed, start, cs)
 	}
 
 	// 0.6 T-SQL Database Console Commands: DBCC
@@ -2876,7 +2889,7 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 
 // cleanIdentifier strips quotes, brackets, and prefixes from table/column names.
 func cleanIdentifier(s string) string {
-	s = strings.TrimSpace(s)
+	s = strings.TrimSpace(sqlutil.StripLeadingComments(s))
 	if idx := sqlutil.FindTopLevelKeyword(s, "WITH"); idx != -1 {
 		s = strings.TrimSpace(s[:idx])
 	}

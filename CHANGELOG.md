@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- add `CREATE TABLE ... (LIKE source_table [INCLUDING ALL|DEFAULTS|CONSTRAINTS|INDEXES|IDENTITY])`, `ALTER TABLE ... ALTER COLUMN ... DROP IDENTITY [IF EXISTS]`, `ALTER TABLE ... ATTACH/DETACH PARTITION`, ANSI `INTERVAL 'n' <unit>` literals, and `pg_get_serial_sequence` (with `IDENTITY` auto-registration and nested `setval`/`nextval` expression evaluation)
 - add Stage 3 Cross-DB `SELECT`/`JOIN` regression test and Cross-DB `FOREIGN KEY` (`Msg 1763`) guard (`TestLogicalNamespace_Stage3_CrossDBSelectJoinAndFKGuard`) across `CREATE TABLE` and `ALTER TABLE`
 - support logical DB resolution in VDBE VM (`WithTableResolver`, `VMFrame.resolveTable`), `execInsertSelect`, `EXISTS` decorrelation rewrites, PGWire/TDS `Extended Query` (`PrepareQueryPlanForSession`, `ValidatePreparedStatementSchemaForSession`), `ShadowCatalog.ListCreatedTables`, and `DisplayName` scope resolution (`validator.go`, `dml_validator.go`), verified with 7 simultaneous apps (Gitea, Casdoor, Vikunja, Vaultwarden, Woodpecker, Wiki.js, GoCD) on a single WiredTiger instance
 - re-harvest 15 truncated `tedious_oracle` `.slt` suites (`test/slt_proc/tedious_oracle/`) from `datatypes-in-results-test.ts` using quote-aware parsing, raising `slt_proc_test` passing baseline to `860+` (`861` passing)
@@ -38,6 +39,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - propagate ColumnTypes from engine QueryResult and PreparedPlan to PGWire resolveColumnOIDsWithTypes
 
 ### Fixed
+- fix PGWire/TDS/engine compatibility issues uncovered during Redmine & Metabase E2E and KST local-TZ testing:
+  - preserve `TableScope.schemas[DisplayName]` without duplicating `TableInstance` in `validator.go` (fixing ambiguous column references in correlated `NOT EXISTS` subqueries)
+  - preserve PGWire `cs.Database` across `DISCARD ALL`, resolve logical DB in `AlterRenameTable` (`NewName` & `DisplayName`) and `ANALYZE`/`VACUUM`, and strip leading SQL comments in `CleanIdentifier`/`cleanIdentifier`
+  - support in-batch self-referencing foreign keys in WiredTiger `batchInsertRowsLocked` (`TestWT_BatchInsertSelfReferencingFK`)
+  - fix `EvalUpdateExprWithSubquery` returning SQL `NULL` instead of falling back to `parseLiteralValue` on `CASE ... ELSE NULL END`
+  - resolve logical DB in `describeDMLReturningColumns` / `describeWithQueryColumns` for `UPDATE ... RETURNING *`, normalize Go `time.Time` strings in `row_encode.go`, map `TIMESTAMPTZ` to OID `1184`, format `CAST(ts AS TEXT)` in PG space-separated ISO format, and normalize qualified columns in `execIndexSelect`
+  - parse timezone-less date literals in `time.UTC` (`pkg/proc/builtins_date.go`) so `TestOfficialGoMSSQLDB_SelectTypesAndCollations` passes under non-UTC local timezones (e.g., KST `+09:00`)
 - fix WiredTiger `-31800` concurrent update conflict and schema generation mismatch when `ALTER TABLE ... DROP COLUMN` re-encodes rows inside an active transaction after `UPDATE` (`AlterTableInTx` on `wt_engine.go`, `AlterDropColumn` in `sqlexec_ddl.go`, and `TestWT_DropColumn_InActiveTx_AfterUpdate`)
 - fix `-auto-failover` quorum calculation (exclude `SelfURL` and duplicates via `filterRemotePeers` so 3-node `-peers` including self computes quorum 2/3) and break split-vote term-race livelock with randomized pre-election jitter and backoff in `runFailoverLoop`
 - persist and restore WiredTiger applied LSN (`lionsql.lsn`) via `SetAppliedLSN` / `loadLSN` / `saveLSN` so restarted replicas resume WAL replication from their last applied LSN instead of LSN 0

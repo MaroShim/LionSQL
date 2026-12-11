@@ -344,3 +344,25 @@ func TestPostgresSequence_BigSerialAndSmallSerial(t *testing.T) {
 		t.Fatalf("expected currval 1 for small_items, got %v", res.Rows)
 	}
 }
+
+func TestPostgresSequence_PgGetSerialSequenceAndNestedSetval(t *testing.T) {
+	coord, sessID := setupTestCoordinatorWithSession(t)
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSessionSQL(sessID, "CREATE TABLE qe_old (id SERIAL PRIMARY KEY, label VARCHAR(20));"); err != nil {
+		t.Fatalf("CREATE TABLE qe_old failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "INSERT INTO qe_old (label) VALUES ('a'), ('b');"); err != nil {
+		t.Fatalf("INSERT qe_old failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "CREATE TABLE qe_new (LIKE qe_old INCLUDING ALL);"); err != nil {
+		t.Fatalf("CREATE TABLE qe_new LIKE failed: %v", err)
+	}
+	res, err := coord.ExecuteSessionSQL(sessID, "SELECT setval(pg_get_serial_sequence('qe_new', 'id'), nextval(pg_get_serial_sequence('qe_old', 'id')));")
+	if err != nil {
+		t.Fatalf("nested setval(pg_get_serial_sequence) failed: %v", err)
+	}
+	if len(res.Rows) == 0 || res.Rows[0]["setval"] != int64(3) {
+		t.Fatalf("expected setval 3, got %v", res.Rows)
+	}
+}

@@ -73,6 +73,7 @@ type (
 	SetOpBranch              = ast.SetOpBranch
 	GeneralSelectStmt        = ast.GeneralSelectStmt
 	ColumnDef                = ast.ColumnDef
+	CreateTableLikeClause    = ast.CreateTableLikeClause
 	CreateTableStmt          = ast.CreateTableStmt
 	AlterActionType          = ast.AlterActionType
 	AlterTableAction         = ast.AlterTableAction
@@ -112,7 +113,8 @@ const (
 	AlterColumnDropDefault = ast.AlterColumnDropDefault
 	AlterColumnSetNotNull  = ast.AlterColumnSetNotNull
 	AlterColumnDropNotNull = ast.AlterColumnDropNotNull
-	AlterColumnAddIdentity = ast.AlterColumnAddIdentity
+	AlterColumnAddIdentity  = ast.AlterColumnAddIdentity
+	AlterColumnDropIdentity = ast.AlterColumnDropIdentity
 	AlterColumnType        = ast.AlterColumnType
 	AlterRenameTable       = ast.AlterRenameTable
 	AlterRenameColumn      = ast.AlterRenameColumn
@@ -123,6 +125,8 @@ const (
 	AlterDropConstraint     = ast.AlterDropConstraint
 	AlterValidateConstraint = ast.AlterValidateConstraint
 	AlterDropPartition     = ast.AlterDropPartition
+	AlterAttachPartition   = ast.AlterAttachPartition
+	AlterDetachPartition   = ast.AlterDetachPartition
 	AlterPartitionBy       = ast.AlterPartitionBy
 	AlterSetStorageParams  = ast.AlterSetStorageParams
 )

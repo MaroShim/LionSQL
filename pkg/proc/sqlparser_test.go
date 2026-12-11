@@ -1191,6 +1191,72 @@ func TestParser_RejectTrailingCommaInSelectList(t *testing.T) {
 	}
 }
 
+func TestParseCreateTable_LikeIncludingAll(t *testing.T) {
+	p := proc.NewParser(proc.NewLexer(`CREATE TABLE query_execution (LIKE query_execution_old INCLUDING ALL) PARTITION BY RANGE (started_at)`))
+	stmt, err := p.ParseCreateTable()
+	if err != nil {
+		t.Fatalf("ParseCreateTable failed: %v", err)
+	}
+	if stmt.Name != "query_execution" {
+		t.Fatalf("expected name query_execution, got %q", stmt.Name)
+	}
+	if len(stmt.LikeTables) != 1 {
+		t.Fatalf("expected 1 LikeTables entry, got %d", len(stmt.LikeTables))
+	}
+	like := stmt.LikeTables[0]
+	if like.SourceTable != "query_execution_old" || !like.IncludingAll || !like.IncludeDefaults || !like.IncludeConstraints || !like.IncludeIndexes || !like.IncludeIdentity {
+		t.Fatalf("unexpected LikeTables[0]: %+v", like)
+	}
+	if stmt.Partition == nil || stmt.Partition.Column != "started_at" {
+		t.Fatalf("expected Partition on started_at, got %+v", stmt.Partition)
+	}
+}
+
+func TestParseAlterTable_DropIdentity(t *testing.T) {
+	p := proc.NewParser(proc.NewLexer(`ALTER TABLE query_execution_old ALTER COLUMN id DROP IDENTITY IF EXISTS`))
+	stmt, err := p.ParseAlterTable()
+	if err != nil {
+		t.Fatalf("ParseAlterTable failed: %v", err)
+	}
+	if len(stmt.Actions) != 1 {
+		t.Fatalf("expected 1 action, got %d", len(stmt.Actions))
+	}
+	act := stmt.Actions[0]
+	if act.Type != proc.AlterColumnDropIdentity || act.ColumnName != "id" || !act.IfExists {
+		t.Fatalf("unexpected action: %+v", act)
+	}
+}
+
+func TestParseAlterTable_AttachDetachPartition(t *testing.T) {
+	p1 := proc.NewParser(proc.NewLexer(`ALTER TABLE query_execution ATTACH PARTITION query_execution_old FOR VALUES FROM ('1970-01-01') TO (date_trunc('month', current_timestamp))`))
+	stmt1, err := p1.ParseAlterTable()
+	if err != nil {
+		t.Fatalf("ParseAlterTable ATTACH failed: %v", err)
+	}
+	if len(stmt1.Actions) != 1 || stmt1.Actions[0].Type != proc.AlterAttachPartition || stmt1.Actions[0].PartitionName != "query_execution_old" {
+		t.Fatalf("unexpected ATTACH action: %+v", stmt1.Actions)
+	}
+
+	p2 := proc.NewParser(proc.NewLexer(`ALTER TABLE query_execution DETACH PARTITION query_execution_old`))
+	stmt2, err := p2.ParseAlterTable()
+	if err != nil {
+		t.Fatalf("ParseAlterTable DETACH failed: %v", err)
+	}
+	if len(stmt2.Actions) != 1 || stmt2.Actions[0].Type != proc.AlterDetachPartition || stmt2.Actions[0].PartitionName != "query_execution_old" {
+		t.Fatalf("unexpected DETACH action: %+v", stmt2.Actions)
+	}
+}
+
+func TestParseIntervalUnitKeyword(t *testing.T) {
+	stmt, err := proc.ParseSQL(`SELECT MAX(dateexecuted) + INTERVAL '1' SECOND FROM databasechangelog`)
+	if err != nil {
+		t.Fatalf("ParseSQL INTERVAL '1' SECOND failed: %v", err)
+	}
+	if _, ok := stmt.(*proc.GeneralSelectStmt); !ok {
+		t.Fatalf("unexpected AST: %#v", stmt)
+	}
+}
+
 
 
 

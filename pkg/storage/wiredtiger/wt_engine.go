@@ -4052,9 +4052,6 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 		if err := tx.tryAcquireWriteLockLocked(tbl.Name, pkStr); err != nil {
 			return err
 		}
-		if err := tx.checkForeignKeyFromRowLocked(tbl, row); err != nil {
-			return err
-		}
 		if err := tx.checkUniqueIndexesFromRowLocked(tableName, tbl, pkVal, row); err != nil {
 			return err
 		}
@@ -4063,6 +4060,18 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 			row:   row,
 			pkVal: pkVal,
 			pkStr: pkStr,
+		}
+	}
+
+	if len(tbl.ForeignKeys) > 0 {
+		batchRows := make([]storage.Row, len(prepRows))
+		for i, p := range prepRows {
+			batchRows[i] = p.row
+		}
+		for _, p := range prepRows {
+			if err := tx.checkForeignKeyFromRowLocked(tbl, p.row, seenBatchPKs, batchRows); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -4238,7 +4247,7 @@ func (tx *WTTx) insertRowLocked(tableName string, tbl *storage.TableSchema, row 
 		return err
 	}
 
-	if err := tx.checkForeignKeyFromRowLocked(tbl, row); err != nil {
+	if err := tx.checkForeignKeyFromRowLocked(tbl, row, nil, nil); err != nil {
 		return err
 	}
 	if err := tx.checkUniqueIndexesFromRowLocked(tableName, tbl, pkVal, row); err != nil {
@@ -5180,7 +5189,7 @@ func (tx *WTTx) checkUniqueIndexesFromRowLocked(tableName string, tbl *storage.T
 	return nil
 }
 
-func (tx *WTTx) checkForeignKeyFromRowLocked(tbl *storage.TableSchema, row storage.Row) error {
+func (tx *WTTx) checkForeignKeyFromRowLocked(tbl *storage.TableSchema, row storage.Row, batchPKs map[string]struct{}, batchRows []storage.Row) error {
 	for _, fk := range tbl.ForeignKeys {
 		childVals := make([]storage.Value, len(fk.ChildColumns))
 		hasNull := false
@@ -5196,6 +5205,7 @@ func (tx *WTTx) checkForeignKeyFromRowLocked(tbl *storage.TableSchema, row stora
 			continue
 		}
 
+		isSelfRef := strings.EqualFold(fk.ParentTable, tbl.Name)
 		pTbl, err := tx.getTableLocked(fk.ParentTable)
 		if err != nil {
 			return fmt.Errorf("%w: referenced table %q not found", storage.ErrTableNotFound, fk.ParentTable)
@@ -5212,12 +5222,30 @@ func (tx *WTTx) checkForeignKeyFromRowLocked(tbl *storage.TableSchema, row stora
 
 		parentPkCol, _ := pTbl.PrimaryKeyColumn()
 		if parentPkCol != nil && len(pCols) == 1 && strings.EqualFold(pCols[0], parentPkCol.Name) {
+			if isSelfRef && batchPKs != nil {
+				if _, ok := batchPKs[childVals[0].String()]; ok {
+					continue
+				}
+			}
 			_, err := tx.getRawBytesLocked(pTbl.Name, childVals[0])
 			if err != nil {
 				return fmt.Errorf("%w: foreign key %q references non-existent row in %q",
 					storage.ErrForeignKeyViolation, fk.Name, fk.ParentTable)
 			}
 			continue
+		}
+
+		if isSelfRef && len(batchRows) > 0 {
+			foundInBatch := false
+			for _, bRow := range batchRows {
+				if fkengine.RowMatchesFK(pTbl, bRow, pCols, childVals) {
+					foundInBatch = true
+					break
+				}
+			}
+			if foundInBatch {
+				continue
+			}
 		}
 
 		matched, mErr := tx.parentRecordExistsUnderLock(pTbl, pCols, childVals)

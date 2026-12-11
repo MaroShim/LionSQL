@@ -1477,7 +1477,12 @@ func (s *Coordinator) execIndexSelect(qInfo *planner.QueryInfo, tableName string
 		}
 	} else {
 		for _, p := range projections {
-			selectedCols = append(selectedCols, cleanIdentifier(strings.TrimSpace(p)))
+			pTrim := strings.TrimSpace(p)
+			_, colClean, _ := proc.ParseQualifiedIdent(pTrim)
+			if colSchema, _, found := schema.FindColumn(colClean); found && colSchema != nil {
+				colClean = colSchema.Name
+			}
+			selectedCols = append(selectedCols, colClean)
 		}
 	}
 

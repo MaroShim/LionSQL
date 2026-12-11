@@ -1647,7 +1647,7 @@ func SplitJoinCond(cond string) (string, string) {
 // CleanIdentifier strips quotes (`"`, `'`), backticks (```), and brackets (`[`, `]`) from an identifier,
 // unescaping doubled delimiters (`]]` -> `]`, `""` -> `"`, `''` -> `'`).
 func CleanIdentifier(s string) string {
-	s = strings.TrimSpace(s)
+	s = strings.TrimSpace(StripLeadingComments(s))
 	if (strings.HasPrefix(s, "N'") || strings.HasPrefix(s, "n'") || strings.HasPrefix(s, "E'") || strings.HasPrefix(s, "e'")) && strings.HasSuffix(s, "'") && len(s) >= 3 {
 		s = s[2 : len(s)-1]
 		return strings.ReplaceAll(s, "''", "'")

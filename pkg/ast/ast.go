@@ -1356,11 +1356,21 @@ type ColumnDef struct {
 }
 
 // CreateTableStmt represents CREATE [TEMP|TEMPORARY] TABLE [IF NOT EXISTS] ...
+type CreateTableLikeClause struct {
+	SourceTable        string
+	IncludingAll       bool
+	IncludeDefaults    bool
+	IncludeConstraints bool
+	IncludeIndexes     bool
+	IncludeIdentity    bool
+}
+
 type CreateTableStmt struct {
-	Name             string
-	IfNotExists      bool
-	Temporary        bool
+	Name                 string
+	IfNotExists          bool
+	Temporary            bool
 	Columns              []ColumnDef
+	LikeTables           []CreateTableLikeClause
 	PrimaryKeyCols       []string
 	PrimaryKeyUsingIndex string
 	ForeignKeys          []storage.ForeignKeySchema
@@ -1389,7 +1399,8 @@ const (
 	AlterColumnDropDefault AlterActionType = "ALTER_COLUMN_DROP_DEFAULT"
 	AlterColumnSetNotNull  AlterActionType = "ALTER_COLUMN_SET_NOT_NULL"
 	AlterColumnDropNotNull AlterActionType = "ALTER_COLUMN_DROP_NOT_NULL"
-	AlterColumnAddIdentity AlterActionType = "ALTER_COLUMN_ADD_IDENTITY"
+	AlterColumnAddIdentity  AlterActionType = "ALTER_COLUMN_ADD_IDENTITY"
+	AlterColumnDropIdentity AlterActionType = "ALTER_COLUMN_DROP_IDENTITY"
 	AlterColumnType        AlterActionType = "ALTER_COLUMN_TYPE"
 	AlterRenameTable       AlterActionType = "RENAME_TABLE"
 	AlterRenameColumn      AlterActionType = "RENAME_COLUMN"
@@ -1400,6 +1411,8 @@ const (
 	AlterDropConstraint     AlterActionType = "DROP_CONSTRAINT"
 	AlterValidateConstraint AlterActionType = "VALIDATE_CONSTRAINT"
 	AlterDropPartition     AlterActionType = "DROP_PARTITION"
+	AlterAttachPartition   AlterActionType = "ATTACH_PARTITION"
+	AlterDetachPartition   AlterActionType = "DETACH_PARTITION"
 	AlterPartitionBy       AlterActionType = "PARTITION_BY"
 	AlterSetStorageParams  AlterActionType = "SET_STORAGE_PARAMS"
 )

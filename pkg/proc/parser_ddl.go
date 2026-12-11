@@ -948,9 +948,15 @@ func (p *Parser) parseTableBody(stmt *CreateTableStmt) error {
 			continue
 		}
 
-		// Check if this item is a table-level constraint:
-		// [CONSTRAINT <name>] (PRIMARY KEY | FOREIGN KEY | UNIQUE | CHECK)
-		if p.isTableConstraintStart() {
+		// Check if this item is a PostgreSQL LIKE clause:
+		// LIKE source_table [ { INCLUDING | EXCLUDING } { ALL | DEFAULTS | CONSTRAINTS | INDEXES | IDENTITY | ... } ... ]
+		if p.curTokenIs(TokenLike) {
+			likeClause, err := p.parseTableLikeClause()
+			if err != nil {
+				return err
+			}
+			stmt.LikeTables = append(stmt.LikeTables, likeClause)
+		} else if p.isTableConstraintStart() {
 			if err := p.parseTableLevelConstraint(stmt); err != nil {
 				return err
 			}
@@ -989,6 +995,55 @@ func (p *Parser) parseTableBody(stmt *CreateTableStmt) error {
 	}
 
 	return nil
+}
+
+func (p *Parser) parseTableLikeClause() (CreateTableLikeClause, error) {
+	p.nextToken() // eat LIKE
+	if p.curTokenIs(TokenRParen) || p.curTokenIs(TokenComma) || p.curTokenIs(TokenEOF) {
+		return CreateTableLikeClause{}, fmt.Errorf("invalid CREATE TABLE ... LIKE syntax: missing source table name")
+	}
+
+	var nameParts []string
+	for !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenComma) && !p.curTokenIs(TokenEOF) {
+		upper := strings.ToUpper(p.curToken.Literal)
+		if upper == "INCLUDING" || upper == "EXCLUDING" {
+			break
+		}
+		nameParts = append(nameParts, p.curToken.IdentLiteral())
+		p.nextToken()
+	}
+	srcName := cleanSchemaPrefix(strings.ReplaceAll(strings.Join(nameParts, ""), " ", ""))
+	if srcName == "" {
+		return CreateTableLikeClause{}, fmt.Errorf("invalid CREATE TABLE ... LIKE syntax: missing source table name")
+	}
+
+	clause := CreateTableLikeClause{SourceTable: srcName}
+	for strings.EqualFold(p.curToken.Literal, "INCLUDING") || strings.EqualFold(p.curToken.Literal, "EXCLUDING") {
+		include := strings.EqualFold(p.curToken.Literal, "INCLUDING")
+		p.nextToken()
+		opt := strings.ToUpper(p.curToken.Literal)
+		if opt == "" || p.curTokenIs(TokenRParen) || p.curTokenIs(TokenComma) || p.curTokenIs(TokenEOF) {
+			return CreateTableLikeClause{}, fmt.Errorf("invalid CREATE TABLE ... LIKE syntax: expected option after INCLUDING/EXCLUDING")
+		}
+		p.nextToken()
+		switch opt {
+		case "ALL":
+			clause.IncludingAll = include
+			clause.IncludeDefaults = include
+			clause.IncludeConstraints = include
+			clause.IncludeIndexes = include
+			clause.IncludeIdentity = include
+		case "DEFAULTS":
+			clause.IncludeDefaults = include
+		case "CONSTRAINTS":
+			clause.IncludeConstraints = include
+		case "INDEXES":
+			clause.IncludeIndexes = include
+		case "IDENTITY":
+			clause.IncludeIdentity = include
+		}
+	}
+	return clause, nil
 }
 
 func (p *Parser) isTableConstraintStart() bool {
@@ -1994,6 +2049,22 @@ func (p *Parser) parseAlterTableAction(tableName string) ([]AlterTableAction, er
 					ColumnName: colName,
 				}}, nil
 			}
+			if target == "IDENTITY" {
+				p.nextToken() // eat IDENTITY
+				ifExists := false
+				if p.curTokenIs(TokenIf) || strings.EqualFold(p.curToken.Literal, "IF") {
+					p.nextToken()
+					if p.curTokenIs(TokenExists) || strings.EqualFold(p.curToken.Literal, "EXISTS") {
+						ifExists = true
+						p.nextToken()
+					}
+				}
+				return []AlterTableAction{{
+					Type:       AlterColumnDropIdentity,
+					ColumnName: colName,
+					IfExists:   ifExists,
+				}}, nil
+			}
 			return nil, fmt.Errorf("unsupported ALTER COLUMN DROP target: %s", target)
 
 		case "SET":
@@ -2197,6 +2268,49 @@ func (p *Parser) parseAlterTableAction(tableName string) ([]AlterTableAction, er
 		return []AlterTableAction{{
 			Type:           AlterValidateConstraint,
 			ConstraintName: cName,
+		}}, nil
+
+	case "ATTACH", "DETACH":
+		isAttach := strings.EqualFold(p.curToken.Literal, "ATTACH")
+		p.nextToken() // eat ATTACH or DETACH
+		if strings.EqualFold(p.curToken.Literal, "PARTITION") {
+			p.nextToken() // eat PARTITION
+		}
+		var nameParts []string
+		for !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEOF) && !p.curTokenIs(TokenComma) {
+			if p.curTokenIs(TokenFor) || strings.EqualFold(p.curToken.Literal, "FOR") ||
+				strings.EqualFold(p.curToken.Literal, "DEFAULT") ||
+				strings.EqualFold(p.curToken.Literal, "CONCURRENTLY") ||
+				strings.EqualFold(p.curToken.Literal, "FINALIZE") {
+				break
+			}
+			nameParts = append(nameParts, p.curToken.IdentLiteral())
+			p.nextToken()
+		}
+		partName := cleanSchemaPrefix(strings.ReplaceAll(strings.Join(nameParts, ""), " ", ""))
+		if partName == "" {
+			return nil, fmt.Errorf("invalid ALTER TABLE ... PARTITION syntax: missing partition name")
+		}
+		parenDepth := 0
+		for !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEOF) {
+			if p.curTokenIs(TokenLParen) {
+				parenDepth++
+			} else if p.curTokenIs(TokenRParen) {
+				if parenDepth > 0 {
+					parenDepth--
+				}
+			} else if p.curTokenIs(TokenComma) && parenDepth == 0 {
+				break
+			}
+			p.nextToken()
+		}
+		actType := AlterDetachPartition
+		if isAttach {
+			actType = AlterAttachPartition
+		}
+		return []AlterTableAction{{
+			Type:          actType,
+			PartitionName: partName,
 		}}, nil
 
 	default:

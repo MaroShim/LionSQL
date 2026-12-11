@@ -171,3 +171,14 @@ func TestPGWire_BooleanWireFormat_StrictByteInspection(t *testing.T) {
 		}
 	})
 }
+
+func TestPGWire_NormalizedTimestampString(t *testing.T) {
+	dst, handled, isNull := appendColumnValueFast(nil, "2026-12-11 10:48:19.03765 +0000 UTC", 1114, false)
+	if !handled || isNull || string(dst) != "2026-12-11 10:48:19.03765" {
+		t.Fatalf("unexpected timestamp text: handled=%v isNull=%v got=%q", handled, isNull, string(dst))
+	}
+	dstTZ, handledTZ, _ := appendColumnValueFast(nil, "2026-12-11 19:53:59.994851 +0900 KST m=+229.566005126", 1184, false)
+	if !handledTZ || string(dstTZ) != "2026-12-11 19:53:59.994851+09" {
+		t.Fatalf("unexpected timestamptz text: handled=%v got=%q", handledTZ, string(dstTZ))
+	}
+}

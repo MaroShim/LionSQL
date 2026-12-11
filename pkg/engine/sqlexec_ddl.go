@@ -273,6 +273,63 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 	} else {
 		logicalDB, logicalSchema, displayName, tableName = s.resolveLogicalTable(cs, tableName)
 	}
+
+	for _, like := range stmt.LikeTables {
+		srcSch, srcErr := s.getTable(cs, like.SourceTable)
+		if srcErr != nil || srcSch == nil {
+			return nil, fmt.Errorf("relation %q does not exist", like.SourceTable)
+		}
+		for _, col := range srcSch.Columns {
+			colDef := proc.ColumnDef{
+				Name:         col.Name,
+				Type:         col.Type,
+				RawType:      col.RawType,
+				IsFixed:      col.IsFixed,
+				PrimaryKey:   col.PrimaryKey,
+				Nullable:     col.Nullable,
+				IsRowVersion: col.IsRowVersion,
+				Precision:    col.Precision,
+				Scale:        col.Scale,
+			}
+			if like.IncludeDefaults || like.IncludingAll {
+				isSerialCol := col.Identity || strings.EqualFold(col.RawType, "SERIAL") || strings.EqualFold(col.RawType, "BIGSERIAL") || strings.EqualFold(col.RawType, "SMALLSERIAL")
+				if !isSerialCol || !sqlutil.HasPrefixKeyword(col.Default, "nextval") {
+					colDef.Default = col.Default
+				}
+			}
+			if like.IncludeIdentity || like.IncludingAll {
+				colDef.Identity = col.Identity
+				colDef.IdentitySeed = col.IdentitySeed
+				colDef.IdentityIncrement = col.IdentityIncrement
+			}
+			if like.IncludeConstraints || like.IncludingAll {
+				colDef.CheckExpr = col.CheckExpr
+				colDef.ComputedExpr = col.ComputedExpr
+				colDef.IsComputed = col.IsComputed
+			}
+			stmt.Columns = append(stmt.Columns, colDef)
+		}
+		if like.IncludeConstraints || like.IncludingAll {
+			for _, chk := range srcSch.CheckConstraints {
+				stmt.CheckConstraints = append(stmt.CheckConstraints, chk)
+				stmt.CheckConstraintNames = append(stmt.CheckConstraintNames, "")
+			}
+			for _, fk := range srcSch.ForeignKeys {
+				fkCopy := fk
+				fkCopy.ChildTable = tableName
+				stmt.ForeignKeys = append(stmt.ForeignKeys, fkCopy)
+			}
+		}
+		if like.IncludeIndexes || like.IncludingAll {
+			for _, idx := range srcSch.Indexes {
+				idxCopy := idx
+				idxCopy.TableName = tableName
+				idxCopy.Name = fmt.Sprintf("%s_%s", tableName, idx.Name)
+				stmt.UniqueIndexes = append(stmt.UniqueIndexes, idxCopy)
+			}
+		}
+	}
+
 	if len(stmt.Columns) == 0 {
 		return nil, fmt.Errorf("no columns defined for table %s", tableName)
 	}
@@ -1809,6 +1866,22 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			Messages:   []string{fmt.Sprintf("Constraint %q validated on table %q", act.ConstraintName, tableName)},
 		}, nil
 
+	case proc.AlterAttachPartition:
+		return &QueryResult{
+			Success:    true,
+			Command:    "ALTER TABLE",
+			DurationUS: time.Since(start).Microseconds(),
+			Messages:   []string{fmt.Sprintf("Virtual partition %q attached to %q", act.PartitionName, tableName)},
+		}, nil
+
+	case proc.AlterDetachPartition:
+		return &QueryResult{
+			Success:    true,
+			Command:    "ALTER TABLE",
+			DurationUS: time.Since(start).Microseconds(),
+			Messages:   []string{fmt.Sprintf("Virtual partition %q detached from %q", act.PartitionName, tableName)},
+		}, nil
+
 	case proc.AlterDropConstraint:
 		cName := act.ConstraintName
 		clean := strings.ToLower(strings.TrimSpace(cName))
@@ -1884,6 +1957,37 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			Command:    "ALTER TABLE",
 			DurationUS: time.Since(start).Microseconds(),
 			Messages:   []string{fmt.Sprintf("Default dropped from column %q on table %q", colName, tableName)},
+		}, nil
+
+	case proc.AlterColumnDropIdentity:
+		colName := act.ColumnName
+		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+			found := false
+			for i := range sch.Columns {
+				if strings.EqualFold(sch.Columns[i].Name, colName) {
+					if !sch.Columns[i].Identity && !act.IfExists {
+						return fmt.Errorf("column %q of relation %q is not an identity column", colName, tableName)
+					}
+					sch.Columns[i].Identity = false
+					sch.Columns[i].IdentitySeed = 0
+					sch.Columns[i].IdentityIncrement = 0
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		s.InvalidatePKBypassCache()
+		return &QueryResult{
+			Success:    true,
+			Command:    "ALTER TABLE",
+			DurationUS: time.Since(start).Microseconds(),
+			Messages:   []string{fmt.Sprintf("Identity dropped from column %q on table %q", colName, tableName)},
 		}, nil
 
 	case proc.AlterColumnSetDefault:
@@ -1965,7 +2069,10 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		}, nil
 
 	case proc.AlterRenameTable:
-		newName := act.NewName
+		_, _, newDisplay, newName := s.resolveLogicalTable(cs, act.NewName)
+		if newName == "" {
+			newName = act.NewName
+		}
 		if cs != nil {
 			if shadow := cs.GetShadowCatalog(); shadow != nil && shadow.IsTableDropped(newName) {
 				tombstone := fmt.Sprintf("__tombstone_%s_%d_%s", cs.ID, time.Now().UnixNano(), newName)
@@ -1988,6 +2095,12 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		}
 		if err := s.engine.RenameTable(tableName, newName); err != nil {
 			return nil, err
+		}
+		if newDisplay != "" && newDisplay != newName {
+			_ = s.engine.AlterTable(newName, func(sch *storage.TableSchema) error {
+				sch.DisplayName = newDisplay
+				return nil
+			})
 		}
 		s.recordDDLRenameTable(cs, tableName, newName)
 		s.InvalidatePKBypassCache()

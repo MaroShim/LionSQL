@@ -115,3 +115,39 @@ func TestEvaluator_EvalUpdateExpr_Integration(t *testing.T) {
 		t.Fatalf("expected rate * 2 = 3.0, got %v (err: %v)", v2, err)
 	}
 }
+
+func TestEvaluator_EvalUpdateExpr_CaseNullResult(t *testing.T) {
+	rec := storage.Record{
+		"engine": storage.StringValue("mysql"),
+	}
+	expr := "CASE WHEN engine IN ('postgres', 'oracle') THEN 'public' ELSE NULL END"
+	v, err := EvalUpdateExprWithSubquery(expr, rec, storage.TypeVarChar, nil)
+	if err != nil {
+		t.Fatalf("EvalUpdateExprWithSubquery failed: %v", err)
+	}
+	if !v.IsNull {
+		t.Fatalf("expected SQL NULL for ELSE NULL branch, got %+v", v)
+	}
+}
+
+func TestEngine_IndexSelectQualifiedProjection(t *testing.T) {
+	coord, sessID := setupTestCoordinatorWithSession(t)
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSessionSQL(sessID, `CREATE TABLE report_card (id INT PRIMARY KEY, database_id INT, name VARCHAR(50));`); err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, `CREATE INDEX idx_rc_db ON report_card (database_id);`); err != nil {
+		t.Fatalf("CREATE INDEX failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, `INSERT INTO report_card (id, database_id, name) VALUES (9, 1, 'Revenue');`); err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+	res, err := coord.ExecuteSessionSQL(sessID, `SELECT "report_card"."id", "report_card"."name" FROM "report_card" WHERE "database_id" = 1;`)
+	if err != nil {
+		t.Fatalf("SELECT failed: %v", err)
+	}
+	if len(res.Rows) != 1 || res.Rows[0]["id"] != int64(9) || res.Rows[0]["name"] != "Revenue" {
+		t.Fatalf("unexpected rows: %+v (cols: %+v)", res.Rows, res.Columns)
+	}
+}
