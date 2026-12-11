@@ -835,13 +835,11 @@ func (a *AggregateIterator) parseFields() {
 		// Group-by column or passthrough (or nested aggregate expression like COALESCE(SUM(col), 0))
 		alias := extractedAlias
 		if alias == "" {
-			alias = exprPart
-			if !strings.ContainsAny(alias, " +-*/%|()") {
-				if dotIdx := strings.Index(alias, "."); dotIdx != -1 {
-					alias = alias[dotIdx+1:]
-				}
+			if _, ident, ok := proc.ParseQualifiedIdent(exprPart); ok {
+				alias = ident
+			} else {
+				alias = sqlutil.CleanIdentifier(exprPart)
 			}
-			alias = sqlutil.CleanIdentifier(alias)
 		}
 		parsedExpr := ast
 		if parsedExpr == nil {
@@ -1438,17 +1436,14 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 		if colIdx := sqlutil.FindTopLevelKeyword(trimmed, "COLLATE"); colIdx != -1 {
 			trimmed = strings.TrimSpace(trimmed[:colIdx])
 		}
-		if trimmed == "" || strings.EqualFold(trimmed, "NULL") || strings.ContainsAny(trimmed, " +-*/%|()") || strings.HasPrefix(trimmed, "'") || strings.HasPrefix(trimmed, "\"") {
+		if strings.EqualFold(trimmed, "NULL") {
 			continue
 		}
-		if _, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+		_, bareK, ok := proc.ParseQualifiedIdent(trimmed)
+		if !ok {
 			continue
 		}
 		cleanK := cleanIdentifierParts(trimmed)
-		bareK := cleanK
-		if dot := strings.Index(bareK, "."); dot != -1 {
-			bareK = bareK[dot+1:]
-		}
 
 		found := false
 		if childMap != nil {

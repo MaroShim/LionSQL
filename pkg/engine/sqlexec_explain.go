@@ -64,7 +64,7 @@ func (s *Coordinator) execExplain(query string, start time.Time) (*QueryResult, 
 		}
 	}
 
-	if !strings.ContainsAny(innerExplainSQL, " \t\r\n();") {
+	if _, _, ok := proc.ParseQualifiedIdent(innerExplainSQL); ok {
 		cleanedTable := cleanIdentifier(innerExplainSQL)
 		if cleanedTable != "" {
 			if _, err := s.engine.GetTable(cleanedTable); err == nil {

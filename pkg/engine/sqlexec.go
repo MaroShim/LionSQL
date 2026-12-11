@@ -468,7 +468,10 @@ func evalSessionVarExprStrict(rawExpr string, vars map[string]any) (any, bool) {
 	}
 
 	// 1. Fast-path for single literals without operators or variable references
-	if !strings.ContainsAny(expr, "@+-*/%()") {
+	lex := proc.NewLexer(expr)
+	t1 := lex.NextToken()
+	t2 := lex.NextToken()
+	if t2.Type == proc.TokenEOF && (t1.Type == proc.TokenInt || t1.Type == proc.TokenFloat || t1.Type == proc.TokenString || t1.Type == proc.TokenNull || t1.Type == proc.TokenBool) {
 		return parseSessionVarValue(expr), true
 	}
 

@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
+- replace final `strings.ContainsAny` SQL heuristics in `execution/aggregate.go`, `engine/sqlexec.go`, `engine/sqlexec_eval.go`, `engine/sqlexec_explain.go`, and `engine/sqlexec_select.go` with `proc.NewLexer`, `proc.ParseQualifiedIdent`, and `sqlutil.FindTopLevelChar`/`FindMatchingParen`
 - replace `parseOnConflict` `strings.Index(")")`/prefix heuristics and remaining dot/comma-splitting heuristics across `engine/sqlexec_dml.go`, `engine/sqlexec_sequence.go` (`normalizeSequenceName`), `engine/session.go` (`normalizeSessionSeqKey`), `execution/builder.go`, `execution/iterator.go`, and `execution/join.go` with `sqlutil.FindMatchingParen`, `sqlutil.TrimPrefixKeyword`, `sqlutil.SplitTopLevel`, and `proc.ParseQualifiedIdent`
 - replace remaining `strings.ContainsAny`/dot/`=`-splitting heuristics across `engine/sqlexec_select.go`, `engine/sqlexec_dml.go`, `engine/sqlexec_derived.go`, and `engine/pk_bypass.go` (`matchBypassTablePrefix`) with `proc.NewLexer`, `proc.ParseQualifiedIdent`, and `sqlutil.FindTopLevelChar`
 - replace remaining `strings.Contains`/dot-splitting heuristics in `wire/server.go` (`inferExprPgOID` DATE check and qualified column OID lookup) and `wire/tds/server.go` (`cleanProcedureName`) with `proc.ParseQualifiedIdent` and `sqlutil.ContainsKeyword`

@@ -798,9 +798,10 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 	}
 
 	// Direct arity check for scalar calls in fast path
-	if openP := strings.Index(trimmed, "("); openP != -1 && strings.HasSuffix(trimmed, ")") {
+	if openP := sqlutil.FindTopLevelChar(trimmed, '('); openP > 0 && sqlutil.FindMatchingParen(trimmed, openP) == len(trimmed)-1 {
 		fnName := strings.TrimSpace(trimmed[:openP])
-		if !strings.ContainsAny(fnName, " \t\r\n+-*/%<>=!&|^,") {
+		lexFn := proc.NewLexer(fnName)
+		if t1, t2 := lexFn.NextToken(), lexFn.NextToken(); t1.Type != proc.TokenEOF && t1.Type != proc.TokenIllegal && t2.Type == proc.TokenEOF {
 			argsStr := trimmed[openP+1 : len(trimmed)-1]
 			var rawArgs []string
 			if strings.TrimSpace(argsStr) != "" {

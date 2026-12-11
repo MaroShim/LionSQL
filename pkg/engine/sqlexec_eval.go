@@ -33,8 +33,7 @@ func parseInCondition(whereStr string) (string, bool, string, bool) {
 	// The left operand must be a single column identifier; anything containing
 	// whitespace or operators (e.g. "a > 5 AND col") is a compound condition.
 	singleColumn := func(raw string) (string, bool) {
-		raw = strings.TrimSpace(raw)
-		if raw == "" || strings.ContainsAny(raw, " \t\r\n=<>!()+-*/%,") {
+		if _, ident, ok := proc.ParseQualifiedIdent(raw); !ok || ident == "*" {
 			return "", false
 		}
 		col := cleanIdentifier(raw)
