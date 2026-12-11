@@ -1054,14 +1054,12 @@ func (s *TableScope) AddProjectionOutputName(raw string) {
 		return
 	}
 	// Only record simple column references (e.g. "id" or "t.id"), not arbitrary expressions.
-	if strings.ContainsAny(trimmed, " ()+-*/%<>=!,") {
+	_, ident, ok := proc.ParseQualifiedIdent(trimmed)
+	if !ok || ident == "*" {
 		return
 	}
-	if dotIdx := strings.LastIndex(trimmed, "."); dotIdx != -1 {
-		trimmed = trimmed[dotIdx+1:]
-	}
-	clean := strings.ToLower(sqlutil.CleanIdentifier(trimmed))
-	if clean != "" && clean != "*" {
+	clean := strings.ToLower(ident)
+	if clean != "" {
 		if s.projectionNames == nil {
 			s.projectionNames = make(map[string]int)
 		}

@@ -23,10 +23,10 @@ func extractSimpleColIdent(expr proc.Expr) (string, bool) {
 		return "", false
 	default:
 		s := strings.TrimSpace(e.String())
-		if s == "" || strings.ContainsAny(s, " ()+-*/=><!&|;") {
-			return "", false
+		if _, _, ok := proc.ParseQualifiedIdent(s); ok {
+			return s, true
 		}
-		return s, true
+		return "", false
 	}
 }
 

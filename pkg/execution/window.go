@@ -393,15 +393,12 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 	// Validate partition columns
 	for _, pCol := range winDef.PartitionKeys {
 		cleanPCol := strings.TrimSpace(cleanIdentifierParts(pCol))
-		if cleanPCol == "" || strings.ContainsAny(cleanPCol, " +-*/%|()") {
+		_, bare, ok := proc.ParseQualifiedIdent(cleanPCol)
+		if !ok {
 			continue
 		}
-		if _, ok := indexMap.Index(cleanPCol); !ok {
-			bare := cleanPCol
-			if dot := strings.Index(bare, "."); dot != -1 {
-				bare = bare[dot+1:]
-			}
-			if _, ok2 := indexMap.Index(bare); !ok2 {
+		if _, found := indexMap.Index(cleanPCol); !found {
+			if _, found2 := indexMap.Index(bare); !found2 {
 				return fmt.Errorf("column %q does not exist", pCol)
 			}
 		}
@@ -409,18 +406,12 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 	// Validate order by columns
 	for _, ord := range winDef.OrderByKeys {
 		cleanOrd := strings.TrimSpace(cleanIdentifierParts(ord.Column))
-		if cleanOrd == "" || strings.ContainsAny(cleanOrd, " +-*/%|()") {
+		_, bare, ok := proc.ParseQualifiedIdent(cleanOrd)
+		if !ok {
 			continue
 		}
-		if _, err := strconv.ParseInt(cleanOrd, 10, 64); err == nil {
-			continue
-		}
-		if _, ok := indexMap.Index(cleanOrd); !ok {
-			bare := cleanOrd
-			if dot := strings.Index(bare, "."); dot != -1 {
-				bare = bare[dot+1:]
-			}
-			if _, ok2 := indexMap.Index(bare); !ok2 {
+		if _, found := indexMap.Index(cleanOrd); !found {
+			if _, found2 := indexMap.Index(bare); !found2 {
 				return fmt.Errorf("column %q does not exist", ord.Column)
 			}
 		}
@@ -436,13 +427,9 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 		}
 		refs := planner.ExtractColumnRefs(arg)
 		if len(refs) == 0 {
-			if !strings.ContainsAny(cleanArg, " +-*/%|()") {
-				if _, ok := indexMap.Index(cleanArg); !ok {
-					bare := cleanArg
-					if dot := strings.Index(bare, "."); dot != -1 {
-						bare = bare[dot+1:]
-					}
-					if _, ok2 := indexMap.Index(bare); !ok2 {
+			if _, bare, ok := proc.ParseQualifiedIdent(cleanArg); ok {
+				if _, found := indexMap.Index(cleanArg); !found {
+					if _, found2 := indexMap.Index(bare); !found2 {
 						return fmt.Errorf("column %q does not exist", arg)
 					}
 				}
@@ -643,7 +630,10 @@ func (w *WindowIterator) computeWindowFunction(winDef planner.WindowDef, indices
 }
 
 func parseWindowExpr(col string) proc.Expr {
-	if col == "" || col == "*" || !strings.ContainsAny(col, " +-*/%()->") {
+	if col == "" || col == "*" {
+		return nil
+	}
+	if _, _, ok := proc.ParseQualifiedIdent(col); ok {
 		return nil
 	}
 	p := proc.NewParser(proc.NewLexer(col))

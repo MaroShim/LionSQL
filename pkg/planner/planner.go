@@ -1856,22 +1856,24 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 	// If an index exists on the ORDER BY column, choose index scan to enable Order Bypass.
 	if chosenIndex == nil && q.OrderByClause != "" && len(pushdownRes.PrimaryConds) == 0 && schema != nil {
 		orderItems := sqlutil.ParseOrderBy(q.OrderByClause)
-		if len(orderItems) == 1 && !strings.ContainsAny(orderItems[0].Column, " +-*/%()") {
-			colClean := strings.ToLower(cleanIdent(bareCol(orderItems[0].Column)))
-			for i := range schema.Indexes {
-				idx := &schema.Indexes[i]
-				if idx.Disabled || idx.WhereClause != "" {
-					continue
-				}
-				if len(idx.Columns) > 0 && strings.EqualFold(cleanIdent(idx.Columns[0]), colClean) {
-					chosenIndex = idx
-					chosenCond = ""
-					chosenCol = idx.Columns[0]
-					chosenEstRows = estimatedTotal
-					chosenCost = 0.25 + float64(estimatedTotal)*CPUIndexTupleCost
-					chosenCovering = false
-					chosenInList = false
-					break
+		if len(orderItems) == 1 {
+			if _, ident, ok := proc.ParseQualifiedIdent(orderItems[0].Column); ok && ident != "*" {
+				colClean := strings.ToLower(ident)
+				for i := range schema.Indexes {
+					idx := &schema.Indexes[i]
+					if idx.Disabled || idx.WhereClause != "" {
+						continue
+					}
+					if len(idx.Columns) > 0 && strings.EqualFold(cleanIdent(idx.Columns[0]), colClean) {
+						chosenIndex = idx
+						chosenCond = ""
+						chosenCol = idx.Columns[0]
+						chosenEstRows = estimatedTotal
+						chosenCost = 0.25 + float64(estimatedTotal)*CPUIndexTupleCost
+						chosenCovering = false
+						chosenInList = false
+						break
+					}
 				}
 			}
 		}
@@ -2247,8 +2249,10 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 	if q.OrderByClause != "" && !sortAfterProj {
 		orderItems := sqlutil.ParseOrderBy(q.OrderByClause)
 		bypassed := false
-		if len(orderItems) == 1 && !strings.ContainsAny(orderItems[0].Column, " +-*/%()") {
-			bypassed = checkAndSetOrderBypass(currentNode, schema, orderItems[0].Column, orderItems[0].Desc)
+		if len(orderItems) == 1 {
+			if _, _, ok := proc.ParseQualifiedIdent(orderItems[0].Column); ok {
+				bypassed = checkAndSetOrderBypass(currentNode, schema, orderItems[0].Column, orderItems[0].Desc)
+			}
 		}
 
 		if !bypassed {
@@ -2365,12 +2369,14 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 	if q.OrderByClause != "" && sortAfterProj {
 		orderItems := sqlutil.ParseOrderBy(q.OrderByClause)
 		bypassed := false
-		if len(orderItems) == 1 && !strings.ContainsAny(orderItems[0].Column, " +-*/%()") {
+		if len(orderItems) == 1 {
 			colName := orderItems[0].Column
-			if pos, err := strconv.Atoi(colName); err == nil && pos >= 1 && pos <= len(q.Projections) {
+			if pos, err := strconv.Atoi(strings.TrimSpace(colName)); err == nil && pos >= 1 && pos <= len(q.Projections) {
 				colName = q.Projections[pos-1]
+				bypassed = checkAndSetOrderBypass(currentNode, schema, colName, orderItems[0].Desc)
+			} else if _, _, ok := proc.ParseQualifiedIdent(colName); ok {
+				bypassed = checkAndSetOrderBypass(currentNode, schema, colName, orderItems[0].Desc)
 			}
-			bypassed = checkAndSetOrderBypass(currentNode, schema, colName, orderItems[0].Desc)
 		}
 
 		if !bypassed {

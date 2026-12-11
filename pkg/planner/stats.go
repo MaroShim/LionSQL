@@ -653,7 +653,7 @@ func extractColumnFromExpr(expr proc.Expr) (string, bool) {
 		return "", false
 	default:
 		s := e.String()
-		if !strings.ContainsAny(s, " ()+-*/=><!&|;") {
+		if _, _, ok := proc.ParseQualifiedIdent(s); ok {
 			return cleanIdent(s), true
 		}
 		return "", false

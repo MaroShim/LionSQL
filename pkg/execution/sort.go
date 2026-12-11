@@ -187,7 +187,7 @@ func NewSortIterator(child Iterator, orderByClause string) *SortIterator {
 			parsed = nil
 			isPos = true
 			posIdx = pos - 1
-		} else if strings.ContainsAny(cleanKey, " +-*/%()") || strings.Contains(cleanKey, "->") {
+		} else if _, _, ok := proc.ParseQualifiedIdent(cleanKey); !ok {
 			p := proc.NewParser(proc.NewLexer(cleanKey))
 			e := p.ParseExpr()
 			if e != nil && len(p.Errors()) == 0 {

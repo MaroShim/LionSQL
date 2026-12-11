@@ -372,21 +372,17 @@ func NewAggregateIteratorWithModifier(child Iterator, groupKeys []string, mod pr
 }
 
 func matchColName(a, b string) bool {
-	a = strings.Trim(strings.TrimSpace(a), "\"`[]")
-	b = strings.Trim(strings.TrimSpace(b), "\"`[]")
-	if strings.EqualFold(a, b) {
+	aClean := strings.TrimSpace(a)
+	bClean := strings.TrimSpace(b)
+	if strings.EqualFold(strings.Trim(aClean, "\"`[]"), strings.Trim(bClean, "\"`[]")) {
 		return true
 	}
-	if strings.ContainsAny(a, " +-*/%|()") || strings.ContainsAny(b, " +-*/%|()") {
+	_, aIdent, aOK := proc.ParseQualifiedIdent(aClean)
+	_, bIdent, bOK := proc.ParseQualifiedIdent(bClean)
+	if !aOK || !bOK {
 		return false
 	}
-	if dot := strings.LastIndex(a, "."); dot != -1 {
-		a = a[dot+1:]
-	}
-	if dot := strings.LastIndex(b, "."); dot != -1 {
-		b = b[dot+1:]
-	}
-	return strings.EqualFold(a, b)
+	return strings.EqualFold(aIdent, bIdent)
 }
 
 func isUnaryOp(s string) bool {
@@ -398,12 +394,6 @@ func parseExprOrLiteral(exprStr string) proc.Expr {
 	if exprStr == "" {
 		return nil
 	}
-	if strings.ContainsAny(exprStr, " +-*/%|()") || strings.Contains(exprStr, "->") {
-		parser := proc.NewParser(proc.NewLexer(exprStr))
-		if ast := parser.ParseExpr(); ast != nil && len(parser.Errors()) == 0 {
-			return ast
-		}
-	}
 	if intVal, err := strconv.ParseInt(exprStr, 10, 64); err == nil {
 		return &proc.LiteralExpr{Val: storage.IntValue(intVal)}
 	}
@@ -413,6 +403,12 @@ func parseExprOrLiteral(exprStr string) proc.Expr {
 	if (strings.HasPrefix(exprStr, "'") && strings.HasSuffix(exprStr, "'")) || (strings.HasPrefix(exprStr, "\"") && strings.HasSuffix(exprStr, "\"")) {
 		strVal := exprStr[1 : len(exprStr)-1]
 		return &proc.LiteralExpr{Val: storage.StringValue(strVal)}
+	}
+	if _, _, ok := proc.ParseQualifiedIdent(exprStr); !ok {
+		parser := proc.NewParser(proc.NewLexer(exprStr))
+		if ast := parser.ParseExpr(); ast != nil && len(parser.Errors()) == 0 {
+			return ast
+		}
 	}
 	return nil
 }

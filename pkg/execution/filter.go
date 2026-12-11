@@ -438,8 +438,8 @@ func lookupVal(t Tuple, col string) (any, bool) {
 		}
 	}
 
-	// If column contains operators (e.g. ->, ->>, +, -, *, /, %) or functions (e.g. JSON_VALUE)
-	if strings.ContainsAny(col, " +-*/%()") || strings.Contains(col, "->") {
+	// If column is not a simple identifier (e.g. JSON ->/->>, arithmetic, or function calls), parse as expression
+	if _, _, ok := proc.ParseQualifiedIdent(col); !ok {
 		p := proc.NewParser(proc.NewLexer(col))
 		expr := p.ParseExpr()
 		if expr != nil && len(p.Errors()) == 0 {
