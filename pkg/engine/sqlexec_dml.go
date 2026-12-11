@@ -137,16 +137,15 @@ type onConflictClause struct {
 
 func parseOnConflict(s string) (*onConflictClause, error) {
 	s = strings.TrimSpace(s)
-	upper := strings.ToUpper(s)
-	if !strings.HasPrefix(upper, "ON CONFLICT") {
+	rest, ok := sqlutil.TrimPrefixKeyword(s, "ON CONFLICT")
+	if !ok {
 		return nil, nil
 	}
 
-	rest := strings.TrimSpace(s[len("ON CONFLICT"):])
 	var targetCols []string
 
 	if strings.HasPrefix(rest, "(") {
-		closeIdx := strings.Index(rest, ")")
+		closeIdx := sqlutil.FindMatchingParen(rest, 0)
 		if closeIdx == -1 {
 			return nil, fmt.Errorf("malformed ON CONFLICT target columns: missing closing parenthesis")
 		}
@@ -158,8 +157,8 @@ func parseOnConflict(s string) (*onConflictClause, error) {
 			}
 		}
 		rest = strings.TrimSpace(rest[closeIdx+1:])
-	} else if strings.HasPrefix(strings.ToUpper(rest), "ON CONSTRAINT") {
-		rest = strings.TrimSpace(rest[len("ON CONSTRAINT"):])
+	} else if afterConstraint, hasConstraint := sqlutil.TrimPrefixKeyword(rest, "ON CONSTRAINT"); hasConstraint {
+		rest = afterConstraint
 		spIdx := strings.IndexAny(rest, " \t\r\n")
 		if spIdx != -1 {
 			rest = strings.TrimSpace(rest[spIdx:])
@@ -168,20 +167,19 @@ func parseOnConflict(s string) (*onConflictClause, error) {
 		}
 	}
 
-	restUpper := strings.ToUpper(rest)
-	if !strings.HasPrefix(restUpper, "DO") {
+	afterDo, hasDo := sqlutil.TrimPrefixKeyword(rest, "DO")
+	if !hasDo {
 		return nil, fmt.Errorf("expected DO after ON CONFLICT, got %q", rest)
 	}
-	afterDo := strings.TrimSpace(rest[2:])
-	afterDoUpper := strings.ToUpper(afterDo)
 
-	if strings.HasPrefix(afterDoUpper, "NOTHING") {
+	if _, isNothing := sqlutil.TrimPrefixKeyword(afterDo, "NOTHING"); isNothing {
 		return &onConflictClause{
 			action:     conflictActionDoNothing,
 			targetCols: targetCols,
 		}, nil
 	}
 
+	afterDoUpper := strings.ToUpper(afterDo)
 	if !strings.HasPrefix(afterDoUpper, "UPDATE") {
 		return nil, fmt.Errorf("expected NOTHING or UPDATE after DO, got %q", afterDo)
 	}

@@ -1054,11 +1054,7 @@ func (cs *ClientSession) SetLastSequenceVal(seqName string, val int64) {
 	if cs.lastSeqVals == nil {
 		cs.lastSeqVals = make(map[string]int64)
 	}
-	clean := strings.ToLower(cleanIdentifier(seqName))
-	if dot := strings.LastIndex(clean, "."); dot != -1 {
-		clean = clean[dot+1:]
-	}
-	cs.lastSeqVals[clean] = val
+	cs.lastSeqVals[normalizeSessionSeqKey(seqName)] = val
 	cs.lastAnySeqVal = val
 	cs.hasNextSeqVal = true
 }
@@ -1073,12 +1069,15 @@ func (cs *ClientSession) GetLastSequenceVal(seqName string) (int64, bool) {
 	if cs.lastSeqVals == nil {
 		return 0, false
 	}
-	clean := strings.ToLower(cleanIdentifier(seqName))
-	if dot := strings.LastIndex(clean, "."); dot != -1 {
-		clean = clean[dot+1:]
-	}
-	val, ok := cs.lastSeqVals[clean]
+	val, ok := cs.lastSeqVals[normalizeSessionSeqKey(seqName)]
 	return val, ok
+}
+
+func normalizeSessionSeqKey(seqName string) string {
+	if _, ident, ok := proc.ParseQualifiedIdent(seqName); ok {
+		return strings.ToLower(ident)
+	}
+	return strings.ToLower(cleanIdentifier(seqName))
 }
 
 // GetLastAnySequenceVal retrieves the value most recently obtained by nextval across all sequences in this session.

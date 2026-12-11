@@ -12,6 +12,7 @@ import (
 
 	"lionsql/pkg/planner"
 	"lionsql/pkg/proc"
+	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
 
@@ -253,8 +254,8 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 	h.rightKeyParts = nil
 	h.rightKeyIdxs = nil
 
-	if strings.Contains(h.rightKey, ",") {
-		rawParts := strings.Split(h.rightKey, ",")
+	if sqlutil.FindTopLevelChar(h.rightKey, ',') != -1 {
+		rawParts := sqlutil.SplitTopLevel(h.rightKey, ',')
 		h.rightKeyParts = make([]string, len(rawParts))
 		h.rightKeyIdxs = make([]int, len(rawParts))
 		rMap := h.right.ColIndexMap()
@@ -266,8 +267,8 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 		h.rightKeyIdx = resolveColIndex(h.right.ColIndexMap(), h.rightKey)
 	}
 
-	if strings.Contains(h.leftKey, ",") {
-		rawParts := strings.Split(h.leftKey, ",")
+	if sqlutil.FindTopLevelChar(h.leftKey, ',') != -1 {
+		rawParts := sqlutil.SplitTopLevel(h.leftKey, ',')
 		h.leftKeyParts = make([]string, len(rawParts))
 		h.leftKeyIdxs = make([]int, len(rawParts))
 		lMap := h.left.ColIndexMap()
@@ -1894,7 +1895,7 @@ func extractTupleKey(t Tuple, key string, arena *storage.Arena) (string, bool) {
 		return kStr, true
 	}
 
-	parts := strings.Split(key, ",")
+	parts := sqlutil.SplitTopLevel(key, ',')
 	var buf strings.Builder
 	for i, part := range parts {
 		part = strings.TrimSpace(part)
@@ -1922,7 +1923,7 @@ func resolveColIndex(cmap *ColumnIndexMap, key string) int {
 	if idx, ok := cmap.Index(key); ok && idx >= 0 {
 		return idx
 	}
-	parts := strings.Split(key, ".")
+	parts := sqlutil.SplitTopLevel(key, '.')
 	var cleanParts []string
 	for _, p := range parts {
 		c := strings.Trim(strings.TrimSpace(p), "\"`[]")

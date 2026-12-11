@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"lionsql/pkg/catalog"
+	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
 )
 
@@ -33,10 +34,7 @@ func (s *Coordinator) execCreateSequence(query string, start time.Time, cs *Clie
 	}
 
 	rawName := toks[0]
-	seqName := cleanIdentifier(rawName)
-	if dotIdx := strings.LastIndex(seqName, "."); dotIdx != -1 {
-		seqName = seqName[dotIdx+1:]
-	}
+	seqName := normalizeSequenceName(rawName)
 
 	// Defaults for sequence
 	seq := &catalog.SequenceDef{
@@ -247,10 +245,7 @@ func (s *Coordinator) execAlterSequence(query string, start time.Time, cs *Clien
 		return nil, fmt.Errorf("missing sequence name in ALTER SEQUENCE")
 	}
 
-	seqName := cleanIdentifier(toks[0])
-	if dotIdx := strings.LastIndex(seqName, "."); dotIdx != -1 {
-		seqName = seqName[dotIdx+1:]
-	}
+	seqName := normalizeSequenceName(toks[0])
 
 	if s.catalog == nil {
 		return nil, fmt.Errorf("catalog not initialized")
@@ -370,10 +365,7 @@ func (s *Coordinator) execDropSequence(query string, start time.Time, cs *Client
 		return nil, fmt.Errorf("missing sequence name in DROP SEQUENCE")
 	}
 
-	seqName := cleanIdentifier(toks[0])
-	if dotIdx := strings.LastIndex(seqName, "."); dotIdx != -1 {
-		seqName = seqName[dotIdx+1:]
-	}
+	seqName := normalizeSequenceName(toks[0])
 
 	if s.catalog == nil {
 		return nil, fmt.Errorf("catalog not initialized")
@@ -389,4 +381,11 @@ func (s *Coordinator) execDropSequence(query string, start time.Time, cs *Client
 		DurationUS: time.Since(start).Microseconds(),
 		Messages:   []string{fmt.Sprintf("Sequence %q dropped successfully.", seqName)},
 	}, nil
+}
+
+func normalizeSequenceName(raw string) string {
+	if _, ident, ok := proc.ParseQualifiedIdent(raw); ok {
+		return ident
+	}
+	return cleanIdentifier(raw)
 }

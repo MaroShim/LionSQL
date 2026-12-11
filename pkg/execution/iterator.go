@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"lionsql/pkg/proc"
+	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
 
@@ -248,7 +249,7 @@ func NewColumnIndexMapFromCols(cols []string) *ColumnIndexMap {
 }
 
 func cleanIdentifierParts(name string) string {
-	parts := strings.Split(name, ".")
+	parts := sqlutil.SplitTopLevel(name, '.')
 	for i, p := range parts {
 		parts[i] = strings.Trim(strings.TrimSpace(p), "[]\"`")
 	}

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"lionsql/pkg/planner"
+	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
@@ -527,22 +528,19 @@ func isPlanSortedOnKey(plan *planner.PlanNode, key string) bool {
 	}
 	cleanKey := strings.TrimSpace(key)
 	tableQual := ""
-	if idx := strings.LastIndex(cleanKey, "."); idx != -1 {
-		tableQual = cleanKey[:idx]
-		cleanKey = cleanKey[idx+1:]
+	if q, ident, ok := proc.ParseQualifiedIdent(cleanKey); ok {
+		tableQual = strings.ToLower(q)
+		cleanKey = strings.ToLower(ident)
+	} else {
+		cleanKey = strings.ToLower(strings.Trim(cleanKey, "\"`[]"))
 	}
-	cleanKey = strings.ToLower(strings.Trim(cleanKey, "\"`[]"))
-	tableQual = strings.ToLower(strings.Trim(tableQual, "\"`[]"))
 
 	// If table qualifier exists (e.g. u.id or dbo.users.id), extract the trailing table name
 	// and verify it matches this node's Relation or Alias.
 	// This strictly prevents cross-table column collision where different tables have the same column name.
 	if tableQual != "" {
-		tName := tableQual
-		if dot := strings.LastIndex(tName, "."); dot != -1 {
-			tName = tName[dot+1:]
-		}
-		tName = strings.ToLower(strings.Trim(tName, "\"`[]"))
+		tParts := sqlutil.SplitTopLevel(tableQual, '.')
+		tName := strings.ToLower(strings.Trim(tParts[len(tParts)-1], "\"`[]"))
 
 		matchesTable := false
 		if plan.Alias != "" && (strings.EqualFold(plan.Alias, tableQual) || strings.EqualFold(plan.Alias, tName)) {
@@ -558,12 +556,12 @@ func isPlanSortedOnKey(plan *planner.PlanNode, key string) bool {
 	if plan.Type == planner.NodeSort {
 		sKey := strings.TrimSpace(plan.SortKey)
 		sTableQual := ""
-		if idx := strings.LastIndex(sKey, "."); idx != -1 {
-			sTableQual = sKey[:idx]
-			sKey = sKey[idx+1:]
+		if q, ident, ok := proc.ParseQualifiedIdent(sKey); ok {
+			sTableQual = strings.ToLower(q)
+			sKey = strings.ToLower(ident)
+		} else {
+			sKey = strings.ToLower(strings.Trim(sKey, "\"`[]"))
 		}
-		sKey = strings.ToLower(strings.Trim(sKey, "\"`[]"))
-		sTableQual = strings.ToLower(strings.Trim(sTableQual, "\"`[]"))
 
 		if tableQual != "" && sTableQual != "" && !strings.EqualFold(tableQual, sTableQual) {
 			return false
