@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-09
+> - **Last Synced**: 2026-12-11
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -573,6 +573,7 @@
 | `PENDING` | **`OLAP-PARALLEL-SCAN-AND-JOIN-1`** | `Post-1.0` | Execution | P2 | Parallel SeqScan 및 Parallel Shared-Hash Join 구현 (36코어 가속) | [`notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md`](notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`OPT-LARGE-JOIN-1`** |  | Durability | P2 | 대규모 조인(10+ Tables) 최적화 | [`notes/plans/LARGE_JOIN_OPTIMIZATION_PLAN.ko.md`](notes/plans/LARGE_JOIN_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`OPT-SUBQUERY-HASHSET-MATERIALIZATION-1`** |  | Engine | P2 | 비상관 IN (SELECT) 서브쿼리 In-Memory HashSet 구체화 최적화 (10,000건 Cap, hasNull, Canonical Type Normalization) | [`notes/20261118_SUBQUERY_HASHSET_MATERIALIZATION_PLAN.ko.md`](notes/20261118_SUBQUERY_HASHSET_MATERIALIZATION_PLAN.ko.md) |  |
+| `PENDING` | **`ORACLE-BABELFISH-REHARVEST-1`** |  | Testing | P2 | Babelfish 원본 .sql에서 DROP DATABASE 및 교차 DB 문맥을 보존하여 oracle .slt 재하베스팅 (slt_proc_test 기준 845+ 회복) | [`notes/LOGICAL_NAMESPACE_PLAN.ko.md`](notes/LOGICAL_NAMESPACE_PLAN.ko.md) |  |
 | `DONE` | **`P-2`** |  | Performance | P1 | WiredTiger VDBE 바이너리 튜플 지연 역직렬화 |  | - [x] **Phase 1 (`BENCH-P2-BASE`)**: ... |
 | `PENDING` | **`P2-BACKLOG`** | `v1.99.0` | Engine | P3 | Post-1.0 P2 Deferred Audit Items (92 Cases) | [`notes/POST_1.0_CANDIDATES.ko.md`](notes/POST_1.0_CANDIDATES.ko.md) |  |
 | `DONE` | **`P2-STABILIZE-AB-1`** |  | engine | P2 | P2 그룹 A/B 경계값 클램핑 및 내장함수 정합성 가드 10건 보강 | [`notes/plans/P2_GROUP_A_B_STABILIZATION_PLAN.ko.md`](notes/plans/P2_GROUP_A_B_STABILIZATION_PLAN.ko.md) |  |
@@ -5544,6 +5545,12 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ### [DONE] 비상관 IN (SELECT) 서브쿼리 In-Memory HashSet 구체화 최적화 (10,000건 Cap, hasNull, Canonical Type Normalization) `OPT-SUBQUERY-HASHSET-MATERIALIZATION-1`
 - **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-18 06:41:39
 - **Plan Doc**: [`notes/20261118_SUBQUERY_HASHSET_MATERIALIZATION_PLAN.ko.md`](notes/20261118_SUBQUERY_HASHSET_MATERIALIZATION_PLAN.ko.md)
+
+---
+
+### [PENDING] Babelfish 원본 .sql에서 DROP DATABASE 및 교차 DB 문맥을 보존하여 oracle .slt 재하베스팅 (slt_proc_test 기준 845+ 회복) `ORACLE-BABELFISH-REHARVEST-1`
+- **Domain**: Testing | **Priority**: P2 | **Updated**: 2026-12-11 04:31:06
+- **Plan Doc**: [`notes/LOGICAL_NAMESPACE_PLAN.ko.md`](notes/LOGICAL_NAMESPACE_PLAN.ko.md)
 
 ---
 
