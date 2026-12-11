@@ -276,8 +276,8 @@ func (s *Coordinator) execUnnestSelect(query string, start time.Time, cs *Client
 			if lhs, rhs, ok := sqlutil.SplitAsAlias(p); ok {
 				exprPart = strings.TrimSpace(lhs)
 				colOut = cleanIdentifier(rhs)
-			} else if dot := strings.LastIndex(p, "."); dot != -1 && !strings.ContainsAny(p, "()+-*/ ") {
-				colOut = cleanIdentifier(p[dot+1:])
+			} else if _, ident, ok := proc.ParseQualifiedIdent(p); ok {
+				colOut = ident
 			} else {
 				colOut = cleanIdentifier(p)
 			}

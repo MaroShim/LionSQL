@@ -671,9 +671,9 @@ func (s *Coordinator) ValidatePreparedStatementSchemaForDialect(query string, di
 			cleanCol = expr
 		}
 		cleanCol = sqlutil.ExtractLeafColumn(cleanCol)
-		if cleanCol != "" && !strings.ContainsAny(cleanCol, "()+-*/% ") {
-			if _, _, found := sch.FindColumn(cleanCol); !found {
-				return fmt.Errorf("Msg 207, Level 16, State 1: Invalid column name '%s'.", cleanCol)
+		if _, ident, ok := proc.ParseQualifiedIdent(cleanCol); ok {
+			if _, _, found := sch.FindColumn(ident); !found {
+				return fmt.Errorf("Msg 207, Level 16, State 1: Invalid column name '%s'.", ident)
 			}
 		}
 	}

@@ -345,3 +345,34 @@ func TestLexer_DollarQuotedString(t *testing.T) {
 	}
 }
 
+func TestParseQualifiedIdent(t *testing.T) {
+	cases := []struct {
+		expr string
+		qual string
+		id   string
+		ok   bool
+	}{
+		{"id", "", "id", true},
+		{"t.warehouse_id", "t", "warehouse_id", true},
+		{"INSERTED.*", "INSERTED", "*", true},
+		{"DELETED.*", "DELETED", "*", true},
+		{"[dbo].[users]", "dbo", "users", true},
+		{"[my.col]", "", "my.col", true},
+		{"[a.b].c", "a.b", "c", true},
+		{"COALESCE(t.warehouse_id, 'wh_default')", "", "", false},
+		{"1.5", "", "", false},
+		{"'a.b'", "", "", false},
+		{"price * 1.1", "", "", false},
+		{"a + b", "", "", false},
+		{"*", "", "", false},
+		{"", "", "", false},
+	}
+	for _, tc := range cases {
+		qual, id, ok := ParseQualifiedIdent(tc.expr)
+		if ok != tc.ok || qual != tc.qual || id != tc.id {
+			t.Errorf("ParseQualifiedIdent(%q) = (%q, %q, %v); want (%q, %q, %v)",
+				tc.expr, qual, id, ok, tc.qual, tc.id, tc.ok)
+		}
+	}
+}
+

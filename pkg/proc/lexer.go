@@ -925,3 +925,76 @@ func isLetter(ch rune) bool {
 func isDigit(ch rune) bool {
 	return '0' <= ch && ch <= '9'
 }
+
+// ParseQualifiedIdent parses a standalone SQL identifier (simple or dot-qualified,
+// including wildcard suffixes like "INSERTED.*") using the deterministic lexer whitelist.
+// Compound expressions, function calls, literals, and aliases return ok=false.
+func ParseQualifiedIdent(expr string) (qualifier, ident string, ok bool) {
+	trimmed := strings.TrimSpace(expr)
+	if trimmed == "" {
+		return "", "", false
+	}
+	lex := NewLexer(trimmed)
+	t1 := lex.NextToken()
+	t2 := lex.NextToken()
+	if t1.Type != TokenIdent || t2.Type != TokenEOF {
+		return "", "", false
+	}
+	dotIdx := lastTopLevelDot(trimmed)
+	if dotIdx == -1 {
+		return "", unquoteIdentPart(trimmed), true
+	}
+	return unquoteIdentPart(trimmed[:dotIdx]), unquoteIdentPart(trimmed[dotIdx+1:]), true
+}
+
+func lastTopLevelDot(s string) int {
+	inBracket := false
+	var quote byte
+	lastDot := -1
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if quote != 0 {
+			if ch == quote {
+				if i+1 < len(s) && s[i+1] == quote {
+					i++
+					continue
+				}
+				quote = 0
+			}
+			continue
+		}
+		if inBracket {
+			if ch == ']' {
+				if i+1 < len(s) && s[i+1] == ']' {
+					i++
+					continue
+				}
+				inBracket = false
+			}
+			continue
+		}
+		switch ch {
+		case '"', '`':
+			quote = ch
+		case '[':
+			inBracket = true
+		case '.':
+			lastDot = i
+		}
+	}
+	return lastDot
+}
+
+func unquoteIdentPart(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 {
+		if s[0] == '[' && s[len(s)-1] == ']' {
+			return strings.ReplaceAll(s[1:len(s)-1], "]]", "]")
+		}
+		if (s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '`' && s[len(s)-1] == '`') {
+			q := s[0:1]
+			return strings.ReplaceAll(s[1:len(s)-1], q+q, q)
+		}
+	}
+	return s
+}

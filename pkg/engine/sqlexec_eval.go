@@ -1278,10 +1278,8 @@ func parseEqualityConditions(where string) map[string]string {
 			next := part[eqIdx+1]
 			if prev != '!' && prev != '<' && prev != '>' && prev != '=' && next != '=' {
 				rawCol := strings.TrimSpace(part[:eqIdx])
-				if !strings.ContainsAny(rawCol, " \t\n(),") {
-					if dot := strings.LastIndex(rawCol, "."); dot != -1 {
-						rawCol = rawCol[dot+1:]
-					}
+				if _, ident, ok := proc.ParseQualifiedIdent(rawCol); ok {
+					rawCol = ident
 					rawVal := strings.TrimSpace(part[eqIdx+1:])
 					var val string
 					if (strings.HasPrefix(rawVal, "N'") || strings.HasPrefix(rawVal, "n'")) && strings.HasSuffix(rawVal, "'") && len(rawVal) >= 3 {
@@ -1462,13 +1460,13 @@ func (s *Coordinator) execIndexSelect(qInfo *planner.QueryInfo, tableName string
 	if !isSelectAll {
 		for _, p := range projections {
 			pTrim := strings.TrimSpace(p)
-			if strings.ContainsAny(pTrim, "()->+/*") || strings.Contains(strings.ToUpper(pTrim), " AS ") {
-				// Complex expression or aliased projection: delegate to Volcano engine
+			_, colClean, ok := proc.ParseQualifiedIdent(pTrim)
+			if !ok || colClean == "*" {
+				// Complex expression, literal, or aliased projection: delegate to Volcano engine
 				return nil, false
 			}
-			colClean := cleanIdentifier(pTrim)
 			if _, _, found := schema.FindColumn(colClean); !found {
-				// Not a physical table column (e.g. literal constant like "13"): delegate to Volcano engine
+				// Not a physical table column (e.g. literal constant): delegate to Volcano engine
 				return nil, false
 			}
 		}
@@ -1586,16 +1584,14 @@ func parseOutputClause(raw string) []outputProj {
 		}
 		source := ""
 		col := expr
-		if !strings.ContainsAny(expr, "()+-*/ ") {
-			if dot := strings.LastIndex(expr, "."); dot != -1 {
-				prefix := strings.ToUpper(cleanIdentifier(expr[:dot]))
+		if qual, ident, ok := proc.ParseQualifiedIdent(expr); ok {
+			if qual != "" {
+				prefix := strings.ToUpper(qual)
 				if prefix == "INSERTED" || prefix == "DELETED" {
 					source = prefix
 				}
-				col = cleanIdentifier(expr[dot+1:])
-			} else {
-				col = cleanIdentifier(col)
 			}
+			col = ident
 		}
 		if alias == "" {
 			alias = col

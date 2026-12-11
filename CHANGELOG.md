@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
+- extract deterministic `proc.ParseQualifiedIdent` lexer-whitelist helper and replace ad-hoc `strings.ContainsAny`/dot-splitting heuristics across `parseOutputClause`, `sqlexec_eval.go`, `sqlexec_unnest.go`, and `sqlexec_prepare.go` (preserving `INSERTED.*`/`DELETED.*` wildcards)
 - unify execution collation comparison via injected ValueComparator across WindowIterator and SortIterator
 - propagate ColumnTypes from engine QueryResult and PreparedPlan to PGWire resolveColumnOIDsWithTypes
 
