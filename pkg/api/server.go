@@ -545,6 +545,11 @@ func (s *Server) GetSession(id string) *ClientSession {
 	return s.coordinator.GetSession(id)
 }
 
+// GetTableForSession resolves rawIdent in the session's logical database context.
+func (s *Server) GetTableForSession(sessID, rawIdent string) (*storage.TableSchema, error) {
+	return s.coordinator.GetTableForSession(sessID, rawIdent)
+}
+
 // GetSessionTxStatus returns PostgreSQL transaction status byte:
 // 'I' = Idle, 'T' = In active transaction block, 'E' = In failed transaction block
 func (s *Server) GetSessionTxStatus(id string) byte {

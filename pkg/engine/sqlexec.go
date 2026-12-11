@@ -1485,11 +1485,12 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 			ifNotExists = true
 			rem = rem2
 		}
-		toks := strings.Fields(strings.TrimRight(rem, ";"))
-		if len(toks) == 0 {
+		tok := proc.NewLexer(strings.TrimRight(rem, ";")).NextToken()
+		dbTarget := cleanIdentifier(tok.Literal)
+		if dbTarget == "" || tok.Type == proc.TokenEOF {
 			return nil, fmt.Errorf("syntax error: database name required in CREATE DATABASE")
 		}
-		if err := s.CreateLogicalDatabase(toks[0], ifNotExists); err != nil {
+		if err := s.CreateLogicalDatabase(dbTarget, ifNotExists); err != nil {
 			return nil, err
 		}
 		return &QueryResult{
@@ -1505,11 +1506,12 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 			ifExists = true
 			rem = rem2
 		}
-		toks := strings.Fields(strings.TrimRight(rem, ";"))
-		if len(toks) == 0 {
+		tok := proc.NewLexer(strings.TrimRight(rem, ";")).NextToken()
+		dbTarget := cleanIdentifier(tok.Literal)
+		if dbTarget == "" || tok.Type == proc.TokenEOF {
 			return nil, fmt.Errorf("syntax error: database name required in DROP DATABASE")
 		}
-		if err := s.DropLogicalDatabase(toks[0], ifExists); err != nil {
+		if err := s.DropLogicalDatabase(dbTarget, ifExists); err != nil {
 			return nil, err
 		}
 		return &QueryResult{

@@ -527,6 +527,7 @@ type ConnectionSession struct {
 	Password      string
 	AppName       string
 	Database      string
+	LoginDatabase string
 	PacketSize    uint32
 	TDSVersion    uint32
 	authenticated bool
@@ -725,9 +726,10 @@ func (s *Server) handleConnection(conn net.Conn) {
 	spid := uint16(atomic.AddUint32(&s.spidCounter, 1))
 	sess := &ConnectionSession{
 		SPID:       spid,
-		SessionID:  fmt.Sprintf("tds-%d", spid),
-		Database:   "master",
-		PacketSize: DefaultPacketSize,
+		SessionID:     fmt.Sprintf("tds-%d", spid),
+		Database:      "master",
+		LoginDatabase: "master",
+		PacketSize:    DefaultPacketSize,
 		TDSVersion: 0x74000004, // Default to TDS 7.4
 		prepared:   NewTdsPreparedStatementCache(s.getMaxPreparedPerSession()),
 	}
@@ -801,9 +803,9 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 		if sess.authenticated {
 			if p.Status&StatusResetConnection != 0 {
-				_ = s.coordinator.ResetSessionWithOptions(sess.SessionID, engine.ResetOptionsAll())
+				s.resetTDSSession(sess, engine.ResetOptionsAll())
 			} else if p.Status&StatusResetConnectionSkipTran != 0 {
-				_ = s.coordinator.ResetSessionWithOptions(sess.SessionID, engine.ResetOptionsSkipTran())
+				s.resetTDSSession(sess, engine.ResetOptionsSkipTran())
 			}
 		}
 
@@ -1085,10 +1087,16 @@ func (s *Server) handleLogin7(conn net.Conn, pkt *Packet, sess *ConnectionSessio
 				}
 			}
 		}
+		s.coordinator.SetSessionDialect(sess.SessionID, engine.DialectTSQL)
 		s.coordinator.SetSessionUser(sess.SessionID, sess.UserName)
 		sess.clientSession = s.coordinator.GetSession(sess.SessionID)
 		if sess.clientSession != nil && sess.Database != "" {
+			sess.clientSession.Mu.Lock()
 			sess.clientSession.Database = sess.Database
+			if sess.clientSession.Vars != nil {
+				sess.clientSession.Vars["current_database"] = sess.Database
+			}
+			sess.clientSession.Mu.Unlock()
 		}
 	}
 
@@ -1146,6 +1154,21 @@ func (s *Server) parseLogin7(payload []byte, sess *ConnectionSession) {
 	dbName := readLoginString(payload, 68)
 	if dbName != "" {
 		sess.Database = dbName
+		sess.LoginDatabase = dbName
+	}
+}
+
+func (s *Server) resetTDSSession(sess *ConnectionSession, opts engine.SessionResetOptions) {
+	if s.coordinator != nil {
+		_ = s.coordinator.ResetSessionWithOptions(sess.SessionID, opts)
+	}
+	if sess.LoginDatabase != "" {
+		sess.Database = sess.LoginDatabase
+		if sess.clientSession != nil {
+			sess.clientSession.Mu.Lock()
+			sess.clientSession.Database = sess.LoginDatabase
+			sess.clientSession.Mu.Unlock()
+		}
 	}
 }
 
@@ -1263,7 +1286,7 @@ func (s *Server) handleRPC(conn net.Conn, pkt *Packet, sess *ConnectionSession, 
 	procID := rpc.ProcID
 	switch strings.ToLower(rpc.ProcName) {
 	case "sp_reset_connection":
-		_ = s.coordinator.ResetSessionWithOptions(sess.SessionID, engine.ResetOptionsAll())
+		s.resetTDSSession(sess, engine.ResetOptionsAll())
 		done := BuildDone(TokenDone, DoneFinal, 0, 0)
 		_ = sess.writePacket(conn, PacketTabular, done)
 		return
@@ -1304,7 +1327,7 @@ func (s *Server) handleRPC(conn net.Conn, pkt *Packet, sess *ConnectionSession, 
 		if rpc.ProcName != "" {
 			procName := cleanProcedureName(rpc.ProcName)
 			if strings.EqualFold(procName, "sp_reset_connection") {
-				_ = s.coordinator.ResetSessionWithOptions(sess.SessionID, engine.ResetOptionsAll())
+				s.resetTDSSession(sess, engine.ResetOptionsAll())
 				done := BuildDone(TokenDone, DoneFinal, 0, 0)
 				_ = sess.writePacket(conn, PacketTabular, done)
 				return

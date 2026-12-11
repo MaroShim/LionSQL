@@ -195,7 +195,7 @@ func (s *Coordinator) rewriteQueryInfoTableNames(cs *ClientSession, qInfo *plann
 	if s == nil || qInfo == nil {
 		return
 	}
-	if qInfo.TableName != "" || qInfo.RawTableName != "" {
+	if (qInfo.TableName != "" || qInfo.RawTableName != "") && !strings.Contains(qInfo.TableName, "(") {
 		target := qInfo.RawTableName
 		if target == "" {
 			target = qInfo.TableName

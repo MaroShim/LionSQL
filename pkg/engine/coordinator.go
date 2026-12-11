@@ -159,6 +159,9 @@ type SQLCoordinator interface {
 	// GetSession returns the active ClientSession by ID, or nil if not found.
 	GetSession(id string) *ClientSession
 
+	// GetTableForSession resolves rawIdent in the session's logical database context.
+	GetTableForSession(sessID, rawIdent string) (*storage.TableSchema, error)
+
 	// SetSessionUser updates the active user principal on an interactive session for RBAC.
 	SetSessionUser(id, user string)
 

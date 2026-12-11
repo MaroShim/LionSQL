@@ -1625,12 +1625,9 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 			}
 			qc := proc.ExtractQueryCharacteristics(query)
 			if len(qc.TargetTables) > 0 && !qc.HasSubquery {
-			tblName := cleanColumnIdentifier(qc.TargetTables[0])
-			tbl, err := s.engine.GetTable(tblName)
+			tbl, err := s.getTableForSessionOrEngine(sessID, qc.TargetTables[0])
 			if err != nil {
-				tbl, err = s.engine.GetTable(strings.ToLower(tblName))
-			}
-			if err != nil {
+				tblName := cleanColumnIdentifier(qc.TargetTables[0])
 				// Search all tables
 				tables, _ := s.engine.ListTables()
 				for _, t := range tables {
@@ -1852,7 +1849,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 				if len(res.Rows) > 0 {
 					sampleRow = res.Rows[0]
 				}
-				colOIDs := s.resolveColumnOIDs(previewSQL, res.Columns, sampleRow)
+				colOIDs := s.resolveColumnOIDsWithTypesForSession(sessID, previewSQL, res.Columns, res.ColumnTypes, sampleRow, nil)
 				cols := make([]ColumnMeta, len(res.Columns))
 				for i, c := range res.Columns {
 					var oid int32 = 25
@@ -1917,7 +1914,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 					exprParts = append(exprParts, exprPart)
 				}
 				if len(colNames) > 0 {
-					resolvedOIDs := s.resolveColumnOIDs(analysisSQL, colNames, nil)
+					resolvedOIDs := s.resolveColumnOIDsForSession(sessID, analysisSQL, colNames, nil)
 					for idx, outColName := range colNames {
 						var oid int32
 						if idx < len(resolvedOIDs) {
@@ -1947,7 +1944,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 
 	if stmt != nil && stmt.Program != nil {
 		if cols := stmt.Program.ResultColumns(); len(cols) > 0 {
-			colOIDs := s.resolveColumnOIDs(stmt.Query, cols, nil)
+			colOIDs := s.resolveColumnOIDsForSession(sessID, stmt.Query, cols, nil)
 			colMetas := make([]ColumnMeta, len(cols))
 			for i, c := range cols {
 				var oid int32
@@ -1991,7 +1988,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 							querySQL = procMeta.Body
 						}
 					}
-					colOIDs := s.resolveColumnOIDs(querySQL, cols, nil)
+					colOIDs := s.resolveColumnOIDsForSession(sessID, querySQL, cols, nil)
 					colMetas := make([]ColumnMeta, len(cols))
 					for i, c := range cols {
 						var oid int32
@@ -2294,7 +2291,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 					if len(cur.Rows) > 0 {
 						curSampleRow = cur.Rows[0]
 					}
-					curOIDs := s.resolveColumnOIDs(queryForOIDs, cur.Columns, curSampleRow)
+					curOIDs := s.resolveColumnOIDsForSession(sessID, queryForOIDs, cur.Columns, curSampleRow)
 					curCols := make([]ColumnMeta, len(cur.Columns))
 					for i, c := range cur.Columns {
 						fmtCode := int16(0)
@@ -2375,7 +2372,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 	if portal.Statement != nil && len(portal.Statement.ColumnOIDs) == len(res.Columns) {
 		colOIDs = portal.Statement.ColumnOIDs
 	} else {
-		colOIDs = s.resolveColumnOIDsWithTypes(queryForOIDs, res.Columns, res.ColumnTypes, sampleRow, sampleVals)
+		colOIDs = s.resolveColumnOIDsWithTypesForSession(sessID, queryForOIDs, res.Columns, res.ColumnTypes, sampleRow, sampleVals)
 		if portal.Statement != nil && len(colOIDs) > 0 {
 			portal.Statement.ColumnOIDs = colOIDs
 			portal.Statement.ColumnNames = res.Columns
@@ -2914,23 +2911,46 @@ func resolveQualifiedColOID(rawExpr string, aliasMap map[string]*storage.TableSc
 }
 
 func (s *Server) resolveColumnOIDs(query string, colNames []string, sampleRow map[string]any) []int32 {
-	return s.resolveColumnOIDsWithTypes(query, colNames, nil, sampleRow, nil)
+	return s.resolveColumnOIDsWithTypesForSession("", query, colNames, nil, sampleRow, nil)
+}
+
+func (s *Server) resolveColumnOIDsForSession(sessID, query string, colNames []string, sampleRow map[string]any) []int32 {
+	return s.resolveColumnOIDsWithTypesForSession(sessID, query, colNames, nil, sampleRow, nil)
 }
 
 func (s *Server) resolveColumnOIDsWithVals(query string, colNames []string, sampleRow map[string]any, sampleVals []any) []int32 {
-	return s.resolveColumnOIDsWithTypes(query, colNames, nil, sampleRow, sampleVals)
+	return s.resolveColumnOIDsWithTypesForSession("", query, colNames, nil, sampleRow, sampleVals)
 }
 
 func (s *Server) resolveColumnOIDsWithTypes(query string, colNames []string, colTypes []storage.DataType, sampleRow map[string]any, sampleVals []any) []int32 {
+	return s.resolveColumnOIDsWithTypesForSession("", query, colNames, colTypes, sampleRow, sampleVals)
+}
+
+func (s *Server) getTableForSessionOrEngine(sessID, rawTbl string) (*storage.TableSchema, error) {
+	if s.coordinator != nil && sessID != "" {
+		if t, err := s.coordinator.GetTableForSession(sessID, rawTbl); err == nil && t != nil {
+			return t, nil
+		}
+	}
+	cleanTbl := cleanColumnIdentifier(rawTbl)
+	if s.coordinator != nil {
+		if t, err := s.coordinator.GetTableForSession(sessID, cleanTbl); err == nil && t != nil {
+			return t, nil
+		}
+	}
+	if t, err := s.engine.GetTable(cleanTbl); err == nil && t != nil {
+		return t, nil
+	}
+	return s.engine.GetTable(strings.ToLower(cleanTbl))
+}
+
+func (s *Server) resolveColumnOIDsWithTypesForSession(sessID, query string, colNames []string, colTypes []storage.DataType, sampleRow map[string]any, sampleVals []any) []int32 {
 	oids := make([]int32, len(colNames))
 	tables := make([]*storage.TableSchema, 0)
 
 	qc := proc.ExtractQueryCharacteristics(query)
 	for _, tblName := range qc.TargetTables {
-		cleanTbl := cleanColumnIdentifier(tblName)
-		if t, err := s.engine.GetTable(cleanTbl); err == nil {
-			tables = append(tables, t)
-		} else if t, err := s.engine.GetTable(strings.ToLower(cleanTbl)); err == nil {
+		if t, err := s.getTableForSessionOrEngine(sessID, tblName); err == nil && t != nil {
 			tables = append(tables, t)
 		}
 	}
