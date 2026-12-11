@@ -6,6 +6,7 @@ import (
 
 	"lionsql/pkg/engine"
 	"lionsql/pkg/planner"
+	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
@@ -206,18 +207,15 @@ func (s *Server) describeDMLReturningColumns(dml *engine.DMLStatement) []ColumnM
 			exprStr = lhs
 			outName = cleanColumnIdentifier(alias)
 		} else {
-			outName = cleanColumnIdentifier(rc)
-			if !strings.Contains(outName, "(") {
-				if dotIdx := strings.LastIndex(outName, "."); dotIdx != -1 {
-					outName = outName[dotIdx+1:]
-				}
+			if _, ident, ok := proc.ParseQualifiedIdent(rc); ok {
+				outName = ident
+			} else {
+				outName = cleanColumnIdentifier(rc)
 			}
 		}
 		lookupCol := cleanColumnIdentifier(exprStr)
-		if !strings.Contains(lookupCol, "(") {
-			if dotIdx := strings.LastIndex(lookupCol, "."); dotIdx != -1 {
-				lookupCol = lookupCol[dotIdx+1:]
-			}
+		if _, ident, ok := proc.ParseQualifiedIdent(exprStr); ok {
+			lookupCol = ident
 		}
 		oid := int32(25)
 		if tbl != nil {
@@ -266,13 +264,10 @@ func (s *Server) describeWithQueryColumns(query string) ([]ColumnMeta, bool) {
 					var outName string
 					if _, alias, hasAs := sqlutil.SplitAsAlias(rc); hasAs {
 						outName = cleanColumnIdentifier(alias)
+					} else if _, ident, ok := proc.ParseQualifiedIdent(rc); ok {
+						outName = ident
 					} else {
 						outName = cleanColumnIdentifier(rc)
-						if !strings.Contains(outName, "(") {
-							if dotIdx := strings.LastIndex(outName, "."); dotIdx != -1 {
-								outName = outName[dotIdx+1:]
-							}
-						}
 					}
 					colNames = append(colNames, outName)
 				}
@@ -371,28 +366,22 @@ func (s *Server) describeWithQueryColumns(query string) ([]ColumnMeta, bool) {
 		if lhs, alias, hasAs := sqlutil.SplitAsAlias(rawCol); hasAs {
 			exprPart = strings.TrimSpace(lhs)
 			outColName = cleanColumnIdentifier(alias)
+		} else if _, ident, ok := proc.ParseQualifiedIdent(rawCol); ok {
+			outColName = ident
 		} else {
 			outColName = cleanColumnIdentifier(rawCol)
-			if !strings.Contains(outColName, "(") {
-				if dotIdx := strings.LastIndex(outColName, "."); dotIdx != -1 {
-					outColName = outColName[dotIdx+1:]
-				}
-			}
 		}
 
 		cleanExpr := cleanColumnIdentifier(exprPart)
 		var oid int32
-		if !strings.Contains(cleanExpr, "(") {
-			if dotIdx := strings.LastIndex(cleanExpr, "."); dotIdx != -1 {
-				prefix := strings.ToLower(cleanColumnIdentifier(cleanExpr[:dotIdx]))
-				bare := cleanColumnIdentifier(cleanExpr[dotIdx+1:])
-				if cteName, ok := aliasToCTE[prefix]; ok {
-					if cList, ok := cteSchemas[cteName]; ok {
-						for _, cm := range cList {
-							if strings.EqualFold(cm.Name, bare) {
-								oid = cm.DataType
-								break
-							}
+		if qual, bare, ok := proc.ParseQualifiedIdent(exprPart); ok && qual != "" {
+			prefix := strings.ToLower(qual)
+			if cteName, ok := aliasToCTE[prefix]; ok {
+				if cList, ok := cteSchemas[cteName]; ok {
+					for _, cm := range cList {
+						if strings.EqualFold(cm.Name, bare) {
+							oid = cm.DataType
+							break
 						}
 					}
 				}
@@ -473,10 +462,8 @@ func (s *Server) inferStmtDMLParamTypes(stmtSQL string, count int, oids []int32)
 
 	lookupColOID := func(colName string) int32 {
 		cName := cleanColumnIdentifier(colName)
-		if !strings.Contains(cName, "(") {
-			if dotIdx := strings.LastIndex(cName, "."); dotIdx != -1 {
-				cName = cName[dotIdx+1:]
-			}
+		if _, ident, ok := proc.ParseQualifiedIdent(colName); ok {
+			cName = ident
 		}
 		for _, c := range tbl.Columns {
 			if strings.EqualFold(c.Name, cName) {
@@ -665,10 +652,11 @@ func inferParamOID(query string, paramIndex int) int32 {
 			tokens := strings.Fields(prefix)
 			if len(tokens) > 0 {
 				lastToken := tokens[len(tokens)-1]
-				if dotIdx := strings.LastIndex(lastToken, "."); dotIdx != -1 {
-					lastToken = lastToken[dotIdx+1:]
+				if _, ident, ok := proc.ParseQualifiedIdent(lastToken); ok {
+					lastToken = ident
+				} else {
+					lastToken = strings.Trim(lastToken, "[]\"'`")
 				}
-				lastToken = strings.Trim(lastToken, "[]\"'`")
 				if oid := LookupParamOID(lastToken, isAny); oid != 0 {
 					resolvedOID = oid
 				}

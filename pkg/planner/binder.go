@@ -499,7 +499,7 @@ func (b *Binder) ResolveColumn(raw string) (*BoundColumnRef, error) {
 		return &BoundColumnRef{Name: raw, ColumnIdx: -1, TupleSlot: -1, DataType: storage.TypeUnknown}, nil
 	}
 
-	parts := strings.Split(trimmed, ".")
+	parts := sqlutil.SplitTopLevel(trimmed, '.')
 	if len(parts) > 1 {
 		// Qualified reference: e.g. "e.salary" or "dbo.employees.salary"
 		last := len(parts) - 1
@@ -743,7 +743,7 @@ func (b *Binder) bindExpr(expr proc.Expr) (BoundExpr, error) {
 	case *proc.ColumnRefExpr:
 		if b.havingProjections != nil {
 			raw := strings.TrimSpace(e.Name)
-			parts := strings.Split(raw, ".")
+			parts := sqlutil.SplitTopLevel(raw, '.')
 			if len(parts) == 1 {
 				// Try resolving from table scope first (table column primacy)
 				if bCol, err := b.ResolveColumn(e.Name); err == nil {

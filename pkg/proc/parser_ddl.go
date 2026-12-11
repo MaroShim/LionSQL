@@ -1479,19 +1479,9 @@ func (p *Parser) parseColumnTypeAndConstraints(colName, tableName string) (Colum
 
 		case "IDENTITY", "AUTO_INCREMENT", "AUTOINCREMENT":
 			p.nextToken()
-			if p.curTokenIs(TokenLParen) {
-				raw := p.parseRawParenContent()
-				if raw != "" {
-					parts := strings.Split(raw, ",")
-					if sVal, err := strconv.ParseInt(strings.TrimSpace(parts[0]), 10, 64); err == nil {
-						identitySeed = sVal
-					}
-					if len(parts) > 1 {
-						if iVal, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64); err == nil {
-							identityIncrement = iVal
-						}
-					}
-				}
+			if seed, inc, ok := p.parseIdentityArgs(); ok {
+				identitySeed = seed
+				identityIncrement = inc
 			}
 			isIdentity = true
 
@@ -1500,19 +1490,9 @@ func (p *Parser) parseColumnTypeAndConstraints(colName, tableName string) (Colum
 			for !p.curTokenIs(TokenComma) && !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenEOF) {
 				if strings.EqualFold(p.curToken.Literal, "IDENTITY") {
 					p.nextToken()
-					if p.curTokenIs(TokenLParen) {
-						raw := p.parseRawParenContent()
-						if raw != "" {
-							parts := strings.Split(raw, ",")
-							if sVal, err := strconv.ParseInt(strings.TrimSpace(parts[0]), 10, 64); err == nil {
-								identitySeed = sVal
-							}
-							if len(parts) > 1 {
-								if iVal, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64); err == nil {
-									identityIncrement = iVal
-								}
-							}
-						}
+					if seed, inc, ok := p.parseIdentityArgs(); ok {
+						identitySeed = seed
+						identityIncrement = inc
 					}
 					isGeneratedIdentity = true
 					isIdentity = true
@@ -3015,6 +2995,31 @@ func ParseServerCursorOpenOrClose(query string, expectedVerb string) (string, er
 		return "", fmt.Errorf("syntax error: cursor name required for %s", expectedVerb)
 	}
 	return cleanSchemaPrefix(p.curToken.Literal), nil
+}
+
+func (p *Parser) parseIdentityArgs() (seed, increment int64, ok bool) {
+	if !p.curTokenIs(TokenLParen) {
+		return 0, 0, false
+	}
+	raw := p.parseRawParenContent()
+	if raw == "" {
+		return 0, 0, false
+	}
+	seed, increment = 1, 1
+	parts := sqlutil.SplitTopLevel(raw, ',')
+	if len(parts) > 0 {
+		if sVal, err := strconv.ParseInt(strings.TrimSpace(parts[0]), 10, 64); err == nil {
+			seed = sVal
+			ok = true
+		}
+	}
+	if len(parts) > 1 {
+		if iVal, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64); err == nil {
+			increment = iVal
+			ok = true
+		}
+	}
+	return seed, increment, ok
 }
 
 

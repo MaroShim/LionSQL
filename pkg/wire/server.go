@@ -2813,13 +2813,11 @@ func (s *Server) writeQueryResult(conn io.Writer, res *engine.QueryResult, query
 
 func cleanColumnIdentifier(s string) string {
 	s = strings.TrimSpace(s)
+	if _, ident, ok := proc.ParseQualifiedIdent(s); ok {
+		return ident
+	}
 	if strings.Contains(s, "(") || strings.Contains(s, ")") {
 		return s
-	}
-	s = strings.Trim(s, "()")
-	if strings.Contains(s, ".") {
-		parts := strings.Split(s, ".")
-		s = parts[len(parts)-1]
 	}
 	s = strings.Trim(s, "[]\"'`()")
 	return strings.TrimSpace(s)
@@ -2900,16 +2898,11 @@ func resolveQualifiedColOID(rawExpr string, aliasMap map[string]*storage.TableSc
 	if len(aliasMap) == 0 {
 		return 0, false
 	}
-	trimmed := strings.TrimSpace(rawExpr)
-	if strings.Contains(trimmed, "(") {
+	qual, colName, ok := proc.ParseQualifiedIdent(rawExpr)
+	if !ok || qual == "" || colName == "" {
 		return 0, false
 	}
-	dotIdx := strings.LastIndex(trimmed, ".")
-	if dotIdx <= 0 || dotIdx >= len(trimmed)-1 {
-		return 0, false
-	}
-	tblAlias := strings.ToLower(cleanColumnIdentifier(trimmed[:dotIdx]))
-	colName := cleanColumnIdentifier(trimmed[dotIdx+1:])
+	tblAlias := strings.ToLower(qual)
 	if sch, ok := aliasMap[tblAlias]; ok && sch != nil {
 		for _, c := range sch.Columns {
 			if strings.EqualFold(c.Name, colName) {

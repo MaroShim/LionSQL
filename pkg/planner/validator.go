@@ -396,7 +396,7 @@ func deriveSubquerySchema(alias string, subquery *proc.GeneralSelectStmt, schema
 			if trimmed == "*" {
 				isStar = true
 			} else {
-				parts := strings.Split(trimmed, ".")
+				parts := sqlutil.SplitTopLevel(trimmed, '.')
 				if len(parts) > 1 && sqlutil.CleanIdentifier(parts[len(parts)-1]) == "*" {
 					isStar = true
 					starQualifier = strings.ToLower(sqlutil.CleanIdentifier(parts[len(parts)-2]))
@@ -1369,7 +1369,7 @@ func (s *TableScope) validateExprInternal(expr proc.Expr, allowProjectionAlias b
 			return nil
 		}
 
-		parts := strings.Split(raw, ".")
+		parts := sqlutil.SplitTopLevel(raw, '.')
 		if len(parts) > 1 {
 			// Qualified column reference: e.g. tbl.col or db.tbl.col
 			last := len(parts) - 1
@@ -1413,7 +1413,7 @@ func (s *TableScope) inferExprType(expr proc.Expr) storage.DataType {
 		if raw == "" || raw == "*" || strings.HasPrefix(raw, "@") {
 			return storage.TypeUnknown
 		}
-		parts := strings.Split(raw, ".")
+		parts := sqlutil.SplitTopLevel(raw, '.')
 		if len(parts) > 1 {
 			colPart := strings.ToLower(sqlutil.CleanIdentifier(parts[len(parts)-1]))
 			tblPart := strings.ToLower(sqlutil.CleanIdentifier(parts[len(parts)-2]))
@@ -2293,22 +2293,7 @@ func validateProjectionUnderHaving(expr proc.Expr, inAggregate bool, inWindow bo
 	switch e := expr.(type) {
 	case *proc.ColumnRefExpr:
 		if !inAggregate {
-			isTableColumn := false
-			if scope != nil && scope.HasSchemas() {
-				clean := strings.TrimSpace(e.Name)
-				parts := strings.Split(clean, ".")
-				if len(parts) == 1 {
-					res, _ := scope.ResolveUnqualifiedColumn(parts[0], false)
-					if res == ResolveDefinite {
-						isTableColumn = true
-					}
-				} else if len(parts) == 2 {
-					res, _ := scope.ResolveQualifiedColumn(parts[0], parts[1])
-					if res == ResolveDefinite {
-						isTableColumn = true
-					}
-				}
-			}
+			isTableColumn := isScopeTableColumn(scope, e.Name)
 			// Under Table Column Primacy: if it matches a real table column, it cannot resolve to a projection alias
 			if !isTableColumn && projections != nil {
 				for _, p := range projections {
@@ -2539,8 +2524,8 @@ func exprMatchesGroupBy(targetExpr proc.Expr, groupByExprs []proc.Expr) bool {
 		}
 		if tCol, ok := targetExpr.(*proc.ColumnRefExpr); ok {
 			if gCol, ok := g.(*proc.ColumnRefExpr); ok {
-				tParts := strings.Split(tCol.Name, ".")
-				gParts := strings.Split(gCol.Name, ".")
+				tParts := sqlutil.SplitTopLevel(tCol.Name, '.')
+				gParts := sqlutil.SplitTopLevel(gCol.Name, '.')
 				tLeaf := strings.ToLower(sqlutil.CleanIdentifier(tParts[len(tParts)-1]))
 				gLeaf := strings.ToLower(sqlutil.CleanIdentifier(gParts[len(gParts)-1]))
 				if tLeaf == gLeaf {
@@ -2581,22 +2566,7 @@ func validateProjectionUnderGroupBy(expr proc.Expr, groupByExprs []proc.Expr, in
 	switch e := expr.(type) {
 	case *proc.ColumnRefExpr:
 		if !inAggregate && !exprMatchesGroupBy(e, groupByExprs) {
-			isTableColumn := false
-			if scope != nil && scope.HasSchemas() {
-				clean := strings.TrimSpace(e.Name)
-				parts := strings.Split(clean, ".")
-				if len(parts) == 1 {
-					res, _ := scope.ResolveUnqualifiedColumn(parts[0], false)
-					if res == ResolveDefinite {
-						isTableColumn = true
-					}
-				} else if len(parts) == 2 {
-					res, _ := scope.ResolveQualifiedColumn(parts[0], parts[1])
-					if res == ResolveDefinite {
-						isTableColumn = true
-					}
-				}
-			}
+			isTableColumn := isScopeTableColumn(scope, e.Name)
 			// Under Table Column Primacy: if it matches a real table column, it cannot resolve to a projection alias
 			if !isTableColumn && projections != nil {
 				for _, p := range projections {
@@ -2996,16 +2966,9 @@ func validateLegacyUpdateStmt(s *proc.UpdateStmt, schemas map[string]*storage.Ta
 	}
 
 	if s.WhereCol != "" && schema != nil {
-		colPart := s.WhereCol
-		parts := strings.Split(s.WhereCol, ".")
-		if len(parts) > 1 {
-			tblPart := strings.ToLower(sqlutil.CleanIdentifier(parts[len(parts)-2]))
-			cleanSchemaName := strings.ToLower(sqlutil.CleanIdentifier(schema.Name))
-			bareSchemaName := strings.ToLower(proc.CleanSchemaPrefix(schema.Name))
-			if tblPart != cleanSchemaName && tblPart != bareSchemaName {
-				return fmt.Errorf("table or alias %q does not exist in query scope", tblPart)
-			}
-			colPart = parts[len(parts)-1]
+		colPart, err := resolveDMLQualifiedCol(s.WhereCol, schema)
+		if err != nil {
+			return err
 		}
 		norm := strings.ToLower(proc.CleanSchemaPrefix(colPart))
 		if _, _, ok := schema.FindColumn(norm); !ok {
@@ -3026,16 +2989,13 @@ func validateUpdateAssignments(assignments []proc.UpdateAssignment, schema *stor
 	colSet := make(map[string]bool)
 	for _, a := range assignments {
 		colPart := a.Column
-		parts := strings.Split(a.Column, ".")
-		if len(parts) > 1 {
-			if schema != nil {
-				tblPart := strings.ToLower(sqlutil.CleanIdentifier(parts[len(parts)-2]))
-				cleanSchemaName := strings.ToLower(sqlutil.CleanIdentifier(schema.Name))
-				bareSchemaName := strings.ToLower(proc.CleanSchemaPrefix(schema.Name))
-				if tblPart != cleanSchemaName && tblPart != bareSchemaName {
-					return fmt.Errorf("table or alias %q does not exist in query scope", tblPart)
-				}
+		if schema != nil {
+			var err error
+			colPart, err = resolveDMLQualifiedCol(a.Column, schema)
+			if err != nil {
+				return err
 			}
+		} else if parts := sqlutil.SplitTopLevel(a.Column, '.'); len(parts) > 1 {
 			colPart = parts[len(parts)-1]
 		}
 		norm := strings.ToLower(proc.CleanSchemaPrefix(colPart))
@@ -3089,16 +3049,9 @@ func validateLegacyDeleteStmt(s *proc.DeleteStmt, schemas map[string]*storage.Ta
 	}
 
 	if s.WhereCol != "" && schema != nil {
-		colPart := s.WhereCol
-		parts := strings.Split(s.WhereCol, ".")
-		if len(parts) > 1 {
-			tblPart := strings.ToLower(sqlutil.CleanIdentifier(parts[len(parts)-2]))
-			cleanSchemaName := strings.ToLower(sqlutil.CleanIdentifier(schema.Name))
-			bareSchemaName := strings.ToLower(proc.CleanSchemaPrefix(schema.Name))
-			if tblPart != cleanSchemaName && tblPart != bareSchemaName {
-				return fmt.Errorf("table or alias %q does not exist in query scope", tblPart)
-			}
-			colPart = parts[len(parts)-1]
+		colPart, err := resolveDMLQualifiedCol(s.WhereCol, schema)
+		if err != nil {
+			return err
 		}
 		norm := strings.ToLower(proc.CleanSchemaPrefix(colPart))
 		if _, _, ok := schema.FindColumn(norm); !ok {
@@ -3177,15 +3130,12 @@ func validateDMLScopeExpr(expr proc.Expr, schema *storage.TableSchema, schemas m
 				return nil
 			}
 			if schema != nil {
-				parts := strings.Split(name, ".")
-				if len(parts) > 1 {
-					tblPart := strings.ToLower(sqlutil.CleanIdentifier(parts[len(parts)-2]))
-					colPart := sqlutil.CleanIdentifier(parts[len(parts)-1])
-					cleanSchemaName := strings.ToLower(sqlutil.CleanIdentifier(schema.Name))
-					bareSchemaName := strings.ToLower(proc.CleanSchemaPrefix(schema.Name))
-					if tblPart != cleanSchemaName && tblPart != bareSchemaName {
-						return fmt.Errorf("table or alias %q does not exist in query scope", tblPart)
-					}
+				rawColPart, err := resolveDMLQualifiedCol(name, schema)
+				if err != nil {
+					return err
+				}
+				if parts := sqlutil.SplitTopLevel(name, '.'); len(parts) > 1 {
+					colPart := sqlutil.CleanIdentifier(rawColPart)
 					if _, _, ok := schema.FindColumn(colPart); !ok {
 						return fmt.Errorf("column %q does not exist in table %q", colPart, schema.Name)
 					}
@@ -3209,4 +3159,34 @@ func isScalarFromBuiltin(name string) bool {
 	default:
 		return false
 	}
+}
+
+func isScopeTableColumn(scope *TableScope, rawName string) bool {
+	if scope == nil || !scope.HasSchemas() {
+		return false
+	}
+	parts := sqlutil.SplitTopLevel(strings.TrimSpace(rawName), '.')
+	if len(parts) == 1 {
+		res, _ := scope.ResolveUnqualifiedColumn(parts[0], false)
+		return res == ResolveDefinite
+	}
+	if len(parts) == 2 {
+		res, _ := scope.ResolveQualifiedColumn(parts[0], parts[1])
+		return res == ResolveDefinite
+	}
+	return false
+}
+
+func resolveDMLQualifiedCol(raw string, schema *storage.TableSchema) (string, error) {
+	parts := sqlutil.SplitTopLevel(raw, '.')
+	if len(parts) <= 1 {
+		return raw, nil
+	}
+	tblPart := strings.ToLower(sqlutil.CleanIdentifier(parts[len(parts)-2]))
+	cleanSchemaName := strings.ToLower(sqlutil.CleanIdentifier(schema.Name))
+	bareSchemaName := strings.ToLower(proc.CleanSchemaPrefix(schema.Name))
+	if tblPart != cleanSchemaName && tblPart != bareSchemaName {
+		return "", fmt.Errorf("table or alias %q does not exist in query scope", tblPart)
+	}
+	return parts[len(parts)-1], nil
 }
