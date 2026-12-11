@@ -578,8 +578,8 @@ func putParamMap(m map[string]any) {
 
 func cleanProcedureName(name string) string {
 	name = strings.TrimSpace(name)
-	if dotIdx := strings.LastIndex(name, "."); dotIdx != -1 {
-		name = name[dotIdx+1:]
+	if _, ident, ok := proc.ParseQualifiedIdent(name); ok {
+		return ident
 	}
 	return strings.Trim(name, "[]\"`")
 }

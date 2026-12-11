@@ -1729,7 +1729,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 
 					var oid int32 = 25
 					found := false
-					if strings.Contains(rawExpr, ".") && !strings.Contains(rawExpr, "(") {
+					if qual, _, ok := proc.ParseQualifiedIdent(rawExpr); ok && qual != "" {
 						aliasMap := s.buildQueryTableAliasMap(query)
 						if qOID, ok := resolveQualifiedColOID(rawExpr, aliasMap); ok {
 							oid = qOID
@@ -2975,16 +2975,14 @@ func (s *Server) resolveColumnOIDsWithTypes(query string, colNames []string, col
 				oid = qOID
 			}
 		}
-		if oid == 0 && strings.Contains(colName, ".") {
+		if oid == 0 {
 			if qOID, ok := resolveQualifiedColOID(colName, aliasMap); ok {
 				oid = qOID
 			}
 		}
 		bareCol := cleanCol
-		if !strings.Contains(bareCol, "(") {
-			if dotIdx := strings.LastIndex(bareCol, "."); dotIdx != -1 {
-				bareCol = bareCol[dotIdx+1:]
-			}
+		if _, ident, ok := proc.ParseQualifiedIdent(bareCol); ok {
+			bareCol = ident
 		}
 		if oid == 0 {
 			for _, t := range tables {
@@ -3886,10 +3884,13 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	}
 	unwrappedExpr := sqlutil.UnwrapOuterParens(trimmed)
 	upperUnwrapped := strings.ToUpper(unwrappedExpr)
-	if strings.Contains(upperUnwrapped, "DATE '") && !strings.Contains(upperUnwrapped, "INTERVAL '") && !strings.Contains(upperUnwrapped, "TIMESTAMP '") {
-		if strings.Count(upperUnwrapped, "DATE '") == 1 && (sqlutil.FindTopLevelChar(unwrappedExpr, '+') != -1 || sqlutil.FindTopLevelChar(unwrappedExpr, '-') != -1) {
-			return 1082
-		}
+	if sqlutil.ContainsKeyword(unwrappedExpr, "DATE", false) &&
+		!sqlutil.ContainsKeyword(unwrappedExpr, "INTERVAL", false) &&
+		!sqlutil.ContainsKeyword(unwrappedExpr, "TIMESTAMP", false) &&
+		strings.Contains(upperUnwrapped, "DATE '") &&
+		strings.Count(upperUnwrapped, "DATE '") == 1 &&
+		(sqlutil.FindTopLevelChar(unwrappedExpr, '+') != -1 || sqlutil.FindTopLevelChar(unwrappedExpr, '-') != -1) {
+		return 1082
 	}
 	if pExpr := proc.NewParser(proc.NewLexer(unwrappedExpr)); pExpr != nil {
 		if parsed := pExpr.ParseExpr(); parsed != nil && len(pExpr.Errors()) == 0 {

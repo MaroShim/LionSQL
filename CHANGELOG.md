@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - expand speckit_oracle Phase 2 differential coverage: Prepared Statement params, DDL schema evolution with FK/indexes, and PG16/MSSQL dialect buckets
 
 ### Changed
+- replace remaining `strings.Contains`/dot-splitting heuristics in `wire/server.go` (`inferExprPgOID` DATE check and qualified column OID lookup) and `wire/tds/server.go` (`cleanProcedureName`) with `proc.ParseQualifiedIdent` and `sqlutil.ContainsKeyword`
 - complete Invariant 12 cleanup across `proc/parser_ddl.go` (`parseIdentityArgs` helper), `wire/param_rules.go`, `wire/server.go`, `planner/binder.go`, and `planner/validator.go` (shared `isScopeTableColumn` and `resolveDMLQualifiedCol` helpers using `proc.ParseQualifiedIdent` and `sqlutil.SplitTopLevel`)
 - replace remaining `strings.ContainsAny`/dot/`=`/`comma`-splitting heuristics in `proc/parser.go` (`CleanSchemaPrefix`), `proc/eval.go` (PG array literals), `planner/decorrelate.go`, `planner/projection_alias.go`, `engine/sqlexec_merge.go`, `engine/sqlexec_pivot.go`, `wire/copy.go`, and `wire/tds/bcp.go` with `proc.ParseQualifiedIdent` and `sqlutil.SplitTopLevel`/`FindTopLevelChar`
 - replace remaining `strings.ContainsAny`/dot-splitting identifier heuristics across `pkg/planner` (`bounds.go`, `stats.go`, `validator.go`, `planner.go`) and `pkg/execution` (`aggregate.go`, `filter.go`, `sort.go`, `window.go`) with `proc.ParseQualifiedIdent`
