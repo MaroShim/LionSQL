@@ -517,7 +517,7 @@ func (s *Coordinator) execVirtualCatalogSelect(tableName, projStr, whereClause, 
 		}, nil
 	}
 
-	columns, allRows, handled, err := virtual.GenerateSysCatalogRows(s, norm, currDb)
+	columns, allRows, handled, err := virtual.GenerateSysCatalogRows(&sessionSource{Source: s, currDb: currDb, cs: cs}, norm, currDb)
 	if err != nil {
 		return nil, err
 	}

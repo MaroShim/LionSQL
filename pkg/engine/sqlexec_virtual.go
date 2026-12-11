@@ -158,8 +158,14 @@ type sessionSource struct {
 
 func (ss *sessionSource) ListTables() ([]*storage.TableSchema, error) {
 	tables, err := ss.Source.ListTables()
-	if err != nil || ss.cs == nil {
+	if err != nil {
 		return tables, err
+	}
+	if coord, ok := ss.Source.(*Coordinator); ok {
+		return coord.filterTablesForSession(tables, ss.cs), nil
+	}
+	if ss.cs == nil {
+		return tables, nil
 	}
 	shadow := ss.cs.GetShadowCatalog()
 	if shadow == nil {
@@ -175,7 +181,27 @@ func (ss *sessionSource) ListTables() ([]*storage.TableSchema, error) {
 	return filtered, nil
 }
 
+func (ss *sessionSource) GetSortedTables() []*storage.TableSchema {
+	tables, _ := ss.ListTables()
+	sort.Slice(tables, func(i, j int) bool {
+		return tables[i].Name < tables[j].Name
+	})
+	return tables
+}
+
 func (ss *sessionSource) GetTable(name string) (*storage.TableSchema, error) {
+	if coord, ok := ss.Source.(*Coordinator); ok {
+		t, err := coord.getTable(ss.cs, name)
+		if err != nil {
+			return nil, err
+		}
+		if disp := tableDisplayName(t); disp != "" && disp != t.Name {
+			cp := *t
+			cp.Name = disp
+			return &cp, nil
+		}
+		return t, nil
+	}
 	if ss.cs != nil {
 		if shadow := ss.cs.GetShadowCatalog(); shadow != nil && shadow.IsTableDropped(name) {
 			return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, name)
@@ -222,6 +248,23 @@ func (ss *sessionSource) GetTableRowCount(name string) int64 {
 		return cp.GetTableRowCount(name)
 	}
 	return 0
+}
+
+func (ss *sessionSource) ListTableStats() map[string]*planner.TableStats {
+	if sp, ok := ss.Source.(interface{ ListTableStats() map[string]*planner.TableStats }); ok {
+		return sp.ListTableStats()
+	}
+	return nil
+}
+
+func (ss *sessionSource) GetPartitions(tableName string) ([]storage.PartitionInfo, error) {
+	if coord, ok := ss.Source.(*Coordinator); ok {
+		return coord.GetPartitions(coord.resolveStorageTableName(ss.cs, tableName))
+	}
+	if pp, ok := ss.Source.(interface{ GetPartitions(string) ([]storage.PartitionInfo, error) }); ok {
+		return pp.GetPartitions(tableName)
+	}
+	return nil, nil
 }
 
 func (s *Coordinator) execVirtualCatalogJoinSelect(sql string, start time.Time, cs *ClientSession) (*QueryResult, error) {

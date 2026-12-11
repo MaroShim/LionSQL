@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"strings"
 	"testing"
 
 	"lionsql/pkg/catalog"
@@ -92,5 +93,141 @@ func TestLogicalNamespace_Stage1_DatabaseIsolation(t *testing.T) {
 	resMainAfter, err := coord.ExecuteSessionSQL("sess-main", `SELECT name FROM employees WHERE id = 1;`)
 	if err != nil || len(resMainAfter.Rows) != 1 || resMainAfter.Rows[0]["name"] != "Alice" {
 		t.Fatalf("default DB affected by DROP DATABASE: err=%v rows=%+v", err, resMainAfter)
+	}
+}
+
+func TestLogicalNamespace_Stage2_CatalogMetadataIsolation(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSessionSQL("sess-main", `
+		CREATE TABLE employees (id INT PRIMARY KEY, name VARCHAR(50));
+		CREATE TABLE main_only (id INT PRIMARY KEY);
+	`); err != nil {
+		t.Fatalf("default DB setup failed: %v", err)
+	}
+
+	if _, err := coord.ExecuteSessionSQL("sess-test", `
+		CREATE DATABASE meta_iso_db;
+		USE meta_iso_db;
+		CREATE TABLE departments (id INT PRIMARY KEY, title VARCHAR(50));
+		CREATE TABLE employees (id INT PRIMARY KEY, employee_number VARCHAR(50));
+	`); err != nil {
+		t.Fatalf("isolated DB setup failed: %v", err)
+	}
+
+	collectCol := func(res *engine.QueryResult, keys ...string) map[string]bool {
+		out := make(map[string]bool)
+		for _, r := range res.Rows {
+			for _, k := range keys {
+				if v, ok := r[k]; ok && v != nil {
+					out[v.(string)] = true
+					break
+				}
+			}
+		}
+		return out
+	}
+
+	// 1. SHOW TABLES isolation + DisplayName
+	resShowIso, err := coord.ExecuteSessionSQL("sess-test", `SHOW TABLES;`)
+	if err != nil {
+		t.Fatalf("SHOW TABLES (isolated) failed: %v", err)
+	}
+	isoTables := collectCol(resShowIso, "Tables_in_meta_iso_db")
+	if !isoTables["departments"] || !isoTables["employees"] || isoTables["main_only"] {
+		t.Fatalf("unexpected SHOW TABLES in isolated DB: %v", isoTables)
+	}
+	for k := range isoTables {
+		if strings.HasPrefix(k, "__db_") {
+			t.Fatalf("internal prefix leaked in SHOW TABLES: %s", k)
+		}
+	}
+
+	resShowMain, err := coord.ExecuteSessionSQL("sess-main", `SHOW TABLES;`)
+	if err != nil {
+		t.Fatalf("SHOW TABLES (main) failed: %v", err)
+	}
+	mainTables := collectCol(resShowMain, resShowMain.Columns...)
+	if !mainTables["employees"] || !mainTables["main_only"] || mainTables["departments"] {
+		t.Fatalf("unexpected SHOW TABLES in main DB: %v", mainTables)
+	}
+
+	// 2. SHOW DATABASES includes meta_iso_db
+	resDBs, err := coord.ExecuteSessionSQL("sess-main", `SHOW DATABASES;`)
+	if err != nil {
+		t.Fatalf("SHOW DATABASES failed: %v", err)
+	}
+	dbs := collectCol(resDBs, "Database")
+	if !dbs["meta_iso_db"] {
+		t.Fatalf("expected meta_iso_db in SHOW DATABASES, got: %v", dbs)
+	}
+
+	// 3. information_schema.tables & information_schema.columns
+	resISTIso, err := coord.ExecuteSessionSQL("sess-test", `SELECT table_name FROM information_schema.tables;`)
+	if err != nil {
+		t.Fatalf("information_schema.tables (isolated) failed: %v", err)
+	}
+	istIso := collectCol(resISTIso, "table_name")
+	if !istIso["departments"] || !istIso["employees"] || istIso["main_only"] {
+		t.Fatalf("unexpected information_schema.tables in isolated DB: %v", istIso)
+	}
+
+	resISCIso, err := coord.ExecuteSessionSQL("sess-test", `SELECT column_name FROM information_schema.columns WHERE table_name = 'employees';`)
+	if err != nil {
+		t.Fatalf("information_schema.columns (isolated) failed: %v", err)
+	}
+	iscIso := collectCol(resISCIso, "column_name")
+	if !iscIso["id"] || !iscIso["employee_number"] || iscIso["name"] {
+		t.Fatalf("unexpected information_schema.columns in isolated DB: %v", iscIso)
+	}
+
+	resISCMain, err := coord.ExecuteSessionSQL("sess-main", `SELECT column_name FROM information_schema.columns WHERE table_name = 'employees';`)
+	if err != nil {
+		t.Fatalf("information_schema.columns (main) failed: %v", err)
+	}
+	iscMain := collectCol(resISCMain, "column_name")
+	if !iscMain["id"] || !iscMain["name"] || iscMain["employee_number"] {
+		t.Fatalf("unexpected information_schema.columns in main DB: %v", iscMain)
+	}
+
+	// 4. sys.tables
+	resSysIso, err := coord.ExecuteSessionSQL("sess-test", `SELECT name FROM sys.tables;`)
+	if err != nil {
+		t.Fatalf("sys.tables (isolated) failed: %v", err)
+	}
+	sysIso := collectCol(resSysIso, "name")
+	if !sysIso["departments"] || !sysIso["employees"] || sysIso["main_only"] {
+		t.Fatalf("unexpected sys.tables in isolated DB: %v", sysIso)
+	}
+
+	// 5. sp_tables, sp_columns, sp_pkeys
+	resSpTbl, err := coord.ExecuteSessionSQL("sess-test", `EXEC sp_tables;`)
+	if err != nil {
+		t.Fatalf("sp_tables failed: %v", err)
+	}
+	spTbls := collectCol(resSpTbl, "TABLE_NAME")
+	if !spTbls["departments"] || !spTbls["employees"] || spTbls["main_only"] {
+		t.Fatalf("unexpected sp_tables in isolated DB: %v", spTbls)
+	}
+
+	resSpCol, err := coord.ExecuteSessionSQL("sess-test", `EXEC sp_columns 'employees';`)
+	if err != nil {
+		t.Fatalf("sp_columns failed: %v", err)
+	}
+	spCols := collectCol(resSpCol, "COLUMN_NAME")
+	if !spCols["id"] || !spCols["employee_number"] || spCols["name"] {
+		t.Fatalf("unexpected sp_columns in isolated DB: %v", spCols)
+	}
+
+	resSpPK, err := coord.ExecuteSessionSQL("sess-test", `EXEC sp_pkeys 'employees';`)
+	if err != nil {
+		t.Fatalf("sp_pkeys failed: %v", err)
+	}
+	if len(resSpPK.Rows) != 1 || resSpPK.Rows[0]["TABLE_NAME"] != "employees" || resSpPK.Rows[0]["COLUMN_NAME"] != "id" {
+		t.Fatalf("unexpected sp_pkeys in isolated DB: %+v", resSpPK.Rows)
 	}
 }

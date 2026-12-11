@@ -2,10 +2,12 @@ package engine
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"lionsql/pkg/planner"
 	"lionsql/pkg/sqlutil"
+	"lionsql/pkg/storage"
 )
 
 // isDefaultLogicalDB reports whether db is a built-in default database whose tables
@@ -151,6 +153,14 @@ func (s *Coordinator) resolveLogicalTable(cs *ClientSession, rawIdent string) (d
 	if tblPart == "" || isEphemeralOrInternalTable(tblPart) {
 		return "", "", trimmed, trimmed
 	}
+	switch strings.ToLower(explicitSchema) {
+	case "sys", "information_schema", "pg_catalog", "system":
+		vName := strings.ToLower(explicitSchema) + "." + tblPart
+		return "", strings.ToLower(explicitSchema), tblPart, vName
+	}
+	if s != nil && s.isVirtualCatalogTable(trimmed) {
+		return "", "", trimmed, trimmed
+	}
 
 	targetDB := ""
 	if explicitDB != "" {
@@ -218,4 +228,61 @@ func (s *Coordinator) rewriteQueryInfoTableNames(cs *ClientSession, qInfo *plann
 	for _, j := range qInfo.Joins {
 		rewriteJoin(j)
 	}
+}
+
+// ListLogicalDatabases returns a sorted list of user-created logical databases.
+func (s *Coordinator) ListLogicalDatabases() []string {
+	if s == nil {
+		return nil
+	}
+	s.logicalDBsMu.RLock()
+	defer s.logicalDBsMu.RUnlock()
+	if len(s.logicalDBs) == 0 {
+		return nil
+	}
+	dbs := make([]string, 0, len(s.logicalDBs))
+	for db := range s.logicalDBs {
+		dbs = append(dbs, db)
+	}
+	sort.Strings(dbs)
+	return dbs
+}
+
+// tableDisplayName returns the user-facing logical table name for metadata views.
+func tableDisplayName(t *storage.TableSchema) string {
+	if t == nil {
+		return ""
+	}
+	if (t.Database != "" || strings.HasPrefix(t.Name, "__db_")) && t.DisplayName != "" {
+		return t.DisplayName
+	}
+	return t.Name
+}
+
+// filterTablesForSession filters storage tables to the session's active logical database
+// and projects DisplayName onto Name for clean metadata presentation.
+func (s *Coordinator) filterTablesForSession(tables []*storage.TableSchema, cs *ClientSession) []*storage.TableSchema {
+	curDB := s.activeLogicalDB(cs)
+	filtered := make([]*storage.TableSchema, 0, len(tables))
+	for _, t := range tables {
+		if t == nil {
+			continue
+		}
+		if cs != nil {
+			if shadow := cs.GetShadowCatalog(); shadow != nil && shadow.IsTableDropped(t.Name) {
+				continue
+			}
+		}
+		if !strings.EqualFold(t.Database, curDB) {
+			continue
+		}
+		if disp := tableDisplayName(t); disp != "" && disp != t.Name {
+			cp := *t
+			cp.Name = disp
+			filtered = append(filtered, &cp)
+			continue
+		}
+		filtered = append(filtered, t)
+	}
+	return filtered
 }

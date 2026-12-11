@@ -2357,10 +2357,11 @@ func (s *Coordinator) execShowTables(cs *ClientSession, start time.Time) (*Query
 	}
 
 	colName := "Tables_in_" + dbName
+	filtered := s.filterTablesForSession(tables, cs)
 	var tableNames []string
-	for _, t := range tables {
+	for _, t := range filtered {
 		if !t.IsTemporary() {
-			tableNames = append(tableNames, t.Name)
+			tableNames = append(tableNames, tableDisplayName(t))
 		}
 	}
 	sort.Strings(tableNames)
@@ -2384,6 +2385,16 @@ func (s *Coordinator) execShowTables(cs *ClientSession, start time.Time) (*Query
 
 func (s *Coordinator) execShowDatabases(start time.Time) (*QueryResult, error) {
 	dbs := []string{"lionsql", "master", "tempdb", "model", "msdb"}
+	seen := make(map[string]bool, len(dbs))
+	for _, db := range dbs {
+		seen[db] = true
+	}
+	for _, db := range s.ListLogicalDatabases() {
+		if !seen[db] {
+			seen[db] = true
+			dbs = append(dbs, db)
+		}
+	}
 	rows := make([]map[string]any, 0, len(dbs))
 	for _, db := range dbs {
 		rows = append(rows, map[string]any{

@@ -653,12 +653,13 @@ func (s *Coordinator) execBuiltinSystemProc(procLower string, rawArgs []string, 
 
 		if wantTable && matchOwner("dbo") {
 			tables, _ := s.engine.ListTables()
-			for _, t := range tables {
-				if matchName(t.Name) {
+			for _, t := range s.filterTablesForSession(tables, cs) {
+				dispName := tableDisplayName(t)
+				if matchName(dispName) {
 					rows = append(rows, map[string]any{
 						"TABLE_QUALIFIER": dbName,
 						"TABLE_OWNER":     "dbo",
-						"TABLE_NAME":      t.Name,
+						"TABLE_NAME":      dispName,
 						"TABLE_TYPE":      "TABLE",
 						"REMARKS":         nil,
 					})
@@ -759,13 +760,14 @@ func (s *Coordinator) execBuiltinSystemProc(procLower string, rawArgs []string, 
 		}
 
 		if tblParam != "" && !strings.EqualFold(tblParam, "null") && matchOwner("dbo") {
-			tbl, err := s.engine.GetTable(tblParam)
+			tbl, err := s.getTable(cs, tblParam)
 			if err == nil && tbl != nil {
+				dispName := tableDisplayName(tbl)
 				for i, c := range tbl.Columns {
 					if !matchCol(c.Name) {
 						continue
 					}
-					rows = append(rows, mapStorageColumnToSpColumn(c, tbl.Name, dbName, i+1))
+					rows = append(rows, mapStorageColumnToSpColumn(c, dispName, dbName, i+1))
 				}
 			}
 		}
@@ -801,18 +803,19 @@ func (s *Coordinator) execBuiltinSystemProc(procLower string, rawArgs []string, 
 		var rows []map[string]any
 
 		if tblParam != "" && !strings.EqualFold(tblParam, "null") {
-			tbl, err := s.engine.GetTable(tblParam)
+			tbl, err := s.getTable(cs, tblParam)
 			if err == nil && tbl != nil {
+				dispName := tableDisplayName(tbl)
 				seq := 1
 				for _, c := range tbl.Columns {
 					if c.PrimaryKey {
 						rows = append(rows, map[string]any{
 							"TABLE_QUALIFIER": dbName,
 							"TABLE_OWNER":     "dbo",
-							"TABLE_NAME":      tbl.Name,
+							"TABLE_NAME":      dispName,
 							"COLUMN_NAME":     c.Name,
 							"KEY_SEQ":         seq,
-							"PK_NAME":         "PK_" + tbl.Name,
+							"PK_NAME":         "PK_" + dispName,
 						})
 						seq++
 					}
@@ -845,28 +848,33 @@ func (s *Coordinator) execBuiltinSystemProc(procLower string, rawArgs []string, 
 		}
 		var rows []map[string]any
 		tables, _ := s.engine.ListTables()
-		for _, t := range tables {
+		for _, t := range s.filterTablesForSession(tables, cs) {
+			fkDispName := tableDisplayName(t)
 			for _, fk := range t.ForeignKeys {
-				if pkParam != "" && !strings.EqualFold(pkParam, "null") && !strings.EqualFold(fk.ParentTable, pkParam) {
+				parentDispName := fk.ParentTable
+				if pTbl, pErr := s.getTable(cs, fk.ParentTable); pErr == nil && pTbl != nil {
+					parentDispName = tableDisplayName(pTbl)
+				}
+				if pkParam != "" && !strings.EqualFold(pkParam, "null") && !strings.EqualFold(parentDispName, pkParam) && !strings.EqualFold(fk.ParentTable, pkParam) {
 					continue
 				}
-				if fkParam != "" && !strings.EqualFold(fkParam, "null") && !strings.EqualFold(t.Name, fkParam) {
+				if fkParam != "" && !strings.EqualFold(fkParam, "null") && !strings.EqualFold(fkDispName, fkParam) && !strings.EqualFold(t.Name, fkParam) {
 					continue
 				}
 				rows = append(rows, map[string]any{
 					"PKTABLE_QUALIFIER": dbName,
 					"PKTABLE_OWNER":     "dbo",
-					"PKTABLE_NAME":      fk.ParentTable,
+					"PKTABLE_NAME":      parentDispName,
 					"PKCOLUMN_NAME":     strings.Join(fk.ParentColumns, ","),
 					"FKTABLE_QUALIFIER": dbName,
 					"FKTABLE_OWNER":     "dbo",
-					"FKTABLE_NAME":      t.Name,
+					"FKTABLE_NAME":      fkDispName,
 					"FKCOLUMN_NAME":     strings.Join(fk.ChildColumns, ","),
 					"KEY_SEQ":           1,
 					"UPDATE_RULE":       3,
 					"DELETE_RULE":       3,
 					"FK_NAME":           fk.Name,
-					"PK_NAME":           "PK_" + fk.ParentTable,
+					"PK_NAME":           "PK_" + parentDispName,
 					"DEFERRABILITY":     7,
 				})
 			}
