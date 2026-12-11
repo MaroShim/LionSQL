@@ -19,6 +19,9 @@ statement ok
 CREATE SCHEMA ["BABEL_5111.scm"]
 
 statement ok
+CREATE TABLE ["BABEL_5111.scm"].t1(a int)
+
+statement ok
 CREATE VIEW ["BABEL_5111.scm"].v1 AS SELECT 1
 
 statement ok
@@ -36,6 +39,9 @@ statement ok
 CREATE SCHEMA ["BABEL_5111.😃😄😉😊"]
 
 statement ok
+CREATE TABLE ["BABEL_5111.😃😄😉😊"].t1(a int)
+
+statement ok
 USE master
 
 query T
@@ -45,6 +51,9 @@ EXEC ["BABEL_5111.db"].["BABEL_5111.scm"].p1
 
 statement ok
 SELECT * from ["BABEL_5111.db"].["BABEL_5111.scm"].t1
+
+statement ok
+SELECT * from ["龙漫远; 龍漫遠.¢£€¥"].["BABEL_5111.😃😄😉😊"].t1
 
 statement ok
 DROP PROCEDURE ["BABEL_5111.scm"].p1
@@ -62,10 +71,22 @@ statement ok
 DROP SCHEMA ["BABEL_5111.scm"]
 
 statement ok
+DROP TABLE t1
+
+statement ok
+DROP TABLE ["BABEL_5111.😃😄😉😊"].t1
+
+statement ok
 DROP SCHEMA ["BABEL_5111.😃😄😉😊"]
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE ["BABEL_5111.db"]
+
+statement ok
+DROP DATABASE ["龙漫远; 龍漫遠.¢£€¥"]
 
 statement ok
 CREATE DATABASE ["BABEL_5111.db"] collate BBF_Unicode_CP1_CI_AI
@@ -85,6 +106,9 @@ statement ok
 CREATE SCHEMA ["BABEL_5111.scm"]
 
 statement ok
+CREATE TABLE ["BABEL_5111.scm"].t1(a int)
+
+statement ok
 CREATE VIEW ["BABEL_5111.scm"].v1 AS SELECT 1
 
 statement ok
@@ -102,6 +126,9 @@ statement ok
 CREATE SCHEMA ["BABEL_5111.😃😄😉😊"]
 
 statement ok
+CREATE TABLE ["BABEL_5111.😃😄😉😊"].t1(a int)
+
+statement ok
 USE master
 
 query T
@@ -111,6 +138,9 @@ EXEC ["BABEL_5111.db"].["BABEL_5111.scm"].p1
 
 statement ok
 SELECT * from ["BABEL_5111.db"].["BABEL_5111.scm"].t1
+
+statement ok
+SELECT * from ["龙漫远; 龍漫遠.¢£€¥"].["BABEL_5111.😃😄😉😊"].t1
 
 statement ok
 DROP PROCEDURE ["BABEL_5111.scm"].p1
@@ -128,8 +158,20 @@ statement ok
 DROP SCHEMA ["BABEL_5111.scm"]
 
 statement ok
+DROP TABLE t1
+
+statement ok
+DROP TABLE ["BABEL_5111.😃😄😉😊"].t1
+
+statement ok
 DROP SCHEMA ["BABEL_5111.😃😄😉😊"]
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE ["BABEL_5111.db"]
+
+statement ok
+DROP DATABASE ["龙漫远; 龍漫遠.¢£€¥"]
 

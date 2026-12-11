@@ -8,5 +8,11 @@ statement ok
 CREATE DATABASE DB1;
 
 statement ok
+DROP DATABASE DB1;
+
+statement ok
 CREATE DATABASE DB1 COLLATE bbf_unicode_cp1_ci_ai;
+
+statement ok
+DROP DATABASE DB1;
 

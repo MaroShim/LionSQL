@@ -69,6 +69,9 @@ statement ok
 USE master
 
 statement ok
+DROP DATABASE mydb1
+
+statement ok
 CREATE DATABASE mydb1 COLLATE bbf_unicode_cp1_ci_ai;
 
 statement ok
@@ -77,11 +80,17 @@ USE mydb1
 statement ok
 EXEC sp_columns
 
+statement ok
+CREATE table t_time (a time)
+
 query TTTTTTTTTTTTTTTTTTT
 EXEC sp_columns @table_name = 't_time'
 ----
 mydb1 dbo t_time a -154 time 16 5 7 NULL 1 NULL NULL -154 NULL NULL 1 YES 41
 mydb1 dbo t_time _row_id 4 int 10 4 0 10 0 NULL NULL 4 NULL NULL 2 NO 56
+
+statement ok
+CREATE table t_text(a text)
 
 query TTTTTTTTTTTTTTTTTTT
 exec sp_columns @table_name = 't_text'
@@ -97,6 +106,9 @@ exec sp_columns @table_name = 't_int'
 ----
 mydb1 dbo t_int a 4 int 10 4 0 10 1 NULL NULL 4 NULL NULL 1 YES 56
 mydb1 dbo t_int _row_id 4 int 10 4 0 10 0 NULL NULL 4 NULL NULL 2 NO 56
+
+statement ok
+CREATE table t_money(a money)
 
 query TTTTTTTTTTTTTTTTTTT
 exec sp_columns @table_name = 't_money'
@@ -122,4 +134,7 @@ drop table t_money
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE mydb1
 

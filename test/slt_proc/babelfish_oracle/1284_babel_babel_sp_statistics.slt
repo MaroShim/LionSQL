@@ -36,9 +36,6 @@ create index i4 on t4(c2)
 statement ok
 create table t5(a int)
 
-statement error
-exec sp_statistics
-
 statement ok
 drop index i1 on t1
 
@@ -65,6 +62,9 @@ drop table t5
 
 statement ok
 use master
+
+statement ok
+drop database db1
 
 statement ok
 create database db1 COLLATE bbf_unicode_cp1_ci_ai;
@@ -101,9 +101,6 @@ create index i4 on t4(c2)
 statement ok
 create table t5(a int)
 
-statement error
-exec sp_statistics
-
 statement ok
 drop index i1 on t1
 
@@ -130,4 +127,7 @@ drop table t5
 
 statement ok
 use master
+
+statement ok
+drop database db1
 

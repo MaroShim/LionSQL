@@ -8,13 +8,25 @@ statement ok
 CREATE DATABASE [babelfish-1234];
 
 statement ok
+DROP DATABASE [babelfish-1234];
+
+statement ok
 CREATE DATABASE [babelfish-1234] COLLATE BBF_Unicode_CP1_CI_AI;
+
+statement ok
+DROP DATABASE [babelfish-1234];
 
 statement ok
 CREATE DATABASE babel_recursive_cte;
 
 statement ok
+DROP DATABASE babel_recursive_cte;
+
+statement ok
 CREATE DATABASE babel_recursive_cte COLLATE BBF_Unicode_CP1_CI_AI;
+
+statement ok
+DROP DATABASE babel_recursive_cte;
 
 statement ok
 CREATE SCHEMA [babelfish-1234];
@@ -98,6 +110,9 @@ statement ok
 USE master
 
 statement ok
+DROP DATABASE babel_2600_db_1
+
+statement ok
 CREATE DATABASE babel_2600_db_1 COLLATE BBF_Unicode_CP1_CI_AI
 
 statement ok
@@ -105,6 +120,9 @@ USE babel_2600_db_1
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE babel_2600_db_1
 
 statement ok
 CREATE DATABASE babel_2600_db_2
@@ -116,6 +134,9 @@ statement ok
 USE master
 
 statement ok
+DROP DATABASE babel_2600_db_2
+
+statement ok
 CREATE DATABASE babel_2600_db_2 COLLATE BBF_Unicode_CP1_CI_AI
 
 statement ok
@@ -123,6 +144,9 @@ USE babel_2600_db_2
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE babel_2600_db_2
 
 statement ok
 CREATE DATABASE babel_2600_db_3
@@ -134,6 +158,9 @@ statement ok
 USE master
 
 statement ok
+DROP DATABASE babel_2600_db_3
+
+statement ok
 CREATE DATABASE babel_2600_db_3 COLLATE BBF_Unicode_CP1_CI_AI
 
 statement ok
@@ -141,6 +168,9 @@ USE babel_2600_db_3
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE babel_2600_db_3
 
 statement ok
 CREATE DATABASE babel_2600_db_4
@@ -152,6 +182,9 @@ statement ok
 USE master
 
 statement ok
+DROP DATABASE babel_2600_db_4
+
+statement ok
 CREATE DATABASE babel_2600_db_4 COLLATE BBF_Unicode_CP1_CI_AI
 
 statement ok
@@ -159,6 +192,9 @@ USE babel_2600_db_4
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE babel_2600_db_4
 
 statement ok
 CREATE DATABASE babel_2600_db_5
@@ -170,6 +206,9 @@ statement ok
 USE master
 
 statement ok
+DROP DATABASE babel_2600_db_5
+
+statement ok
 CREATE DATABASE babel_2600_db_5 COLLATE BBF_Unicode_CP1_CI_AI
 
 statement ok
@@ -179,13 +218,7 @@ statement ok
 USE master
 
 statement ok
-CREATE DATABASE babel_2600_db
-
-statement ok
-USE babel_2600_db
-
-statement ok
-USE master
+DROP DATABASE babel_2600_db_5
 
 statement ok
 CREATE DATABASE babel_2600_db
@@ -197,13 +230,7 @@ statement ok
 USE master
 
 statement ok
-CREATE DATABASE babel_2600_db
-
-statement ok
-USE babel_2600_db
-
-statement ok
-USE master
+DROP DATABASE babel_2600_db
 
 statement ok
 CREATE DATABASE babel_2600_db
@@ -215,6 +242,9 @@ statement ok
 USE master
 
 statement ok
+DROP DATABASE babel_2600_db
+
+statement ok
 CREATE DATABASE babel_2600_db
 
 statement ok
@@ -224,6 +254,33 @@ statement ok
 USE master
 
 statement ok
+DROP DATABASE babel_2600_db
+
+statement ok
+CREATE DATABASE babel_2600_db
+
+statement ok
+USE babel_2600_db
+
+statement ok
+USE master
+
+statement ok
+DROP DATABASE babel_2600_db
+
+statement ok
+CREATE DATABASE babel_2600_db
+
+statement ok
+USE babel_2600_db
+
+statement ok
+USE master
+
+statement ok
+DROP DATABASE babel_2600_db
+
+statement ok
 CREATE DATABASE babel_2600_db COLLATE BBF_Unicode_CP1_CI_AI
 
 statement ok
@@ -233,13 +290,7 @@ statement ok
 USE master
 
 statement ok
-CREATE DATABASE babel_2600_db COLLATE BBF_Unicode_CP1_CI_AI
-
-statement ok
-USE babel_2600_db
-
-statement ok
-USE master
+DROP DATABASE babel_2600_db
 
 statement ok
 CREATE DATABASE babel_2600_db COLLATE BBF_Unicode_CP1_CI_AI
@@ -251,13 +302,7 @@ statement ok
 USE master
 
 statement ok
-CREATE DATABASE babel_2600_db COLLATE BBF_Unicode_CP1_CI_AI
-
-statement ok
-USE babel_2600_db
-
-statement ok
-USE master
+DROP DATABASE babel_2600_db
 
 statement ok
 CREATE DATABASE babel_2600_db COLLATE BBF_Unicode_CP1_CI_AI
@@ -267,6 +312,33 @@ USE babel_2600_db
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE babel_2600_db
+
+statement ok
+CREATE DATABASE babel_2600_db COLLATE BBF_Unicode_CP1_CI_AI
+
+statement ok
+USE babel_2600_db
+
+statement ok
+USE master
+
+statement ok
+DROP DATABASE babel_2600_db
+
+statement ok
+CREATE DATABASE babel_2600_db COLLATE BBF_Unicode_CP1_CI_AI
+
+statement ok
+USE babel_2600_db
+
+statement ok
+USE master
+
+statement ok
+DROP DATABASE babel_2600_db
 
 query T
 DECLARE @default_db VARCHAR(10)

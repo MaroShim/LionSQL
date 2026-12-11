@@ -2,6 +2,9 @@
 # Babelfish Oracle Suite harvested from test/babelfish/raw/BABEL-SP_STORED_PROCEDURES.sql
 
 statement ok
+DROP DATABASE IF EXISTS db1
+
+statement ok
 CREATE DATABASE db1
 
 statement ok
@@ -78,6 +81,12 @@ statement ok
 USE master
 
 statement ok
+DROP DATABASE db1
+
+statement ok
+DROP DATABASE IF EXISTS db1
+
+statement ok
 CREATE DATABASE db1 COLLATE bbf_unicode_cp1_ci_ai;
 
 statement ok
@@ -152,4 +161,7 @@ DROP SCHEMA s1
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE db1
 

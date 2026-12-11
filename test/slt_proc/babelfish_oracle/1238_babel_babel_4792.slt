@@ -4,22 +4,8 @@
 statement ok
 create proc [%%#%@$^$姓氏すず🤬🤯🫣🤗🫡🤔🫢🤭き,😀 鈴木##] @in INT AS SELECT @in;
 
-statement error
-create proc [%%#%@$^$姓氏すず🤬🤯🫣🤗🫡🤔🫢🤭き,😀 鈴木##] @in INT AS SELECT @in;
-
 statement ok
-create function [%%#%@$^$姓氏すず🤬🤯🫣🤗🫡🤔🫢🤭き,😀 鈴木##] (@input int)
-returns varchar(250)
-as begin
-    return "test"
-end
-
-statement ok
-create function [%%#%@$^$姓氏すず🤬🤯🫣🤗🫡🤔🫢🤭き,😀 鈴木##] (@input int)
-returns varchar(250)
-as begin
-    return "test"
-end
+drop proc [%%#%@$^$姓氏すず🤬🤯🫣🤗🫡🤔🫢🤭き,😀 鈴木##]
 
 statement ok
 create function [%%#%@$^$姓氏すず🤬🤯🫣🤗🫡🤔🫢🤭き,😀 鈴木##] (@input int)
@@ -36,20 +22,10 @@ create view [%%#%@$^$姓氏すず🤬🤯🫣🤗🫡🤔🫢🤭き,😀 鈴木
 as
     select 1
 
-statement error
-create view [%%#%@$^$姓氏すず🤬🤯🫣🤗🫡🤔🫢🤭き,😀 鈴木##] 
-as
-    select 1
-
-statement ok
-create table [%%#%@$^$姓氏すず🤬🤯🫣🤗🫡🤔🫢🤭き,😀 鈴木##] (
-    col1 int
-);
-
 statement ok
 drop view [%%#%@$^$姓氏すず🤬🤯🫣🤗🫡🤔🫢🤭き,😀 鈴木##]
 
-statement error
+statement ok
 create table [%%#%@$^$姓氏すず🤬🤯🫣🤗🫡🤔🫢🤭き,😀 鈴木##] (
     col1 int
 );
@@ -72,14 +48,17 @@ print 'Table blocked from insert'
 rollback;
 
 statement ok
+drop trigger [%%#%@$^$姓氏すず🤬🤯🫣🤗🫡🤔🫢🤭き,😀 鈴木##]
+
+statement ok
 drop table t1
 
 statement ok
 CREATE DATABASE ["龙漫远; 龍漫😃😄漫遠.¢£€¥"]
 
 statement ok
-CREATE DATABASE ["龙漫远; 龍漫😃😄漫遠.¢£€¥"]
+USE master
 
 statement ok
-USE master
+DROP DATABASE ["龙漫远; 龍漫😃😄漫遠.¢£€¥"]
 

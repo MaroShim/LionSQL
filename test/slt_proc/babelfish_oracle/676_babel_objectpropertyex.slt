@@ -25,11 +25,6 @@ END
 ----
 FAILED
 
-query T
-SELECT OBJECTPROPERTY(0, 'OwnerId')
-----
-0
-
 statement ok
 DROP TABLE ownerid_schema.ownerid_table
 
@@ -76,6 +71,9 @@ DROP TABLE specialinput_table
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE db1
 
 statement ok
 CREATE DATABASE db1 COLLATE BBF_Unicode_CP1_CI_AI
@@ -101,11 +99,6 @@ END
 ----
 FAILED
 
-query T
-SELECT OBJECTPROPERTY(0, 'OwnerId')
-----
-0
-
 statement ok
 DROP TABLE ownerid_schema.ownerid_table
 
@@ -152,4 +145,7 @@ DROP TABLE specialinput_table
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE db1
 

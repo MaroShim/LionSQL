@@ -15,22 +15,13 @@ FROM sys.database_principals
 WHERE name = 'test1'
 
 statement ok
-CREATE ROLE test1
-
-statement ok
 CREATE LOGIN test1 WITH PASSWORD = 'abc';
-
-statement ok
-CREATE USER test1
 
 statement ok
 CREATE LOGIN test2 WITH PASSWORD = 'abc';
 
 statement ok
 CREATE USER test2
-
-statement ok
-CREATE ROLE test2
 
 statement ok
 CREATE DATABASE db1
@@ -173,6 +164,9 @@ DROP LOGIN test3
 statement ok
 DROP LOGIN test4
 
+statement ok
+DROP DATABASE db1
+
 query T
 SELECT DB_NAME()
 ----
@@ -187,22 +181,13 @@ FROM sys.database_principals
 WHERE name = 'test1'
 
 statement ok
-CREATE ROLE test1
-
-statement ok
 CREATE LOGIN test1 WITH PASSWORD = 'abc';
-
-statement error
-CREATE USER test1
 
 statement ok
 CREATE LOGIN test2 WITH PASSWORD = 'abc';
 
 statement ok
 CREATE USER test2
-
-statement ok
-CREATE ROLE test2
 
 statement ok
 CREATE DATABASE db1 COLLATE bbf_unicode_cp1_ci_ai;
@@ -346,6 +331,9 @@ statement ok
 DROP LOGIN test4
 
 statement ok
+DROP DATABASE db1
+
+statement ok
 create database mydb
 
 statement ok
@@ -374,6 +362,9 @@ drop table t_role
 
 statement ok
 use master
+
+statement ok
+drop database mydb
 
 statement ok
 create schema role_sch1

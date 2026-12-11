@@ -8,5 +8,11 @@ statement ok
 CREATE DATABASE babel_2607_db
 
 statement ok
+DROP DATABASE babel_2607_db
+
+statement ok
 CREATE DATABASE babel_2607_db COLLATE BBF_Unicode_CP1_CI_AI
+
+statement ok
+DROP DATABASE babel_2607_db
 

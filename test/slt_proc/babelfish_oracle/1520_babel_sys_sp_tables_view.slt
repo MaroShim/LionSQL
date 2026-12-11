@@ -29,6 +29,9 @@ statement ok
 drop table tbl_2;
 
 statement ok
+DROP DATABASE db1
+
+statement ok
 CREATE DATABASE db1 COLLATE BBF_Unicode_CP1_CI_AI;
 
 statement ok
@@ -54,4 +57,7 @@ USE master
 
 statement ok
 drop table tbl_2;
+
+statement ok
+DROP DATABASE db1
 

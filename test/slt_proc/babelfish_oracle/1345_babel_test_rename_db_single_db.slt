@@ -65,9 +65,6 @@ statement ok
 Drop Login rename_db_login1;
 
 statement ok
-Create database rename_db_database1 collate BBF_Unicode_CP1_CI_AI;
-
-statement ok
 use rename_db_database1
 
 statement ok

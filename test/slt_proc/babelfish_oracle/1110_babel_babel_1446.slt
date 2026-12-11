@@ -17,10 +17,19 @@ statement ok
 DROP LOGIN login2;
 
 statement ok
+DROP DATABASE db1;
+
+statement ok
 CREATE DATABASE db1;
 
 statement ok
 CREATE DATABASE db2;
+
+statement ok
+DROP DATABASE db1;
+
+statement ok
+DROP DATABASE db2;
 
 statement ok
 CREATE DATABASE db1 COLLATE BBF_Unicode_CP1_CI_AI;
@@ -38,8 +47,17 @@ statement ok
 DROP LOGIN login2;
 
 statement ok
+DROP DATABASE db1;
+
+statement ok
 CREATE DATABASE db1 COLLATE BBF_Unicode_CP1_CI_AI;
 
 statement ok
 CREATE DATABASE db2 COLLATE BBF_Unicode_CP1_CI_AI;
+
+statement ok
+DROP DATABASE db1;
+
+statement ok
+DROP DATABASE db2;
 

@@ -29,6 +29,9 @@ SELECT HAS_DBACCESS('   TestDb');
 ----
 1
 
+statement ok
+DROP DATABASE TestDb;
+
 query T
 SELECT HAS_DBACCESS('TestDb');
 ----
@@ -56,6 +59,9 @@ query T
 SELECT HAS_DBACCESS('   TestDb');
 ----
 1
+
+statement ok
+DROP DATABASE TestDb;
 
 query T
 SELECT HAS_DBACCESS('TestDb');

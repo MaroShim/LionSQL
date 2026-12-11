@@ -15,7 +15,17 @@ create table t3088(a nvarchar(50));
 insert into t3088 values ('aaa');
 
 statement ok
+create procedure p3088 (@a int)
+as
+  declare @tv TABLE(a nvarchar(50))
+  insert into @tv select * from t3088;
+  select * from non_existing_table; -- causing error
+
+statement ok
 use master
+
+statement ok
+drop database db3088 -- should succeed
 
 statement ok
 create database db3088 COLLATE BBF_Unicode_CP1_CI_AI
@@ -24,5 +34,12 @@ statement ok
 use db3088
 
 statement ok
+create table t3088(a nvarchar(50));
+insert into t3088 values ('aaa');
+
+statement ok
 use master
+
+statement ok
+drop database db3088 -- should succeed
 

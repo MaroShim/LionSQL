@@ -573,7 +573,7 @@
 | `PENDING` | **`OLAP-PARALLEL-SCAN-AND-JOIN-1`** | `Post-1.0` | Execution | P2 | Parallel SeqScan 및 Parallel Shared-Hash Join 구현 (36코어 가속) | [`notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md`](notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`OPT-LARGE-JOIN-1`** |  | Durability | P2 | 대규모 조인(10+ Tables) 최적화 | [`notes/plans/LARGE_JOIN_OPTIMIZATION_PLAN.ko.md`](notes/plans/LARGE_JOIN_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`OPT-SUBQUERY-HASHSET-MATERIALIZATION-1`** |  | Engine | P2 | 비상관 IN (SELECT) 서브쿼리 In-Memory HashSet 구체화 최적화 (10,000건 Cap, hasNull, Canonical Type Normalization) | [`notes/20261118_SUBQUERY_HASHSET_MATERIALIZATION_PLAN.ko.md`](notes/20261118_SUBQUERY_HASHSET_MATERIALIZATION_PLAN.ko.md) |  |
-| `PENDING` | **`ORACLE-BABELFISH-REHARVEST-1`** |  | Testing | P2 | Babelfish 원본 .sql에서 DROP DATABASE 및 교차 DB 문맥을 보존하여 oracle .slt 재하베스팅 (slt_proc_test 기준 845+ 회복) | [`notes/LOGICAL_NAMESPACE_PLAN.ko.md`](notes/LOGICAL_NAMESPACE_PLAN.ko.md) |  |
+| `DONE` | **`ORACLE-BABELFISH-REHARVEST-1`** |  | Testing | P2 | Babelfish 원본 .sql에서 DROP DATABASE 및 교차 DB 문맥을 보존하여 oracle .slt 재하베스팅 (slt_proc_test 기준 845+ 회복) | [`notes/LOGICAL_NAMESPACE_PLAN.ko.md`](notes/LOGICAL_NAMESPACE_PLAN.ko.md) |  |
 | `DONE` | **`P-2`** |  | Performance | P1 | WiredTiger VDBE 바이너리 튜플 지연 역직렬화 |  | - [x] **Phase 1 (`BENCH-P2-BASE`)**: ... |
 | `PENDING` | **`P2-BACKLOG`** | `v1.99.0` | Engine | P3 | Post-1.0 P2 Deferred Audit Items (92 Cases) | [`notes/POST_1.0_CANDIDATES.ko.md`](notes/POST_1.0_CANDIDATES.ko.md) |  |
 | `DONE` | **`P2-STABILIZE-AB-1`** |  | engine | P2 | P2 그룹 A/B 경계값 클램핑 및 내장함수 정합성 가드 10건 보강 | [`notes/plans/P2_GROUP_A_B_STABILIZATION_PLAN.ko.md`](notes/plans/P2_GROUP_A_B_STABILIZATION_PLAN.ko.md) |  |
@@ -5548,8 +5548,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] Babelfish 원본 .sql에서 DROP DATABASE 및 교차 DB 문맥을 보존하여 oracle .slt 재하베스팅 (slt_proc_test 기준 845+ 회복) `ORACLE-BABELFISH-REHARVEST-1`
-- **Domain**: Testing | **Priority**: P2 | **Updated**: 2026-12-11 04:31:06
+### [DONE] Babelfish 원본 .sql에서 DROP DATABASE 및 교차 DB 문맥을 보존하여 oracle .slt 재하베스팅 (slt_proc_test 기준 845+ 회복) `ORACLE-BABELFISH-REHARVEST-1`
+- **Domain**: Testing | **Priority**: P2 | **Updated**: 2026-12-11 04:35:17
 - **Plan Doc**: [`notes/LOGICAL_NAMESPACE_PLAN.ko.md`](notes/LOGICAL_NAMESPACE_PLAN.ko.md)
 
 ---

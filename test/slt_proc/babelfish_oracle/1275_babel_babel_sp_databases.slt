@@ -23,10 +23,27 @@ statement ok
 insert into t_spdatabases(a) values(10);
 
 statement ok
+CREATE PROCEDURE sp_databases_PROC1
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @tmp_sp_addrole TABLE(database_name sys.SYSNAME, database_size int, remarks sys.VARCHAR(254));
+	INSERT INTO @tmp_sp_addrole (database_name, database_size, remarks) EXEC sp_databases;
+    SELECT database_name, (case when database_size >=0 then 1 else NULL end), remarks  FROM @tmp_sp_addrole where database_name='DB1';
+    SET NOCOUNT OFF;
+END
+
+statement ok
+DROP PROCEDURE sp_databases_PROC1;
+
+statement ok
 drop table t_spdatabases;
 
 statement ok
 use master;
+
+statement ok
+drop database db1;
 
 statement ok
 create database db1 COLLATE bbf_unicode_cp1_ci_ai;
@@ -50,8 +67,25 @@ statement ok
 insert into t_spdatabases(a) values(10);
 
 statement ok
+CREATE PROCEDURE sp_databases_PROC1
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @tmp_sp_addrole TABLE(database_name sys.SYSNAME, database_size int, remarks sys.VARCHAR(254));
+	INSERT INTO @tmp_sp_addrole (database_name, database_size, remarks) EXEC sp_databases;
+    SELECT database_name, (case when database_size >=0 then 1 else NULL end), remarks  FROM @tmp_sp_addrole where database_name='DB1';
+    SET NOCOUNT OFF;
+END
+
+statement ok
+DROP PROCEDURE sp_databases_PROC1;
+
+statement ok
 drop table t_spdatabases;
 
 statement ok
 use master;
+
+statement ok
+drop database db1;
 

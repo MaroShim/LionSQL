@@ -17,6 +17,9 @@ statement ok
 USE master
 
 statement ok
+DROP DATABASE babel_4263_db
+
+statement ok
 CREATE DATABASE babel_4263_db COLLATE BBF_Unicode_CP1_CI_AI
 
 statement ok
@@ -27,6 +30,9 @@ CREATE SCHEMA babel_4263_schema
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE babel_4263_db
 
 statement ok
 CREATE DATABASE babel_4263_db
@@ -41,6 +47,9 @@ statement ok
 USE master
 
 statement ok
+DROP DATABASE babel_4263_db
+
+statement ok
 CREATE DATABASE babel_4263_db COLLATE BBF_Unicode_CP1_CI_AI
 
 statement ok
@@ -51,4 +60,7 @@ CREATE SCHEMA babel_4263_schema
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE babel_4263_db
 

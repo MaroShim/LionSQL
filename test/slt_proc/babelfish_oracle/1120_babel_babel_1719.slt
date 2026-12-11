@@ -17,6 +17,9 @@ statement ok
 USE MASTER;
 
 statement ok
+DROP DATABASE db1;
+
+statement ok
 DROP LOGIN login1;
 
 statement ok
@@ -33,6 +36,9 @@ SELECT is_disabled FROM sys.server_principals WHERE name = 'login1';
 
 statement ok
 USE MASTER;
+
+statement ok
+DROP DATABASE db1;
 
 statement ok
 DROP LOGIN login1;

@@ -4,8 +4,16 @@
 statement ok
 create login newlogin with password = '12345678' , default_database=master;
 
+query TT
+select db_name(), user_name()
+----
+postgres dbo
+
 statement ok
 create database zzz
+
+statement ok
+drop database zzz
 
 statement ok
 create login newlogin2 with password = '12345678' , default_database=master;
@@ -15,6 +23,9 @@ create login newlogin3 with password = '12345678' , default_database=master;
 
 statement ok
 create database zzz
+
+statement ok
+drop database zzz
 
 statement ok
 drop login newlogin

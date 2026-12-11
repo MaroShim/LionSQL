@@ -20,6 +20,9 @@ statement ok
 USE master
 
 statement ok
+DROP DATABASE babel_2418_db
+
+statement ok
 CREATE DATABASE babel_2418_db COLLATE BBF_Unicode_CP1_CI_AI
 
 statement ok
@@ -33,4 +36,7 @@ CREATE SCHEMA babel_2418_schema2
 
 statement ok
 USE master
+
+statement ok
+DROP DATABASE babel_2418_db
 

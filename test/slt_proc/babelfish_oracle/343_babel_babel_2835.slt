@@ -31,6 +31,9 @@ statement ok
 use master
 
 statement ok
+drop database mydb
+
+statement ok
 create database mydb COLLATE BBF_Unicode_CP1_CI_AI
 
 statement ok
@@ -53,4 +56,7 @@ SQL_Latin1_General_CP1_CI_AS
 
 statement ok
 use master
+
+statement ok
+drop database mydb
 

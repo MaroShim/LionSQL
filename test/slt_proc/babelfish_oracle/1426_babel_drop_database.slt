@@ -17,7 +17,17 @@ statement ok
 CREATE TABLE Purchasing.Vendor(VendorName NameType)
 
 statement ok
+CREATE TRIGGER dVendor ON Purchasing.Vendor
+FOR DELETE AS
+BEGIN
+RETURN;
+END;
+
+statement ok
 USE master
+
+statement ok
+DROP DATABASE errdb
 
 statement ok
 CREATE DATABASE errdb COLLATE BBF_Unicode_CP1_CI_AI;
@@ -29,5 +39,11 @@ statement ok
 CREATE SCHEMA Purchasing;
 
 statement ok
+CREATE TABLE Purchasing.Vendor(VendorName NameType)
+
+statement ok
 USE master
+
+statement ok
+DROP DATABASE errdb
 

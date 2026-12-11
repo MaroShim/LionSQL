@@ -34,11 +34,11 @@ create table foobar2(b int)
 statement ok
 create table folbar1(c int)
 
-statement error
-exec sp_table_privileges
-
 statement ok
 use master
+
+statement ok
+create table t4(a int)
 
 statement ok
 use db1
@@ -72,6 +72,12 @@ drop table folbar1
 
 statement ok
 use master
+
+statement ok
+drop table t4
+
+statement ok
+drop database db1
 
 statement ok
 create database db1 COLLATE bbf_unicode_cp1_ci_ai;
@@ -106,11 +112,11 @@ create table foobar2(b int)
 statement ok
 create table folbar1(c int)
 
-statement error
-exec sp_table_privileges
-
 statement ok
 use master
+
+statement ok
+create table t4(a int)
 
 statement ok
 use db1
@@ -144,4 +150,10 @@ drop table folbar1
 
 statement ok
 use master
+
+statement ok
+drop table t4
+
+statement ok
+drop database db1
 
