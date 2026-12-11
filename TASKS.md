@@ -670,6 +670,10 @@
 | `DONE` | **`PLAN-SPEC-DRIVEN-TEST-DISCOVERY-METHODOLOGY-1`** | `1.0-GA` | Test | P1 | 스펙 기반 쿼리 생성, 차등 오라클 불일치 발견, RCA 및 TDD Red 등록 방법론 | [`notes/SPEC_DRIVEN_TEST_DISCOVERY_AND_TDD_METHODOLOGY_PLAN.ko.md`](notes/SPEC_DRIVEN_TEST_DISCOVERY_AND_TDD_METHODOLOGY_PLAN.ko.md) |  |
 | `PENDING` | **`PLAN-WINDOWS-CGO-STANDALONE-ECOSYSTEM-1`** | `Post-1.0` | Storage | P2 | Windows Cgo Standalone Ecosystem Packages & LionSQL Org Migration Plan | [`notes/plans/WINDOWS_CGO_STANDALONE_ECOSYSTEM_PLAN.ko.md`](notes/plans/WINDOWS_CGO_STANDALONE_ECOSYSTEM_PLAN.ko.md) |  |
 | `DONE` | **`PLANNER-SLIM-1`** |  | Durability | P2 | & `PLANNER-AST-1~3` 플래너·엔진 정규식 완전 제거 및 순수 AST 전환 | [`notes/plans/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md`](notes/plans/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md) |  |
+| `PENDING` | **`POST-1.0-HA-SYNC-SEED-1`** |  | Replication | P2 | [Post-1.0] Implement Always On HA synchronous/semi-sync commit (RPO=0) and automatic snapshot seeding for replicas | [`notes/POST_1.0_ALWAYS_ON_HA_PLAN.ko.md`](notes/POST_1.0_ALWAYS_ON_HA_PLAN.ko.md) |  |
+| `PENDING` | **`POST-1.0-OBSERVABILITY-1`** |  | Observability | P2 | [Post-1.0] Enhance 1.x operational observability: EXPLAIN ANALYZE actuals, RowLockQueue contention hotspots, replication lag_ms, and WT cache pressure diagnostics | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
+| `PENDING` | **`POST-1.0-ORM-INTROSPECTION-1`** |  | Engine | P2 | [Post-1.0] Complete unpatched ORM/migration tool compatibility (Liquibase/Metabase, ActiveRecord/Redmine, Prisma) for pg_catalog and information_schema | [`notes/PG_ORM_COMPAT_ARCHITECTURE_PLAN.ko.md`](notes/PG_ORM_COMPAT_ARCHITECTURE_PLAN.ko.md) |  |
+| `PENDING` | **`POST-1.0-TX-DDL-CHAOS-1`** |  | Storage | P2 | [Post-1.0] Harden transactional DDL+DML boundaries (rollback/savepoint), long-tx checkpoint/compaction, and crash-recovery chaos testing | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`R-6`** |  | Ecosystem | P3 | 세션 캡슐화 및 모듈 디커플링 (Lean 3단계 리팩토링) | [`notes/plans/MODULAR_ARCHITECTURE_PLAN.ko.md`](notes/plans/MODULAR_ARCHITECTURE_PLAN.ko.md) |  |
 | `DONE` | **`REFAC-CODEBASE-MODULAR-ARCHITECTURE-1`** | `v0.96.0` | Architecture | P2 | 전체 코드베이스 모듈화 리팩토링 종합 마스터 플랜 (Phase 1~5) | [`notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md`](notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md) |  |
 | `PENDING` | **`REFAC-LEGACY-OVERLAP-PRUNING-1`** | `Post-1.0` | Refactoring | P3 | 4대 중복/우회 레이어 통합 정리 (PK Fast-Path, 스칼라 분기, 평가기 3중화, SQL 전처리) | [`notes/REDUNDANT_CODE_REVIEW_PLAN.ko.md`](notes/REDUNDANT_CODE_REVIEW_PLAN.ko.md) |  |
@@ -6277,6 +6281,30 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 **Details & Resolution**:
 - 설계 계획서: [`notes/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md`](notes/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md)
+
+---
+
+### [PENDING] [Post-1.0] Implement Always On HA synchronous/semi-sync commit (RPO=0) and automatic snapshot seeding for replicas `POST-1.0-HA-SYNC-SEED-1`
+- **Domain**: Replication | **Priority**: P2 | **Updated**: 2026-12-11 07:35:36
+- **Plan Doc**: [`notes/POST_1.0_ALWAYS_ON_HA_PLAN.ko.md`](notes/POST_1.0_ALWAYS_ON_HA_PLAN.ko.md)
+
+---
+
+### [PENDING] [Post-1.0] Enhance 1.x operational observability: EXPLAIN ANALYZE actuals, RowLockQueue contention hotspots, replication lag_ms, and WT cache pressure diagnostics `POST-1.0-OBSERVABILITY-1`
+- **Domain**: Observability | **Priority**: P2 | **Updated**: 2026-12-11 07:35:36
+- **Plan Doc**: [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md)
+
+---
+
+### [PENDING] [Post-1.0] Complete unpatched ORM/migration tool compatibility (Liquibase/Metabase, ActiveRecord/Redmine, Prisma) for pg_catalog and information_schema `POST-1.0-ORM-INTROSPECTION-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-11 07:35:36
+- **Plan Doc**: [`notes/PG_ORM_COMPAT_ARCHITECTURE_PLAN.ko.md`](notes/PG_ORM_COMPAT_ARCHITECTURE_PLAN.ko.md)
+
+---
+
+### [PENDING] [Post-1.0] Harden transactional DDL+DML boundaries (rollback/savepoint), long-tx checkpoint/compaction, and crash-recovery chaos testing `POST-1.0-TX-DDL-CHAOS-1`
+- **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-12-11 07:35:36
+- **Plan Doc**: [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md)
 
 ---
 
