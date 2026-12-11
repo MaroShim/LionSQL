@@ -61,6 +61,14 @@ echo "Found ${TOTAL_FILES} production Go files modified:"
 echo "${DIFF_FILES}" | sed 's/^/  - /'
 echo ""
 
+# Static Invariant 12 check on newly added lines in SQL-handling packages
+INV12_HITS=$(git diff -U0 "${BASE}" "${TARGET}" -- 'pkg/engine/*.go' 'pkg/planner/*.go' 'pkg/execution/*.go' 'pkg/wire/*.go' 'pkg/wire/**/*.go' | grep -E '^\+[^+]' | grep -E 'strings\.(ContainsAny|LastIndex\([^,]+,\s*"\.")' || true)
+if [ -n "${INV12_HITS}" ]; then
+    echo "[WARN][Invariant 12] Newly added strings.ContainsAny / LastIndex(\".\") detected in SQL packages (verify whitelist/proc.ParseQualifiedIdent):"
+    echo "${INV12_HITS}" | sed 's/^/  /'
+    echo ""
+fi
+
 cat << 'EOF' > "${OUTPUT_PROMPT}"
 # LionSQL Pre-Release Dual-AI Adversarial Code Audit
 EOF

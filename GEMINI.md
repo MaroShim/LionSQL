@@ -108,7 +108,7 @@ Prioritizes vertical single-node hardware saturation (20,000+ TPS) over distribu
 
 ### Invariant 12: Context-Blind `strings.*` SQL Parsing Prohibition & Mandatory `sqlutil` Primacy
 1. **Fundamental Unfitness of Flat `strings.*` for Context-Free SQL Grammars**:
-   - Go standard library `strings` package functions (`Index`, `Contains`, `Split`, `HasPrefix`, `HasSuffix`, `LastIndex`) operate on flat byte streams with zero grammatical awareness.
+   - Go standard library `strings` package functions (`Index`, `Contains`, `ContainsAny`, `Split`, `HasPrefix`, `HasSuffix`, `LastIndex`) operate on flat byte streams with zero grammatical awareness.
    - SQL contains nested syntactic contexts: string literals (`'...'`, `"..."`), identifier brackets (`[...]`), comments (`--`, `/* */`), and parentheses (`(...)`).
    - Calling raw `strings.*` directly on SQL statements, clauses, predicates, projections, or expressions introduces 4 fatal defect categories:
      1. **Literal Contamination**: Substring matches inside string values (e.g. `'DANCING WITH THE STARS'` matched by `" WITH "`, `'A=B'` matched by `"="`).
@@ -122,6 +122,7 @@ Prioritizes vertical single-node hardware saturation (20,000+ TPS) over distribu
      - Parameter handling: `sqlutil.ScanPgParams`, `sqlutil.TranslatePgParamsToAtParams`
      - Parenthesis matching: `sqlutil.FindMatchingParen`
      - Operator/character lookup: `sqlutil.FindTopLevelChar`, `sqlutil.ExtractEqualityFilter`
+     - Identifier/expression classification: `proc.ParseQualifiedIdent`, `proc.NewLexer` (whitelist tokenization instead of operator-character blacklists)
 3. **Strict Boundary: Permitted vs. Strictly Prohibited**:
    - **Permitted (Flat, Non-Grammatical Strings Only)**:
      - Pure leaf identifier formatting without SQL syntax (e.g. `strings.Trim(col, "[]\"'`")`)
@@ -129,7 +130,7 @@ Prioritizes vertical single-node hardware saturation (20,000+ TPS) over distribu
      - Go runtime timestamps (`strings.Index(str, " m=")`)
      - Built-in SQL functions that natively execute substring search (`CHARINDEX`, `INSTR`, `POSITION`)
    - **Strictly Prohibited**:
-     - Raw `strings.Index`, `strings.Contains`, `strings.Split`, `strings.HasPrefix` on unparsed SQL queries, DDL/DML clauses, WHERE predicates, or function argument lists.
+     - Raw `strings.Index`, `strings.Contains`, `strings.ContainsAny`, `strings.Split`, `strings.HasPrefix`, or unguarded `strings.LastIndex(..., ".")` on unparsed SQL queries, DDL/DML clauses, WHERE predicates, projections, identifiers, or function argument lists.
 
 ### Invariant 13: Single Canonical V2 Binary Tuple Codec (4-Byte Aligned Header, Flags, Instant Tail DDL)
 1. **4-Byte 32-Bit Aligned Fixed Header**:
