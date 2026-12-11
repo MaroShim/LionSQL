@@ -57,9 +57,9 @@ func resolveLogicalTable(cs *Session, rawIdent string) (db, schema, logicalName,
 ### Stage 2: 시스템 카탈로그 및 메타데이터 뷰 격리
 - `SHOW TABLES`, `information_schema.tables`, `information_schema.columns`, `sys.tables`, `sp_tables` / `sp_columns` 응답을 `cs.Database` 기준으로 필터링하고 `DisplayName`을 반환.
 
-### Stage 3: Cross-DB 3-Tier Join 및 FK 확장
-- **Cross-DB `SELECT` / `JOIN` (사실상 무비용)**: Stage 1에서 `resolveLogicalTable(cs, rawIdent)`를 설계할 때 `db.schema.table` 분기만 포함해 두면, `FROM db1.dbo.orders o JOIN db2.dbo.users u ON ...`처럼 서로 다른 DB가 명시된 쿼리도 단일 엔진 내에서 추가 비용 거의 없이 자연스럽게 동작한다.
-- **Stage 3 고유 작업 (Cross-DB FK 등)**: 실제 Stage 3에서 별도로 신경 쓸 부분은 `CREATE TABLE ... REFERENCES other_db.dbo.tbl(...)` 같은 Cross-DB `FOREIGN KEY` 대상 테이블 검증/연결 및 관련 엣지 케이스 보완 정도뿐이다.
+### Stage 3: Cross-DB 3-Tier Join (완료) 및 Cross-DB FK (Spec-Out)
+- **Cross-DB `SELECT` / `JOIN` (Stage 1으로 사실상 해소)**: Stage 1의 `resolveLogicalTable(cs, rawIdent)`가 `db.schema.table` 3계층 분기를 처리하므로 `FROM db1.dbo.orders o JOIN db2.dbo.users u ON ...` 같은 Cross-DB 조회·조인은 단일 엔진 내에서 자연스럽게 동작한다.
+- **Cross-DB `FOREIGN KEY` (Spec-Out)**: SQL Server(`Msg 1763: Cross-database foreign key references are not supported`)와 PostgreSQL 모두 서로 다른 데이터베이스 간 외래 키 참조를 지원하지 않는다. 논리 DB 격리 및 독립적인 `DROP DATABASE`/마이그레이션 수명주기를 유지하기 위해 Cross-DB FK는 표준 준수 차원에서 공식 **Spec-Out**으로 제외한다.
 
 ---
 
