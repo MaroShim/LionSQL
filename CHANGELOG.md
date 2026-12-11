@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- add `go/ast`-based `TestArchGuard_Invariant12_NoNewContainsAnyOrLastIndexDot` in `pkg/engine/invariant12_arch_guard_test.go` to fail Gate 1 if any unallowlisted `strings.ContainsAny` or `strings.LastIndex(..., ".")` is introduced in `pkg/engine`, `pkg/planner`, `pkg/execution`, or `pkg/wire`
 - add PostgreSQL declarative partitioning compatibility: map `PARTITION BY LIST (col)` and `PARTITION BY RANGE (col)` (`DATE`/`TIMESTAMP` -> `TOYYYYMM`) to auto-rolling partitions, and accept `CREATE TABLE ... PARTITION OF ...` as a tolerant virtual no-op
 - enforce `storage.MaxPartitionsPerTable = 1024` guardrail across MemEngine and WiredTiger (`INSERT`, `UPDATE`, and `ALTER TABLE ... PARTITION BY`) to prevent high-cardinality partition explosion
 - add multi-array `FROM UNNEST(arr1, arr2, ...)` table-valued function support (including `WITH ORDINALITY`, `AS t(col1, ...)`, `INSERT ... SELECT * FROM UNNEST(...)`, and binary PG array parameter decoding for `_int2/_int4/_int8/_bool/_float4/_float8/_numeric/_uuid`)
