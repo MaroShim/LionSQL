@@ -1151,8 +1151,16 @@ func (p *Parser) parseReferencesClause(constraintName, childTable string, childC
 	if p.curTokenIs(TokenEOF) || p.curTokenIs(TokenComma) || p.curTokenIs(TokenRParen) {
 		return nil, fmt.Errorf("expected parent table name after REFERENCES")
 	}
-	parentTable := cleanSchemaPrefix(p.curToken.Literal)
+	parentTable := p.curToken.IdentLiteral()
 	p.nextToken()
+	for p.curToken.Literal == "." {
+		p.nextToken() // eat '.'
+		if p.curTokenIs(TokenEOF) || p.curTokenIs(TokenLParen) || p.curTokenIs(TokenComma) || p.curTokenIs(TokenRParen) {
+			break
+		}
+		parentTable += "." + p.curToken.IdentLiteral()
+		p.nextToken()
+	}
 
 	var parentCols []string
 	if p.curTokenIs(TokenLParen) {
@@ -1194,7 +1202,7 @@ func (p *Parser) parseReferencesClause(constraintName, childTable string, childC
 	}
 
 	if constraintName == "" && len(childCols) > 0 {
-		constraintName = fmt.Sprintf("fk_%s_%s", parentTable, childCols[0])
+		constraintName = fmt.Sprintf("fk_%s_%s", cleanSchemaPrefix(parentTable), childCols[0])
 	}
 
 	return &storage.ForeignKeySchema{

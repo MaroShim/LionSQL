@@ -231,3 +231,72 @@ func TestLogicalNamespace_Stage2_CatalogMetadataIsolation(t *testing.T) {
 		t.Fatalf("unexpected sp_pkeys in isolated DB: %+v", resSpPK.Rows)
 	}
 }
+
+func TestLogicalNamespace_Stage3_CrossDBSelectJoinAndFKGuard(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("memengine open failed: %v", err)
+	}
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSessionSQL("s_stage3", `
+		CREATE DATABASE db1;
+		CREATE DATABASE db2;
+		USE db1;
+		CREATE TABLE dbo.users (id INT PRIMARY KEY, name VARCHAR(50));
+		INSERT INTO dbo.users VALUES (1, 'Alice'), (2, 'Bob');
+		USE db2;
+		CREATE TABLE dbo.orders (oid INT PRIMARY KEY, uid INT, amount INT);
+		INSERT INTO dbo.orders VALUES (10, 1, 500), (11, 2, 300);
+	`); err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+
+	// 1. Cross-DB SELECT / JOIN
+	res, err := coord.ExecuteSessionSQL("s_stage3", `
+		SELECT o.oid, u.name, o.amount
+		FROM db2.dbo.orders o
+		JOIN db1.dbo.users u ON o.uid = u.id
+		ORDER BY o.oid;
+	`)
+	if err != nil {
+		t.Fatalf("cross-DB SELECT/JOIN failed: %v", err)
+	}
+	if len(res.Rows) != 2 || res.Rows[0]["name"] != "Alice" || res.Rows[1]["name"] != "Bob" {
+		t.Fatalf("unexpected cross-DB join rows: %+v", res.Rows)
+	}
+
+	// 2. Cross-DB FOREIGN KEY guard (CREATE TABLE) -> Msg 1763
+	if _, err := coord.ExecuteSessionSQL("s_stage3", `
+		USE db2;
+		CREATE TABLE dbo.cross_fk_bad (
+			id INT PRIMARY KEY,
+			uid INT REFERENCES db1.dbo.users(id)
+		);
+	`); err == nil || !strings.Contains(err.Error(), "Msg 1763") {
+		t.Fatalf("expected Msg 1763 for cross-DB FK in CREATE TABLE, got: %v", err)
+	}
+
+	// 3. Cross-DB FOREIGN KEY guard (ALTER TABLE ADD FOREIGN KEY) -> Msg 1763
+	if _, err := coord.ExecuteSessionSQL("s_stage3", `
+		USE db2;
+		ALTER TABLE dbo.orders ADD CONSTRAINT fk_cross FOREIGN KEY (uid) REFERENCES db1.dbo.users(id);
+	`); err == nil || !strings.Contains(err.Error(), "Msg 1763") {
+		t.Fatalf("expected Msg 1763 for cross-DB FK in ALTER TABLE, got: %v", err)
+	}
+
+	// 4. Same-DB FOREIGN KEY (3-tier explicit db2.dbo.orders_local) -> succeeds
+	if _, err := coord.ExecuteSessionSQL("s_stage3", `
+		USE db2;
+		CREATE TABLE dbo.same_db_fk_ok (
+			id INT PRIMARY KEY,
+			oid INT REFERENCES db2.dbo.orders(oid)
+		);
+	`); err != nil {
+		t.Fatalf("expected same-DB 3-tier FK to succeed, got: %v", err)
+	}
+}

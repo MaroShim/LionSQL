@@ -224,6 +224,17 @@ func (s *Coordinator) recordDDLRestoreDroppedTrigger(cs *ClientSession, trg *cat
 	}
 }
 
+func (s *Coordinator) resolveForeignKeyParentTable(cs *ClientSession, childLogicalDB, rawParent string, isTemp bool) (string, error) {
+	if rawParent == "" {
+		return "", nil
+	}
+	parentDB, _, _, resolvedParent := s.resolveLogicalTable(cs, rawParent)
+	if !isTemp && !strings.EqualFold(parentDB, childLogicalDB) {
+		return "", fmt.Errorf("Msg 1763, Level 16, State 0: Cross-database foreign key references are not supported. Foreign key %q.", rawParent)
+	}
+	return resolvedParent, nil
+}
+
 func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	cleaned := strings.TrimRight(strings.TrimSpace(query), ";")
 	p := proc.NewParser(proc.NewLexer(cleaned))
@@ -272,7 +283,11 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 			fk.ChildTable = s.resolveStorageTableName(cs, fk.ChildTable)
 		}
 		if fk.ParentTable != "" {
-			fk.ParentTable = s.resolveStorageTableName(cs, fk.ParentTable)
+			resolvedParent, fkErr := s.resolveForeignKeyParentTable(cs, logicalDB, fk.ParentTable, stmt.Temporary)
+			if fkErr != nil {
+				return nil, fkErr
+			}
+			fk.ParentTable = resolvedParent
 		}
 		resolvedFKs[i] = fk
 	}
@@ -1523,6 +1538,15 @@ func (s *Coordinator) execAlterTableAddColumns(tableName string, actions []proc.
 		if c.ForeignKey != nil {
 			fk := *c.ForeignKey
 			fk.ChildTable = tableName
+			childDB, _, _, _ := s.resolveLogicalTable(cs, tableName)
+			if curSch, gErr := s.engine.GetTable(tableName); gErr == nil && curSch != nil {
+				childDB = curSch.Database
+			}
+			resolvedParent, fkErr := s.resolveForeignKeyParentTable(cs, childDB, fk.ParentTable, strings.HasPrefix(tableName, "__temp_"))
+			if fkErr != nil {
+				return nil, fkErr
+			}
+			fk.ParentTable = resolvedParent
 			_ = s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
 				sch.ForeignKeys = append(sch.ForeignKeys, fk)
 				return nil
@@ -1641,11 +1665,21 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		}
 		fk.ChildTable = tableName
 
+		var childDB string
 		if curSch, err := s.engine.GetTable(tableName); err == nil && curSch != nil {
+			childDB = curSch.Database
 			if fk.Name != "" && curSch.HasConstraint(fk.Name) {
 				return nil, fmt.Errorf("Msg 2714, Level 16, State 5: There is already an object named %q in the database.", fk.Name)
 			}
+		} else {
+			childDB, _, _, _ = s.resolveLogicalTable(cs, tableName)
 		}
+
+		resolvedParent, fkErr := s.resolveForeignKeyParentTable(cs, childDB, fk.ParentTable, strings.HasPrefix(tableName, "__temp_"))
+		if fkErr != nil {
+			return nil, fkErr
+		}
+		fk.ParentTable = resolvedParent
 
 		if !strings.EqualFold(fk.ParentTable, tableName) {
 			parentTbl, err := s.engine.GetTable(fk.ParentTable)
