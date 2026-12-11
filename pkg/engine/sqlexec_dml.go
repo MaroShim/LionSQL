@@ -1781,8 +1781,8 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 		setPairs := sqlutil.SplitSetClauses(setClause)
 		for _, pair := range setPairs {
 			cleanCol := cleanIdentifier(pair.Column)
-			if dotIdx := strings.LastIndex(cleanCol, "."); dotIdx != -1 {
-				cleanCol = cleanCol[dotIdx+1:]
+			if _, ident, ok := proc.ParseQualifiedIdent(pair.Column); ok {
+				cleanCol = ident
 			}
 			if _, _, ok := schema.FindColumn(cleanCol); !ok {
 				return nil, fmt.Errorf("column %q does not exist", pair.Column)

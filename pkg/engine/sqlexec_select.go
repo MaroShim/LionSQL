@@ -1405,7 +1405,8 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 	}
 
 	// Session variable @var (single identifier only)
-	if strings.HasPrefix(trimmed, "@") && !strings.ContainsAny(trimmed, " \t\n\r+-*/%()[]<>=!&|^,") {
+	lexVar := proc.NewLexer(trimmed)
+	if vt1, vt2 := lexVar.NextToken(), lexVar.NextToken(); vt1.Type == proc.TokenVariable && vt2.Type == proc.TokenEOF {
 		if cs != nil {
 			cs.Mu.Lock()
 			v, exists := cs.Vars[trimmed]
@@ -3503,10 +3504,10 @@ func (s *Coordinator) execGenerateSeries(argsRaw string, qInfo *planner.QueryInf
 			colName := p
 			if _, asPart, ok := sqlutil.SplitAsAlias(p); ok {
 				colName = cleanIdentifier(asPart)
-			} else if eqIdx := strings.Index(p, "="); eqIdx != -1 {
+			} else if eqIdx := sqlutil.FindTopLevelChar(p, '='); eqIdx != -1 {
 				colName = cleanIdentifier(p[:eqIdx])
-			} else if dotIdx := strings.LastIndex(p, "."); dotIdx != -1 {
-				colName = cleanIdentifier(p[dotIdx+1:])
+			} else if _, ident, ok := proc.ParseQualifiedIdent(p); ok {
+				colName = ident
 			}
 			columns = append(columns, colName)
 		}
@@ -3675,11 +3676,11 @@ func (s *Coordinator) execScalarFunctionFrom(fnName, argsRaw string, qInfo *plan
 			if beforeAs, asPart, ok := sqlutil.SplitAsAlias(proj); ok {
 				exprStr = strings.TrimSpace(beforeAs)
 				colName = cleanIdentifier(asPart)
-			} else if eqIdx := strings.Index(proj, "="); eqIdx != -1 {
+			} else if eqIdx := sqlutil.FindTopLevelChar(proj, '='); eqIdx != -1 {
 				colName = cleanIdentifier(proj[:eqIdx])
 				exprStr = strings.TrimSpace(proj[eqIdx+1:])
-			} else if dotIdx := strings.LastIndex(proj, "."); dotIdx != -1 {
-				colName = cleanIdentifier(proj[dotIdx+1:])
+			} else if _, ident, ok := proc.ParseQualifiedIdent(proj); ok {
+				colName = ident
 			} else {
 				colName = cleanIdentifier(proj)
 			}

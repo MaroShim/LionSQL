@@ -233,19 +233,11 @@ func parsePKLookupQuery(query string) (*pkParsedQuery, bool) {
 	tableStr, aliasStr := splitTableAndAlias(tablePart)
 	cleanTable := cleanIdentifier(tableStr)
 	cleanAlias := cleanIdentifier(aliasStr)
-	cleanCol := cleanIdentifier(colIdent)
-	if idx := strings.LastIndex(cleanCol, "."); idx != -1 {
-		colPrefix := cleanCol[:idx]
-		cleanCol = cleanCol[idx+1:]
-		if cleanAlias != "" {
-			if !strings.EqualFold(colPrefix, cleanAlias) {
-				return nil, false // Prefix does not match table alias, fall back to semantic validator
-			}
-		} else {
-			if !strings.EqualFold(colPrefix, cleanTable) && !strings.EqualFold(colPrefix, proc.CleanSchemaPrefix(cleanTable)) {
-				return nil, false // Prefix does not match table name, fall back to semantic validator
-			}
-		}
+	colPrefix, cleanCol, ok := proc.ParseQualifiedIdent(colIdent)
+	if !ok {
+		cleanCol = cleanIdentifier(colIdent)
+	} else if colPrefix != "" && !matchBypassTablePrefix(colPrefix, cleanTable, cleanAlias) {
+		return nil, false // Prefix does not match table name/alias, fall back to semantic validator
 	}
 
 	cleanLit := cleanLiteral(rawLiteral)
@@ -262,19 +254,12 @@ func parsePKLookupQuery(query string) (*pkParsedQuery, bool) {
 			if c == "" || sqlutil.FindTopLevelKeyword(c, "AS") != -1 {
 				return nil, false
 			}
-			sc := cleanIdentifier(c)
-			if idx := strings.LastIndex(sc, "."); idx != -1 {
-				projPrefix := sc[:idx]
-				sc = sc[idx+1:]
-				if cleanAlias != "" {
-					if !strings.EqualFold(projPrefix, cleanAlias) {
-						return nil, false
-					}
-				} else {
-					if !strings.EqualFold(projPrefix, cleanTable) && !strings.EqualFold(projPrefix, proc.CleanSchemaPrefix(cleanTable)) {
-						return nil, false
-					}
-				}
+			projPrefix, sc, ok := proc.ParseQualifiedIdent(c)
+			if !ok {
+				return nil, false
+			}
+			if projPrefix != "" && !matchBypassTablePrefix(projPrefix, cleanTable, cleanAlias) {
+				return nil, false
 			}
 			selectedCols = append(selectedCols, sc)
 		}
@@ -501,4 +486,11 @@ func (s *Coordinator) tryPKLookupBypass(query string, start time.Time, cs *Clien
 		RowsAffected: 1,
 		DurationUS:   time.Since(start).Microseconds(),
 	}, nil, true
+}
+
+func matchBypassTablePrefix(prefix, cleanTable, cleanAlias string) bool {
+	if cleanAlias != "" {
+		return strings.EqualFold(prefix, cleanAlias)
+	}
+	return strings.EqualFold(prefix, cleanTable) || strings.EqualFold(prefix, proc.CleanSchemaPrefix(cleanTable))
 }

@@ -463,8 +463,8 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 		usedNames := make(map[string]bool, len(innerRes.Columns))
 		for _, rawCol := range innerRes.Columns {
 			leafName := rawCol
-			if dot := strings.LastIndex(rawCol, "."); dot != -1 {
-				leafName = rawCol[dot+1:]
+			if _, ident, ok := proc.ParseQualifiedIdent(rawCol); ok {
+				leafName = ident
 			}
 			leafName = sqlutil.CleanIdentifier(leafName)
 			if leafName == "" || usedNames[strings.ToLower(leafName)] {
