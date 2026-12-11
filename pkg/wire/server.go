@@ -1427,12 +1427,25 @@ func buildPreviewSQL(query string, paramTypes []int32) string {
 		case 25, 1043:
 			return "'sample'"
 		default:
-			if strings.ContainsAny(query, "+-*/") {
+			if hasArithmeticOperatorToken(query) {
 				return "1"
 			}
 			return "'sample'"
 		}
 	})
+}
+
+func hasArithmeticOperatorToken(sql string) bool {
+	lex := proc.NewLexer(sql)
+	for {
+		tok := lex.NextToken()
+		switch tok.Type {
+		case proc.TokenEOF, proc.TokenIllegal:
+			return false
+		case proc.TokenPlus, proc.TokenMinus, proc.TokenAsterisk, proc.TokenSlash:
+			return true
+		}
+	}
 }
 
 func (s *Server) handleDescribe(conn net.Conn, payload []byte, statements *PreparedStatementCache, portals map[string]*Portal, sessID string) {

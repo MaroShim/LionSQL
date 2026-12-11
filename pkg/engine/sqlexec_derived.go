@@ -18,8 +18,7 @@ var (
 )
 
 func hasDerivedTables(sql string) bool {
-	upper := strings.ToUpper(sql)
-	if !strings.Contains(upper, "FROM") && !strings.Contains(upper, "JOIN") {
+	if sqlutil.FindTopLevelKeyword(sql, "FROM") == -1 && sqlutil.FindTopLevelKeyword(sql, "JOIN") == -1 {
 		return false
 	}
 	openParen, _ := findNextDerivedTable(sql)
@@ -600,7 +599,7 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 				afterFrom := strings.TrimSpace(prefixPart[fromIdx+4:])
 				hasJoinOrComma := sqlutil.ContainsKeyword(prefixPart, "JOIN", false) ||
 					sqlutil.ContainsKeyword(suffixPart, "JOIN", false) ||
-					strings.Contains(prefixPart[fromIdx+4:], ",")
+					sqlutil.FindTopLevelChar(prefixPart[fromIdx+4:], ',') != -1
 				if afterFrom == "" && !hasJoinOrComma {
 					trimmedPrefix := strings.TrimSpace(prefixPart[:fromIdx])
 					upperPrefix := strings.ToUpper(trimmedPrefix)

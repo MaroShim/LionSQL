@@ -338,26 +338,25 @@ func rewriteProjectionExpr(expr proc.Expr, colToVar map[string]string, tableAlia
 	}
 	switch e := expr.(type) {
 	case *proc.ColumnRefExpr:
-		name := strings.Trim(e.Name, "`\"[]")
-		parts := strings.Split(name, ".")
-		if len(parts) == 2 {
-			tblOrAlias := strings.ToLower(parts[0])
-			col := strings.ToLower(parts[1])
-			if canonicalTbl, ok := tableAliases[tblOrAlias]; ok {
-				tblOrAlias = canonicalTbl
-			}
-			if vName, ok := colToVar[tblOrAlias+"."+col]; ok {
-				return &proc.VariableExpr{Name: "@" + vName}
-			}
-		} else if len(parts) == 1 {
-			col := strings.ToLower(parts[0])
-			if vName, ok := colToVar[col]; ok {
-				return &proc.VariableExpr{Name: "@" + vName}
-			}
-			// Search any CTE column matching this name
-			for k, vName := range colToVar {
-				if strings.HasSuffix(k, "."+col) {
+		if qual, colIdent, ok := proc.ParseQualifiedIdent(e.Name); ok {
+			col := strings.ToLower(colIdent)
+			if qual != "" {
+				tblOrAlias := strings.ToLower(qual)
+				if canonicalTbl, ok := tableAliases[tblOrAlias]; ok {
+					tblOrAlias = canonicalTbl
+				}
+				if vName, ok := colToVar[tblOrAlias+"."+col]; ok {
 					return &proc.VariableExpr{Name: "@" + vName}
+				}
+			} else {
+				if vName, ok := colToVar[col]; ok {
+					return &proc.VariableExpr{Name: "@" + vName}
+				}
+				// Search any CTE column matching this name
+				for k, vName := range colToVar {
+					if strings.HasSuffix(k, "."+col) {
+						return &proc.VariableExpr{Name: "@" + vName}
+					}
 				}
 			}
 		}
@@ -397,22 +396,21 @@ func rewriteExprWithVars(expr proc.Expr, colToVar map[string]string) proc.Expr {
 	}
 	switch e := expr.(type) {
 	case *proc.ColumnRefExpr:
-		name := strings.ToLower(strings.Trim(e.Name, "`\"[]"))
-		parts := strings.Split(name, ".")
-		if len(parts) == 2 {
-			tbl := parts[0]
-			col := parts[1]
-			if vName, ok := colToVar[tbl+"."+col]; ok {
-				return &proc.VariableExpr{Name: "@" + vName}
-			}
-		} else if len(parts) == 1 {
-			col := parts[0]
-			if vName, ok := colToVar[col]; ok {
-				return &proc.VariableExpr{Name: "@" + vName}
-			}
-			for k, vName := range colToVar {
-				if strings.HasSuffix(k, "."+col) {
+		if qual, colIdent, ok := proc.ParseQualifiedIdent(e.Name); ok {
+			col := strings.ToLower(colIdent)
+			if qual != "" {
+				tbl := strings.ToLower(qual)
+				if vName, ok := colToVar[tbl+"."+col]; ok {
 					return &proc.VariableExpr{Name: "@" + vName}
+				}
+			} else {
+				if vName, ok := colToVar[col]; ok {
+					return &proc.VariableExpr{Name: "@" + vName}
+				}
+				for k, vName := range colToVar {
+					if strings.HasSuffix(k, "."+col) {
+						return &proc.VariableExpr{Name: "@" + vName}
+					}
 				}
 			}
 		}

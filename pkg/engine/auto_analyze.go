@@ -1,11 +1,13 @@
 package engine
 
 import (
+	"errors"
 	"log"
 	"strings"
 	"sync"
 	"sync/atomic"
 
+	"lionsql/pkg/storage"
 	"lionsql/pkg/storage/memengine"
 )
 
@@ -119,7 +121,7 @@ func (a *AutoAnalyzer) triggerAnalyze(table string, counter *atomic.Int64) {
 			_, err := a.coordinator.AnalyzeTable(table)
 			if err != nil {
 				// If table was already dropped (e.g. during ephemeral fuzzing/DDL workflows), ignore cleanly
-				if !strings.Contains(err.Error(), "table not found") {
+				if !errors.Is(err, storage.ErrTableNotFound) {
 					log.Printf("[AutoAnalyze] Warning: Auto-analyze on %q returned: %v", table, err)
 				}
 			}

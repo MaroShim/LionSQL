@@ -356,8 +356,9 @@ func buildVirtualCatalogResult(columns []string, allRows []map[string]any, projS
 				}
 			}
 			rawCol := strings.ToLower(cleanIdentifier(colExpr))
-			if strings.Contains(rawCol, ".") && !strings.Contains(rawCol, "(") {
-				rawCol = rawCol[strings.LastIndex(rawCol, ".")+1:]
+			_, _, isSimpleIdent := proc.ParseQualifiedIdent(colExpr)
+			if _, ident, ok := proc.ParseQualifiedIdent(colExpr); ok {
+				rawCol = strings.ToLower(ident)
 			}
 			outName := alias
 			if outName == "" {
@@ -366,7 +367,7 @@ func buildVirtualCatalogResult(columns []string, allRows []map[string]any, projS
 			selectedCols = append(selectedCols, outName)
 
 			var astExpr proc.Expr
-			if strings.ContainsAny(colExpr, "()+*/-|^") || sqlutil.HasPrefixKeyword(colExpr, "CASE") || sqlutil.HasPrefixKeyword(colExpr, "CAST") {
+			if !isSimpleIdent {
 				p := proc.NewParser(proc.NewLexer(colExpr))
 				if e := p.ParseExpr(); e != nil && len(p.Errors()) == 0 {
 					astExpr = e
@@ -423,7 +424,7 @@ func buildVirtualCatalogResult(columns []string, allRows []map[string]any, projS
 						v1 = getRowValueCaseInsensitive(pairs[i].src, orderCol)
 						v2 = getRowValueCaseInsensitive(pairs[j].src, orderCol)
 					}
-					if v1 == nil && v2 == nil && (strings.ContainsAny(item.Column, "()+*/-|^") || sqlutil.HasPrefixKeyword(item.Column, "CAST") || sqlutil.HasPrefixKeyword(item.Column, "CASE")) {
+					if _, _, ok := proc.ParseQualifiedIdent(item.Column); v1 == nil && v2 == nil && !ok {
 						p := proc.NewParser(proc.NewLexer(item.Column))
 						if e := p.ParseExpr(); e != nil && len(p.Errors()) == 0 {
 							v1, _ = proc.EvalRowExpr(e, pairs[i].src, nil)
