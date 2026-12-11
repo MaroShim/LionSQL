@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - propagate ColumnTypes from engine QueryResult and PreparedPlan to PGWire resolveColumnOIDsWithTypes
 
 ### Fixed
+- fix WiredTiger `-31800` concurrent update conflict and schema generation mismatch when `ALTER TABLE ... DROP COLUMN` re-encodes rows inside an active transaction after `UPDATE` (`AlterTableInTx` on `wt_engine.go`, `AlterDropColumn` in `sqlexec_ddl.go`, and `TestWT_DropColumn_InActiveTx_AfterUpdate`)
 - fix `-auto-failover` quorum calculation (exclude `SelfURL` and duplicates via `filterRemotePeers` so 3-node `-peers` including self computes quorum 2/3) and break split-vote term-race livelock with randomized pre-election jitter and backoff in `runFailoverLoop`
 - persist and restore WiredTiger applied LSN (`lionsql.lsn`) via `SetAppliedLSN` / `loadLSN` / `saveLSN` so restarted replicas resume WAL replication from their last applied LSN instead of LSN 0
 - preserve leading/trailing whitespace strings (e.g. `N' '`) in `MERGE` `evalMergeExpr` by converting evaluated values via `storage.ValueFromAny` instead of `parseValueToType`

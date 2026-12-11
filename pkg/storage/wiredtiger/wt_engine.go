@@ -2172,8 +2172,21 @@ func (e *Engine) RenameTable(oldName, newName string) error {
 }
 
 func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.TableSchema) error) error {
+	return e.AlterTableInTx(nil, tableName, mutator)
+}
+
+// AlterTableInTx alters tableName's schema and, when tx is an active *WTTx, re-encodes rows on
+// the caller's active WT_SESSION transaction so uncommitted writes in tx do not trigger WT_ROLLBACK (-31800).
+func (e *Engine) AlterTableInTx(tx storage.Transaction, tableName string, mutator func(schema *storage.TableSchema) error) error {
 	if storage.IsTemporaryTable(tableName) {
 		return e.tempEng.AlterTable(tableName, mutator)
+	}
+
+	var activeSess *C.WT_SESSION
+	var activeWTTx *WTTx
+	if wtTx, ok := tx.(*WTTx); ok && wtTx != nil && !wtTx.closed && wtTx.sess != nil && !wtTx.sess.closed {
+		activeWTTx = wtTx
+		activeSess = wtTx.sess.sess
 	}
 
 	e.schemaEpochLock.Lock()
@@ -2205,8 +2218,8 @@ func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.Table
 		if rowCnt := e.getRowCountAtomicLocked(t.Name).Load(); rowCnt >= storage.MaxDropColumnReencodeRows {
 			return fmt.Errorf("%w (table %q has %d rows, limit %d)", storage.ErrDropColumnTooManyRows, tableName, rowCnt, storage.MaxDropColumnReencodeRows)
 		}
-		if e.tableHasRowsLocked(t) {
-			if err := e.reencodeTableRowsLocked(t, &trialSchema); err != nil {
+		if activeSess != nil || e.tableHasRowsLocked(t) {
+			if err := e.reencodeTableRowsLocked(activeSess, t, &trialSchema); err != nil {
 				return fmt.Errorf("failed to re-encode rows on DROP COLUMN: %w", err)
 			}
 		}
@@ -2229,6 +2242,18 @@ func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.Table
 
 	trialSchema.Generation++
 	*t = trialSchema
+	if activeWTTx != nil {
+		activeWTTx.mu.Lock()
+		if activeWTTx.writtenTables != nil {
+			if _, ok := activeWTTx.writtenTables[t.Name]; ok {
+				activeWTTx.writtenTables[t.Name] = trialSchema.Generation
+			}
+		}
+		if activeWTTx.tableCache != nil {
+			delete(activeWTTx.tableCache, t.Name)
+		}
+		activeWTTx.mu.Unlock()
+	}
 	e.schemaEpoch.Add(1)
 	e.refreshTablesSnapLocked()
 	if err := e.saveCatalog(); err != nil {
@@ -2246,12 +2271,17 @@ func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.Table
 	return nil
 }
 
-func (e *Engine) reencodeTableRowsLocked(oldSchema, newSchema *storage.TableSchema) error {
+func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, oldSchema, newSchema *storage.TableSchema) error {
 	var sess *C.WT_SESSION
-	if ret := C.go_wt_open_session(e.conn, &sess); ret != 0 {
-		return wtOpError("open_session during alter table reencode", int(ret))
+	ownSess := activeSess == nil
+	if ownSess {
+		if ret := C.go_wt_open_session(e.conn, &sess); ret != 0 {
+			return wtOpError("open_session during alter table reencode", int(ret))
+		}
+		defer C.go_wt_session_close(sess)
+	} else {
+		sess = activeSess
 	}
-	defer C.go_wt_session_close(sess)
 
 	uri := C.CString(oldSchema.TableURI())
 	defer C.free(unsafe.Pointer(uri))
@@ -2305,8 +2335,10 @@ func (e *Engine) reencodeTableRowsLocked(oldSchema, newSchema *storage.TableSche
 	C.go_wt_cursor_reset(cur)
 
 	if len(updates) > 0 {
-		if ret := C.go_wt_session_begin(sess, nil); ret != 0 {
-			return wtOpError("begin_transaction during alter table reencode", int(ret))
+		if ownSess {
+			if ret := C.go_wt_session_begin(sess, nil); ret != 0 {
+				return wtOpError("begin_transaction during alter table reencode", int(ret))
+			}
 		}
 		for _, up := range updates {
 			cKey := C.CString(up.pk)
@@ -2317,13 +2349,17 @@ func (e *Engine) reencodeTableRowsLocked(oldSchema, newSchema *storage.TableSche
 			ret := C.go_wt_cursor_update_raw(cur, cKey, pData, C.size_t(len(up.data)))
 			C.free(unsafe.Pointer(cKey))
 			if ret != 0 {
-				_ = C.go_wt_session_rollback(sess, nil)
+				if ownSess {
+					_ = C.go_wt_session_rollback(sess, nil)
+				}
 				return wtOpError("cursor_update during alter table reencode", int(ret))
 			}
 		}
-		if ret := C.go_wt_session_commit(sess, nil); ret != 0 {
-			_ = C.go_wt_session_rollback(sess, nil)
-			return wtOpError("commit_transaction during alter table reencode", int(ret))
+		if ownSess {
+			if ret := C.go_wt_session_commit(sess, nil); ret != 0 {
+				_ = C.go_wt_session_rollback(sess, nil)
+				return wtOpError("commit_transaction during alter table reencode", int(ret))
+			}
 		}
 	}
 	return nil

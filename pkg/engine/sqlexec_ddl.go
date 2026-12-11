@@ -2157,7 +2157,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				}
 			}
 		}
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		dropMutator := func(sch *storage.TableSchema) error {
 			if !dropIfExists {
 				for _, dc := range droppedCols {
 					if _, _, found := sch.FindColumn(dc); !found {
@@ -2217,8 +2217,26 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				sch.Indexes = newIndexes
 			}
 			return nil
-		}); err != nil {
-			return nil, err
+		}
+		var alterErr error
+		if cs != nil && cs.Tx() != nil {
+			type alterTableInTxEngine interface {
+				AlterTableInTx(tx storage.Transaction, tableName string, mutator func(*storage.TableSchema) error) error
+			}
+			activeTx := cs.Tx()
+			if w, ok := activeTx.(*sessionTxWrapper); ok {
+				activeTx = w.Transaction
+			}
+			if txEng, ok := s.engine.(alterTableInTxEngine); ok {
+				alterErr = txEng.AlterTableInTx(activeTx, tableName, dropMutator)
+			} else {
+				alterErr = s.engine.AlterTable(tableName, dropMutator)
+			}
+		} else {
+			alterErr = s.engine.AlterTable(tableName, dropMutator)
+		}
+		if alterErr != nil {
+			return nil, alterErr
 		}
 		s.InvalidatePKBypassCache()
 		for _, b := range droppedColBackups {

@@ -266,6 +266,7 @@
 | `DONE` | **`BUG-WIRE-COPY-SILENT-CORRUPT-1`** |  | Integrity | P2 | COPY FROM STDIN 파싱 에러 침묵 및 0값/현재시각 변조 방지 (Copy Silent Corrupt Bug) |  |  |
 | `DONE` | **`BUG-WIRE-COPY-TX-BYPASS-1`** |  | Integrity | P2 | COPY FROM STDIN 트랜잭션 세션 우회 및 독립 자동 커밋 방지 (Copy Tx Bypass Bug) |  |  |
 | `DONE` | **`BUG-WIRE-PG-PARAM-SUBSTITUTION-INJECTION-1`** |  | Integrity | P2 | PGWire 파라미터 치환 시 재귀 치환 왜곡 및 숫자형 문자열 따옴표 탈락 방지 (PG Param Substitute Bug) |  |  |
+| `DONE` | **`BUG-WT-DROP-COLUMN-IN-TX-CONFLICT-1`** |  | Storage | P1 | Fix WiredTiger -31800 write conflict when ALTER TABLE DROP COLUMN re-encodes rows inside an active transaction with uncommitted updates |  |  |
 | `DONE` | **`BUG-WT-FK-1`** |  | Integrity | P2 | WiredTiger 외래키 무결성 검증 구축 (WT FK Bug) |  |  |
 | `DONE` | **`BUG-WT-INDEX-COMP-1`** |  | Integrity | P2 | WiredTiger 복합 인덱스 정합성 (WT Composite Index Bug) |  |  |
 | `DONE` | **`BUG-WT-INDEX-DESC-1`** |  | Integrity | P2 | WiredTiger IndexScanDesc 역정렬 스텁 결함 해결 (WT Index Desc Bug) |  |  |
@@ -3248,6 +3249,11 @@ VDBE `OpUpdate`/`execUpdateWhere` 컬럼명 대소문자 미정규화로 인한 
 
 **Details & Resolution**:
 `strings.ReplaceAll` 대신 단일 패스 토큰화 치환 적용 및 파라미터 실제 데이터 타입 보존으로 파라미터 재귀 오염 해결
+
+---
+
+### [DONE] Fix WiredTiger -31800 write conflict when ALTER TABLE DROP COLUMN re-encodes rows inside an active transaction with uncommitted updates `BUG-WT-DROP-COLUMN-IN-TX-CONFLICT-1`
+- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-12-11 07:30:13
 
 ---
 
