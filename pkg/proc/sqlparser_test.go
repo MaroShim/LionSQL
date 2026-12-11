@@ -1257,6 +1257,26 @@ func TestParseIntervalUnitKeyword(t *testing.T) {
 	}
 }
 
+func TestParseCreateTable_TimeZoneRawTypes(t *testing.T) {
+	p := proc.NewParser(proc.NewLexer(`CREATE TABLE tz_test (id INT PRIMARY KEY, ts TIMESTAMP WITH TIME ZONE, ts2 TIMESTAMP WITHOUT TIME ZONE, tm TIME WITH TIME ZONE)`))
+	stmt, err := p.ParseCreateTable()
+	if err != nil {
+		t.Fatalf("ParseCreateTable failed: %v", err)
+	}
+	if len(stmt.Columns) != 4 {
+		t.Fatalf("expected 4 columns, got %d", len(stmt.Columns))
+	}
+	if stmt.Columns[1].RawType != "TIMESTAMPTZ" {
+		t.Fatalf("expected RawType TIMESTAMPTZ, got %q", stmt.Columns[1].RawType)
+	}
+	if stmt.Columns[2].RawType != "TIMESTAMP" {
+		t.Fatalf("expected RawType TIMESTAMP, got %q", stmt.Columns[2].RawType)
+	}
+	if stmt.Columns[3].RawType != "TIMETZ" {
+		t.Fatalf("expected RawType TIMETZ, got %q", stmt.Columns[3].RawType)
+	}
+}
+
 
 
 

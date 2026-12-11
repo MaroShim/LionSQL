@@ -839,16 +839,25 @@ func (p *Parser) curTokenCanBeType() bool {
 }
 
 func (p *Parser) parseTypeSpec() (storage.DataType, int, int, bool) {
+	dt, prec, scale, isFixed, _ := p.parseTypeSpecWithRaw()
+	return dt, prec, scale, isFixed
+}
+
+func (p *Parser) parseTypeSpecWithRaw() (storage.DataType, int, int, bool, string) {
 	firstLit := p.curToken.Literal
+	rawType := strings.ToUpper(strings.Trim(firstLit, "[]\"'`"))
 	dt := parseDataType(firstLit)
 	p.nextToken()
 	if (strings.EqualFold(firstLit, "SIGNED") || strings.EqualFold(firstLit, "UNSIGNED")) &&
 		p.curTokenIs(TokenIdent) && (strings.EqualFold(p.curToken.Literal, "INTEGER") || strings.EqualFold(p.curToken.Literal, "INT")) {
+		rawType = strings.ToUpper(p.curToken.Literal)
 		p.nextToken()
 	} else if strings.EqualFold(firstLit, "DOUBLE") && p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "PRECISION") {
+		rawType = "DOUBLE PRECISION"
 		p.nextToken()
 	} else if (strings.EqualFold(firstLit, "CHARACTER") || strings.EqualFold(firstLit, "CHAR")) && p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "VARYING") {
 		dt = storage.TypeVarChar
+		rawType = "VARCHAR"
 		p.nextToken()
 	}
 	prec := 0
@@ -896,12 +905,20 @@ func (p *Parser) parseTypeSpec() (storage.DataType, int, int, bool) {
 	}
 	// Optional PostgreSQL [WITH | WITHOUT] TIME ZONE suffix
 	if p.curTokenIs(TokenWith) || (p.curTokenIs(TokenIdent) && (strings.EqualFold(p.curToken.Literal, "WITH") || strings.EqualFold(p.curToken.Literal, "WITHOUT"))) {
+		isWithTZ := p.curTokenIs(TokenWith) || strings.EqualFold(p.curToken.Literal, "WITH")
 		p.nextToken()
 		if p.curTokenIs(TokenTime) || (p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "TIME")) {
 			p.nextToken()
 		}
 		if p.curTokenIs(TokenIdent) && strings.EqualFold(p.curToken.Literal, "ZONE") {
 			p.nextToken()
+		}
+		if isWithTZ {
+			if rawType == "TIMESTAMP" {
+				rawType = "TIMESTAMPTZ"
+			} else if rawType == "TIME" {
+				rawType = "TIMETZ"
+			}
 		}
 	}
 	// Optional PostgreSQL array brackets: ::text[], ::int4[], ::varchar(64)[]
@@ -916,7 +933,7 @@ func (p *Parser) parseTypeSpec() (storage.DataType, int, int, bool) {
 		dt = storage.TypeVarChar
 	}
 	isFixed := strings.EqualFold(cleanFirst, "BINARY") || strings.EqualFold(cleanFirst, "CHAR") || strings.EqualFold(cleanFirst, "NCHAR")
-	return dt, prec, scale, isFixed
+	return dt, prec, scale, isFixed, rawType
 }
 
 func (p *Parser) parseCast(try bool) Expr {

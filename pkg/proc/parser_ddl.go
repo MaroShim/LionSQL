@@ -1425,9 +1425,8 @@ func (p *Parser) parseComputedColumn(colName, tableName string) (ColumnDef, erro
 }
 
 func (p *Parser) parseColumnTypeAndConstraints(colName, tableName string) (ColumnDef, error) {
-	rawType := strings.ToUpper(strings.Trim(p.curToken.Literal, "[]\"'`"))
 	hasTypeParen := p.peekTokenIs(TokenLParen)
-	dt, prec, scale, _ := p.parseTypeSpec()
+	dt, prec, scale, _, rawType := p.parseTypeSpecWithRaw()
 
 	isSerial := rawType == "SERIAL" || rawType == "BIGSERIAL" || rawType == "SMALLSERIAL"
 	isRowVersion := rawType == "ROWVERSION"
