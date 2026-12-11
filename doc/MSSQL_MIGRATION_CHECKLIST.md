@@ -47,9 +47,9 @@ LionSQL natively supports core Microsoft SQL Server data types.
   - Referential integrity validation and `ON DELETE CASCADE` supported.
 - [x] **`DEFAULT` Constraints**:
   - Literal and scalar function defaults (`GETDATE()`, `0`, `''`) supported.
-- [x] **Instance Isolation & `USE <dbname>`**:
-  - LionSQL manages one isolated catalog per data directory.
-  - Script statements such as `USE master` or `USE [dbname]` are treated as tolerant No-Ops, requiring no script modifications.
+- [x] **Logical DB Isolation & `USE <dbname>`**:
+  - Using `CREATE DATABASE <dbname>` followed by `USE <dbname>` isolates tables and metadata per logical database (`__db_<db>_<schema>_<table>`) within the single storage kernel.
+  - Legacy script statements such as `USE master` or `USE [dbname]` for unregistered DBs are also accepted without error, requiring no script modifications.
 
 ---
 

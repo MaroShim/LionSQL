@@ -1,8 +1,9 @@
 # LionSQL 프리픽스 기반 논리적 네임스페이스 및 테이블 변수 통합 아키텍처 설계서 (`notes/plans/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md`)
 
 > - **최초 작성일**: 2026-11-10
-> - **최종 개정일**: 2026-11-16 (Model B: 논리 복합 키 모델 공식 채택 및 GEMINI.md Invariant 2 연동)
-> - **문서 성격**: 1.0 T-SQL 호환성 및 다중 데이터베이스/테이블 변수 통합 핵심 아키텍처 사양서 (Model B: Logical Composite Key)
+> - **최종 개정일**: 2026-12-11 (Stage 1~2 구현 완료 반영: `pkg/engine/namespace.go`, `sessionSource` 메타데이터 격리)
+> - **구현 상태**: **Stage 1 & Stage 2 완료 (`DONE`)** / Stage 3 (Cross-DB FK) 향후 확장 (`Planned`)
+> - **문서 성격**: T-SQL 호환성 및 다중 데이터베이스/테이블 변수 통합 핵심 아키텍처 사양서 (Model B: Logical Composite Key)
 > - **과제 식별 코드**: `ARCH-LOGICAL-NAMESPACE-1`
 > - **적용 원칙**: `[RULE:RadicalKISS]`, `[RULE:PlanPersistence]`, Invariant 2 (Instance-Based Single Kernel Primacy & Model B)
 > - **대체 대상**: 기존 물리 폴더 리부팅 방식 ([`notes/plans/archive/IN_PROCESS_REBOOT_MULTI_DATABASE_PLAN.ko.md`](../../notes/archive/IN_PROCESS_REBOOT_MULTI_DATABASE_PLAN.ko.md)) 공식 폐기 및 본 사양서로 통합 승격
@@ -124,16 +125,19 @@ INNER JOIN __db_hrdb_employees e ON o.SalesPersonID = e.EmployeeID;
 
 ---
 
-## 7. 단계별 구현 로드맵
+## 7. 단계별 구현 로드맵 및 현황
 
-- **Phase 1 (우선그룹 B 연계)**: 로컬 테이블 변수(`DECLARE @tbl TABLE (...)`) 지원
-  - 파서의 TABLE 타입 파싱 및 `__var_<sessID>_<frameID>_<name>` 스키마 동적 등록
-  - 프로시저 Exit 훅 연동 및 자동 메모리 정리
-- **Phase 2**: `USE <dbname>` 논리 프리픽스 활성화 및 DDL 라우팅
-  - `CREATE TABLE` / `SELECT` 시 `cs.Database` 기반 `__db_<dbname>_*` 자동 치환
-  - `sys.tables` 및 `sys.databases` 가상 투영 연동
-- **Phase 3**: 3-Part Name 크로스 DB 조인 지원
-  - `<dbname>.<schema>.<table>` 구문 인식 및 파스 타임 매핑 완료
+- **로컬 테이블 변수 (`DECLARE @tbl TABLE (...)`)** [`DONE`]:
+  - 파서의 `TABLE` 타입 파싱 및 `__var_<sessID>_<frameID>_<name>` 스키마 동적 등록, 프로시저 종료 시 자동 정리 완료.
+- **Stage 1: DB별 테이블 격리 및 PlanCache/Fast-Path 분리** [`DONE`]:
+  - `CREATE DATABASE [IF NOT EXISTS]` / `DROP DATABASE [IF EXISTS]` 및 `USE <dbname>`, PGWire `database`, TDS `Login7.Database` 세션 컨텍스트 동기화 완료 ([`pkg/engine/namespace.go`](../../pkg/engine/namespace.go)).
+  - `storage.TableSchema`에 `Database`, `Schema`, `DisplayName` 메타데이터를 추가하고, 비기본 DB 테이블은 `TableSchema.Name` 자체를 `__db_<db>_<schema>_<table>`로 저장 (기본 DB `""`/`master`/`lionsql`/`postgres`/`default`는 무접두사 100% 하위 호환).
+  - `TableRef.RawName` / `QueryInfo.RawTableName` 보존으로 `db.schema.table` 3단 참조 조회·조인 지원 및 `PrepareQueryPlanForSession` / `pk_bypass` / `execVDBESelect` / `execVBDEDML` 격리 가드 적용 (`TestLogicalNamespace_Stage1_DatabaseIsolation`).
+- **Stage 2: 시스템 카탈로그 및 메타데이터 뷰 격리** [`DONE`]:
+  - `filterTablesForSession` 및 `sessionSource`(`ListTables`, `GetSortedTables`, `GetTable`, `ListTableStats`, `GetPartitions`)를 통해 `SHOW TABLES`, `SHOW DATABASES`, `information_schema.*`, `sys.*`, `pg_catalog.*`, `sp_tables`, `sp_columns`, `sp_pkeys`, `sp_fkeys`를 현재 세션 DB 기준으로 필터링하고 `DisplayName`을 반환 (`TestLogicalNamespace_Stage2_CatalogMetadataIsolation`).
+  - `resolveLogicalTable`에서 `sys.*`, `information_schema.*`, `pg_catalog.*`, `system.*` 가상 카탈로그 뷰가 `__db_...` 접두사로 오인 치환되지 않도록 보호.
+- **Stage 3: Cross-DB `FOREIGN KEY` 확장** [`Planned`]:
+  - 3단 참조 `SELECT`/`JOIN`은 Stage 1에서 이미 동작하며, Stage 3에서는 `CREATE TABLE ... REFERENCES other_db.dbo.tbl(...)` 같은 교차 DB 외래 키 검증·연결 및 엣지 케이스 보완을 다룹니다 ([`notes/LOGICAL_NAMESPACE_PLAN.ko.md`](../../notes/LOGICAL_NAMESPACE_PLAN.ko.md)).
 
 ---
 

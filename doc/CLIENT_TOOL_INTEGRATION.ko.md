@@ -329,6 +329,6 @@ Go 언어의 `map` 순회 무작위성에 의해 테이블 `objectId`가 쿼리�
 |---|---|---|
 | `connection refused on :5433 or :1433` | 서버 프로세스가 실행 중이지 않거나 포트가 열려있지 않음. | `./bin/lionsql` 또는 데몬(`lionsql start -dev`) 실행 후 `lsof -i :5433 -i :1433` 확인. |
 | `encryption required but server does not support TLS` | 클라이언트 드라이버가 TLS 암호화를 요구했으나 서버가 일반 모드로 구동됨. | 연결 옵션에서 `sslmode=disable`(PG) 또는 `encrypt=disable`(TDS) 지정, 혹은 서버를 `-tls` 옵션으로 구동. |
-| `USE <dbname> syntax in client migration scripts` | 단일 인스턴스 단일 카탈로그 격리 정책. | LionSQL은 `USE <dbname>`을 관용적 가상 No-Op으로 처리하므로 스크립트 수정 없이 정상 동작합니다. |
+| `USE <dbname> syntax in client migration scripts` | 단일 스토리지 커널 기반 논리 DB 격리(`ARCH-LOGICAL-NAMESPACE-1`). | `CREATE DATABASE`로 생성된 DB는 `__db_<db>_<schema>_<table>` 네임스페이스로 격리되며, 미등록 DB에 대한 `USE <dbname>`도 관용적으로 수용되어 스크립트 수정 없이 정상 동작합니다. |
 | `table not found: dbo.mytable` | `dbo.` 또는 `public.` 네임스페이스 파싱 누락. | 최신 LionSQL은 식별자 정리 함수에서 스키마 접두사를 자동으로 정규화합니다. |
 | `SSMS 하위 노드가 비어있음` | 구버전 캐시 또는 가상 카탈로그 미갱신. | 최신 1.0 빌드에서 SSMS SMO URN 가상 카탈로그가 완비되었습니다. 개체 탐색기에서 새로고침(F5)을 실행하십시오. |

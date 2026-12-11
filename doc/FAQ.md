@@ -47,8 +47,8 @@ Frequently asked questions regarding LionSQL's design philosophy, internal archi
 ### Q9. Can psql and SSMS connect to the same LionSQL instance simultaneously?
 > **A.** Yes. LionSQL natively listens on TCP port `:5433` for PostgreSQL v3 (PGWire) and TCP port `:1433` for Microsoft SQL Server (TDS 7.x/8.0) as equal first-class citizens. You can query a table using `psql` while concurrently updating rows via `sqlcmd`, SSMS, or DBeaver.
 
-### Q10. Does LionSQL support `USE <dbname>` under its single-catalog policy?
-> **A.** LionSQL enforces one isolated database catalog per process (`--data-dir`) to prevent noisy-neighbor memory leaks. However, for 100% compatibility with SSMS, DBeaver, and migration scripts, statements like `USE master` or `USE [SalesDB]` are accepted as **tolerant virtual no-ops**, synchronizing TDS environment tokens (`ENVCHANGE`) without error.
+### Q10. Does LionSQL support `CREATE DATABASE` and `USE <dbname>`?
+> **A.** Yes. LionSQL supports logical multi-database isolation within its single storage kernel via **Model B logical 3-tier composite keys (`__db_<db>_<schema>_<table>`)**. After `CREATE DATABASE <db>`, switching with `USE <db>` (or connecting with PGWire `database` / TDS `Login7.Database`) isolates tables, prepared plans, and metadata views (`SHOW TABLES`, `information_schema.*`, `sys.*`, `sp_tables`) per database. Built-in default databases (`master`, `lionsql`, `postgres`, `default`) remain unprefixed for 100% backward compatibility, and `USE` targeting an unregistered database name continues to synchronize session context (`ENVCHANGE`) without error for SSMS, DBeaver, and legacy script compatibility.
 
 ### Q11. Which production open-source applications are validated with LionSQL?
 > **A.** 10 major applications run on LionSQL with zero container source modifications: **Gitea, Grafana, Metabase, Vaultwarden, Casdoor, Umami, Apache Answer, Woodpecker CI, Vikunja, and IOTA-SDK ERP**. In particular, **Grafana** serves as a core observability partner, visualizing LionSQL's embedded Prometheus time-series metrics (`:8090/metrics`) while concurrently running live analytical SQL dashboards.

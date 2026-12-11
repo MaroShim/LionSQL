@@ -867,7 +867,8 @@ Connection guides for six major tools validated with 100% compatibility by the L
 * **Driver Selection**: `PostgreSQL` or `Microsoft SQL Server`
 * **Connection Details**: `localhost:5433` (PG) or `localhost:1433` (TDS)
 * **Catalog Compatibility**:
-  - DBeaver connection initialization queries (`USE <dbname>`, `SET extra_float_digits`) are handled by LionSQL's virtual catalog layer as tolerant virtual no-ops, ensuring flawless schema tree rendering without syntax errors.
+  - For logical databases created via `CREATE DATABASE`, `USE <dbname>` or connection database parameters isolate tables and metadata views (`SHOW TABLES`, `information_schema.*`, `sys.*`, `sp_tables`) per database.
+  - DBeaver initialization queries targeting unregistered DBs (`USE <dbname>`, `SET extra_float_digits`) also continue to be accepted without error, ensuring seamless schema tree rendering.
 
 #### 3. Navicat Premium
 * **Connection Type**: `PostgreSQL`

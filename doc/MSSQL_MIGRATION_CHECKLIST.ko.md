@@ -48,9 +48,9 @@ LionSQL은 Microsoft SQL Server의 핵심 데이터 타입을 네이티브하게
   - 참조 무결성 검증 및 `ON DELETE CASCADE`를 지원합니다.
 - [x] **`DEFAULT` 제약조건**:
   - 상수 리터럴 및 내장 함수(`GETDATE()`, `0`, `''`) 기본값을 지원합니다.
-- [x] **인스턴스 격리 및 `USE <dbname>`**:
-  - LionSQL은 단일 디렉터리당 하나의 카탈로그를 관리합니다.
-  - 마이그레이션 스크립트에 포함된 `USE master` 또는 `USE [dbname]` 구문은 에러 없이 허용(No-Op)되므로 스크립트 수정이 불필요합니다.
+- [x] **논리적 DB 격리 및 `USE <dbname>`**:
+  - `CREATE DATABASE <dbname>` 후 `USE <dbname>`을 사용하면 단일 인스턴스 내에서 테이블과 메타데이터가 논리 DB별로 격리됩니다(`__db_<db>_<schema>_<table>`).
+  - 기존 스크립트에 포함된 `USE master` 또는 미등록 DB에 대한 `USE [dbname]` 구문도 오류 없이 허용되므로 스크립트 수정이 불필요합니다.
 
 ---
 

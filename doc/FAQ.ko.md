@@ -47,8 +47,8 @@ LionSQL의 설계 철학, 내부 아키텍처, 성능 최적화 및 프로토콜
 ### Q9. 하나의 DB에 psql과 SSMS로 동시에 접속할 수 있나요?
 > **A.** 네. LionSQL은 TCP `:5433`에서 PostgreSQL v3(PGWire) 프로토콜을, TCP `:1433`에서 Microsoft SQL Server(TDS 7.x/8.0) 프로토콜을 동시에 대등한 일급 시민(First-Class Citizen)으로 리스닝합니다. 같은 테이블 데이터를 `psql`로 조회하면서 `sqlcmd`나 SSMS, DBeaver로 동시에 수정할 수 있습니다.
 
-### Q10. `USE <dbname>` 명령어를 지원하나요? (단일 카탈로그 격리 정책)
-> **A.** LionSQL은 노이즈 네이버 메모리 누수를 원천 차단하기 위해 프로세스당 1개의 격리된 데이터베이스 카탈로그를 고수합니다. 하지만 SSMS, DBeaver, 각종 ORM 마이그레이션 스크립트와의 100% 호환성을 위해 `USE master`, `USE [SalesDB]` 등의 구문을 **가상 무동작(Tolerant Virtual No-Op)**으로 정상 수용하며 세션 환경 변수를 동기화합니다.
+### Q10. `CREATE DATABASE`와 `USE <dbname>` 명령어를 지원하나요?
+> **A.** 네. LionSQL은 단일 스토리지 커널 위에서 **Model B 논리 3단 계층 네임스페이스(`__db_<db>_<schema>_<table>`)**를 통해 논리적 다중 데이터베이스 격리를 지원합니다. `CREATE DATABASE <db>` 후 `USE <db>`(또는 PGWire `database` / TDS `Login7.Database` 접속)를 사용하면 같은 이름의 테이블도 DB별로 충돌 없이 격리되며, `SHOW TABLES`, `information_schema.*`, `sys.*`, `sp_tables` 등 메타데이터 뷰도 현재 DB 기준으로 필터링됩니다. 기본 DB(`master`, `lionsql`, `postgres`, `default`)는 무접두사로 유지되고, 미등록 DB에 대한 `USE <dbname>` 구문도 기존 스크립트·SSMS·DBeaver 호환을 위해 오류 없이 세션 컨텍스트(`ENVCHANGE`)를 동기화합니다.
 
 ### Q11. 기존 오픈소스 애플리케이션들을 실제로 연결해 쓸 수 있나요?
 > **A.** 네. 이미 **Gitea, Grafana, Metabase, Vaultwarden, Casdoor, Umami, Apache Answer, Woodpecker CI, Vikunja, IOTA-SDK ERP** 등 10대 주요 실전 서비스의 마이그레이션과 실운영 쿼리가 순정 컨테이너 소스 수정 0줄로 100% 무오류 연동 및 검증되었습니다. 특히 **Grafana**는 LionSQL의 내장 Prometheus 메트릭스(`:8090/metrics`) 관측성 모니터링과 SQL 실시간 데이터 소스 양방향 모두에서 핵심 파트너로 완벽히 동작합니다.

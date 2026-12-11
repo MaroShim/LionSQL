@@ -83,7 +83,7 @@ LionSQL은 엔터프라이즈 마이크로소프트 SQL Server(T-SQL)와의 원�
 | **세션 임시 테이블** | `CREATE TABLE #temp (id INT, val VARCHAR(50));` | **완전 지원** | 세션 전용 네임스페이스 격리(`__temp_<sessionID>_<name>`), `SELECT ... INTO #temp` 지원 (`PERF-HYBRID-TEMPMEM-1` 인메모리 바이패스 `DONE`) |
 | **전역 임시 테이블** | `CREATE TABLE ##global_temp (...)` | **부분 지원 (1.0 인메모리 공유 지원)** | 모든 활성 클라이언트 세션 간 데이터가 공유되는 전역 임시 네임스페이스(`__gtemp_<name>`)로 라우팅되어 동시성 ACID 보장. 1.0에서는 프로세스 수명주기와 동기화되어 인스턴스 재시작 시 자동 소멸되며, 멀티 DB 프리픽스 격리는 v1.1.0 `ARCH-LOGICAL-NAMESPACE-1` 로드맵에서 고도화 |
 | **테이블 변수** | `DECLARE @tbl TABLE (id INT, val VARCHAR(50));` | **완전 지원** | 세션 배치, 익명 블록, 저장 프로시저 완벽 지원(`__tv_*`), `INSERT`/`SELECT`/`UPDATE`/`DELETE`/`JOIN` 및 자동 정리 (`PERF-HYBRID-TEMPMEM-1` 인메모리 바이패스 `DONE`) |
-| **DB 컨텍스트 전환** | `USE <dbname>;` | **완전 지원 (가상 No-op, Invariant 2)** | Microsoft SSMS, DBeaver, JDBC, .NET SqlClient 100% 접속 호환을 위한 가상 No-op 보장. `DB_NAME()`, `CURRENT_DATABASE()` 가상 함수 및 TDS `0xE3 ENVCHANGE` 환경 토큰 완벽 동기화. 프로세스당 단일 카탈로그 불변식 준수 (물리 프리픽스 네임스페이스 및 크로스 DB 조인은 v1.1.0 `ARCH-LOGICAL-NAMESPACE-1`) |
+| **DB 컨텍스트 전환** | `CREATE DATABASE` / `USE <dbname>;` | **완전 지원 (Stage 1~2 완료, Invariant 2)** | `CREATE DATABASE` / `DROP DATABASE` / `USE <dbname>` 및 PGWire `database` / TDS `Login7.Database` 세션 격리 완료(`__db_<db>_<schema>_<table>` 논리 복합 키, `SHOW TABLES` / `information_schema` / `sys.*` / `sp_tables` 메타데이터 격리 포함). 기본 DB(`master`, `lionsql`, `postgres`)는 무접두사 호환, 미등록 DB `USE`도 TDS `0xE3 ENVCHANGE` 동기화 보장 (`ARCH-LOGICAL-NAMESPACE-1`) |
 | **정렬 규칙 (Collation)** | `COLLATE <collation_name>` | **완전 지원 (설계 완료, 1.0 정책)** | TypeScript 하이브리드 모델: DDL 및 식별자 `COLLATE <name>` 구문 100% 수용 + 기본 로케일 런타임 제로-오버헤드 소거(`compareFn == nil`, 0.5ns, 0-alloc). 대소문자 무시(CI) 정규화 기본 탑재 및 Go `proc.RegisterCollation` SPI 지원 완료. 선언적 TOML 확장은 v1.99.0 `LOC-1` 로드맵 ([`notes/plans/archive/COLLATION_AND_LOCALE_PLAN.ko.md`](../notes/archive/COLLATION_AND_LOCALE_PLAN.ko.md)) |
 | **사용자 정의 테이블 타입** | `CREATE TYPE MyTableType AS TABLE (...)` | **미구현 (1.0 대체 방안 수립)** | TVP(Table-Valued Parameters) 전제 조건. 1.0 엔진에서는 세션 테이블 변수(`@tbl`) 또는 임시 테이블(`#temp`)을 통해 100% 기능적 대체 가능. 정식 구문 카탈로그 등록 및 바이너리 TDS `0xF3 TVPTYPE` 토큰 역직렬화는 v1.6.0 `TSQL-TVP-TYPE-1` 로드맵 확정 |
 | **테이블 반환 함수 (TVF)** | `CREATE FUNCTION fn() RETURNS TABLE AS RETURN ...` | **부분 지원 (인라인 TVF 완전 지원)** | 인라인 TVF(`CREATE FUNCTION ... RETURNS TABLE AS RETURN (SELECT ...)`) 등록, 카탈로그 보관, FROM 절 서브쿼리 인라인 리라이팅 및 조인 100% 완전 지원 (`pkg/engine/sqlexec_ddl.go`). 절차적 본문을 가진 멀티-스테이트먼트 TVF(`RETURNS @tbl TABLE (...) AS BEGIN ... END`)는 v1.6.0 `TSQL-MULTI-TVF-1` 로드맵 확정 |
@@ -187,8 +187,8 @@ LionSQL은 엔터프라이즈 마이크로소프트 SQL Server(T-SQL)와의 원�
    - WiredTiger 모드에서 `__temp_*`, `__tv_*`, `__var_*`, `#*` 테이블의 `.wt` 디스크 파일 생성 및 CGo I/O를 생략하고 내장 `memengine`으로 라우팅 완료 (`pkg/storage/wiredtiger/wt_engine.go`).
 
 ### 진행 중 및 잔여 확장 후보 (Active & Candidate Gaps)
-10. **논리 네임스페이스 DB 프리픽스 & 크로스 DB 조인 (`ARCH-LOGICAL-NAMESPACE-1`)** [`PENDING` / `v1.1.0 로드맵`]:
-    - 1.0에서는 엔터프라이즈 클라이언트(SSMS, DBeaver) 호환을 위한 가상 No-op `USE <dbname>`이 안정적으로 지원되며, 차기 버전에서 `__db_<dbname>_*` 물리 접두사 격리 및 3-Part Name 크로스 DB 조인으로 확장 ([`LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md`](../notes/archive/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md)).
+10. **논리 네임스페이스 DB 프리픽스 & 크로스 DB 조인 (`ARCH-LOGICAL-NAMESPACE-1`)** [`Stage 1~2 DONE` / `Stage 3 PENDING`]:
+    - `CREATE DATABASE [IF NOT EXISTS]` / `DROP DATABASE [IF EXISTS]` 및 `USE <dbname>` 기반 논리 DB 테이블 격리(`__db_<db>_<schema>_<table>`), 3단 참조(`db.schema.table`) 조회·조인, 그리고 `SHOW TABLES` / `information_schema` / `sys.tables` / `sp_tables` 메타데이터 격리(Stage 1~2) 완료. 미등록 DB에 대한 `USE <dbname>`도 기존 스크립트 호환을 위해 관용적으로 수용됩니다. Cross-DB `FOREIGN KEY` 검증·연결(Stage 3)은 후속 확장 과제입니다 ([`LOGICAL_NAMESPACE_PLAN.ko.md`](../notes/LOGICAL_NAMESPACE_PLAN.ko.md)).
 11. **사용자 정의 테이블 타입 (`CREATE TYPE ... AS TABLE`) 및 TVP (`TSQL-TVP-TYPE-1`)** [`v1.6.0 로드맵`]:
     - 1.0에서는 세션 테이블 변수(`@tbl`)와 임시 테이블(`#temp`)을 통해 동일한 테이블 구조 전달 요구사항을 100% 수용. 바이너리 TDS `0xF3 TVPTYPE` 패킷 및 정식 타입 등록은 v1.6.0에 배정.
 12. **멀티-스테이트먼트 TVF (`TSQL-MULTI-TVF-1`)** [`v1.6.0 로드맵`]:
@@ -213,4 +213,5 @@ LionSQL은 T-SQL의 **핵심 제어 흐름(TRY/CATCH, WHILE, IF, GOTO, RETURN, s
   - `PERF-HYBRID-TEMPMEM-1`: WiredTiger 모드에서도 `#temp`와 `@tbl`이 `.wt` 디스크 파일 생성 0개, 혼합 트랜잭션/세이브포인트 호환으로 동작합니다.
   - `TSQL-SYSVAR-DATEFIRST-DBTS` & `TSQL-FUNC-COMPRESS`: `@@DATEFIRST`, `@@DBTS`, `COMPRESS`, `DECOMPRESS` 스칼라 확장 완료.
   - `COMPAT-TSQL-MATRIX-1`: 최신 T-SQL 구현 항목 전수 동기화 완료.
-- **차기 확장 (`PENDING`)**: 멀티 DB 워크로드 요구 시 `ARCH-LOGICAL-NAMESPACE-1`을 통해 `USE <dbname>` 가상 No-op을 `__db_<dbname>_*` 논리 네임스페이스 격리로 승격합니다.
+  - `ARCH-LOGICAL-NAMESPACE-1` (Stage 1~2): `CREATE DATABASE`/`DROP DATABASE`/`USE <dbname>` 논리 DB 테이블·플랜·메타데이터 격리 및 3단 식별자(`db.schema.table`) 조회·조인 완료.
+- **차기 확장 (`PENDING`)**: `ARCH-LOGICAL-NAMESPACE-1` Stage 3(Cross-DB `FOREIGN KEY` 검증·연결)을 필요 시 후속 확장합니다.

@@ -895,7 +895,8 @@ LionSQL 엔지니어링 팀에서 100% 정상 작동을 실측 검증한 6대 �
 * **드라이버 선택**: `PostgreSQL` 또는 `Microsoft SQL Server`
 * **연결 정보**: `localhost:5433` (PG) 또는 `localhost:1433` (TDS)
 * **카탈로그 호환성**:
-  - DBeaver가 접속 시 실행하는 메타데이터 쿼리(`USE <dbname>`, `SET extra_float_digits`)는 LionSQL의 가상 카탈로그 레이어에서 관용적 가상 No-Op(Tolerant No-Op)로 무오류 즉시 수용되어 스키마 트리가 완벽하게 렌더링됩니다.
+  - `CREATE DATABASE`로 생성한 논리 DB에 대해 `USE <dbname>` 또는 접속 시 DB 지정으로 테이블과 메타데이터(`SHOW TABLES`, `information_schema.*`, `sys.*`, `sp_tables`)가 DB별로 격리됩니다.
+  - 미등록 DB에 대한 `USE <dbname>`이나 `SET extra_float_digits` 같은 DBeaver 초기화 쿼리도 오류 없이 수용되어 스키마 트리가 정상 렌더링됩니다.
 
 #### 3. Navicat Premium
 * **Connection Type**: `PostgreSQL`

@@ -101,7 +101,8 @@
   * `ROLLBACK TRANSACTION` / `ROLLBACK TRAN`
   * `SAVE TRANSACTION <savepoint>` / `ROLLBACK TO <savepoint>`
 * **4.5. 세션 및 환경 제어어 (SCL: Session Control Language)**
-  * `USE <database>`: 관용적 가상 No-Op 처리 및 TDS 환경 동기화
+  * `CREATE DATABASE [IF NOT EXISTS] <database>` / `DROP DATABASE [IF EXISTS] <database>`
+  * `USE <database>`: 논리적 3단 네임스페이스 컨텍스트 전환(`__db_<db>_<schema>_<table>` 격리) 및 TDS 환경 동기화 (미등록 DB는 관용적 가상 컨텍스트 전환)
   * `SET NOCOUNT ON/OFF`
   * `SET ANSI_NULLS ON/OFF`
   * `SET QUOTED_IDENTIFIER ON/OFF`
@@ -1059,9 +1060,11 @@ LionSQL은 ACID 트랜잭션 원자성을 완벽히 보장하며, 다중 명령�
 * **`COMMIT TRANSACTION`**: 트랜잭션 작업 메모리의 변경 사항을 WAL에 원자적으로 기록하고 커밋합니다. 충돌 발생 시 `40001 (ErrWriteConflict)`를 반환하고 롤백합니다.
 * **`ROLLBACK TRANSACTION`**: 현재 트랜잭션의 모든 미커밋 변경 사항을 즉시 폐기하고 작업 메모리를 초기화합니다.
 
-#### 2. 세션 제어 및 관용적 가상 No-Op (SCL)
+#### 2. 세션 제어 및 논리적 데이터베이스 격리 (SCL)
+* **`CREATE DATABASE [IF NOT EXISTS] <database_name>` / `DROP DATABASE [IF EXISTS] <database_name>`**:
+  단일 스토리지 커널 내에서 논리적 데이터베이스를 생성하거나 제거합니다. 생성된 DB에 속한 테이블은 `__db_<db>_<schema>_<table>` 복합 키로 격리 저장되며, `DROP DATABASE` 실행 시 해당 DB 소속 테이블이 일괄 정리됩니다.
 * **`USE <database_name>`**:
-  LionSQL의 인스턴스 격리 아키텍처(Instance-Level Isolation)에 따라 프로세스당 단일 카탈로그(`postgres` 또는 `master`)가 서비스됩니다. DBeaver, SSMS, sqlcmd 및 기존 MSSQL 스크립트와의 100% 호환성을 보장하기 위해 `USE <db>` 구문은 **관용적 가상 No-Op(Tolerant Virtual No-Op)**으로 정상 수락되며, TDS 프로토콜 환경 변경 토큰(`0xE3 ENVCHANGE`)을 클라이언트에 방출하여 문법 오류 없이 세션 상태를 동기화합니다.
+  `CREATE DATABASE`로 생성된 논리적 데이터베이스로 세션 컨텍스트를 전환하여 테이블·플랜 캐시·시스템 카탈로그(`SHOW TABLES`, `information_schema.*`, `sys.*`, `sp_tables` 등)를 격리합니다. 기본 데이터베이스(`master`, `lionsql`, `postgres`, `default`)는 무접두사로 동작하며, 미등록 DB 이름에 대해서도 기존 스크립트 호환성을 위해 문법 오류 없이 세션 컨텍스트와 TDS 환경 변경 토큰(`0xE3 ENVCHANGE`)을 동기화합니다.
 * **`SET NOCOUNT {ON | OFF}`**:
   DML 수행 시 영향받은 행 수(Done Token) 방출을 제어하여 네트워크 왕복 트래픽을 절감합니다.
 * **`SET work_mem = 'value'`**:

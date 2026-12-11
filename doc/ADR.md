@@ -650,7 +650,7 @@ Enterprise RDBMSs (PostgreSQL clusters, Microsoft SQL Server instances) traditio
 Adopt **Instance-Level Isolation (Process / Container per Database)** as a core architectural invariant:
 1. **1-Database per Process**: Each LionSQL server process serves exactly one isolated database catalog per data directory (`--data-dir`).
 2. **Multi-Database Catalog Multiplexing Explicitly Spec-Out**: In-kernel multi-database multiplexing is permanently excluded from the engine core.
-3. **`USE <dbname>` Tolerant Virtual No-Op**: To guarantee 100% interoperability with MSSQL export scripts, SSMS, DBeaver, and sqlcmd, the `USE <dbname>` statement is accepted as a Tolerant Virtual No-Op. The server synchronizes session virtual database state (`DB_NAME()`, `CURRENT_DATABASE()`) and emits official TDS environment change tokens (`0xE3 ENVCHANGE`), eliminating syntax errors without physical catalog switching.
+3. **Logical 3-Tier Namespace & Tolerant `USE <dbname>` Fallback (`ARCH-LOGICAL-NAMESPACE-1`)**: Databases created via `CREATE DATABASE <dbname>` are logically isolated within the single storage kernel using Model B composite keys (`__db_<db>_<schema>_<table>`) with isolated metadata views (`SHOW TABLES`, `information_schema.*`, `sys.*`, `sp_tables`). Built-in default DBs (`master`, `lionsql`, `postgres`, `default`) remain unprefixed, and `USE <dbname>` targeting unregistered DBs continues to synchronize session DB state (`DB_NAME()`, `CURRENT_DATABASE()`) and emit TDS `0xE3 ENVCHANGE` tokens without syntax errors.
 4. **Standard Multi-Tenant Deployment**: Multi-tenancy is deployed via lightweight LionSQL standalone processes/containers with dedicated ports and directories (`--port`, `--data-dir`).
 
 ### Consequences

@@ -103,7 +103,8 @@ For an introductory installation guide, quick start, and application tutorials, 
   * `ROLLBACK TRANSACTION` / `ROLLBACK TRAN`
   * `SAVE TRANSACTION <savepoint>` / `ROLLBACK TO <savepoint>`
 * **4.5. Session & Control Language (SCL)**
-  * `USE <database>`: Tolerant virtual no-op handling and TDS environment synchronization
+  * `CREATE DATABASE [IF NOT EXISTS] <database>` / `DROP DATABASE [IF EXISTS] <database>`
+  * `USE <database>`: Logical 3-tier namespace context switching (`__db_<db>_<schema>_<table>` isolation) and TDS environment synchronization (tolerant virtual switch for unregistered DBs)
   * `SET NOCOUNT ON/OFF`
   * `SET ANSI_NULLS ON/OFF`
   * `SET QUOTED_IDENTIFIER ON/OFF`
@@ -1062,9 +1063,11 @@ LionSQL guarantees strict ACID transaction atomicity, managing multi-statement p
 * **`COMMIT TRANSACTION`**: Atomically flushes modifications in private workspace memory to the WAL stream and commits. On concurrency conflict, rolls back and returns `40001 (ErrWriteConflict)`.
 * **`ROLLBACK TRANSACTION`**: Instantly discards all uncommitted modifications from workspace memory and resets the transaction state.
 
-#### 2. Session Control & Tolerant Virtual No-Op (SCL)
+#### 2. Session Control & Logical Database Isolation (SCL)
+* **`CREATE DATABASE [IF NOT EXISTS] <database_name>` / `DROP DATABASE [IF EXISTS] <database_name>`**:
+  Creates or drops a logical database inside the single storage kernel. Tables in a created logical database are isolated via `__db_<db>_<schema>_<table>` composite keys, and `DROP DATABASE` removes all tables belonging to that database.
 * **`USE <database_name>`**:
-  Per LionSQL's instance-level isolation architecture, each running process services exactly one database catalog (`postgres` or `master`). For 100% compatibility with DBeaver, SSMS, sqlcmd, and legacy migration scripts, `USE <db>` is accepted as a **Tolerant Virtual No-Op**, emitting TDS environment change tokens (`0xE3 ENVCHANGE`) to synchronize client session context without syntax errors.
+  Switches the session context to a logical database created via `CREATE DATABASE`, isolating tables, prepared plans, and metadata views (`SHOW TABLES`, `information_schema.*`, `sys.*`, `sp_tables`, etc.). Built-in default databases (`master`, `lionsql`, `postgres`, `default`) remain unprefixed for 100% backward compatibility, and unregistered database names continue to be accepted tolerantly while emitting TDS `0xE3 ENVCHANGE` tokens.
 * **`SET NOCOUNT {ON | OFF}`**:
   Controls whether row-count completion tokens (`DONE`) are returned per statement, minimizing round-trip network payload overhead.
 * **`SET work_mem = 'value'`**:
