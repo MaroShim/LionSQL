@@ -2836,7 +2836,13 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		if !hasComplexInProj && (sqlutil.ContainsKeyword(qInfo.HavingClause, "SELECT", true) || sqlutil.ContainsKeyword(qInfo.HavingClause, "EXISTS", true) || sqlutil.ContainsKeyword(qInfo.OrderByClause, "SELECT", true) || sqlutil.ContainsKeyword(qInfo.OrderByClause, "EXISTS", true)) {
 			hasComplexInProj = true
 		}
-		if s.activeLogicalDB(cs) == "" && !strings.HasPrefix(tableName, "__db_") && cs != nil && cs.ID != "internal-vm-subquery" && !hasComplexInProj && len(qInfo.WindowDefs) == 0 && !sqlutil.ContainsKeyword(cleaned, "OVER", true) && !(qInfo.Distinct && (qInfo.LimitCount >= 0 || qInfo.OffsetCount > 0)) {
+		preferVolcanoParallelAgg := false
+		if qInfo.HasAggregates && len(qInfo.GroupByCols) == 0 && s.catalog != nil {
+			if st, ok := s.catalog.GetTableStats(tableName); ok && st != nil && st.RowCount >= 1000 {
+				preferVolcanoParallelAgg = true
+			}
+		}
+		if !preferVolcanoParallelAgg && s.activeLogicalDB(cs) == "" && !strings.HasPrefix(tableName, "__db_") && cs != nil && cs.ID != "internal-vm-subquery" && !hasComplexInProj && len(qInfo.WindowDefs) == 0 && !sqlutil.ContainsKeyword(cleaned, "OVER", true) && !(qInfo.Distinct && (qInfo.LimitCount >= 0 || qInfo.OffsetCount > 0)) {
 			if res, err := s.execVDBESelect(cleaned, start, cs); err == nil {
 				if qInfo.Distinct {
 					res.Rows, res.Values = deduplicateRowsAndValues(res.Rows, res.Values)

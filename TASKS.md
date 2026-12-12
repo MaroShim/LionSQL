@@ -597,7 +597,7 @@
 | `PENDING` | **`PERF-EXPR-BYTECODE-FLATTENING-1`** | `Post-1.0` | Execution | P1 | 표현식 바이트코드 평탄화 및 0-Alloc 선형 레지스터 평가 엔진 | [`notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-FILTER-AST-SLOT-BIND-1`** | `Post-1.0` | Execution | P2 | FilterIterator Open() 시점 AST 리프 컬럼 정수 슬롯 인플레이스 캐싱 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-FLAT-ARRAY-HASH-JOIN-1`** | `v0.95.0` | Execution | P1 | Flat Array Direct Probe 해시 조인 (소형 빌드 테이블 L1/L2 캐시 상주) | [`notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
-| `PENDING` | **`PERF-GATHER-LOCAL-PARTIAL-AGG-1`** | `v0.98.0` | Execution | P1 | [v0.98.0] GatherIterator 워커 로컬 부분 집계(Partial Aggregate) + Gather 최종 머지 (Phase 3 Fast-Path: COUNT/SUM/AVG/MIN/MAX, 단순 GROUP BY/전역 집계) | [`notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`](notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md) |  |
+| `IN_PROGRESS` | **`PERF-GATHER-LOCAL-PARTIAL-AGG-1`** | `v0.98.0` | Execution | P1 | [v0.98.0] GatherIterator 워커 로컬 부분 집계(Partial Aggregate) + Gather 최종 머지 (Phase 3 Fast-Path: COUNT/SUM/AVG/MIN/MAX, 단순 GROUP BY/전역 집계) | [`notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`](notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md) |  |
 | `DONE` | **`PERF-GROUPBY-SLOT-HASH-1`** | `v0.99.0` | Execution | P1 | GROUP BY 및 JOIN 인메모리 정수 슬롯 해시 가속 | [`--priority`](--priority) |  |
 | `DONE` | **`PERF-GROVE-CONCURRENCY-1`** |  | Durability | P2 | Grove 벤치마크 기반 동시성 최적화 및 핫스팟 락 완성 | [`notes/plans/GROVE_BENCHMARK_CONCURRENCY_OPTIMIZATION_PLAN.ko.md`](notes/plans/GROVE_BENCHMARK_CONCURRENCY_OPTIMIZATION_PLAN.ko.md) | - [x] **Phase 2 (`PERF-HOTSPOT-LATCH-... |
 | `DONE` | **`PERF-HASH-JOIN-DIRECT-INT-PROBE-1`** | `v0.95.0` | Execution | P1 | HashJoinIterator 단일 정수 키 직결 Flat Array 프로브 패스트패스 | [`notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md`](notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md) |  |
@@ -5736,8 +5736,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] [v0.98.0] GatherIterator 워커 로컬 부분 집계(Partial Aggregate) + Gather 최종 머지 (Phase 3 Fast-Path: COUNT/SUM/AVG/MIN/MAX, 단순 GROUP BY/전역 집계) `PERF-GATHER-LOCAL-PARTIAL-AGG-1`
-- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-11 23:42:40
+### [IN_PROGRESS] [v0.98.0] GatherIterator 워커 로컬 부분 집계(Partial Aggregate) + Gather 최종 머지 (Phase 3 Fast-Path: COUNT/SUM/AVG/MIN/MAX, 단순 GROUP BY/전역 집계) `PERF-GATHER-LOCAL-PARTIAL-AGG-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-11 23:48:06
 - **Milestone**: `v0.98.0`
 - **Plan Doc**: [`notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`](notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md)
 

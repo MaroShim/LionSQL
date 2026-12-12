@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -149,5 +150,50 @@ func TestEngine_IndexSelectQualifiedProjection(t *testing.T) {
 	}
 	if len(res.Rows) != 1 || res.Rows[0]["id"] != int64(9) || res.Rows[0]["name"] != "Revenue" {
 		t.Fatalf("unexpected rows: %+v (cols: %+v)", res.Rows, res.Columns)
+	}
+}
+
+func TestEngine_LargeTableGlobalAgg_ParallelGather(t *testing.T) {
+	coord, sessID := setupTestCoordinatorWithSession(t)
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSessionSQL(sessID, `CREATE TABLE t_big_agg (id INT PRIMARY KEY, val INT);`); err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+	// Insert 1200 rows (>= 1000 threshold for parallel Gather + PartialAgg routing)
+	for batch := 0; batch < 12; batch++ {
+		var sb strings.Builder
+		sb.WriteString("INSERT INTO t_big_agg (id, val) VALUES ")
+		for j := 1; j <= 100; j++ {
+			id := batch*100 + j
+			if j > 1 {
+				sb.WriteByte(',')
+			}
+			if id%10 == 0 {
+				sb.WriteString(fmt.Sprintf("(%d, NULL)", id))
+			} else {
+				sb.WriteString(fmt.Sprintf("(%d, %d)", id, id))
+			}
+		}
+		if _, err := coord.ExecuteSessionSQL(sessID, sb.String()); err != nil {
+			t.Fatalf("INSERT batch %d failed: %v", batch, err)
+		}
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, `ANALYZE t_big_agg;`); err != nil {
+		t.Fatalf("ANALYZE failed: %v", err)
+	}
+
+	res, err := coord.ExecuteSessionSQL(sessID, `SELECT COUNT(*) AS c_all, COUNT(val) AS c_val, SUM(val) AS s_val, MIN(val) AS min_val, MAX(val) AS max_val FROM t_big_agg WHERE id > 100;`)
+	if err != nil {
+		t.Fatalf("SELECT agg failed: %v", err)
+	}
+	if len(res.Rows) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(res.Rows))
+	}
+	r := res.Rows[0]
+	// id 101..1200 => 1100 rows; id%10==0 has 110 NULLs => 990 non-nulls
+	// sum(101..1200) - sum(110, 120..1200) = 715550 - 72050 = 643500
+	if r["c_all"] != int64(1100) || r["c_val"] != int64(990) || r["s_val"] != int64(643500) || r["min_val"] != int64(101) || r["max_val"] != int64(1199) {
+		t.Fatalf("unexpected agg result: %+v", r)
 	}
 }

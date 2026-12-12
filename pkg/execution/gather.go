@@ -54,8 +54,11 @@ type GatherIterator struct {
 	filterExpr   proc.Expr
 	sessionVars  map[string]any
 	arena        *storage.Arena
-	dop          int
-	parallelJoin *ParallelJoinConfig
+	dop               int
+	parallelJoin      *ParallelJoinConfig
+	parallelAgg       *ParallelAggConfig
+	partialAggMu      sync.Mutex
+	partialAggResults []*groupAccumulator
 
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
@@ -116,6 +119,25 @@ func (g *GatherIterator) ParallelJoin() *ParallelJoinConfig {
 	return g.parallelJoin
 }
 
+// ParallelAggConfig holds read-only aggregate specification for worker-local partial aggregation.
+type ParallelAggConfig struct {
+	TemplateAgg *AggregateIterator
+}
+
+// SetParallelAgg configures worker-local partial aggregation pushdown.
+func (g *GatherIterator) SetParallelAgg(cfg *ParallelAggConfig) {
+	g.parallelAgg = cfg
+}
+
+// PartialAggResults returns the per-worker partial accumulators after GatherIterator reaches EOF.
+func (g *GatherIterator) PartialAggResults() []*groupAccumulator {
+	g.partialAggMu.Lock()
+	defer g.partialAggMu.Unlock()
+	out := make([]*groupAccumulator, len(g.partialAggResults))
+	copy(out, g.partialAggResults)
+	return out
+}
+
 // SetRequiredCols configures selective column decoding for projection pushdown.
 func (g *GatherIterator) SetRequiredCols(cols []int) {
 	g.requiredCols = cols
@@ -165,6 +187,9 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 	g.colIndexMap = NewColumnIndexMap(g.schema, g.alias)
 	g.curIdx = 0
 	g.eof = false
+	g.partialAggMu.Lock()
+	g.partialAggResults = nil
+	g.partialAggMu.Unlock()
 
 	workers := g.EffectiveDOP()
 	workerCtx, cancel := context.WithCancel(ctx)
@@ -266,8 +291,18 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 		go func(wArena *storage.Arena) {
 			defer g.wg.Done()
 
+			var localAcc *groupAccumulator
+			var localHasRows bool
+			useLocalAgg := g.parallelAgg != nil && g.parallelAgg.TemplateAgg != nil && g.parallelJoin == nil
+			if useLocalAgg {
+				localAcc = g.parallelAgg.TemplateAgg.newGroupAccumulator(Tuple{}, 0)
+			}
+
 			for job := range jobCh {
-				chunk := GetChunk()
+				var chunk *Chunk
+				if !useLocalAgg {
+					chunk = GetChunk()
+				}
 
 				if job.hasRaw {
 					for _, rawData := range job.rawBytes {
@@ -306,6 +341,18 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 						}
 
 						if !t.IsNil() {
+							if useLocalAgg {
+								localHasRows = true
+								if accErr := g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, t); accErr != nil {
+									select {
+									case g.errCh <- accErr:
+									default:
+									}
+									scanJobPool.Put(job)
+									return
+								}
+								continue
+							}
 							if g.parallelJoin != nil {
 								g.probeAndAppendJoinTuple(chunk, t, wArena)
 							} else {
@@ -336,6 +383,18 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 								continue
 							}
 						}
+						if useLocalAgg {
+							localHasRows = true
+							if accErr := g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, t); accErr != nil {
+								select {
+								case g.errCh <- accErr:
+								default:
+								}
+								scanJobPool.Put(job)
+								return
+							}
+							continue
+						}
 						if g.parallelJoin != nil {
 							g.probeAndAppendJoinTuple(chunk, t, wArena)
 						} else {
@@ -355,16 +414,24 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 
 				scanJobPool.Put(job)
 
-				if chunk.Len() > 0 {
-					select {
-					case g.chunkCh <- chunk:
-					case <-workerCtx.Done():
+				if !useLocalAgg {
+					if chunk.Len() > 0 {
+						select {
+						case g.chunkCh <- chunk:
+						case <-workerCtx.Done():
+							PutChunk(chunk)
+							return
+						}
+					} else {
 						PutChunk(chunk)
-						return
 					}
-				} else {
-					PutChunk(chunk)
 				}
+			}
+
+			if useLocalAgg && localHasRows {
+				g.partialAggMu.Lock()
+				g.partialAggResults = append(g.partialAggResults, localAcc)
+				g.partialAggMu.Unlock()
 			}
 		}(workerArena)
 	}

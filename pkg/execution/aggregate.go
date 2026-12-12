@@ -1403,6 +1403,144 @@ func (a *AggregateIterator) canFuseWithHashJoin(h *HashJoinIterator) bool {
 	return true
 }
 
+func (a *AggregateIterator) canPushDownGlobalPartialAgg(g *GatherIterator) bool {
+	if g == nil || len(a.groupKeys) > 0 || a.groupByMod != proc.GroupByNormal || len(a.groupingSets) > 0 || g.parallelJoin != nil {
+		return false
+	}
+	if len(a.fields) == 0 {
+		return false
+	}
+	colMap := g.ColIndexMap()
+	for i := range a.fields {
+		f := &a.fields[i]
+		if f.isLiteral {
+			continue
+		}
+		if f.isDistinct || f.parsed != nil {
+			return false
+		}
+		if fnCall, ok := f.fnExpr.(*proc.FunctionCallExpr); ok && fnCall.Filter != nil {
+			return false
+		}
+		if wg, ok := f.fnExpr.(*proc.WithinGroupExpr); ok && wg.Function != nil && wg.Function.Filter != nil {
+			return false
+		}
+		switch f.fnType {
+		case aggCount, aggSum, aggTotal, aggAvg, aggMin, aggMax:
+		default:
+			return false
+		}
+		if !f.isStar {
+			if colMap == nil {
+				return false
+			}
+			idx, ok := colMap.Index(f.argCol)
+			if !ok {
+				idx, ok = colMap.Index(cleanIdentifierParts(f.argCol))
+			}
+			if !ok || idx < 0 {
+				return false
+			}
+			f.argColIdx = idx
+			if f.fnType == aggSum {
+				f.isInt32Sum = isTsqlInt32Column(g, f.argCol, a.sessionVars)
+			}
+		}
+	}
+	return true
+}
+
+func (a *AggregateIterator) mergeGroupAccumulator(dst, src *groupAccumulator) error {
+	if dst == nil || src == nil {
+		return nil
+	}
+	for fIdx, f := range a.fields {
+		if f.isLiteral || f.fnType == aggGrouping {
+			continue
+		}
+		if f.isStar || f.fnType == aggCount {
+			dst.counts[fIdx] += src.counts[fIdx]
+			continue
+		}
+		switch f.fnType {
+		case aggSum, aggTotal, aggAvg:
+			if src.counts[fIdx] == 0 {
+				continue
+			}
+			if dst.counts[fIdx] == 0 {
+				dst.counts[fIdx] = src.counts[fIdx]
+				dst.sums[fIdx] = src.sums[fIdx]
+				dst.intSums[fIdx] = src.intSums[fIdx]
+				dst.hasIntSum[fIdx] = src.hasIntSum[fIdx]
+				dst.decSums[fIdx] = src.decSums[fIdx]
+				dst.isDecimal[fIdx] = src.isDecimal[fIdx]
+				dst.intOverflowed[fIdx] = src.intOverflowed[fIdx]
+				continue
+			}
+			if dst.isDecimal[fIdx] || src.isDecimal[fIdx] {
+				if !dst.isDecimal[fIdx] {
+					if dst.hasIntSum[fIdx] {
+						dst.decSums[fIdx] = storage.NewDecimalFromInt(dst.intSums[fIdx], 0)
+						dst.hasIntSum[fIdx] = false
+					} else {
+						dst.decSums[fIdx] = storage.NewDecimalFromFloat(dst.sums[fIdx], 4)
+					}
+					dst.isDecimal[fIdx] = true
+				}
+				var srcDec storage.Decimal
+				if src.isDecimal[fIdx] {
+					srcDec = src.decSums[fIdx]
+				} else if src.hasIntSum[fIdx] {
+					srcDec = storage.NewDecimalFromInt(src.intSums[fIdx], 0)
+				} else {
+					srcDec = storage.NewDecimalFromFloat(src.sums[fIdx], 4)
+				}
+				dst.decSums[fIdx] = dst.decSums[fIdx].Add(srcDec)
+				dst.counts[fIdx] += src.counts[fIdx]
+				continue
+			}
+			if dst.hasIntSum[fIdx] && src.hasIntSum[fIdx] && !dst.intOverflowed[fIdx] && !src.intOverflowed[fIdx] {
+				if err := a.addIntSum(dst, fIdx, src.intSums[fIdx], f.fnType); err != nil {
+					return err
+				}
+				// addIntSum incremented dst.counts[fIdx] by 1; adjust by src.counts[fIdx]-1
+				dst.counts[fIdx] += src.counts[fIdx] - 1
+				continue
+			}
+			if dst.hasIntSum[fIdx] {
+				dst.sums[fIdx] += float64(dst.intSums[fIdx])
+				dst.intSums[fIdx] = 0
+				dst.hasIntSum[fIdx] = false
+			}
+			srcVal := src.sums[fIdx]
+			if src.hasIntSum[fIdx] {
+				srcVal += float64(src.intSums[fIdx])
+			}
+			dst.sums[fIdx] += srcVal
+			dst.counts[fIdx] += src.counts[fIdx]
+
+		case aggMin:
+			if src.counts[fIdx] == 0 {
+				continue
+			}
+			if dst.counts[fIdx] == 0 || CompareValues(src.mins[fIdx], dst.mins[fIdx]) < 0 {
+				dst.mins[fIdx] = src.mins[fIdx]
+			}
+			dst.counts[fIdx] += src.counts[fIdx]
+
+		case aggMax:
+			if src.counts[fIdx] == 0 {
+				continue
+			}
+			if dst.counts[fIdx] == 0 || CompareValues(src.maxs[fIdx], dst.maxs[fIdx]) > 0 {
+				dst.maxs[fIdx] = src.maxs[fIdx]
+			}
+			dst.counts[fIdx] += src.counts[fIdx]
+		}
+	}
+	return nil
+}
+
 func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 	if a.initErr != nil {
 		return a.initErr
@@ -1412,6 +1550,11 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 	}
 	if h := findHashJoinIterator(a.child); h != nil && a.canFuseWithHashJoin(h) {
 		h.fusedWithParentAgg = true
+	}
+	var parallelGather *GatherIterator
+	if g := findGatherIterator(a.child); g != nil && a.canPushDownGlobalPartialAgg(g) {
+		g.SetParallelAgg(&ParallelAggConfig{TemplateAgg: a})
+		parallelGather = g
 	}
 	if err := a.child.Open(ctx); err != nil {
 		return err
@@ -1620,6 +1763,42 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 	} else if fused, sErr := a.tryScanAggregateFusion(ctx, &orderedAccs, &hasRows); fused {
 		if sErr != nil {
 			return sErr
+		}
+	} else if parallelGather != nil {
+		// Fast-path: Parallel Worker-Local Partial Aggregation + Gather Merge (no GROUP BY).
+		globalAcc := a.newGroupAccumulator(Tuple{}, 0)
+		orderedAccs = append(orderedAccs, globalAcc)
+
+		for {
+			select {
+			case <-ctx.Done():
+				_ = a.child.Close()
+				a.tuples = nil
+				return ctx.Err()
+			default:
+			}
+
+			err := PullChunk(ctx, a.child, inChunk, DefaultChunkSize)
+			if err != nil && err != io.EOF {
+				_ = a.child.Close()
+				a.tuples = nil
+				return err
+			}
+			if err == io.EOF {
+				break
+			}
+		}
+
+		partials := parallelGather.PartialAggResults()
+		if len(partials) > 0 {
+			hasRows = true
+			for _, src := range partials {
+				if err := a.mergeGroupAccumulator(globalAcc, src); err != nil {
+					_ = a.child.Close()
+					a.tuples = nil
+					return err
+				}
+			}
 		}
 	} else if len(a.groupKeys) == 0 {
 		// Fast-path: Global aggregation (no GROUP BY). Avoids string formatting and map hashing per tuple.

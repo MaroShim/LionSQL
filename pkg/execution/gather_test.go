@@ -439,3 +439,124 @@ func TestJoinAggregateOperatorFusion(t *testing.T) {
 		}
 	}
 }
+
+func TestGather_ParallelPartialAgg_Global(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("eng.Open: %v", err)
+	}
+	defer eng.Close()
+
+	schema := &storage.TableSchema{
+		Name: "t_partial_agg",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "val", Type: storage.TypeInt, Nullable: true},
+		},
+	}
+	if err := eng.CreateTable(schema); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+
+	// 1. Empty table case
+	runAgg := func(dop int) execution.Tuple {
+		tx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		gather := execution.NewGatherIterator(tx, "t_partial_agg", "t", schema)
+		gather.SetDOP(dop)
+		agg := execution.NewAggregateIterator(gather, nil, []string{
+			"COUNT(*) AS c_all",
+			"COUNT(val) AS c_val",
+			"SUM(val) AS s_val",
+			"AVG(val) AS a_val",
+			"MIN(val) AS min_val",
+			"MAX(val) AS max_val",
+		}, "")
+		ctx := context.Background()
+		if err := agg.Open(ctx); err != nil {
+			t.Fatalf("agg.Open(dop=%d): %v", dop, err)
+		}
+		defer agg.Close()
+		tup, err := agg.Next(ctx)
+		if err != nil {
+			t.Fatalf("agg.Next(dop=%d): %v", dop, err)
+		}
+		if _, err := agg.Next(ctx); err != io.EOF {
+			t.Fatalf("expected EOF after 1 global row, got %v", err)
+		}
+		return tup
+	}
+
+	emptyRes := runAgg(4)
+	if emptyRes.Get("c_all") != int64(0) || emptyRes.Get("c_val") != int64(0) ||
+		emptyRes.Get("s_val") != nil || emptyRes.Get("a_val") != nil ||
+		emptyRes.Get("min_val") != nil || emptyRes.Get("max_val") != nil {
+		t.Fatalf("unexpected empty table result: %+v", emptyRes)
+	}
+
+	// 2. All NULLs case
+	txW, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 50; i++ {
+		if err := txW.Insert("t_partial_agg", storage.Record{
+			"id":  storage.IntValue(int64(i)),
+			"val": storage.NullValue(storage.TypeInt),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := txW.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	allNullRes := runAgg(4)
+	if allNullRes.Get("c_all") != int64(50) || allNullRes.Get("c_val") != int64(0) ||
+		allNullRes.Get("s_val") != nil || allNullRes.Get("a_val") != nil ||
+		allNullRes.Get("min_val") != nil || allNullRes.Get("max_val") != nil {
+		t.Fatalf("unexpected all-null result: %+v", allNullRes)
+	}
+
+	// 3. Large mixed dataset (2500 rows with negatives, positives, NULLs): DOP=4 must match DOP=1
+	txW2, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 51; i <= 2500; i++ {
+		var val storage.Value
+		if i%5 == 0 {
+			val = storage.NullValue(storage.TypeInt)
+		} else if i%2 == 0 {
+			val = storage.IntValue(int64(i))
+		} else {
+			val = storage.IntValue(int64(-i))
+		}
+		if err := txW2.Insert("t_partial_agg", storage.Record{
+			"id":  storage.IntValue(int64(i)),
+			"val": val,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := txW2.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	seqRes := runAgg(1)
+	parRes := runAgg(4)
+	for _, col := range []string{"c_all", "c_val", "s_val", "a_val", "min_val", "max_val"} {
+		if seqRes.Get(col) != parRes.Get(col) {
+			t.Fatalf("mismatch on %s: DOP=1 got %v (%T), DOP=4 got %v (%T)", col, seqRes.Get(col), seqRes.Get(col), parRes.Get(col), parRes.Get(col))
+		}
+	}
+}
