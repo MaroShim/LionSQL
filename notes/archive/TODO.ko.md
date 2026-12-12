@@ -46,7 +46,7 @@ LionSQL의 `v0.90.0` 릴리스 스프린트(`v0.90.0-beta0`(Feature Freeze 기�
 | 과제 코드 | 핵심 구현 과제 | 대상 패키지 | 상태 | 증적 및 기술 문서 |
 | :---: | :--- | :--- | :---: | :--- |
 | **`TDS-RPC-AUDIT-1`** | TDS RPC 핸들러(`sp_prepare`, `sp_prepexec`) 파라미터 이름 의존성 전면 제거 및 100% 위치 매핑 일원화 | `pkg/wire/tds` | **완료 (`[x]`)** | [`notes/reports/TDS_RPC_POSITIONAL_MAPPING_POSTMORTEM.ko.md`](../reports/TDS_RPC_POSITIONAL_MAPPING_POSTMORTEM.ko.md) |
-| **`TOOL-AUDIT-1`** | 외부 GUI 클라이언트(DBeaver, DbGate, SSMS, Beekeeper Studio) 9단계 E2E 검증, `FormatResultWithSQL` alias/case 정규화, 고동시성 300회 스트레스 통과 | `pkg/catalog/virtual`, `pkg/wire/tds`, `pkg/wire` | **완료 (`[x]`)** | [`notes/TOOL_AUDIT_PLAN.ko.md`](TOOL_AUDIT_PLAN.ko.md), [`doc/CLIENT_TOOL_INTEGRATION.md`](../../doc/CLIENT_TOOL_INTEGRATION.md) |
+| **`TOOL-AUDIT-1`** | 외부 GUI 클라이언트(DBeaver, DbGate, SSMS, Beekeeper Studio) 9단계 E2E 검증, `FormatResultWithSQL` alias/case 정규화, 고동시성 300회 스트레스 통과 | `pkg/catalog/virtual`, `pkg/wire/tds`, `pkg/wire` | **완료 (`[x]`)** | `notes/TOOL_AUDIT_PLAN.ko.md`, [`doc/CLIENT_TOOL_INTEGRATION.md`](../../doc/CLIENT_TOOL_INTEGRATION.md) |
 | **`TDS-COMPAT-1`** | WiredTiger TRUNCATE TABLE 트랜잭션 격리 및 assertion 크래시 방지 | `pkg/storage/wiredtiger`, `pkg/engine` | **완료 (`[x]`)** | [`doc/TDS_COMPATIBILITY_REPORT.md`](../reports/TDS_COMPATIBILITY_REPORT.md) |
 | **`TDS-COMPAT-2`** | 유니코드 N-prefix (`N'...'`) TDS UTF-16LE 직렬화 EOF 방지 | `pkg/proc`, `pkg/engine`, `pkg/wire/tds` | **완료 (`[x]`)** | [`doc/TDS_COMPATIBILITY_REPORT.md`](../reports/TDS_COMPATIBILITY_REPORT.md) |
 | **`TDS-COMPAT-3`** | BIT 컬럼 수치 리터럴(`1`/`0`) 불리언 강제 변환(`CastValueToType`) 보강 | `pkg/engine`, `pkg/wire/tds` | **완료 (`[x]`)** | [`doc/TDS_COMPATIBILITY_REPORT.md`](../reports/TDS_COMPATIBILITY_REPORT.md) |
@@ -224,7 +224,7 @@ LionSQL의 `v0.90.0` 릴리스 스프린트(`v0.90.0-beta0`(Feature Freeze 기�
   - In-Memory OCC 및 WiredTiger 듀얼 백엔드 전반에 걸쳐 ~3초 이내 100% PASS 달성.
 - [x] **외부 GUI 클라이언트(SSMS, DbGate, DBeaver, Beekeeper) 9단계 E2E 심층 감사 완결 (`TOOL-AUDIT-1`) (2026-10-25)**:
   - 4대 대표 GUI 도구에 대한 실전 세션 초기화, 메타데이터 인트로스펙션, 결과셋 정규화(`FormatResultWithSQL`), 고동시성 300회 연결 스트레스 검증 100% 통과.
-  - [`notes/TOOL_AUDIT_PLAN.ko.md`](TOOL_AUDIT_PLAN.ko.md) 및 [`doc/CLIENT_TOOL_INTEGRATION.md`](../../doc/CLIENT_TOOL_INTEGRATION.md) 반영 완료.
+  - `notes/TOOL_AUDIT_PLAN.ko.md` 및 [`doc/CLIENT_TOOL_INTEGRATION.md`](../../doc/CLIENT_TOOL_INTEGRATION.md) 반영 완료.
 - [x] **In-Memory OCC 읽기 핫패스 무락 카탈로그 스냅샷(`tablesAtomic`) 및 무할당 슬라이스 조회 (`VPERF-18`) (2026-10-25)**:
   - 카탈로그 전역 RWMutex 경합 완전 제거, ReadOnly 베이스버전/복제 우회, 21컬럼 Record map 할당 방지.
   - 3.4 벤치마크 실측: In-Memory OCC **779k tpmC** / WiredTiger **833k tpmC** 달성.

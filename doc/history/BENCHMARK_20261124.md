@@ -3,8 +3,8 @@
 > - **Created**: 2026-09-22
 > - **Last Updated**: 2026-11-24
 > - **Engine Release**: v0.92.0 (Verified Multi-Layer OLTP Benchmark Baseline)
-> - **한국어 문서**: [doc/BENCHMARK.ko.md](BENCHMARK.ko.md)
-> - **Historical Baseline Archive**: [doc/history/BENCHMARK_20261031.md](history/BENCHMARK_20261031.md) (v0.90.0 Baseline)
+> - **한국어 문서**: [doc/BENCHMARK.ko.md](../BENCHMARK.ko.md)
+> - **Historical Baseline Archive**: [doc/history/BENCHMARK_20261031.md](../history/BENCHMARK_20261031.md) (v0.90.0 Baseline)
 
 This document outlines the benchmark methodology, workload profiles, command-line arguments, and tuning recommendations for LionSQL under high-concurrency OLTP workloads.
 
@@ -743,4 +743,4 @@ LionSQL tracks continuous empirical progress across releases. The following matr
 | | WiredTiger MVCC | 61,000 rows/sec (single-row) | **244,429 rows/sec** | **+300.7%** | Pre-sorted secondary index insertion & cursor reuse |
 | **Wire Bulk Streaming (PGWire COPY & TDS BCP)**<br>Network streaming, 1k chunking | WiredTiger MVCC | 38,000 rows/sec (client loops) | **140,000 ~ 152,000 rows/sec** | **+273.6%** | Zero intermediate disk files + direct BCP/COPY protocol parsing |
 
-> For the archived historical baseline from October 31, 2026, see [`doc/history/BENCHMARK_20261031.md`](history/BENCHMARK_20261031.md).
+> For the archived historical baseline from October 31, 2026, see [`doc/history/BENCHMARK_20261031.md`](../history/BENCHMARK_20261031.md).

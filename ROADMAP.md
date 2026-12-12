@@ -208,7 +208,7 @@ Core Unit &   13-Domain     TPC-C Extreme                   SQLLogicTest  T-SQL 
 * **Single-Binary Embedded SPA Web Server Hosting (`WEB-SPA-1`)**:
   Delivered ahead of schedule (pulled forward from Phase 10). Implemented `--app=<path>` smart flag and `LIONSQL_APP` env var supporting single-file HTML and flat directory hosting with HTML5 History API fallback and strict Flat Directory Invariant (path traversal immunity).
 * **Pre-Release 100-Step Dual AI Code Review (`AUDIT-100-DUAL-REVIEW`)**:
-  Initiated comprehensive source code audit across all 199 pure Go files divided into 100 micro-scopes via Gemini (deep semantic reasoning) and Claude (adversarial edge cases). Scopes 001~020 completed with 18 defects cataloged and scheduled in [`notes/reports/PRE_RELEASE_AUDIT_FINDINGS.ko.md`](notes/reports/PRE_RELEASE_AUDIT_FINDINGS.ko.md).
+  Initiated comprehensive source code audit across all 199 pure Go files divided into 100 micro-scopes via Gemini (deep semantic reasoning) and Claude (adversarial edge cases). Scopes 001~020 completed with 18 defects cataloged and scheduled in `notes/reports/PRE_RELEASE_AUDIT_FINDINGS.ko.md`.
 * **10 Real-World Production App Integrations (Zero Code Change)**:
   Completed end-to-end integration and permanent hermetic regression test suites for 10 production applications:
   - **Gitea** (116 tables, XORM, dual TDS/PGWire)
@@ -368,7 +368,7 @@ Cross-DB Join & Sonic     Storage Engine Preview    Headless CMS Ecosystem    Me
 | **Phase 6** | Enterprise Security & Object Governance (TDE, RBAC) | Security & Auth | `v0.90.0` | **Completed** | [`doc/SECURITY.md`](doc/SECURITY.md) |
 | **Phase 6** | Single Standalone Binary CLI & Web Studio Suite | Tooling & UI | `v0.90.0` | **Completed** | [`notes/UNIFIED_CLI_PLAN.md`](notes/archive/UNIFIED_CLI_PLAN.md) |
 | **Phase 6** | Global Memory Governor & Circuit Breakers | Resource Mgmt | `v0.90.0` | **Completed** | [`doc/internal/ZERO_ALLOCATION_ARCHITECTURE.md`](doc/internal/ZERO_ALLOCATION_ARCHITECTURE.md) |
-| **Phase 6** | TDS RPC Positional Mapping & Tool Audit (`TOOL-AUDIT-1`) | Wire Protocols | `v0.90.0` | **Completed** | [`notes/TOOL_AUDIT_PLAN.ko.md`](notes/archive/TOOL_AUDIT_PLAN.ko.md) |
+| **Phase 6** | TDS RPC Positional Mapping & Tool Audit (`TOOL-AUDIT-1`) | Wire Protocols | `v0.90.0` | **Completed** | `notes/TOOL_AUDIT_PLAN.ko.md` |
 | **Phase 6** | 2-Tier Query Execution Architecture (`KISS-5`, `ARCH-2TIER-1`) | Query Engine | `v0.90.0` | **Completed** | [`doc/internal/QUERY_EXECUTION_2TIER_ARCHITECTURE.ko.md`](doc/internal/QUERY_EXECUTION_2TIER_ARCHITECTURE.ko.md) |
 | **Phase 6** | In-Memory OCC 5-Point Tuning (`VPERF-15` ~ `VPERF-18`) | Storage Engine | `v0.90.0` | **Completed** | [`doc/BENCHMARK.md`](doc/BENCHMARK.md) |
 | **Phase 6** | 13-Domain Extended Integration Smoke Suite (`SMOKE-EXT-1`) | Quality & Testing | `v0.90.0` | **Completed** | [`scripts/README.md`](scripts/README.md) |
@@ -383,8 +383,8 @@ Cross-DB Join & Sonic     Storage Engine Preview    Headless CMS Ecosystem    Me
 | **Phase 7** | 6대 골든 릴리즈 검증 게이트 자동화 (`scripts/release.sh`) | Quality & CI | `v0.91.0` | **Completed** | [`doc/HOW_RELEASE_GATES_ELEVATE_LIONSQL_VALUE.ko.md`](doc/HOW_RELEASE_GATES_ELEVATE_LIONSQL_VALUE.ko.md) |
 | **Phase 7** | WiredTiger `SIGKILL` 크래시 내구성 핫픽스 (`wt_engine.go`) | Storage & WAL | `v0.91.0` | **Completed** | [`doc/HOW_RELEASE_GATES_ELEVATE_LIONSQL_VALUE.ko.md`](doc/HOW_RELEASE_GATES_ELEVATE_LIONSQL_VALUE.ko.md) |
 | **Phase 7** | 단일 바이너리 내장 SPA 웹 서버 호스팅 (`WEB-SPA-1`) | Tooling & UI | `v0.91.0` | **Completed** | [`notes/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md`](notes/archive/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md) |
-| **Phase 7A** | 100단계 듀얼 AI 전수 감사 P0(31선) 완치 및 신뢰성 베이스라인 태깅 | Quality & Audit | `v0.92.0` | **In Progress** | [`notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md`](notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md) |
-| **Phase 7B** | P1(53선) 엔터프라이즈 완결성 및 6대 게이트 최종 검증 (`v1.0.0-rc1`) | Quality & Hardening | `v0.95.0` | **Scheduled** | [`notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md`](notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md) |
+| **Phase 7A** | 100단계 듀얼 AI 전수 감사 P0(31선) 완치 및 신뢰성 베이스라인 태깅 | Quality & Audit | `v0.92.0` | **In Progress** | `notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md` |
+| **Phase 7B** | P1(53선) 엔터프라이즈 완결성 및 6대 게이트 최종 검증 (`v1.0.0-rc1`) | Quality & Hardening | `v0.95.0` | **Scheduled** | `notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md` |
 | **Phase 8** | 공식 LionSQL v1.0.0 LTS 출시 및 6대 게이트 최종 사인오프 | Release | `v1.0.0 LTS` | **Target Q4 2026** | [`CHANGELOG.md`](CHANGELOG.md) |
 | **Phase 8** | 집계 포함 상관 서브쿼리 결과 유계 메모이제이션 캐시 (`PERF-SUBQUERY-MEMO-1`) | Query Engine | `v1.0.0 LTS` | **Completed** | [`notes/plans/CORRELATED_SUBQUERY_MEMOIZATION_PLAN.ko.md`](notes/archive/CORRELATED_SUBQUERY_MEMOIZATION_PLAN.ko.md) |
 | **Phase 9A** | 프리픽스 기반 논리적 네임스페이스 및 로컬 크로스 DB 조인 (`ARCH-LOGICAL-NAMESPACE-1`) | Query Engine | `v1.10.0` | **Planned** | [`notes/plans/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md`](notes/archive/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md) |

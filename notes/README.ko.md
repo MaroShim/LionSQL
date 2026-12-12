@@ -41,11 +41,11 @@
 
 LionSQL 1.0 정식 릴리스 품질 완성을 위해 현재 집중 진행 중인 전수 감사 및 무결성 강화 프로젝트입니다.
 
-* **[`PRE_RELEASE_AUDIT_PLAN.ko.md`](archive/PRE_RELEASE_AUDIT_PLAN.ko.md)**
+* **`PRE_RELEASE_AUDIT_PLAN.ko.md`**
   * 전 소스코드 135단계 듀얼 AI(Gemini × Claude) 크로스 감사 마스터 플랜 및 13대 도메인 매트릭스 (`AUDIT-135-DUAL-REVIEW`).
-* **[`PRE_RELEASE_AUDIT_FINDINGS.ko.md`](reports/PRE_RELEASE_AUDIT_FINDINGS.ko.md)**
+* **`PRE_RELEASE_AUDIT_FINDINGS.ko.md`**
   * 135단계 전수 감사 과정에서 발굴된 실측 결함 누적 매트릭스 (135/135 완주, 총 134건 결함 기록 완료).
-* **[`PRE_RELEASE_AUDIT_TRIAGE.ko.md`](reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md)**
+* **`PRE_RELEASE_AUDIT_TRIAGE.ko.md`**
   * 1단계/2단계 전수 감사 발굴 206건 결함 분류(P0~P3) 및 1.0 필수 패치 37선 확정 보고서 (`AUDIT-TRIAGE-POST`).
 * **[`P0_AUDIT_COMPREHENSIVE_RETROSPECTIVE.ko.md`](reports/P0_AUDIT_COMPREHENSIVE_RETROSPECTIVE.ko.md)**
   * 1.0 전수 감사 P0 (Must Fix 37선) 전량 완치 종합 회고 및 엔지니어링 포스트모템 (5대 도메인 결함 분석, 5대 핵심 아키텍처 피벗, Negative Knowledge 및 0-Race 품질 백서).
@@ -75,7 +75,7 @@ LionSQL 1.0 정식 릴리스 품질 완성을 위해 현재 집중 진행 중인
   * LionSQL 공식 문서 및 엔지니어링 지식 체계 10대 핵심 고도화 마스터 플랜 (`DOC-REVAMP-10`).
 * **[`DURABILITY_VERIFICATION_PLAN.ko.md`](archive/DURABILITY_VERIFICATION_PLAN.ko.md)**
   * 킬 테스트(SIGKILL 즉시 복구), 소크 테스트, 개밥 먹기(Dogfooding) 기반 실전 운영 내구성 검증 계획서.
-* **[`PRE_1.0_FINAL_SAFETY_NET_AUDIT_PLAN.ko.md`](archive/PRE_1.0_FINAL_SAFETY_NET_AUDIT_PLAN.ko.md)** / **[`PRE_1.0_FINAL_SAFETY_NET_AUDIT_REPORT.ko.md`](reports/PRE_1.0_FINAL_SAFETY_NET_AUDIT_REPORT.ko.md)**
+* **`PRE_1.0_FINAL_SAFETY_NET_AUDIT_PLAN.ko.md`** / **`PRE_1.0_FINAL_SAFETY_NET_AUDIT_REPORT.ko.md`**
   * LionSQL 1.0-GA 정식 릴리스 직전 4대 도메인(와이어/코디네이터/스토리지/VDBE) × 4대 결함 분류 체계 정밀 정적 전수 감사 계획서 및 17대 콜드 패스 방어벽 보강 완료 보고서 (`AUDIT-FINAL-SAFETY-NET-1`).
 
 ---

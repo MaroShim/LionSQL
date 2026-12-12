@@ -3,7 +3,7 @@
 > **상태**: 구현 후 후속 `MULTI_KEY_ROW_LOCK_PLAN`을 거쳐 최종적으로 실효성·복잡도 검토에 따라 롤백 및 정리됨 (`85ae0977`).
 
 ## 1. 배경 및 문제점
-- 현재 [`pkg/proc/runtime/vm.go`](../pkg/proc/runtime/vm.go)의 `extractAmbientDMLKey`는 프로시저 내 첫 번째 `OpUpdateWhere` / `OpUpdate` / `OpDelete` 명령어만 검사한 뒤 즉시 `break`한다.
+- 현재 [`pkg/proc/runtime/vm.go`](../../pkg/proc/runtime/vm.go)의 `extractAmbientDMLKey`는 프로시저 내 첫 번째 `OpUpdateWhere` / `OpUpdate` / `OpDelete` 명령어만 검사한 뒤 즉시 `break`한다.
 - `sp_tpcb_transaction`처럼 여러 테이블(`pgbench_accounts` → `pgbench_tellers` → `pgbench_branches`)을 연달아 수정하는 SP에서는:
   1. 첫 번째 DML(`accounts`)은 키가 분산되어 경합이 없으므로 `AcquireIfContended`가 항상 미획득(`!tok.Acquired()`)으로 통과한다.
   2. 실제 핫스팟(`branches` 등)이 `RowLockQueue`에 이미 등록되어 있더라도 `attempt == 0`에서 선행 락을 잡지 못하고, 매번 일단 실행했다가 충돌 후 롤백·재시도하는 비용이 누적된다.

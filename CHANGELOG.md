@@ -40,6 +40,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - propagate ColumnTypes from engine QueryResult and PreparedPlan to PGWire resolveColumnOIDsWithTypes
 
 ### Fixed
+- fix data race in `AggregateIterator.Open`: accumulator needs and `argColIdx` are now initialized before `GatherIterator` workers start, and not rewritten afterwards on the parallel partial-aggregate path
+- repair 43 broken markdown links left by the notes prune (unlinked deleted audit documents, corrected relative paths)
 - fix PGWire/TDS/engine compatibility issues uncovered during Redmine & Metabase E2E and KST local-TZ testing:
   - preserve `TableScope.schemas[DisplayName]` without duplicating `TableInstance` in `validator.go` (fixing ambiguous column references in correlated `NOT EXISTS` subqueries)
   - preserve PGWire `cs.Database` across `DISCARD ALL`, resolve logical DB in `AlterRenameTable` (`NewName` & `DisplayName`) and `ANALYZE`/`VACUUM`, and strip leading SQL comments in `CleanIdentifier`/`cleanIdentifier`
@@ -2400,7 +2402,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Fixed
 - `BENCH-DIR-SAFETY-1`: Eliminated destructive pre- and post-benchmark `os.RemoveAll(*dataDir)` calls across `cmd/bench`, `cmd/tpcc_runtime`, and `cmd/tpcc_kernel` (`pkg/storage/benchdir.go`). Implemented `storage.PrepareBenchmarkDir`, which treats the user-provided path as a safe parent base directory, creates an exclusively fresh isolated subdirectory (`os.MkdirTemp`), and scopes cleanup strictly to the newly created child directory, completely protecting existing user and database files from accidental deletion. Added `-keep-dir` CLI flag to optionally preserve benchmark data files.
 - `TOOL-AUDIT-1`: Implemented comprehensive GUI management tool audit, stress testing, and virtual catalog hardening across Microsoft SQL Server TDS (`:1433`) and PostgreSQL Wire (`:5433`) protocols:
-  - Authored architectural audit and verification framework [`notes/TOOL_AUDIT_PLAN.ko.md`](notes/archive/TOOL_AUDIT_PLAN.ko.md) and synchronized [`doc/CLIENT_TOOL_INTEGRATION.md`](doc/CLIENT_TOOL_INTEGRATION.md).
+  - Authored architectural audit and verification framework `notes/TOOL_AUDIT_PLAN.ko.md` and synchronized [`doc/CLIENT_TOOL_INTEGRATION.md`](doc/CLIENT_TOOL_INTEGRATION.md).
   - **`pkg/catalog/virtual/mssql.go`**: Normalized all virtual system table results (`execSysTablesMetadata`, `execSysObjectsMetadata`, `execSysObjectsViews`, `execSysObjectsProgrammables`, `execSysColumnsJoinedWithTypes`, `execSysIndexesPrimaryKey`, `execSysIndexesSecondary`, `execSysIndexColumns`, `execReferentialConstraintsForeignKey`, `execSysCommentsSqlCode`) to provide dual naming convention keys (both snake_case standard DMV and camelCase DbGate representations), enabled `FormatResultWithSQL` for SQL Server catalog lookups, and populated `object_id` / `id` keys in `syscomments` / `sys.sql_modules`.
   - **`pkg/catalog/virtual/result.go`**: Introduced `ExtractSQLParts` and `FormatResultWithSQL` to cleanly extract projections, WHERE clauses, and ORDER BY clauses from client catalog SQL, and updated column alias resolution in `FormatResult` to prioritize explicit client aliases (`s.name AS schema_name`) over base column identifiers.
   - **`pkg/catalog/virtual/interceptor.go`**: Broadened catalog pattern matching for `sys.sql_modules`, and loosened `sys.tables` and `sys.objects` cross-join interceptor rules to accept standard SSMS / DBeaver joins (`sys.tables JOIN sys.schemas`) without requiring tool-specific alias tokens.

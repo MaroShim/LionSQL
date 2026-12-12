@@ -3,8 +3,8 @@
 > - **최초 작성일**: 2026-09-22
 > - **최종 갱신일**: 2026-11-24
 > - **엔진 릴리즈**: v0.92.0 (검증 완료 다계층 OLTP 벤치마크 기준선)
-> - **English**: [doc/BENCHMARK.md](BENCHMARK.md)
-> - **과거 기준선 아카이브**: [doc/history/BENCHMARK_20261031.md](history/BENCHMARK_20261031.md) (v0.90.0 기준선)
+> - **English**: [doc/BENCHMARK.md](../BENCHMARK.md)
+> - **과거 기준선 아카이브**: [doc/history/BENCHMARK_20261031.md](../history/BENCHMARK_20261031.md) (v0.90.0 기준선)
 
 ---
 

@@ -39,7 +39,7 @@
 7. **[`FORWARD_ONLY_CURSOR_COMPATIBILITY_PLAN.ko.md`](FORWARD_ONLY_CURSOR_COMPATIBILITY_PLAN.ko.md)**: T-SQL Forward-only 커서 구현 및 상태머신 바이트코드 실행.
 8. **[`MYSQL_SYNTAX_ERGONOMICS_COMPATIBILITY_PLAN.ko.md`](MYSQL_SYNTAX_ERGONOMICS_COMPATIBILITY_PLAN.ko.md)**: Phase 1 MySQL 편의 문법(`DESC`, `SHOW TABLES`, 백틱) 지원 및 Spec-Out 경계 확립.
 9. **[`WEB_STUDIO_CONCURRENCY_AND_SESSION_ISOLATION_PLAN.ko.md`](WEB_STUDIO_CONCURRENCY_AND_SESSION_ISOLATION_PLAN.ko.md)**: 내장 Web Studio 브라우저 세션 격리 및 동시성 제어.
-10. **[`COMPLEX_EXPRESSION_AUDIT_AND_DEEP_TEST_PLAN.ko.md`](COMPLEX_EXPRESSION_AUDIT_AND_DEEP_TEST_PLAN.ko.md)**: 중첩 수식 감사 및 Volcano 연산자 값 단언 검증.
+10. **`COMPLEX_EXPRESSION_AUDIT_AND_DEEP_TEST_PLAN.ko.md`**: 중첩 수식 감사 및 Volcano 연산자 값 단언 검증.
 
 ### 2.3. SQLLogicTest (SLT) 55만 쿼리 완주 로드맵 계획서
 11. **[`SQLLOGICTEST_FULL_SUITE_CERTIFICATION_PLAN.ko.md`](SQLLOGICTEST_FULL_SUITE_CERTIFICATION_PLAN.ko.md)**: SLT 107개 풀세트 듀얼 엔진 인증 계획서.
@@ -49,7 +49,7 @@
 
 ### 2.4. 테스트베드 및 툴 감사
 15. **[`EXTENDED_SMOKE_TEST_PLAN.md`](EXTENDED_SMOKE_TEST_PLAN.md)**: 13개 도메인 확장 통합 스모크 테스트 스위트.
-16. **[`TOOL_AUDIT_PLAN.ko.md`](TOOL_AUDIT_PLAN.ko.md)**: SSMS, DBeaver, DbGate, Beekeeper 쿼리 호환성 및 카탈로그 감사.
+16. **`TOOL_AUDIT_PLAN.ko.md`**: SSMS, DBeaver, DbGate, Beekeeper 쿼리 호환성 및 카탈로그 감사.
 17. **[`BENCHMARK_DIR_SAFETY_PLAN.md`](BENCHMARK_DIR_SAFETY_PLAN.md)**: 비파괴적 벤치마크 디렉토리 격리 및 데이터 보호 아키텍처.
 18. **[`HOW_RELEASE_GATES_ELEVATE_LIONSQL_VALUE.ko.md`](../../doc/HOW_RELEASE_GATES_ELEVATE_LIONSQL_VALUE.ko.md)**: 0.90 GA 검증 및 핸드오버 계획서.
 

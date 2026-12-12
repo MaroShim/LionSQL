@@ -1553,6 +1553,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 	}
 	var parallelGather *GatherIterator
 	if g := findGatherIterator(a.child); g != nil && a.canPushDownGlobalPartialAgg(g) {
+		a.initAccumulatorNeeds()
 		g.SetParallelAgg(&ParallelAggConfig{TemplateAgg: a})
 		parallelGather = g
 	}
@@ -1651,17 +1652,21 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 	a.tuples = nil
 	a.idx = 0
 
-	a.initAccumulatorNeeds()
+	if parallelGather == nil {
+		a.initAccumulatorNeeds()
+	}
 	if a.child != nil {
-		childMap := a.child.ColIndexMap()
-		if childMap == nil {
-			childMap = NewColumnIndexMapFromCols(a.child.Schema())
-		}
-		for i := range a.fields {
-			f := &a.fields[i]
-			f.argColIdx = -1
-			if f.argCol != "" && childMap != nil {
-				f.argColIdx = resolveColIndex(childMap, f.argCol)
+		if parallelGather == nil {
+			childMap := a.child.ColIndexMap()
+			if childMap == nil {
+				childMap = NewColumnIndexMapFromCols(a.child.Schema())
+			}
+			for i := range a.fields {
+				f := &a.fields[i]
+				f.argColIdx = -1
+				if f.argCol != "" && childMap != nil {
+					f.argColIdx = resolveColIndex(childMap, f.argCol)
+				}
 			}
 		}
 		if len(a.groupKeys) > 0 {

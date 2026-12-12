@@ -39,7 +39,7 @@ This directory preserves completed architectural plans, historical backlog recor
 7. **[`FORWARD_ONLY_CURSOR_COMPATIBILITY_PLAN.ko.md`](FORWARD_ONLY_CURSOR_COMPATIBILITY_PLAN.ko.md)**: T-SQL forward-only cursor implementation and state machine execution.
 8. **[`MYSQL_SYNTAX_ERGONOMICS_COMPATIBILITY_PLAN.ko.md`](MYSQL_SYNTAX_ERGONOMICS_COMPATIBILITY_PLAN.ko.md)**: Phase 1 MySQL syntax ergonomics (`DESC`, `SHOW TABLES`, backticks) and spec-out boundaries.
 9. **[`WEB_STUDIO_CONCURRENCY_AND_SESSION_ISOLATION_PLAN.ko.md`](WEB_STUDIO_CONCURRENCY_AND_SESSION_ISOLATION_PLAN.ko.md)**: Embedded Web Studio browser session isolation, concurrency controls, and state management.
-10. **[`COMPLEX_EXPRESSION_AUDIT_AND_DEEP_TEST_PLAN.ko.md`](COMPLEX_EXPRESSION_AUDIT_AND_DEEP_TEST_PLAN.ko.md)**: Comprehensive nested arithmetic audit and deep value assertion testing across Volcano operators.
+10. **`COMPLEX_EXPRESSION_AUDIT_AND_DEEP_TEST_PLAN.ko.md`**: Comprehensive nested arithmetic audit and deep value assertion testing across Volcano operators.
 
 ### 2.3. SQLLogicTest (SLT) 550k Query Roadmap
 11. **[`SQLLOGICTEST_FULL_SUITE_CERTIFICATION_PLAN.ko.md`](SQLLOGICTEST_FULL_SUITE_CERTIFICATION_PLAN.ko.md)**: SLT 107 full suite dual-engine certification plan.
@@ -49,7 +49,7 @@ This directory preserves completed architectural plans, historical backlog recor
 
 ### 2.4. Tool Audits & Testbed Plans
 15. **[`EXTENDED_SMOKE_TEST_PLAN.md`](EXTENDED_SMOKE_TEST_PLAN.md)**: 13-domain extended integration smoke test suite architecture and verification.
-16. **[`TOOL_AUDIT_PLAN.ko.md`](TOOL_AUDIT_PLAN.ko.md)**: GUI client tools (SSMS, DbGate, DBeaver, Beekeeper Studio) query compatibility and virtual catalog audit.
+16. **`TOOL_AUDIT_PLAN.ko.md`**: GUI client tools (SSMS, DbGate, DBeaver, Beekeeper Studio) query compatibility and virtual catalog audit.
 17. **[`BENCHMARK_DIR_SAFETY_PLAN.md`](BENCHMARK_DIR_SAFETY_PLAN.md)**: Non-destructive benchmark directory lifecycle and data protection architecture.
 18. **[`HOW_RELEASE_GATES_ELEVATE_LIONSQL_VALUE.ko.md`](../../doc/HOW_RELEASE_GATES_ELEVATE_LIONSQL_VALUE.ko.md)**: 0.90 GA validation and engineering handover plan.
 
