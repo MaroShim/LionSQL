@@ -171,7 +171,7 @@ END;
 	// Under full `go test -race ./pkg/...` multi-package parallel load, throughput is ~7,000 ~ 15,000 TPS.
 	// If a deadlock, sleep, or lock convoy is reintroduced (such as the 96% drop), throughput drops below 3,000 TPS.
 	// We set a regression floor of 6,000 TPS (matching wiredtiger/perf_gate_test.go) to guarantee 100% detection of lock/sleep convoys while being flake-free under parallel -race.
-	minAcceptableTPS := 6000.0
+	minAcceptableTPS := transferFundsPerfGateMinTPS
 	t.Logf("[PerfGate] Executed %d ops across %d workers in %v (Throughput: %.2f TPS, Success: %d)",
 		completed.Load(), numWorkers, elapsed, tps, successes.Load())
 

@@ -78,7 +78,7 @@ func rowsMatch(oracleRow, lionRow string, ciFirstCol bool) bool {
 	if (oParts[0] == "NULL") != (lParts[0] == "NULL") {
 		return false
 	}
-	if !strings.EqualFold(oParts[0], lParts[0]) {
+	if !strings.EqualFold(strings.TrimRight(oParts[0], " "), strings.TrimRight(lParts[0], " ")) {
 		return false
 	}
 	if len(oParts) == 2 && oParts[1] != lParts[1] {

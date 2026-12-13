@@ -116,3 +116,26 @@ func TestPhase2Generators(t *testing.T) {
 		}
 	}
 }
+
+func TestRowsMatch_MSSQLPadSpace(t *testing.T) {
+	// SQL Server CI + PAD SPACE GROUP BY may return any representative from the equivalence class
+	// (e.g., " " vs "", or "ABC  " vs "abc").
+	if !rowsMatch(" |5|1235.57", "|5|1235.57", true) {
+		t.Fatalf("expected PAD SPACE match when ciFirstCol=true")
+	}
+	if !rowsMatch("ABC  |2|10", "abc|2|10", true) {
+		t.Fatalf("expected CI + PAD SPACE match when ciFirstCol=true")
+	}
+	// PostgreSQL NO PAD (ciFirstCol=false) must keep trailing spaces distinct.
+	if rowsMatch(" |5|1235.57", "|5|1235.57", false) {
+		t.Fatalf("expected NO PAD mismatch when ciFirstCol=false")
+	}
+	// NULL must never match empty/space string even under PAD SPACE.
+	if rowsMatch("NULL|5|1235.57", " |5|1235.57", true) {
+		t.Fatalf("NULL must not match whitespace string")
+	}
+	// Trailing aggregate columns must still match verbatim.
+	if rowsMatch(" |5|1235.57", "|6|1235.57", true) {
+		t.Fatalf("different aggregate values must not match")
+	}
+}
