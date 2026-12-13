@@ -5,6 +5,8 @@ import (
 	"lionsql/pkg/sqlutil"
 	"strconv"
 	"strings"
+
+	"lionsql/pkg/storage"
 )
 
 func (p *Parser) parseSelect() (Statement, error) {
@@ -801,7 +803,7 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				p.nextToken()
 			}
 			if alias == "" {
-				return nil, fmt.Errorf("subquery in FROM must have an alias (SQLSTATE 42601)")
+				return nil, storage.ClassErrorf(storage.ErrSemanticError, "subquery in FROM must have an alias (SQLSTATE 42601)")
 			}
 			colAliases := p.parseColumnAliasList()
 			fromHints := p.parseTableHints()
@@ -1057,7 +1059,7 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				}
 			}
 			if !isApply && jAlias == "" {
-				return nil, fmt.Errorf("subquery in FROM must have an alias (SQLSTATE 42601)")
+				return nil, storage.ClassErrorf(storage.ErrSemanticError, "subquery in FROM must have an alias (SQLSTATE 42601)")
 			}
 			colAliases := p.parseColumnAliasList()
 			jHints := p.parseTableHints()
@@ -1144,7 +1146,7 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 				}
 			}
 			if !isApply && jAlias == "" {
-				return nil, fmt.Errorf("subquery in FROM must have an alias (SQLSTATE 42601)")
+				return nil, storage.ClassErrorf(storage.ErrSemanticError, "subquery in FROM must have an alias (SQLSTATE 42601)")
 			}
 			colAliases := p.parseColumnAliasList()
 			jHints := p.parseTableHints()
@@ -1807,10 +1809,10 @@ func (p *Parser) parseGeneralInsert() (Statement, error) {
 
 		if len(cols) > 0 {
 			if len(vals) > len(cols) {
-				return nil, fmt.Errorf("INSERT has more expressions than target columns")
+				return nil, storage.ClassErrorf(storage.ErrSemanticError, "INSERT has more expressions than target columns")
 			}
 			if len(vals) < len(cols) {
-				return nil, fmt.Errorf("INSERT has more target columns than expressions")
+				return nil, storage.ClassErrorf(storage.ErrSemanticError, "INSERT has more target columns than expressions")
 			}
 		} else if len(tuples) > 0 && len(vals) != len(tuples[0]) {
 			return nil, fmt.Errorf("VALUES lists must all be the same length")

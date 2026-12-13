@@ -324,7 +324,7 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 		"PERCENTILE_CONT", "PERCENTILE_DISC", "APPROX_PERCENTILE", "MEDIAN":
 		// supported
 	default:
-		return fmt.Errorf("function %s does not exist or is unsupported as a window function", strings.ToLower(fn))
+		return storage.ClassErrorf(storage.ErrObjectNotFound, "function %s does not exist or is unsupported as a window function", strings.ToLower(fn))
 	}
 
 	// Validate function arity
@@ -399,7 +399,7 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 		}
 		if _, found := indexMap.Index(cleanPCol); !found {
 			if _, found2 := indexMap.Index(bare); !found2 {
-				return fmt.Errorf("column %q does not exist", pCol)
+				return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", pCol)
 			}
 		}
 	}
@@ -412,7 +412,7 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 		}
 		if _, found := indexMap.Index(cleanOrd); !found {
 			if _, found2 := indexMap.Index(bare); !found2 {
-				return fmt.Errorf("column %q does not exist", ord.Column)
+				return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", ord.Column)
 			}
 		}
 	}
@@ -430,7 +430,7 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 			if _, bare, ok := proc.ParseQualifiedIdent(cleanArg); ok {
 				if _, found := indexMap.Index(cleanArg); !found {
 					if _, found2 := indexMap.Index(bare); !found2 {
-						return fmt.Errorf("column %q does not exist", arg)
+						return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", arg)
 					}
 				}
 			}
@@ -446,7 +446,7 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 						if sqlutil.IsSQLTypeName(col) {
 							continue
 						}
-						return fmt.Errorf("column %q does not exist", col)
+						return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", col)
 					}
 				}
 			}

@@ -211,7 +211,7 @@ func (s *Coordinator) execFetchCursor(query string, start time.Time, cs *ClientS
 
 	cur, exists := cs.Cursors[strings.ToLower(stmt.CursorName)]
 	if !exists {
-		return nil, fmt.Errorf("cursor %q does not exist", stmt.CursorName)
+		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "cursor %q does not exist", stmt.CursorName)
 	}
 	if !cur.IsOpen {
 		if !cur.EverOpened && !cur.IsClosed {
@@ -290,7 +290,7 @@ func (s *Coordinator) execMoveCursor(query string, start time.Time, cs *ClientSe
 
 	cur, exists := cs.Cursors[strings.ToLower(stmt.CursorName)]
 	if !exists {
-		return nil, fmt.Errorf("cursor %q does not exist", stmt.CursorName)
+		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "cursor %q does not exist", stmt.CursorName)
 	}
 	if !cur.IsOpen {
 		return nil, fmt.Errorf("cursor %q is not open", stmt.CursorName)
@@ -323,7 +323,7 @@ func (s *Coordinator) execOpenCursor(query string, start time.Time, cs *ClientSe
 	cur, exists := cs.Cursors[lookupKey]
 	if !exists {
 		cs.Mu.Unlock()
-		return nil, fmt.Errorf("cursor %q does not exist", target)
+		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "cursor %q does not exist", target)
 	}
 	if cur.IsOpen {
 		cs.Mu.Unlock()
@@ -388,7 +388,7 @@ func (s *Coordinator) execCloseCursor(query string, start time.Time, cs *ClientS
 
 	cur, exists := cs.Cursors[strings.ToLower(target)]
 	if !exists {
-		return nil, fmt.Errorf("cursor %q does not exist", target)
+		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "cursor %q does not exist", target)
 	}
 
 	cur.IsOpen = false

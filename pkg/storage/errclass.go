@@ -16,6 +16,20 @@ var (
 	ErrArithmeticOverflow = errors.New("arithmetic overflow")
 	// ErrObjectAlreadyExists classifies duplicate object creation (tables, indexes, columns, procedures, ...).
 	ErrObjectAlreadyExists = errors.New("object already exists")
+	// ErrObjectNotFound classifies missing database objects (tables, columns, functions, schemas, ...).
+	ErrObjectNotFound = errors.New("object does not exist")
+	// ErrDateTimeOutOfRange classifies out-of-range date/time literals (SQLSTATE 22008).
+	ErrDateTimeOutOfRange = errors.New("date/time field value out of range")
+	// ErrNoActiveTx classifies ROLLBACK/COMMIT attempts when no transaction is active.
+	ErrNoActiveTx = errors.New("no active transaction")
+	// ErrTriggerError classifies failures raised while executing a trigger.
+	ErrTriggerError = errors.New("trigger error")
+	// ErrQueryCanceled classifies statements canceled by user request or context cancellation.
+	ErrQueryCanceled = errors.New("query canceled")
+	// ErrSemanticError classifies non-retryable SQL semantic/arity/ambiguity validation errors.
+	ErrSemanticError = errors.New("semantic validation error")
+	// ErrIdentityInsert classifies explicit INSERT into an IDENTITY column when IDENTITY_INSERT is OFF.
+	ErrIdentityInsert = errors.New("identity insert violation")
 )
 
 // classifiedError carries a verbatim message plus an error class and an optional wrapped cause.

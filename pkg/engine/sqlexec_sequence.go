@@ -254,7 +254,7 @@ func (s *Coordinator) execAlterSequence(query string, start time.Time, cs *Clien
 
 	seq, err := s.catalog.GetSequence(seqName)
 	if err != nil || seq == nil {
-		return nil, fmt.Errorf("sequence %q does not exist", seqName)
+		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "sequence %q does not exist", seqName)
 	}
 
 	idx := 1
@@ -373,7 +373,7 @@ func (s *Coordinator) execDropSequence(query string, start time.Time, cs *Client
 	}
 
 	if err := s.catalog.DropSequence(seqName, ifExists); err != nil {
-		return nil, fmt.Errorf("sequence %q does not exist", seqName)
+		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "sequence %q does not exist", seqName)
 	}
 
 	return &QueryResult{

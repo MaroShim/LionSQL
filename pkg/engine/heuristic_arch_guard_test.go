@@ -140,15 +140,8 @@ func TestArchGuard_NoNewErrorStringMatching(t *testing.T) {
 		"classify with errors.Is / errors.As against storage sentinels instead")
 }
 
-// errorStringMatchCeiling lists legacy err.Error() substring matches still pending conversion.
-var errorStringMatchCeiling = map[string]int{
-	"pkg/engine/sqlexec_dml.go":       11, // isRuntimeDMLError message list + IDENTITY_INSERT
-	"pkg/engine/sqlexec.go":           1,
-	"pkg/engine/sqlexec_auth.go":      2,
-	"pkg/wire/server.go":              2,
-	"pkg/storage/type_validator.go":   1,
-	"pkg/storage/types_extended.go":   2,
-}
+// errorStringMatchCeiling is now empty (HEUR-ERR-SENTINEL-2): zero err.Error() substring matching allowed.
+var errorStringMatchCeiling = map[string]int{}
 
 // isKeywordLiteral reports whether lit is a quoted, pure upper-case SQL keyword phrase such as
 // "SELECT", "MERGE INTO " or "NOT MATCHED".

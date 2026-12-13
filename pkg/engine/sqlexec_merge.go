@@ -532,17 +532,17 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 
 		if hasInsTriggers && len(trigInsRecs) > 0 {
 			if err := s.fireVolcanoTriggers(tx, cs, parsed.targetTable, "INSERT", trigInsRecs, nil); err != nil {
-				return nil, fmt.Errorf("MERGE trigger error (INSERT): %w", err)
+				return nil, storage.ClassErrorf(storage.ErrTriggerError, "MERGE trigger error (INSERT): %w", err)
 			}
 		}
 		if hasUpdTriggers && len(trigUpdInserted) > 0 {
 			if err := s.fireVolcanoTriggers(tx, cs, parsed.targetTable, "UPDATE", trigUpdInserted, trigUpdDeleted); err != nil {
-				return nil, fmt.Errorf("MERGE trigger error (UPDATE): %w", err)
+				return nil, storage.ClassErrorf(storage.ErrTriggerError, "MERGE trigger error (UPDATE): %w", err)
 			}
 		}
 		if hasDelTriggers && len(trigDelRecs) > 0 {
 			if err := s.fireVolcanoTriggers(tx, cs, parsed.targetTable, "DELETE", nil, trigDelRecs); err != nil {
-				return nil, fmt.Errorf("MERGE trigger error (DELETE): %w", err)
+				return nil, storage.ClassErrorf(storage.ErrTriggerError, "MERGE trigger error (DELETE): %w", err)
 			}
 		}
 
@@ -819,17 +819,17 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 
 	if hasInsTriggers && len(trigInsRecs) > 0 {
 		if err := s.fireVolcanoTriggers(tx, cs, parsed.targetTable, "INSERT", trigInsRecs, nil); err != nil {
-			return nil, fmt.Errorf("MERGE trigger error (INSERT): %w", err)
+			return nil, storage.ClassErrorf(storage.ErrTriggerError, "MERGE trigger error (INSERT): %w", err)
 		}
 	}
 	if hasUpdTriggers && len(trigUpdInserted) > 0 {
 		if err := s.fireVolcanoTriggers(tx, cs, parsed.targetTable, "UPDATE", trigUpdInserted, trigUpdDeleted); err != nil {
-			return nil, fmt.Errorf("MERGE trigger error (UPDATE): %w", err)
+			return nil, storage.ClassErrorf(storage.ErrTriggerError, "MERGE trigger error (UPDATE): %w", err)
 		}
 	}
 	if hasDelTriggers && len(trigDelRecs) > 0 {
 		if err := s.fireVolcanoTriggers(tx, cs, parsed.targetTable, "DELETE", nil, trigDelRecs); err != nil {
-			return nil, fmt.Errorf("MERGE trigger error (DELETE): %w", err)
+			return nil, storage.ClassErrorf(storage.ErrTriggerError, "MERGE trigger error (DELETE): %w", err)
 		}
 	}
 

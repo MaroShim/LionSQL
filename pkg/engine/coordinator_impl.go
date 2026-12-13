@@ -260,7 +260,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 		case "CURRVAL":
 			cleanName := sqlutil.NormalizeSequenceName(seqName)
 			if _, err := coord.catalog.GetSequence(cleanName); err != nil {
-				return 0, fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanName)
+				return 0, storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", cleanName)
 			}
 			if cs == nil {
 				return 0, fmt.Errorf("ERROR 55000: currval of sequence %q is not yet defined in this session", cleanName)
@@ -275,7 +275,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 			cleanName := sqlutil.NormalizeSequenceName(seqName)
 			seq, err := coord.catalog.GetSequence(cleanName)
 			if err != nil {
-				return 0, fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanName)
+				return 0, storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", cleanName)
 			}
 			retVal, err := seq.SetVal(val, isCalled)
 			if err != nil {
@@ -292,7 +292,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 			cleanName := sqlutil.NormalizeSequenceName(seqName)
 			seq, err := coord.catalog.GetSequence(cleanName)
 			if err != nil {
-				return 0, fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanName)
+				return 0, storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", cleanName)
 			}
 			nextVal, err := seq.Next()
 			if err != nil {

@@ -254,7 +254,7 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 					DurationUS: time.Since(start).Microseconds(),
 				}, nil
 			}
-			return nil, fmt.Errorf("relation %q does not exist", stmt.PartitionOf)
+			return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "relation %q does not exist", stmt.PartitionOf)
 		}
 		return &QueryResult{
 			Success:    true,
@@ -277,7 +277,7 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 	for _, like := range stmt.LikeTables {
 		srcSch, srcErr := s.getTable(cs, like.SourceTable)
 		if srcErr != nil || srcSch == nil {
-			return nil, fmt.Errorf("relation %q does not exist", like.SourceTable)
+			return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "relation %q does not exist", like.SourceTable)
 		}
 		for _, col := range srcSch.Columns {
 			colDef := proc.ColumnDef{
@@ -1049,7 +1049,7 @@ func (s *Coordinator) execCreateProcedure(query string, start time.Time) (*Query
 			return nil, fmt.Errorf("there is already an object named %q in the database (use CREATE OR ALTER PROCEDURE to replace)", plan.Name)
 		}
 		if errors.Is(regErr, catalog.ErrProcNotFound) {
-			return nil, fmt.Errorf("cannot alter procedure %q because it does not exist", plan.Name)
+			return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "cannot alter procedure %q because it does not exist", plan.Name)
 		}
 		return nil, fmt.Errorf("catalog error: %w", regErr)
 	}
@@ -1247,12 +1247,12 @@ func (s *Coordinator) execCreateFunction(query string, start time.Time) (*QueryR
 func (s *Coordinator) execCreateTrigger(query string, start time.Time) (*QueryResult, error) {
 	trgStmt, err := proc.ParseTrigger(query)
 	if err != nil {
-		return nil, fmt.Errorf("parse trigger error: %w", err)
+		return nil, storage.ClassErrorf(storage.ErrTriggerError, "parse trigger error: %w", err)
 	}
 
 	prog, err := proc.CompileTrigger(trgStmt)
 	if err != nil {
-		return nil, fmt.Errorf("compile trigger error: %w", err)
+		return nil, storage.ClassErrorf(storage.ErrTriggerError, "compile trigger error: %w", err)
 	}
 
 	trgMeta := &catalog.Trigger{
@@ -1268,11 +1268,11 @@ func (s *Coordinator) execCreateTrigger(query string, start time.Time) (*QueryRe
 	trimmed := strings.TrimSpace(query)
 	if sqlutil.HasPrefixKeyword(trimmed, "CREATE OR ALTER TRIGGER") || sqlutil.HasPrefixKeyword(trimmed, "CREATE OR REPLACE TRIGGER") || sqlutil.HasPrefixKeyword(trimmed, "ALTER TRIGGER") {
 		if err := s.catalog.RegisterTrigger(trgMeta); err != nil {
-			return nil, fmt.Errorf("catalog register trigger error: %w", err)
+			return nil, storage.ClassErrorf(storage.ErrTriggerError, "catalog register trigger error: %w", err)
 		}
 	} else {
 		if err := s.catalog.CreateTrigger(trgMeta); err != nil {
-			return nil, fmt.Errorf("catalog create trigger error: %w", err)
+			return nil, storage.ClassErrorf(storage.ErrTriggerError, "catalog create trigger error: %w", err)
 		}
 	}
 
@@ -1741,7 +1741,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		if !strings.EqualFold(fk.ParentTable, tableName) {
 			parentTbl, err := s.engine.GetTable(fk.ParentTable)
 			if err != nil || parentTbl == nil {
-				return nil, fmt.Errorf("%w: referenced parent table %q does not exist", storage.ErrTableNotFound, fk.ParentTable)
+				return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "%w: referenced parent table %q does not exist", storage.ErrTableNotFound, fk.ParentTable)
 			}
 			fk.ParentTable = parentTbl.Name
 			if len(fk.ParentColumns) == 0 {
@@ -1823,7 +1823,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 					}
 				}
 				if len(cols) == 0 {
-					return fmt.Errorf("index %q for table %q does not exist", act.UsingIndex, tableName)
+					return storage.ClassErrorf(storage.ErrObjectNotFound, "index %q for table %q does not exist", act.UsingIndex, tableName)
 				}
 			}
 			// If table currently has a synthetic PK (e.g. _row_id), remove it now that explicit PK is added
@@ -1945,7 +1945,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				}
 			}
 			if !found {
-				return fmt.Errorf("%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
+				return storage.ClassErrorf(storage.ErrObjectNotFound, "%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
 			}
 			return nil
 		}); err != nil {
@@ -1976,7 +1976,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				}
 			}
 			if !found {
-				return fmt.Errorf("%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
+				return storage.ClassErrorf(storage.ErrObjectNotFound, "%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
 			}
 			return nil
 		}); err != nil {
@@ -2002,7 +2002,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				}
 			}
 			if !found {
-				return fmt.Errorf("%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
+				return storage.ClassErrorf(storage.ErrObjectNotFound, "%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
 			}
 			return nil
 		}); err != nil {
@@ -2054,7 +2054,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				}
 			}
 			if !found {
-				return fmt.Errorf("%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
+				return storage.ClassErrorf(storage.ErrObjectNotFound, "%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
 			}
 			return nil
 		}); err != nil {
@@ -2124,7 +2124,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				}
 			}
 			if !found {
-				return fmt.Errorf("%w: column %q does not exist in table %q", storage.ErrColumnNotFound, oldName, tableName)
+				return storage.ClassErrorf(storage.ErrObjectNotFound, "%w: column %q does not exist in table %q", storage.ErrColumnNotFound, oldName, tableName)
 			}
 			// Synchronize secondary index definitions referencing oldName
 			for i := range sch.Indexes {
@@ -2164,7 +2164,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				}
 			}
 			if !found {
-				return fmt.Errorf("%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
+				return storage.ClassErrorf(storage.ErrObjectNotFound, "%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
 			}
 			return nil
 		}); err != nil {
@@ -2195,7 +2195,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				}
 			}
 			if !found {
-				return fmt.Errorf("%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
+				return storage.ClassErrorf(storage.ErrObjectNotFound, "%w: column %q does not exist in table %q", storage.ErrColumnNotFound, colName, tableName)
 			}
 			return nil
 		}); err != nil {
@@ -2274,7 +2274,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			if !dropIfExists {
 				for _, dc := range droppedCols {
 					if _, _, found := sch.FindColumn(dc); !found {
-						return fmt.Errorf("%w: column %q does not exist in table %q", storage.ErrColumnNotFound, dc, tableName)
+						return storage.ClassErrorf(storage.ErrObjectNotFound, "%w: column %q does not exist in table %q", storage.ErrColumnNotFound, dc, tableName)
 					}
 				}
 			}
@@ -2603,7 +2603,7 @@ func (s *Coordinator) execCreateStatistics(query string, start time.Time) (*Quer
 	}
 	for _, col := range cols {
 		if !colMap[strings.ToLower(col)] {
-			return nil, fmt.Errorf("column %q does not exist in table %q", col, tableName)
+			return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", col, tableName)
 		}
 	}
 

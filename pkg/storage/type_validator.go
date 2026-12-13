@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"errors"
 	"fmt"
 	"math/big"
 	"strconv"
@@ -192,10 +193,10 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 	case TypeDateTime:
 		dtVal, err := DateTimeValueFromAny(val)
 		if err != nil {
-			if strings.Contains(err.Error(), "out of range") {
-				return val, fmt.Errorf("date/time field value out of range: %q", val.String())
+			if errors.Is(err, ErrDateTimeOutOfRange) {
+				return val, ClassErrorf(ErrDateTimeOutOfRange, "date/time field value out of range: %q", val.String())
 			}
-			return val, fmt.Errorf("invalid input syntax for type timestamp: %q", val.String())
+			return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type timestamp: %q", val.String())
 		}
 		return dtVal, nil
 	}

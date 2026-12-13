@@ -667,7 +667,7 @@ vmLoop:
 			f.regs[inst.A] = storage.IntValue(vb.IVal + vc.IVal)
 		} else {
 			if f.isPostgres && ((vb.Type == storage.TypeVarChar) != (vc.Type == storage.TypeVarChar)) {
-				if catchErr := f.handleCatch(fmt.Errorf("operator does not exist: %v + %v (use || for string concatenation)", vb.Type.String(), vc.Type.String()), &pc); catchErr != nil {
+				if catchErr := f.handleCatch(storage.ClassErrorf(storage.ErrObjectNotFound, "operator does not exist: %v + %v (use || for string concatenation)", vb.Type.String(), vc.Type.String()), &pc); catchErr != nil {
 					return nil, catchErr
 				}
 				continue vmLoop
@@ -1535,7 +1535,7 @@ vmLoop:
 							if i < len(data.ValExprs) && proc.IsDefaultKeyword(data.ValExprs[i]) {
 								continue
 							}
-							return nil, fmt.Errorf("Cannot insert explicit value for identity column in table %q when IDENTITY_INSERT is set to OFF", data.Table)
+							return nil, storage.ClassErrorf(storage.ErrIdentityInsert, "Cannot insert explicit value for identity column in table %q when IDENTITY_INSERT is set to OFF", data.Table)
 						}
 					}
 				}
@@ -1544,14 +1544,14 @@ vmLoop:
 
 		if len(cols) > 0 {
 			if len(data.ValExprs) > len(cols) {
-				err := fmt.Errorf("INSERT has more expressions than target columns")
+				err := storage.ClassErrorf(storage.ErrSemanticError, "INSERT has more expressions than target columns")
 				if catchErr := f.handleCatch(err, &pc); catchErr != nil {
 					return nil, catchErr
 				}
 				continue vmLoop
 			}
 			if len(data.ValExprs) < len(cols) {
-				err := fmt.Errorf("INSERT has more target columns than expressions")
+				err := storage.ClassErrorf(storage.ErrSemanticError, "INSERT has more target columns than expressions")
 				if catchErr := f.handleCatch(err, &pc); catchErr != nil {
 					return nil, catchErr
 				}
@@ -1864,7 +1864,7 @@ vmLoop:
 		if tableSchema != nil {
 			for _, a := range data.Assignments {
 				if _, _, ok := tableSchema.FindColumn(stripQualColName(a.Column)); !ok {
-					if catchErr := f.handleCatch(fmt.Errorf("column %q does not exist in table %q", a.Column, targetTable), &pc); catchErr != nil {
+					if catchErr := f.handleCatch(storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", a.Column, targetTable), &pc); catchErr != nil {
 						return nil, catchErr
 					}
 					continue vmLoop
@@ -2459,7 +2459,7 @@ vmLoop:
 			curName := strings.ToLower(cleanSymbol(data))
 			cur, exists := f.cursors[curName]
 			if !exists {
-				err := fmt.Errorf("cursor %s does not exist", curName)
+				err := storage.ClassErrorf(storage.ErrObjectNotFound, "cursor %s does not exist", curName)
 				if catchErr := f.handleCatch(err, &pc); catchErr != nil {
 					return nil, catchErr
 				}
@@ -2573,7 +2573,7 @@ vmLoop:
 				f.lastOpenedCursor = ""
 			}
 		} else {
-			err := fmt.Errorf("cursor %s does not exist", curName)
+			err := storage.ClassErrorf(storage.ErrObjectNotFound, "cursor %s does not exist", curName)
 			if catchErr := f.handleCatch(err, &pc); catchErr != nil {
 				return nil, catchErr
 			}

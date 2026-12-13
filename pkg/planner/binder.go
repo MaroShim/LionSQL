@@ -339,7 +339,7 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 				cleanTblPrefix := strings.ToLower(sqlutil.CleanIdentifier(tblPrefix))
 				tableID, ok := cur.TableLookup[cleanTblPrefix]
 				if !ok {
-					return nil, fmt.Errorf("table or alias %q does not exist in query scope", tblPrefix)
+					return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "table or alias %q does not exist in query scope", tblPrefix)
 				}
 				tRef := cur.Tables[tableID]
 				if tRef.IsOpen || tRef.Schema == nil {
@@ -525,7 +525,7 @@ func (b *Binder) ResolveColumn(raw string) (*BoundColumnRef, error) {
 								OuterLevel: outerLevel,
 							}, nil
 						}
-						return nil, fmt.Errorf("column %q does not exist in table or alias %q", parts[last], parts[last-1])
+						return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table or alias %q", parts[last], parts[last-1])
 					}
 					tupleSlot := s.SlotOffsets[tableID] + colIdx
 					return &BoundColumnRef{
@@ -570,7 +570,7 @@ func (b *Binder) ResolveColumn(raw string) (*BoundColumnRef, error) {
 				}
 			}
 		}
-		return nil, fmt.Errorf("table or alias %q does not exist in query scope", parts[last-1])
+		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "table or alias %q does not exist in query scope", parts[last-1])
 	}
 
 	// Unqualified reference: e.g. "salary"
@@ -616,7 +616,7 @@ func (b *Binder) ResolveColumn(raw string) (*BoundColumnRef, error) {
 		}
 
 		if len(matches) > 1 {
-			return nil, fmt.Errorf("column reference %q is ambiguous", raw)
+			return nil, storage.ClassErrorf(storage.ErrSemanticError, "column reference %q is ambiguous", raw)
 		}
 		if len(matches) == 1 {
 			if hasAnyOpen {
@@ -672,7 +672,7 @@ func (b *Binder) ResolveColumn(raw string) (*BoundColumnRef, error) {
 
 	// If schemas are populated and column is not found
 	if b.hasAnySchema() {
-		return nil, fmt.Errorf("column %q does not exist", raw)
+		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", raw)
 	}
 
 	return &BoundColumnRef{Name: raw, ColumnIdx: -1, TupleSlot: -1, DataType: storage.TypeUnknown}, nil
@@ -962,7 +962,7 @@ func inferBinaryOpType(op proc.TokenType, left, right storage.DataType) (storage
 	case proc.TokenMinus, proc.TokenAsterisk, proc.TokenSlash, proc.TokenPercent:
 		if left != storage.TypeUnknown && right != storage.TypeUnknown {
 			if !isNumericType(left) || !isNumericType(right) {
-				return storage.TypeUnknown, fmt.Errorf("operator does not exist: %v %s %v (SQLSTATE 42883)", left, op.String(), right)
+				return storage.TypeUnknown, storage.ClassErrorf(storage.ErrObjectNotFound, "operator does not exist: %v %s %v (SQLSTATE 42883)", left, op.String(), right)
 			}
 		}
 		if left == storage.TypeFloat || right == storage.TypeFloat ||
@@ -980,7 +980,7 @@ func inferBinaryOpType(op proc.TokenType, left, right storage.DataType) (storage
 		}
 		if left != storage.TypeUnknown && right != storage.TypeUnknown {
 			if !isNumericType(left) || !isNumericType(right) {
-				return storage.TypeUnknown, fmt.Errorf("operator does not exist: %v + %v (SQLSTATE 42883)", left, right)
+				return storage.TypeUnknown, storage.ClassErrorf(storage.ErrObjectNotFound, "operator does not exist: %v + %v (SQLSTATE 42883)", left, right)
 			}
 		}
 		if left == storage.TypeFloat || right == storage.TypeFloat ||
@@ -1037,6 +1037,6 @@ func inferFunctionReturnType(name string, args []BoundExpr) (storage.DataType, e
 		if proc.IsAggregateFunctionName(name) {
 			return storage.TypeUnknown, nil
 		}
-		return storage.TypeUnknown, fmt.Errorf("function %q does not exist (SQLSTATE 42883)", name)
+		return storage.TypeUnknown, storage.ClassErrorf(storage.ErrObjectNotFound, "function %q does not exist (SQLSTATE 42883)", name)
 	}
 }

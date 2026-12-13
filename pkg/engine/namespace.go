@@ -89,7 +89,7 @@ func (s *Coordinator) DropLogicalDatabase(rawName string, ifExists bool) error {
 		if ifExists {
 			return nil
 		}
-		return fmt.Errorf("database %q does not exist", dbName)
+		return storage.ClassErrorf(storage.ErrObjectNotFound, "database %q does not exist", dbName)
 	}
 	delete(s.logicalDBs, dbName)
 	s.logicalDBsMu.Unlock()

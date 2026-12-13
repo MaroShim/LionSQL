@@ -402,7 +402,7 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 		afterClose := currentSQL[closeParenIdx+1:]
 		alias, colNames, consumed := parseDerivedTableAlias(afterClose)
 		if alias == "" {
-			return "", nil, fmt.Errorf("subquery in FROM must have an alias")
+			return "", nil, storage.ClassErrorf(storage.ErrSemanticError, "subquery in FROM must have an alias")
 		}
 		matchEnd := closeParenIdx + 1 + consumed
 

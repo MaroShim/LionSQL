@@ -2244,7 +2244,7 @@ func (f *VMFrame) execInsertSelect(data *proc.DMLData) (int64, error) {
 	}
 
 	if len(cols) != len(targetCols) {
-		return 0, fmt.Errorf("column count mismatch: target table %q expects %d columns, but SELECT produced %d columns", data.Table, len(targetCols), len(cols))
+		return 0, storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: target table %q expects %d columns, but SELECT produced %d columns", data.Table, len(targetCols), len(cols))
 	}
 
 	var nextAllocID int64 = 0
@@ -2358,7 +2358,7 @@ func (f *VMFrame) execInsertSelect(data *proc.DMLData) (int64, error) {
 					_ = f.tx.Delete(targetTable, pk)
 				}
 			}
-			return 0, fmt.Errorf("trigger error on %s: %w", data.Table, err)
+			return 0, storage.ClassErrorf(storage.ErrTriggerError, "trigger error on %s: %w", data.Table, err)
 		}
 	}
 
@@ -2572,7 +2572,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 	}
 
 	if len(cols) != len(targetCols) {
-		return 0, fmt.Errorf("column count mismatch: target table %q expects %d columns, but EXEC produced %d columns", data.Table, len(targetCols), len(cols))
+		return 0, storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: target table %q expects %d columns, but EXEC produced %d columns", data.Table, len(targetCols), len(cols))
 	}
 
 	var nextAllocID int64 = 0
@@ -2686,7 +2686,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 					_ = f.tx.Delete(targetTable, pk)
 				}
 			}
-			return 0, fmt.Errorf("trigger error on %s: %w", data.Table, err)
+			return 0, storage.ClassErrorf(storage.ErrTriggerError, "trigger error on %s: %w", data.Table, err)
 		}
 	}
 
@@ -2706,7 +2706,7 @@ func (f *VMFrame) validateExprCols(e proc.Expr, schema *storage.TableSchema) err
 		cName = strings.Trim(cName, "[]\"'`")
 		if _, _, ok := schema.FindColumn(cName); !ok {
 			if !proc.IsBuiltinFunction(node.Name) && !strings.HasPrefix(node.Name, "@") {
-				return fmt.Errorf("column %q does not exist", node.Name)
+				return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", node.Name)
 			}
 		}
 	case *proc.BinaryExpr:
@@ -2789,7 +2789,7 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 	if schemaErr == nil && tableSchema != nil {
 		for _, a := range data.Assignments {
 			if _, _, ok := tableSchema.FindColumn(stripQualColName(a.Column)); !ok {
-				return 0, fmt.Errorf("column %q does not exist in table %q", a.Column, targetTable)
+				return 0, storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", a.Column, targetTable)
 			}
 			if err := f.validateExprCols(a.Value, tableSchema); err != nil {
 				return 0, err
@@ -2897,7 +2897,7 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 			}
 			if hasTriggers {
 				if err := f.fireTriggers(targetTable, "UPDATE", []map[string]any{newRowMap}, []map[string]any{oldRowMap}); err != nil {
-					return 0, fmt.Errorf("trigger error on %s: %w", targetTable, err)
+					return 0, storage.ClassErrorf(storage.ErrTriggerError, "trigger error on %s: %w", targetTable, err)
 				}
 			}
 			return 1, nil
@@ -3098,7 +3098,7 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 	if hasTriggers && updatedCount > 0 {
 		if err := f.fireTriggers(targetTable, "UPDATE", newRows, oldRows); err != nil {
 			rollbackUpdatedRows(len(toUpdate))
-			return 0, fmt.Errorf("trigger error on %s: %w", targetTable, err)
+			return 0, storage.ClassErrorf(storage.ErrTriggerError, "trigger error on %s: %w", targetTable, err)
 		}
 	}
 	return updatedCount, nil
@@ -3128,7 +3128,7 @@ func (f *VMFrame) execDeleteWhere(data *proc.DMLData) (int64, error) {
 				}
 			}
 			if err := f.fireTriggers(targetTable, "DELETE", nil, []map[string]any{recordToMap(oldRec)}); err != nil {
-				return 0, fmt.Errorf("trigger error on %s: %w", targetTable, err)
+				return 0, storage.ClassErrorf(storage.ErrTriggerError, "trigger error on %s: %w", targetTable, err)
 			}
 			return 1, nil
 		}
@@ -3245,7 +3245,7 @@ func (f *VMFrame) execDeleteWhere(data *proc.DMLData) (int64, error) {
 	if hasTriggers && len(deletedRows) > 0 {
 		if err := f.fireTriggers(targetTable, "DELETE", nil, deletedRows); err != nil {
 			rollbackDeletedRows(len(toDelete))
-			return 0, fmt.Errorf("trigger error on %s: %w", targetTable, err)
+			return 0, storage.ClassErrorf(storage.ErrTriggerError, "trigger error on %s: %w", targetTable, err)
 		}
 	}
 	return deletedCount, nil

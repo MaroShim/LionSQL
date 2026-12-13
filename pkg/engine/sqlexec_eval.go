@@ -386,7 +386,7 @@ func ValidateAmbiguousProjections(projections []string, schemas []*storage.Table
 					}
 				}
 				if matches > 1 {
-					return fmt.Errorf("column reference %q is ambiguous", ref.Column)
+					return storage.ClassErrorf(storage.ErrSemanticError, "column reference %q is ambiguous", ref.Column)
 				}
 			}
 		}
@@ -832,7 +832,7 @@ func ValidateSetClauseWithScope(setStr string, targetSchema *storage.TableSchema
 				cleanCol = cleanCol[dotIdx+1:]
 			}
 			if _, _, ok := targetSchema.FindColumn(cleanCol); !ok {
-				return fmt.Errorf("column %q of relation %q does not exist", cleanCol, targetSchema.Name)
+				return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q of relation %q does not exist", cleanCol, targetSchema.Name)
 			}
 		}
 

@@ -1606,7 +1606,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 			}
 		}
 		if !found {
-			return fmt.Errorf("column %q does not exist", k)
+			return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", k)
 		}
 	}
 

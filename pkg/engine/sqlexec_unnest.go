@@ -415,7 +415,7 @@ func validateUnnestExprCols(exprStr, alias string, validCols map[string]struct{}
 				continue
 			}
 		}
-		return fmt.Errorf("column %q does not exist", ref.Column)
+		return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", ref.Column)
 	}
 	return nil
 }

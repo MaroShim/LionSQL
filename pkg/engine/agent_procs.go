@@ -228,7 +228,7 @@ func (s *Coordinator) execSpAddJobStep(args []string, rawArgs []string, start ti
 	if resolvedJobID == "" && jobName != "" {
 		res, err := s.ExecuteSessionSQL("__sys_agent", fmt.Sprintf("SELECT job_id FROM sysjobs WHERE LOWER(name) = LOWER('%s');", escapeAgentString(jobName)))
 		if err != nil || len(res.Rows) == 0 {
-			return nil, fmt.Errorf("Msg 14262, Level 16, State 1, Procedure sp_add_jobstep: The specified @job_name ('%s') does not exist.", jobName)
+			return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "Msg 14262, Level 16, State 1, Procedure sp_add_jobstep: The specified @job_name ('%s') does not exist.", jobName)
 		}
 		if id, ok := res.Rows[0]["job_id"].(string); ok {
 			resolvedJobID = id
@@ -294,7 +294,7 @@ func (s *Coordinator) execSpAddJobSchedule(args []string, rawArgs []string, star
 	if resolvedJobID == "" && jobName != "" {
 		res, err := s.ExecuteSessionSQL("__sys_agent", fmt.Sprintf("SELECT job_id FROM sysjobs WHERE LOWER(name) = LOWER('%s');", escapeAgentString(jobName)))
 		if err != nil || len(res.Rows) == 0 {
-			return nil, fmt.Errorf("Msg 14262, Level 16, State 1, Procedure sp_add_jobschedule: The specified @job_name ('%s') does not exist.", jobName)
+			return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "Msg 14262, Level 16, State 1, Procedure sp_add_jobschedule: The specified @job_name ('%s') does not exist.", jobName)
 		}
 		if id, ok := res.Rows[0]["job_id"].(string); ok {
 			resolvedJobID = id
@@ -382,7 +382,7 @@ func (s *Coordinator) execSpStartJob(args []string, rawArgs []string, start time
 	if resolvedJobID == "" && jobName != "" {
 		res, err := s.ExecuteSessionSQL("__sys_agent", fmt.Sprintf("SELECT job_id FROM sysjobs WHERE LOWER(name) = LOWER('%s');", escapeAgentString(jobName)))
 		if err != nil || len(res.Rows) == 0 {
-			return nil, fmt.Errorf("Msg 14262, Level 16, State 1, Procedure sp_start_job: The specified @job_name ('%s') does not exist.", jobName)
+			return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "Msg 14262, Level 16, State 1, Procedure sp_start_job: The specified @job_name ('%s') does not exist.", jobName)
 		}
 		if id, ok := res.Rows[0]["job_id"].(string); ok {
 			resolvedJobID = id
@@ -490,7 +490,7 @@ func (s *Coordinator) execSpDeleteJob(args []string, rawArgs []string, start tim
 	if resolvedJobID == "" && jobName != "" {
 		res, err := s.ExecuteSessionSQL("__sys_agent", fmt.Sprintf("SELECT job_id FROM sysjobs WHERE LOWER(name) = LOWER('%s');", escapeAgentString(jobName)))
 		if err != nil || len(res.Rows) == 0 {
-			return nil, fmt.Errorf("Msg 14262, Level 16, State 1, Procedure sp_delete_job: The specified @job_name ('%s') does not exist.", jobName)
+			return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "Msg 14262, Level 16, State 1, Procedure sp_delete_job: The specified @job_name ('%s') does not exist.", jobName)
 		}
 		if id, ok := res.Rows[0]["job_id"].(string); ok {
 			resolvedJobID = id

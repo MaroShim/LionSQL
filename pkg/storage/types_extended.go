@@ -2,6 +2,7 @@ package storage
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -115,12 +116,19 @@ func ParseDate(s string) (time.Time, error) {
 		if err == nil {
 			return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC), nil
 		}
-		if strings.Contains(err.Error(), "out of range") {
-			return time.Time{}, err
+		if isTimeParseOutOfRange(err) {
+			return time.Time{}, ClassErrorf(ErrDateTimeOutOfRange, "%w", err)
 		}
 		lastErr = err
 	}
 	return time.Time{}, lastErr
+}
+
+// isTimeParseOutOfRange inspects a typed *time.ParseError to detect out-of-range calendar fields
+// (e.g., month 13, day 32) without matching err.Error() strings.
+func isTimeParseOutOfRange(err error) bool {
+	var pe *time.ParseError
+	return errors.As(err, &pe) && strings.Contains(pe.Message, "out of range")
 }
 
 // DateValue creates a storage.Value of TypeDate truncated to midnight UTC.
@@ -171,10 +179,10 @@ func DateValueFromAnyStrict(v Value) (Value, error) {
 	s := v.String()
 	t, err := ParseDate(s)
 	if err != nil {
-		if strings.Contains(err.Error(), "out of range") {
-			return NullValue(TypeDate), fmt.Errorf("date/time field value out of range: %q", s)
+		if errors.Is(err, ErrDateTimeOutOfRange) {
+			return NullValue(TypeDate), ClassErrorf(ErrDateTimeOutOfRange, "date/time field value out of range: %q", s)
 		}
-		return NullValue(TypeDate), fmt.Errorf("invalid input syntax for type date: %q", s)
+		return NullValue(TypeDate), ClassErrorf(ErrInvalidDataType, "invalid input syntax for type date: %q", s)
 	}
 	return DateValue(t), nil
 }
@@ -309,11 +317,15 @@ func DateTimeValueFromAny(v Value) (Value, error) {
 		"2006/01/02",
 	}
 	for _, l := range layouts {
-		if t, err := time.Parse(l, str); err == nil {
+		t, err := time.Parse(l, str)
+		if err == nil {
 			return DateTimeValue(t), nil
 		}
+		if isTimeParseOutOfRange(err) {
+			return NullValue(TypeDateTime), ClassErrorf(ErrDateTimeOutOfRange, "%w", err)
+		}
 	}
-	return NullValue(TypeDateTime), fmt.Errorf("cannot parse %q as DATETIME", str)
+	return NullValue(TypeDateTime), ClassErrorf(ErrInvalidDataType, "cannot parse %q as DATETIME", str)
 }
 
 // CompareExtendedValues compares non-standard types (UUID, Binary, Date, Time).

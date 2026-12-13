@@ -1112,7 +1112,7 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 							if sqlutil.IsSQLTypeName(col) {
 								continue
 							}
-							return fmt.Errorf("column %q does not exist", col)
+							return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", col)
 						}
 					}
 				}
@@ -1124,7 +1124,7 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 					bare = bare[dot+1:]
 				}
 				if _, ok2 := childIndexMap.Index(bare); !ok2 {
-					return fmt.Errorf("column %q does not exist", item.key)
+					return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", item.key)
 				}
 			}
 		}

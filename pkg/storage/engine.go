@@ -46,16 +46,16 @@ const MaxSavepointsPerTx = 128
 const MaxDropColumnReencodeRows = 10000
 
 var (
-	ErrTableNotFound         = errors.New("table not found")
+	ErrTableNotFound         = NewClassSentinel(ErrObjectNotFound, "table not found")
 	ErrTableExists           = NewClassSentinel(ErrObjectAlreadyExists, "table already exists")
-	ErrIndexNotFound         = errors.New("index not found")
+	ErrIndexNotFound         = NewClassSentinel(ErrObjectNotFound, "index not found")
 	ErrIndexExists           = NewClassSentinel(ErrObjectAlreadyExists, "index already exists")
 	ErrIndexDisabled         = errors.New("index is disabled")
 	ErrUniqueViolation       = errors.New("unique constraint violation on index")
 	ErrKeyNotFound           = errors.New("key not found")
 	ErrKeyExists             = NewClassSentinel(ErrObjectAlreadyExists, "key already exists (primary key constraint)")
 	ErrTxClosed              = errors.New("transaction is already closed")
-	ErrColumnNotFound        = errors.New("column not found")
+	ErrColumnNotFound        = NewClassSentinel(ErrObjectNotFound, "column not found")
 	ErrDuplicateColumn       = errors.New("duplicate column name")
 	ErrInvalidDataType       = errors.New("invalid data type for column")
 	ErrNotNullViolation      = errors.New("not null constraint violation")

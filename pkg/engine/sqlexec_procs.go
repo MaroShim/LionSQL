@@ -1153,7 +1153,7 @@ func (s *Coordinator) execProcedureCall(query string, start time.Time, cs *Clien
 	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled)) {
-			return nil, fmt.Errorf("canceling statement due to user request")
+			return nil, storage.ClassErrorf(storage.ErrQueryCanceled, "canceling statement due to user request")
 		}
 		return nil, fmt.Errorf("procedure execution error: %w", err)
 	}

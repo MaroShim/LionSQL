@@ -490,11 +490,11 @@ func deriveSubquerySchema(alias string, subquery *proc.GeneralSelectStmt, schema
 func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema, parentScope *TableScope) (*TableScope, error) {
 	// Base Structural Invariant: Subqueries in FROM or JOIN must have an alias (SQLSTATE 42601)
 	if stmt.From.Subquery != nil && strings.TrimSpace(stmt.From.Alias) == "" {
-		return nil, fmt.Errorf("subquery in FROM must have an alias (SQLSTATE 42601)")
+		return nil, storage.ClassErrorf(storage.ErrSemanticError, "subquery in FROM must have an alias (SQLSTATE 42601)")
 	}
 	for _, j := range stmt.Joins {
 		if j.Table.Subquery != nil && strings.TrimSpace(j.Table.Alias) == "" {
-			return nil, fmt.Errorf("subquery in FROM must have an alias (SQLSTATE 42601)")
+			return nil, storage.ClassErrorf(storage.ErrSemanticError, "subquery in FROM must have an alias (SQLSTATE 42601)")
 		}
 	}
 
@@ -1102,7 +1102,7 @@ func (s *TableScope) ValidateOrderByExpr(expr proc.Expr) error {
 				// PostgreSQL: ORDER BY unqualified name is ambiguous only if it does not
 				// unambiguously resolve to a single input table column in FROM.
 				if res, err := s.ResolveUnqualifiedColumn(colRef.Name, false); err != nil || res != ResolveDefinite {
-					return fmt.Errorf("ORDER BY %q is ambiguous", colRef.Name)
+					return storage.ClassErrorf(storage.ErrSemanticError, "ORDER BY %q is ambiguous", colRef.Name)
 				}
 			}
 		}
@@ -1187,7 +1187,7 @@ func (s *TableScope) ResolveQualifiedColumn(tblPart, colPart string) (ColumnReso
 					}
 				}
 			}
-			return ResolveNotFound, fmt.Errorf("table or alias %q does not exist in query scope", tblPart)
+			return ResolveNotFound, storage.ClassErrorf(storage.ErrObjectNotFound, "table or alias %q does not exist in query scope", tblPart)
 		}
 	}
 
@@ -1207,7 +1207,7 @@ func (s *TableScope) ResolveQualifiedColumn(tblPart, colPart string) (ColumnReso
 		return ResolveIndeterminate, nil
 	}
 
-	return ResolveNotFound, fmt.Errorf("column %q does not exist in table or alias %q", colPart, tblPart)
+	return ResolveNotFound, storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table or alias %q", colPart, tblPart)
 }
 
 // ResolveUnqualifiedColumn evaluates an unqualified column reference against all table instances in the scope.
@@ -1241,7 +1241,7 @@ func (s *TableScope) ResolveUnqualifiedColumn(raw string, allowProjectionAlias b
 	}
 
 	if matchCount > 1 {
-		return ResolveDefinite, fmt.Errorf("column reference %q is ambiguous", raw)
+		return ResolveDefinite, storage.ClassErrorf(storage.ErrSemanticError, "column reference %q is ambiguous", raw)
 	}
 	if matchCount == 1 {
 		// If there is an open or nil-schema table in scope, its full columns are unknown.
@@ -1285,7 +1285,7 @@ func (s *TableScope) ResolveUnqualifiedColumn(raw string, allowProjectionAlias b
 			}
 		}
 		if pmatchCount > 1 {
-			return ResolveDefinite, fmt.Errorf("column reference %q is ambiguous", raw)
+			return ResolveDefinite, storage.ClassErrorf(storage.ErrSemanticError, "column reference %q is ambiguous", raw)
 		}
 		if pmatchCount == 1 {
 			// Found in parent, but if parent itself has open/nil instances,
@@ -1302,7 +1302,7 @@ func (s *TableScope) ResolveUnqualifiedColumn(raw string, allowProjectionAlias b
 	}
 
 	// All scopes (inner and all parents) are closed, and column was not found anywhere.
-	return ResolveNotFound, fmt.Errorf("column %q does not exist", raw)
+	return ResolveNotFound, storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", raw)
 }
 
 func (s *TableScope) validateExprInternal(expr proc.Expr, allowProjectionAlias bool) error {
@@ -2215,7 +2215,7 @@ func ValidateDMLContract(schema *storage.TableSchema, cols []string, vals [][]pr
 	if len(cols) > 0 {
 		for idx, row := range vals {
 			if len(row) != len(cols) {
-				return fmt.Errorf("column count mismatch: expected %d values, got %d in tuple at index %d", len(cols), len(row), idx)
+				return storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: expected %d values, got %d in tuple at index %d", len(cols), len(row), idx)
 			}
 		}
 	}
@@ -2265,7 +2265,7 @@ func ValidateExprColsAgainstSchema(expr proc.Expr, schema *storage.TableSchema) 
 				return nil
 			}
 		}
-		return fmt.Errorf("column %q does not exist", name)
+		return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", name)
 	})
 }
 
@@ -2774,7 +2774,7 @@ func validateDMLTargetTable(rawTable string, schemas map[string]*storage.TableSc
 		}
 	}
 	if !ok {
-		return nil, clean, fmt.Errorf("table %q does not exist", rawTable)
+		return nil, clean, storage.ClassErrorf(storage.ErrObjectNotFound, "table %q does not exist", rawTable)
 	}
 	return schema, clean, nil
 }
@@ -2811,7 +2811,7 @@ func validateGeneralInsertStmt(s *proc.GeneralInsertStmt, schemas map[string]*st
 				norm := strings.ToLower(proc.CleanSchemaPrefix(col))
 				schemaCol, _, ok := schema.FindColumn(norm)
 				if !ok {
-					return fmt.Errorf("column %q does not exist in table %q", col, schema.Name)
+					return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", col, schema.Name)
 				}
 				if schemaCol.ComputedExpr != "" {
 					return fmt.Errorf("cannot insert into computed column %q", col)
@@ -2822,7 +2822,7 @@ func validateGeneralInsertStmt(s *proc.GeneralInsertStmt, schemas map[string]*st
 			for _, col := range schema.Columns {
 				if !col.Nullable && col.Default == "" && !col.Identity && col.ComputedExpr == "" && !col.IsRowVersion {
 					if !colSet[strings.ToLower(col.Name)] {
-						return fmt.Errorf("column %q violates not-null constraint: no default value provided", col.Name)
+						return storage.ClassErrorf(storage.ErrNotNullViolation, "column %q violates not-null constraint: no default value provided", col.Name)
 					}
 				}
 			}
@@ -2833,7 +2833,7 @@ func validateGeneralInsertStmt(s *proc.GeneralInsertStmt, schemas map[string]*st
 	if len(s.Tuples) > 0 {
 		for _, tuple := range s.Tuples {
 			if len(tuple) != len(targetCols) {
-				return fmt.Errorf("column count mismatch: expected %d columns, got %d expressions", len(targetCols), len(tuple))
+				return storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: expected %d columns, got %d expressions", len(targetCols), len(tuple))
 			}
 			for _, expr := range tuple {
 				if err := CheckDisallowedExprs(expr, ScopeValues); err != nil {
@@ -2864,7 +2864,7 @@ func validateGeneralInsertStmt(s *proc.GeneralInsertStmt, schemas map[string]*st
 			}
 		}
 		if !hasWildcard && len(s.Select.Projections) != len(targetCols) {
-			return fmt.Errorf("column count mismatch: target has %d columns, but query returns %d columns", len(targetCols), len(s.Select.Projections))
+			return storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: target has %d columns, but query returns %d columns", len(targetCols), len(s.Select.Projections))
 		}
 	}
 
@@ -2903,7 +2903,7 @@ func validateLegacyInsertStmt(s *proc.InsertStmt, schemas map[string]*storage.Ta
 				norm := strings.ToLower(proc.CleanSchemaPrefix(col))
 				schemaCol, _, ok := schema.FindColumn(norm)
 				if !ok {
-					return fmt.Errorf("column %q does not exist in table %q", col, schema.Name)
+					return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", col, schema.Name)
 				}
 				if schemaCol.ComputedExpr != "" {
 					return fmt.Errorf("cannot insert into computed column %q", col)
@@ -2914,7 +2914,7 @@ func validateLegacyInsertStmt(s *proc.InsertStmt, schemas map[string]*storage.Ta
 			for _, col := range schema.Columns {
 				if !col.Nullable && col.Default == "" && !col.Identity && col.ComputedExpr == "" && !col.IsRowVersion {
 					if !colSet[strings.ToLower(col.Name)] {
-						return fmt.Errorf("column %q violates not-null constraint: no default value provided", col.Name)
+						return storage.ClassErrorf(storage.ErrNotNullViolation, "column %q violates not-null constraint: no default value provided", col.Name)
 					}
 				}
 			}
@@ -2922,7 +2922,7 @@ func validateLegacyInsertStmt(s *proc.InsertStmt, schemas map[string]*storage.Ta
 	}
 
 	if len(s.Values) != len(targetCols) {
-		return fmt.Errorf("column count mismatch: expected %d columns, got %d expressions", len(targetCols), len(s.Values))
+		return storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: expected %d columns, got %d expressions", len(targetCols), len(s.Values))
 	}
 	for _, expr := range s.Values {
 		if err := CheckDisallowedExprs(expr, ScopeValues); err != nil {
@@ -2972,7 +2972,7 @@ func validateLegacyUpdateStmt(s *proc.UpdateStmt, schemas map[string]*storage.Ta
 		}
 		norm := strings.ToLower(proc.CleanSchemaPrefix(colPart))
 		if _, _, ok := schema.FindColumn(norm); !ok {
-			return fmt.Errorf("column %q does not exist in table %q", s.WhereCol, schema.Name)
+			return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", s.WhereCol, schema.Name)
 		}
 	}
 
@@ -3007,7 +3007,7 @@ func validateUpdateAssignments(assignments []proc.UpdateAssignment, schema *stor
 		if schema != nil {
 			schemaCol, _, ok := schema.FindColumn(norm)
 			if !ok {
-				return fmt.Errorf("column %q does not exist in table %q", a.Column, schema.Name)
+				return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", a.Column, schema.Name)
 			}
 			if schemaCol.ComputedExpr != "" {
 				return fmt.Errorf("cannot update computed column %q", a.Column)
@@ -3055,7 +3055,7 @@ func validateLegacyDeleteStmt(s *proc.DeleteStmt, schemas map[string]*storage.Ta
 		}
 		norm := strings.ToLower(proc.CleanSchemaPrefix(colPart))
 		if _, _, ok := schema.FindColumn(norm); !ok {
-			return fmt.Errorf("column %q does not exist in table %q", s.WhereCol, schema.Name)
+			return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", s.WhereCol, schema.Name)
 		}
 	}
 
@@ -3106,7 +3106,7 @@ func validateDMLValueExpr(expr proc.Expr) error {
 			strings.EqualFold(name, "TRUE") || strings.EqualFold(name, "FALSE") {
 			return nil
 		}
-		return fmt.Errorf("column %q does not exist in VALUES expression", name)
+		return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in VALUES expression", name)
 	})
 }
 
@@ -3143,13 +3143,13 @@ func validateDMLScopeExpr(expr proc.Expr, schema *storage.TableSchema, schemas m
 				if parts := sqlutil.SplitTopLevel(name, '.'); len(parts) > 1 {
 					colPart := sqlutil.CleanIdentifier(rawColPart)
 					if _, _, ok := schema.FindColumn(colPart); !ok {
-						return fmt.Errorf("column %q does not exist in table %q", colPart, schema.Name)
+						return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", colPart, schema.Name)
 					}
 					return nil
 				}
 				colName := proc.CleanSchemaPrefix(name)
 				if _, _, ok := schema.FindColumn(colName); !ok {
-					return fmt.Errorf("column %q does not exist in table %q", name, schema.Name)
+					return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", name, schema.Name)
 				}
 			}
 		}
@@ -3193,7 +3193,7 @@ func resolveDMLQualifiedCol(raw string, schema *storage.TableSchema) (string, er
 	bareSchemaName := strings.ToLower(proc.CleanSchemaPrefix(schema.Name))
 	dispSchemaName := strings.ToLower(sqlutil.CleanIdentifier(schema.DisplayName))
 	if tblPart != cleanSchemaName && tblPart != bareSchemaName && (dispSchemaName == "" || tblPart != dispSchemaName) {
-		return "", fmt.Errorf("table or alias %q does not exist in query scope", tblPart)
+		return "", storage.ClassErrorf(storage.ErrObjectNotFound, "table or alias %q does not exist in query scope", tblPart)
 	}
 	return parts[len(parts)-1], nil
 }

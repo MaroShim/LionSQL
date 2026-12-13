@@ -749,7 +749,7 @@ func (s *Coordinator) executePointLookupResolved(
 			}
 			colDef, idx, ok := schema.FindColumn(colTarget)
 			if !ok {
-				return nil, fmt.Errorf("column %q does not exist in table %q", colTarget, tableName)
+				return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", colTarget, tableName)
 			}
 			cols = append(cols, aliasTarget)
 			colTypes = append(colTypes, colDef.Type)

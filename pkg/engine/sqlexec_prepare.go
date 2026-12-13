@@ -316,7 +316,7 @@ func (s *Coordinator) execPreparedStatement(prep *PreparedStatement, rawArgs []s
 	execRes, err := s.executor.ExecuteInTxContext(ctx, prep.Program, paramMap, tx, nil)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled)) {
-			return nil, fmt.Errorf("canceling statement due to user request")
+			return nil, storage.ClassErrorf(storage.ErrQueryCanceled, "canceling statement due to user request")
 		}
 		return nil, err
 	}
@@ -674,7 +674,7 @@ func (s *Coordinator) validatePreparedStatementSchema(cs *ClientSession, query s
 				return nil
 			}
 		}
-		return fmt.Errorf("ERROR 42P01: relation %q does not exist", qInfo.TableName)
+		return storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", qInfo.TableName)
 	}
 
 	for _, proj := range qInfo.Projections {

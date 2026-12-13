@@ -100,17 +100,12 @@ func isRuntimeDMLError(err error) bool {
 		errors.Is(err, storage.ErrTxClosed) ||
 		errors.Is(err, storage.ErrEngineTainted) ||
 		errors.Is(err, storage.ErrIndexKeyTooLarge) ||
-		storage.IsWriteConflict(err) ||
-		strings.Contains(err.Error(), "trigger error") ||
-		strings.Contains(err.Error(), "canceling statement due to user request") ||
-		strings.Contains(err.Error(), "INSERT has more") ||
-		strings.Contains(err.Error(), "column count mismatch") ||
-		strings.Contains(err.Error(), "subquery in FROM must have an alias") ||
-		strings.Contains(err.Error(), "does not exist") ||
-		strings.Contains(err.Error(), "is ambiguous") ||
-		strings.Contains(err.Error(), "violates not-null constraint") ||
-		strings.Contains(err.Error(), "date/time field value out of range") ||
-		strings.Contains(err.Error(), "invalid input syntax for type date")
+		errors.Is(err, storage.ErrTriggerError) ||
+		errors.Is(err, storage.ErrQueryCanceled) ||
+		errors.Is(err, storage.ErrSemanticError) ||
+		errors.Is(err, storage.ErrObjectNotFound) ||
+		errors.Is(err, storage.ErrDateTimeOutOfRange) ||
+		storage.IsWriteConflict(err)
 }
 
 type onConflictAction int
@@ -390,14 +385,14 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 				for _, c := range colNames {
 					cName := cleanIdentifier(c)
 					if _, _, ok := tblSch.FindColumn(cName); !ok {
-						return nil, fmt.Errorf("column %q of relation %q does not exist", cName, tblSch.Name)
+						return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "column %q of relation %q does not exist", cName, tblSch.Name)
 					}
 					targetColsSet[strings.ToLower(cName)] = true
 				}
 				for _, col := range tblSch.Columns {
 					if !col.Nullable && col.Default == "" && !col.Identity && !col.IsRowVersion && !col.Hidden && !col.HasComputedExpr() {
 						if !targetColsSet[strings.ToLower(col.Name)] {
-							return nil, fmt.Errorf("null value in column %q violates not-null constraint", col.Name)
+							return nil, storage.ClassErrorf(storage.ErrNotNullViolation, "null value in column %q violates not-null constraint", col.Name)
 						}
 					}
 				}
@@ -446,7 +441,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 	if s.activeLogicalDB(cs) == "" && !hasOutput && !hasConflict && !isDefaultValues && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "INSERT") {
 		if res, err := s.execVBDEDML("INSERT", cleaned, start, cs); err == nil {
 			return res, nil
-		} else if isRuntimeDMLError(err) || strings.Contains(err.Error(), "IDENTITY_INSERT") || (dml != nil && sqlutil.HasAnyPrefixKeyword(dml.Values, "EXEC", "EXECUTE")) {
+		} else if isRuntimeDMLError(err) || errors.Is(err, storage.ErrIdentityInsert) || (dml != nil && sqlutil.HasAnyPrefixKeyword(dml.Values, "EXEC", "EXECUTE")) {
 			return nil, err
 		}
 	}
@@ -562,7 +557,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 		}
 		if hasExplicitIdentityValue {
 			if !identityInsertAllowed {
-				return nil, fmt.Errorf("Cannot insert explicit value for identity column in table %q when IDENTITY_INSERT is set to OFF", tableName)
+				return nil, storage.ClassErrorf(storage.ErrIdentityInsert, "Cannot insert explicit value for identity column in table %q when IDENTITY_INSERT is set to OFF", tableName)
 			}
 		} else {
 			// All tuples specified DEFAULT for identity column: let engine auto-generate identity
@@ -645,7 +640,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 				if isEphemeral {
 					_ = tx.Rollback()
 				}
-				return nil, fmt.Errorf("column count mismatch: expected %d values, got %d in tuple (%s)", len(targetCols), len(vals), tupleStr)
+				return nil, storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: expected %d values, got %d in tuple (%s)", len(targetCols), len(vals), tupleStr)
 			}
 		}
 
@@ -1139,7 +1134,7 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 			}
 		}
 		if hasIdentityInTarget && !identityInsertAllowed {
-			return nil, fmt.Errorf("Cannot insert explicit value for identity column in table %q when IDENTITY_INSERT is set to OFF", tableName)
+			return nil, storage.ClassErrorf(storage.ErrIdentityInsert, "Cannot insert explicit value for identity column in table %q when IDENTITY_INSERT is set to OFF", tableName)
 		}
 	}
 
@@ -1156,7 +1151,7 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 
 	// 2. Validate projected column count matches target column count
 	if len(selRes.Columns) != len(targetCols) {
-		return nil, fmt.Errorf("column count mismatch: target table %q expects %d columns, but SELECT produced %d columns", tableName, len(targetCols), len(selRes.Columns))
+		return nil, storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: target table %q expects %d columns, but SELECT produced %d columns", tableName, len(targetCols), len(selRes.Columns))
 	}
 
 	// 3. Begin Transaction if not already in session transaction
@@ -1792,7 +1787,7 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 				cleanCol = ident
 			}
 			if _, _, ok := schema.FindColumn(cleanCol); !ok {
-				return nil, fmt.Errorf("column %q does not exist", pair.Column)
+				return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", pair.Column)
 			}
 		}
 	}
@@ -1842,7 +1837,7 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 					closeFn()
 				}
 			}
-			return nil, fmt.Errorf("column %q does not exist in table %q", pair.Column, tableName)
+			return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", pair.Column, tableName)
 		}
 	}
 

@@ -183,7 +183,7 @@ func (s *Coordinator) validateUpdateFromAST(query string, cs *ClientSession) err
 			targetCol = cleanIdentifier(targetCol[dotIdx+1:])
 		}
 		if _, _, ok := schema.FindColumn(targetCol); !ok {
-			return fmt.Errorf("column %q does not exist in table %q", targetCol, schema.Name)
+			return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", targetCol, schema.Name)
 		}
 
 		exprVal := strings.TrimSpace(a[eqIdx+1:])
@@ -251,14 +251,14 @@ func ValidateOutputClause(rawOutput string, schema *storage.TableSchema) error {
 								continue
 							}
 							if _, _, found := schema.FindColumn(ref.Column); !found {
-								return fmt.Errorf("column %q does not exist", ref.Column)
+								return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", ref.Column)
 							}
 						}
 						continue
 					}
 				}
 			}
-			return fmt.Errorf("column %q does not exist", p.column)
+			return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", p.column)
 		}
 	}
 	return nil
@@ -298,7 +298,7 @@ func ValidateInsertValueExpr(valStr string) error {
 			sqlutil.IsSubqueryHashSetToken(name) {
 			return nil
 		}
-		return fmt.Errorf("column %q does not exist", name)
+		return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", name)
 	})
 }
 
@@ -356,9 +356,9 @@ func ValidateInsertArity(schema *storage.TableSchema, rawCols string, rawValues 
 		vals := splitValues(tupleStr)
 		if len(vals) != len(targetCols) {
 			if len(targetCols) > 0 && len(vals) > len(targetCols) && rawCols == "" {
-				return fmt.Errorf("INSERT has more expressions than target columns")
+				return storage.ClassErrorf(storage.ErrSemanticError, "INSERT has more expressions than target columns")
 			}
-			return fmt.Errorf("column count mismatch: expected %d values, got %d in tuple (%s)", len(targetCols), len(vals), tupleStr)
+			return storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: expected %d values, got %d in tuple (%s)", len(targetCols), len(vals), tupleStr)
 		}
 	}
 	return nil

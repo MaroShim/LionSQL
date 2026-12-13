@@ -290,7 +290,7 @@ func (s *Coordinator) runVolcanoPlan(ctx context.Context, plan *planner.PlanNode
 	if err := exec.Open(ctx); err != nil {
 		_ = exec.Close()
 		if errors.Is(err, context.Canceled) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled)) {
-			return nil, fmt.Errorf("canceling statement due to user request")
+			return nil, storage.ClassErrorf(storage.ErrQueryCanceled, "canceling statement due to user request")
 		}
 		return nil, fmt.Errorf("volcano execution open error: %w", err)
 	}
@@ -305,7 +305,7 @@ func (s *Coordinator) runVolcanoPlan(ctx context.Context, plan *planner.PlanNode
 		err := execution.PullChunk(ctx, exec, chunk, execution.DefaultChunkSize)
 		if err != nil && err != io.EOF {
 			if errors.Is(err, context.Canceled) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled)) {
-				return nil, fmt.Errorf("canceling statement due to user request")
+				return nil, storage.ClassErrorf(storage.ErrQueryCanceled, "canceling statement due to user request")
 			}
 			return nil, err
 		}
@@ -624,7 +624,7 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		}
 		seq, err := s.catalog.GetSequence(cleanSeq)
 		if err != nil {
-			return fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanSeq), "nextval"
+			return storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", cleanSeq), "nextval"
 		}
 		val, err := seq.Next()
 		if err != nil {
@@ -648,7 +648,7 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 			return fmt.Errorf("catalog not initialized"), "currval"
 		}
 		if _, err := s.catalog.GetSequence(cleanSeq); err != nil {
-			return fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanSeq), "currval"
+			return storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", cleanSeq), "currval"
 		}
 		if cs == nil {
 			return fmt.Errorf("ERROR 55000: currval of sequence %q is not yet defined in this session", cleanSeq), "currval"
@@ -686,7 +686,7 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		}
 		seq, err := s.catalog.GetSequence(cleanSeq)
 		if err != nil {
-			return fmt.Errorf("ERROR 42P01: relation %q does not exist", cleanSeq), "setval"
+			return storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", cleanSeq), "setval"
 		}
 		valStr := strings.TrimSpace(parts[1])
 		if strings.EqualFold(valStr, "NULL") {
@@ -1654,7 +1654,7 @@ func (s *Coordinator) execScalarSelect(query string, start time.Time, cs *Client
 			p := proc.NewParser(proc.NewLexer(item))
 			if ast := p.ParseExpr(); ast != nil {
 				if _, isCol := ast.(*proc.ColumnRefExpr); isCol {
-					return nil, fmt.Errorf("column %q does not exist in table-less SELECT", item)
+					return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table-less SELECT", item)
 				}
 			}
 		}
@@ -1695,7 +1695,7 @@ func (s *Coordinator) execScalarSelect(query string, start time.Time, cs *Client
 				switch node := e.(type) {
 				case *proc.ColumnRefExpr:
 					if !proc.IsBuiltinFunction(node.Name) && !strings.HasPrefix(node.Name, "@") {
-						return fmt.Errorf("column %q does not exist in table-less SELECT", node.Name)
+						return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table-less SELECT", node.Name)
 					}
 				case *proc.BinaryExpr:
 					if err := checkNoCols(node.Left); err != nil {
@@ -1816,7 +1816,7 @@ func (s *Coordinator) execScalarSelect(query string, start time.Time, cs *Client
 					val = res
 				} else if _, isCol := ast.(*proc.ColumnRefExpr); isCol {
 					// In table-less SELECT, column references without a FROM table are invalid
-					return nil, fmt.Errorf("column %q does not exist", exprStr)
+					return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", exprStr)
 				}
 			}
 		}
@@ -2153,7 +2153,7 @@ func (s *Coordinator) execVBDEDML(command, cleaned string, start time.Time, cs *
 			closeFn()
 		}
 		if errors.Is(err, context.Canceled) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled)) {
-			return nil, fmt.Errorf("canceling statement due to user request")
+			return nil, storage.ClassErrorf(storage.ErrQueryCanceled, "canceling statement due to user request")
 		}
 		return nil, err
 	}
@@ -2403,7 +2403,7 @@ func (s *Coordinator) execSetOpSelect(setQuery *planner.SetOpQuery, start time.T
 	if err := currIter.Open(ctx); err != nil {
 		_ = currIter.Close()
 		if errors.Is(err, context.Canceled) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled)) {
-			return nil, fmt.Errorf("canceling statement due to user request")
+			return nil, storage.ClassErrorf(storage.ErrQueryCanceled, "canceling statement due to user request")
 		}
 		return nil, fmt.Errorf("set operation execution open error: %w", err)
 	}
@@ -2417,7 +2417,7 @@ func (s *Coordinator) execSetOpSelect(setQuery *planner.SetOpQuery, start time.T
 		}
 		if err != nil {
 			if errors.Is(err, context.Canceled) || (ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled)) {
-				return nil, fmt.Errorf("canceling statement due to user request")
+				return nil, storage.ClassErrorf(storage.ErrQueryCanceled, "canceling statement due to user request")
 			}
 			return nil, fmt.Errorf("set operation iterator error: %w", err)
 		}

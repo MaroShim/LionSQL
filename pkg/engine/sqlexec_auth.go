@@ -1,12 +1,15 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"lionsql/pkg/auth"
 	"lionsql/pkg/sqlutil"
+
+	"lionsql/pkg/storage"
 )
 
 func extractSingleOrDoubleQuoted(s string) (string, bool) {
@@ -303,7 +306,7 @@ func (s *Coordinator) execDropLogin(query string, start time.Time, cs *ClientSes
 
 	err := s.auth.DropLogin(loginName)
 	if err != nil {
-		if ifExists && strings.Contains(err.Error(), "not found") {
+		if ifExists && errors.Is(err, auth.ErrLoginNotFound) {
 			return &QueryResult{
 				Success:      true,
 				Command:      "DROP LOGIN",
@@ -375,7 +378,7 @@ func (s *Coordinator) execDropUser(query string, start time.Time, cs *ClientSess
 
 	err := s.auth.DropUser(userName)
 	if err != nil {
-		if ifExists && strings.Contains(err.Error(), "not found") {
+		if ifExists && errors.Is(err, auth.ErrDBUserNotFound) {
 			return &QueryResult{
 				Success:      true,
 				Command:      "DROP USER",
@@ -588,7 +591,7 @@ func (s *Coordinator) execSetUser(query string, start time.Time, cs *ClientSessi
 		// Permission check: only sysadmin (sa, dbo) can execute impersonation without explicit check
 		caller := cs.User
 		if !strings.EqualFold(caller, "sa") && !strings.EqualFold(caller, "dbo") && !strings.EqualFold(caller, targetUser) {
-			return nil, fmt.Errorf("Msg 15151, Level 16, State 1: Cannot execute as user %q, because it does not exist or you do not have permission.", targetUser)
+			return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "Msg 15151, Level 16, State 1: Cannot execute as user %q, because it does not exist or you do not have permission.", targetUser)
 		}
 		if len(cs.ImpersonationStack) == 0 {
 			cs.OriginalUser = cs.User

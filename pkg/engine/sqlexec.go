@@ -924,7 +924,7 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 			if errors.Is(queryCtx.Err(), context.DeadlineExceeded) {
 				execErr = fmt.Errorf("canceling statement due to statement timeout")
 			} else {
-				execErr = fmt.Errorf("canceling statement due to user request")
+				execErr = storage.ClassErrorf(storage.ErrQueryCanceled, "canceling statement due to user request")
 			}
 			return nil, execErr
 		default:
@@ -961,7 +961,7 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 			isTimeoutOrCancel := errors.Is(err, context.DeadlineExceeded) ||
 				errors.Is(err, context.Canceled) ||
 				(queryCtx.Err() != nil && (errors.Is(queryCtx.Err(), context.DeadlineExceeded) || errors.Is(queryCtx.Err(), context.Canceled)))
-			isConflict := errors.Is(err, storage.ErrSerializationFailure) || strings.Contains(err.Error(), "serialization failure")
+			isConflict := storage.IsWriteConflict(err)
 			if isConflict && s.Metrics() != nil {
 				s.Metrics().RecordTransaction("conflict")
 			}
@@ -1016,7 +1016,7 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 				return nil, execErr
 			}
 			if errors.Is(err, context.Canceled) || (queryCtx.Err() != nil && errors.Is(queryCtx.Err(), context.Canceled)) {
-				execErr = fmt.Errorf("canceling statement due to user request")
+				execErr = storage.ClassErrorf(storage.ErrQueryCanceled, "canceling statement due to user request")
 				return nil, execErr
 			}
 			execErr = err
@@ -1340,7 +1340,7 @@ func (s *Coordinator) rollbackSessionTxUnderTxMgrLock(cs *ClientSession) error {
 	cs.lastUsedAt = time.Now()
 	if cs.Tx() == nil && (cs.TxMgr == nil || !cs.TxMgr.InTransaction()) {
 		cs.Mu.Unlock()
-		return fmt.Errorf("no active transaction to rollback on session %s", cs.ID)
+		return storage.ClassErrorf(storage.ErrNoActiveTx, "no active transaction to rollback on session %s", cs.ID)
 	}
 
 	tx := cs.Tx()
@@ -1636,7 +1636,7 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 			cs.Mu.Lock()
 			defer cs.Mu.Unlock()
 			if cs.Tx() == nil {
-				return nil, fmt.Errorf("no active transaction to rollback on session %s", cs.ID)
+				return nil, storage.ClassErrorf(storage.ErrNoActiveTx, "no active transaction to rollback on session %s", cs.ID)
 			}
 			if cs.TxMgr != nil {
 				if err := cs.TxMgr.RollbackTo(spName); err != nil {
@@ -1863,7 +1863,7 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 				targetTable := cleanIdentifier(parts[0])
 				state := strings.ToUpper(strings.Trim(parts[1], ";'\""))
 				if state != "ON" && state != "OFF" {
-					return nil, fmt.Errorf("syntax error: SET IDENTITY_INSERT requires ON or OFF")
+					return nil, storage.ClassErrorf(storage.ErrIdentityInsert, "syntax error: SET IDENTITY_INSERT requires ON or OFF")
 				}
 
 				schema, err := s.engine.GetTable(targetTable)
@@ -1878,7 +1878,7 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 					}
 				}
 				if !hasIdentity {
-					return nil, fmt.Errorf("table %q does not have the identity property. Cannot use SET IDENTITY_INSERT", targetTable)
+					return nil, storage.ClassErrorf(storage.ErrIdentityInsert, "table %q does not have the identity property. Cannot use SET IDENTITY_INSERT", targetTable)
 				}
 
 				if cs != nil {
@@ -1886,7 +1886,7 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 					if state == "ON" {
 						if cur, ok := cs.Vars["identity_insert_table"].(string); ok && cur != "" && !strings.EqualFold(cur, targetTable) {
 							cs.Mu.Unlock()
-							return nil, fmt.Errorf("cannot SET IDENTITY_INSERT ON for table %q when IDENTITY_INSERT is already ON for table %q", targetTable, cur)
+							return nil, storage.ClassErrorf(storage.ErrIdentityInsert, "cannot SET IDENTITY_INSERT ON for table %q when IDENTITY_INSERT is already ON for table %q", targetTable, cur)
 						}
 						cs.Vars["identity_insert_table"] = strings.ToLower(targetTable)
 					} else {
@@ -2818,7 +2818,7 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 		if targetTable != "" {
 			tbl, err := s.engine.GetTable(targetTable)
 			if err != nil || tbl == nil {
-				return nil, fmt.Errorf("ERROR 42P01: relation %q does not exist", targetTable)
+				return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", targetTable)
 			}
 		}
 
