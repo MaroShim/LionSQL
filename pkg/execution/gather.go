@@ -303,6 +303,16 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 				if !useLocalAgg {
 					chunk = GetChunk()
 				}
+				abortWorker := func(err error) {
+					select {
+					case g.errCh <- err:
+					default:
+					}
+					if chunk != nil {
+						PutChunk(chunk)
+					}
+					scanJobPool.Put(job)
+				}
 
 				if job.hasRaw {
 					for _, rawData := range job.rawBytes {
@@ -312,7 +322,11 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 								Schema: g.schema,
 								Index:  g.colIndexMap,
 							}
-							matched, _ := EvalTupleBoolExprWithContextErr(rawTuple, g.filterExpr, nil, g.sessionVars)
+							matched, evalErr := EvalTupleBoolExprWithContextErr(rawTuple, g.filterExpr, nil, g.sessionVars)
+							if evalErr != nil {
+								abortWorker(evalErr)
+								return
+							}
 							if !matched {
 								continue
 							}
@@ -344,17 +358,16 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 							if useLocalAgg {
 								localHasRows = true
 								if accErr := g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, t); accErr != nil {
-									select {
-									case g.errCh <- accErr:
-									default:
-									}
-									scanJobPool.Put(job)
+									abortWorker(accErr)
 									return
 								}
 								continue
 							}
 							if g.parallelJoin != nil {
-								g.probeAndAppendJoinTuple(chunk, t, wArena)
+								if jErr := g.probeAndAppendJoinTuple(chunk, t, wArena); jErr != nil {
+									abortWorker(jErr)
+									return
+								}
 							} else {
 								chunk.Tuples = append(chunk.Tuples, t)
 							}
@@ -378,7 +391,11 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 							t = FormatRowWithArena(row, g.schema, g.alias, g.colIndexMap, wArena)
 						}
 						if g.filterExpr != nil {
-							matched, _ := EvalTupleBoolExprWithContextErr(t, g.filterExpr, nil, g.sessionVars)
+							matched, evalErr := EvalTupleBoolExprWithContextErr(t, g.filterExpr, nil, g.sessionVars)
+							if evalErr != nil {
+								abortWorker(evalErr)
+								return
+							}
 							if !matched {
 								continue
 							}
@@ -386,17 +403,16 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 						if useLocalAgg {
 							localHasRows = true
 							if accErr := g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, t); accErr != nil {
-								select {
-								case g.errCh <- accErr:
-								default:
-								}
-								scanJobPool.Put(job)
+								abortWorker(accErr)
 								return
 							}
 							continue
 						}
 						if g.parallelJoin != nil {
-							g.probeAndAppendJoinTuple(chunk, t, wArena)
+							if jErr := g.probeAndAppendJoinTuple(chunk, t, wArena); jErr != nil {
+								abortWorker(jErr)
+								return
+							}
 						} else {
 							chunk.Tuples = append(chunk.Tuples, t)
 						}
@@ -554,11 +570,11 @@ func (g *GatherIterator) ColIndexMap() *ColumnIndexMap {
 	return g.colIndexMap
 }
 
-func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *storage.Arena) {
+func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *storage.Arena) error {
 	cfg := g.parallelJoin
 	if cfg == nil {
 		chunk.Tuples = append(chunk.Tuples, t)
-		return
+		return nil
 	}
 	val, ok := t.GetIdx(cfg.ProbeKeyIdx)
 	if !ok || val == nil {
@@ -566,7 +582,7 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *s
 			merged := mergeTuplesWithNullsAndArena(t, cfg.BuildColsCount, cfg.JoinColMap, arena)
 			chunk.Tuples = append(chunk.Tuples, merged)
 		}
-		return
+		return nil
 	}
 	iKey, isInt := toInt64Fast(val)
 	if !isInt {
@@ -574,7 +590,7 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *s
 			merged := mergeTuplesWithNullsAndArena(t, cfg.BuildColsCount, cfg.JoinColMap, arena)
 			chunk.Tuples = append(chunk.Tuples, merged)
 		}
-		return
+		return nil
 	}
 
 	found := false
@@ -585,8 +601,16 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *s
 				found = true
 				buildTuple := cfg.FlatIntTable[slot].tuple
 				merged := mergeTuplesDirect(t, buildTuple, cfg.BuildRight, cfg.JoinColMap, arena)
-				if cfg.ParsedJoinFilter == nil || g.evalJoinFilter(merged, cfg.ParsedJoinFilter) {
+				if cfg.ParsedJoinFilter == nil {
 					chunk.Tuples = append(chunk.Tuples, merged)
+				} else {
+					matched, evalErr := g.evalJoinFilter(merged, cfg.ParsedJoinFilter)
+					if evalErr != nil {
+						return evalErr
+					}
+					if matched {
+						chunk.Tuples = append(chunk.Tuples, merged)
+					}
 				}
 			}
 			slot = (slot + 1) & cfg.FlatIntMask
@@ -596,8 +620,16 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *s
 			for _, m := range matches {
 				found = true
 				merged := mergeTuplesDirect(t, m.tuple, cfg.BuildRight, cfg.JoinColMap, arena)
-				if cfg.ParsedJoinFilter == nil || g.evalJoinFilter(merged, cfg.ParsedJoinFilter) {
+				if cfg.ParsedJoinFilter == nil {
 					chunk.Tuples = append(chunk.Tuples, merged)
+				} else {
+					matched, evalErr := g.evalJoinFilter(merged, cfg.ParsedJoinFilter)
+					if evalErr != nil {
+						return evalErr
+					}
+					if matched {
+						chunk.Tuples = append(chunk.Tuples, merged)
+					}
 				}
 			}
 		}
@@ -607,11 +639,11 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *s
 		merged := mergeTuplesWithNullsAndArena(t, cfg.BuildColsCount, cfg.JoinColMap, arena)
 		chunk.Tuples = append(chunk.Tuples, merged)
 	}
+	return nil
 }
 
-func (g *GatherIterator) evalJoinFilter(t Tuple, filter proc.Expr) bool {
-	matched, _ := EvalTupleBoolExprWithContextErr(t, filter, nil, g.sessionVars)
-	return matched
+func (g *GatherIterator) evalJoinFilter(t Tuple, filter proc.Expr) (bool, error) {
+	return EvalTupleBoolExprWithContextErr(t, filter, nil, g.sessionVars)
 }
 
 func mergeTuplesDirect(probeTuple, buildTuple Tuple, buildRight bool, colMap *ColumnIndexMap, arena *storage.Arena) Tuple {

@@ -209,3 +209,67 @@ var hasPrefixKeywordCeiling = map[string]int{
 	"pkg/planner/pushdown.go":       4,
 	"pkg/wire/server.go":            3,
 }
+
+// TestArchGuard_NoBlankIgnoredEvalErrors prevents silently discarding the error return
+// of *WithContextErr evaluation helpers via `, _ :=` / `, _ =` ([RULE:ExplicitError]).
+// Legacy non-Err wrappers in eval.go and filter.go are allowlisted at 1 each.
+func TestArchGuard_NoBlankIgnoredEvalErrors(t *testing.T) {
+	dirs := []string{"pkg/execution", "pkg/engine", "pkg/planner"}
+	repoRoot := filepath.Clean(filepath.Join("..", ".."))
+	fset := token.NewFileSet()
+	guarded := map[string]bool{
+		"EvalTupleBoolExprWithContextErr":  true,
+		"EvalConditionTupleWithContextErr": true,
+	}
+	allowlist := map[string]int{
+		"pkg/execution/eval.go":   1, // EvalTupleBoolExprWithContext legacy wrapper
+		"pkg/execution/filter.go": 1, // EvalConditionTupleWithContext legacy wrapper
+	}
+	hits := make(map[string][]string)
+	for _, relDir := range dirs {
+		absDir := filepath.Join(repoRoot, relDir)
+		entries, err := os.ReadDir(absDir)
+		if err != nil {
+			t.Fatalf("failed to read %s: %v", absDir, err)
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			relPath := filepath.ToSlash(filepath.Join(relDir, name))
+			f, err := parser.ParseFile(fset, filepath.Join(absDir, name), nil, 0)
+			if err != nil {
+				t.Fatalf("failed to parse %s: %v", relPath, err)
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				as, ok := n.(*ast.AssignStmt)
+				if !ok || len(as.Lhs) != 2 || len(as.Rhs) != 1 {
+					return true
+				}
+				blank, ok := as.Lhs[1].(*ast.Ident)
+				if !ok || blank.Name != "_" {
+					return true
+				}
+				call, ok := as.Rhs[0].(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				var fnName string
+				switch fun := call.Fun.(type) {
+				case *ast.Ident:
+					fnName = fun.Name
+				case *ast.SelectorExpr:
+					fnName = fun.Sel.Name
+				}
+				if guarded[fnName] {
+					pos := fset.Position(as.Pos())
+					hits[relPath] = append(hits[relPath], relPath+":"+strconv.Itoa(pos.Line)+": _, _ = "+fnName)
+				}
+				return true
+			})
+		}
+	}
+	assertHeuristicCeiling(t, "EXPLICIT-ERROR-EVAL", hits, allowlist,
+		"propagate the evaluation error instead of discarding it with _")
+}

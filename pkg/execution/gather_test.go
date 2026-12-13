@@ -2,6 +2,7 @@ package execution_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"runtime"
@@ -558,5 +559,82 @@ func TestGather_ParallelPartialAgg_Global(t *testing.T) {
 		if seqRes.Get(col) != parRes.Get(col) {
 			t.Fatalf("mismatch on %s: DOP=1 got %v (%T), DOP=4 got %v (%T)", col, seqRes.Get(col), seqRes.Get(col), parRes.Get(col), parRes.Get(col))
 		}
+	}
+}
+
+func TestGather_FilterEvalErrorPropagated(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("eng.Open: %v", err)
+	}
+	defer eng.Close()
+
+	schema := &storage.TableSchema{
+		Name: "t_gather_err",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "den", Type: storage.TypeInt},
+		},
+	}
+	if err := eng.CreateTable(schema); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+
+	tx, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 10; i++ {
+		den := int64(i)
+		if i == 5 {
+			den = 0 // triggers division by zero in WHERE (10 / den > 1)
+		}
+		if err := tx.Insert("t_gather_err", storage.Record{
+			"id":  storage.IntValue(int64(i)),
+			"den": storage.IntValue(den),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	readTx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = readTx.Rollback() }()
+
+	g := execution.NewGatherIterator(readTx, "t_gather_err", "", schema)
+	g.SetDOP(2)
+	g.SetFilterCond("(10 / den) > 1")
+	ctx := context.Background()
+	if err := g.Open(ctx); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer func() { _ = g.Close() }()
+
+	var gotErr error
+	for {
+		_, err := g.Next(ctx)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			gotErr = err
+			break
+		}
+	}
+	if gotErr == nil {
+		t.Fatalf("expected division-by-zero filter evaluation error from GatherIterator, got nil (error silently dropped)")
+	}
+	if !errors.Is(gotErr, storage.ErrDivisionByZero) {
+		t.Fatalf("expected ErrDivisionByZero, got: %v", gotErr)
 	}
 }

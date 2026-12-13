@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - propagate ColumnTypes from engine QueryResult and PreparedPlan to PGWire resolveColumnOIDsWithTypes
 
 ### Fixed
+- propagate filter and join-probe evaluation errors (`EvalTupleBoolExprWithContextErr`) in `GatherIterator` workers (`pkg/execution/gather.go`) instead of discarding them, and guard against `_`-discarded `*WithContextErr` errors in `TestArchGuard_NoBlankIgnoredEvalErrors`
 - fix data race in `AggregateIterator.Open`: accumulator needs and `argColIdx` are now initialized before `GatherIterator` workers start, and not rewritten afterwards on the parallel partial-aggregate path
 - repair 43 broken markdown links left by the notes prune (unlinked deleted audit documents, corrected relative paths)
 - fix PGWire/TDS/engine compatibility issues uncovered during Redmine & Metabase E2E and KST local-TZ testing:
