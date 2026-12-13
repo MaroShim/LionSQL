@@ -103,7 +103,7 @@ func isRuntimeDMLError(err error) bool {
 		errors.Is(err, storage.ErrTriggerError) ||
 		errors.Is(err, storage.ErrQueryCanceled) ||
 		errors.Is(err, storage.ErrSemanticError) ||
-		errors.Is(err, storage.ErrObjectNotFound) ||
+		(errors.Is(err, storage.ErrObjectNotFound) && !errors.Is(err, storage.ErrTableNotFound)) ||
 		errors.Is(err, storage.ErrDateTimeOutOfRange) ||
 		storage.IsWriteConflict(err)
 }
