@@ -29,3 +29,52 @@ func TestMatchPOSIXRegex(t *testing.T) {
 		}
 	}
 }
+
+func TestCompileCachedRegex_ReusesCompiledPattern(t *testing.T) {
+	a, err := CompileCachedRegex("^reuse[0-9]+$")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	b, err := CompileCachedRegex("^reuse[0-9]+$")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if a != b {
+		t.Fatalf("expected cached *regexp.Regexp to be reused, got distinct instances")
+	}
+	if _, err := CompileCachedRegex("[bad"); err == nil {
+		t.Fatalf("expected compile error for malformed pattern")
+	}
+}
+
+func TestCompileCachedRegex_Bounded(t *testing.T) {
+	for i := 0; i < MaxRegexCacheEntries*2; i++ {
+		if _, err := CompileCachedRegex("^bounded" + string(rune('a'+i%26)) + "x" + itoa(i) + "$"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if n := regexCacheLen(); n > MaxRegexCacheEntries {
+			t.Fatalf("regex cache exceeded bound: %d > %d", n, MaxRegexCacheEntries)
+		}
+	}
+}
+
+func itoa(i int) string {
+	if i == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	pos := len(buf)
+	for i > 0 {
+		pos--
+		buf[pos] = byte('0' + i%10)
+		i /= 10
+	}
+	return string(buf[pos:])
+}
+
+// regexCacheLen reports the current cache size (test hook).
+func regexCacheLen() int {
+	regexCacheMu.RLock()
+	defer regexCacheMu.RUnlock()
+	return len(regexCache)
+}

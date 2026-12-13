@@ -12,9 +12,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode"
 
+	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
 
@@ -71,38 +71,6 @@ func computeSoundex(s string) string {
 		digits = append(digits, '0')
 	}
 	return string(firstChar) + string(digits[:3])
-}
-
-const maxPatindexRegexCache = 1024
-
-var (
-	patindexCacheMu sync.RWMutex
-	patindexCache   = make(map[string]*regexp.Regexp, 256)
-)
-
-func getOrCompilePatindexRegex(rxPattern string) (*regexp.Regexp, error) {
-	patindexCacheMu.RLock()
-	re, ok := patindexCache[rxPattern]
-	patindexCacheMu.RUnlock()
-	if ok {
-		return re, nil
-	}
-
-	compiled, err := regexp.Compile(rxPattern)
-	if err != nil {
-		return nil, err
-	}
-
-	patindexCacheMu.Lock()
-	defer patindexCacheMu.Unlock()
-	if existing, exists := patindexCache[rxPattern]; exists {
-		return existing, nil
-	}
-	if len(patindexCache) >= maxPatindexRegexCache {
-		patindexCache = make(map[string]*regexp.Regexp, 256)
-	}
-	patindexCache[rxPattern] = compiled
-	return compiled, nil
 }
 
 func ComputePatindex(pattern, text string) int64 {
@@ -163,7 +131,7 @@ func ComputePatindex(pattern, text string) int64 {
 		rx.WriteString("$")
 	}
 
-	re, err := getOrCompilePatindexRegex("(?i)" + rx.String())
+	re, err := sqlutil.CompileCachedRegex("(?i)" + rx.String())
 	if err != nil {
 		return 0
 	}
@@ -735,7 +703,7 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		if pattern == "" {
 			return storage.BoolValue(true)
 		}
-		matched, err := regexp.MatchString(pattern, text)
+		matched, err := sqlutil.MatchPOSIXRegex(pattern, text, false)
 		if err != nil {
 			// Fallback to case-insensitive literal substring match on malformed regex
 			matched = strings.Contains(strings.ToLower(text), strings.ToLower(pattern))

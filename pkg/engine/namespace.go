@@ -59,7 +59,7 @@ func (s *Coordinator) CreateLogicalDatabase(rawName string, ifNotExists bool) er
 		if ifNotExists {
 			return nil
 		}
-		return fmt.Errorf("database %q already exists", dbName)
+		return storage.ClassErrorf(storage.ErrObjectAlreadyExists, "database %q already exists", dbName)
 	}
 	s.logicalDBsMu.Lock()
 	defer s.logicalDBsMu.Unlock()
@@ -67,7 +67,7 @@ func (s *Coordinator) CreateLogicalDatabase(rawName string, ifNotExists bool) er
 		if ifNotExists {
 			return nil
 		}
-		return fmt.Errorf("database %q already exists", dbName)
+		return storage.ClassErrorf(storage.ErrObjectAlreadyExists, "database %q already exists", dbName)
 	}
 	s.logicalDBs[dbName] = true
 	return nil

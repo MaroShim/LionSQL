@@ -2047,7 +2047,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				}
 				res, err := proc.EvalRowExpr(f.parsed, evalMap, a.subExecForMap(evalMap))
 				if err != nil {
-					if strings.Contains(err.Error(), "division by zero") || strings.Contains(err.Error(), "divide by zero") {
+					if errors.Is(err, storage.ErrDivisionByZero) {
 						vals[fIdx] = nil
 					} else {
 						if _, isCol := f.parsed.(*proc.ColumnRefExpr); !isCol {
@@ -2475,7 +2475,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				if err == nil {
 					vals[fIdx] = res
 				} else {
-					if strings.Contains(err.Error(), "division by zero") || strings.Contains(err.Error(), "divide by zero") {
+					if errors.Is(err, storage.ErrDivisionByZero) {
 						vals[fIdx] = nil
 					} else {
 						if _, isCol := f.parsed.(*proc.ColumnRefExpr); !isCol {

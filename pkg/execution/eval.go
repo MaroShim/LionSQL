@@ -1196,7 +1196,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 						if isArithAbortOff(sessionVars) {
 							return nil, true
 						}
-						return fmt.Errorf("division by zero: divide by zero error encountered"), true
+						return storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered"), true
 					}
 					return lF / rF, true
 				case proc.TokenPercent:
@@ -1204,7 +1204,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 						if isArithAbortOff(sessionVars) {
 							return nil, true
 						}
-						return fmt.Errorf("division by zero: divide by zero error encountered"), true
+						return storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered"), true
 					}
 					return int64(lF) % int64(rF), true
 				}
@@ -1227,7 +1227,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 						if isArithAbortOff(sessionVars) {
 							return nil, true
 						}
-						return fmt.Errorf("%s", errMsg), true
+						return storage.ClassErrorf(storage.ErrArithmeticOverflow, "%s", errMsg), true
 					}
 					return res, true
 				case proc.TokenMinus:
@@ -1236,7 +1236,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 						if isArithAbortOff(sessionVars) {
 							return nil, true
 						}
-						return fmt.Errorf("%s", errMsg), true
+						return storage.ClassErrorf(storage.ErrArithmeticOverflow, "%s", errMsg), true
 					}
 					return res, true
 				case proc.TokenAsterisk:
@@ -1245,7 +1245,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 						if isArithAbortOff(sessionVars) {
 							return nil, true
 						}
-						return fmt.Errorf("%s", errMsg), true
+						return storage.ClassErrorf(storage.ErrArithmeticOverflow, "%s", errMsg), true
 					}
 					return res, true
 				}
@@ -1256,7 +1256,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 					if isArithAbortOff(sessionVars) {
 						return nil, true
 					}
-					return fmt.Errorf("arithmetic overflow error: bigint out of range"), true
+					return storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range"), true
 				}
 				return lInt + rInt, true
 			case proc.TokenMinus:
@@ -1264,7 +1264,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 					if isArithAbortOff(sessionVars) {
 						return nil, true
 					}
-					return fmt.Errorf("arithmetic overflow error: bigint out of range"), true
+					return storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range"), true
 				}
 				return lInt - rInt, true
 			case proc.TokenAsterisk:
@@ -1273,7 +1273,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 						if isArithAbortOff(sessionVars) {
 							return nil, true
 						}
-						return fmt.Errorf("arithmetic overflow error: bigint out of range"), true
+						return storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range"), true
 					}
 				}
 				return lInt * rInt, true
@@ -1282,7 +1282,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 					if isArithAbortOff(sessionVars) {
 						return nil, true
 					}
-					return fmt.Errorf("division by zero: divide by zero error encountered"), true
+					return storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered"), true
 				}
 				if lInt == math.MinInt64 && rInt == -1 {
 					return nil, true
@@ -1293,7 +1293,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 					if isArithAbortOff(sessionVars) {
 						return nil, true
 					}
-					return fmt.Errorf("division by zero: divide by zero error encountered"), true
+					return storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered"), true
 				}
 				if lInt == math.MinInt64 && rInt == -1 {
 					return int64(0), true
@@ -1319,7 +1319,7 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 					if isArithAbortOff(sessionVars) {
 						return nil, true
 					}
-					return fmt.Errorf("division by zero: divide by zero error encountered"), true
+					return storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered"), true
 				}
 				return lF / rF, true
 			}

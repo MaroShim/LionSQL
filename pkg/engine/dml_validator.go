@@ -28,10 +28,10 @@ func (s *Coordinator) ValidateDMLStatementAST(query string, cs *ClientSession) e
 	// and driving SELECT scope; DELETE ... JOIN ... is validated by its join executor.
 	if sqlutil.FindTopLevelKeyword(query, "FROM") != -1 {
 		upper := strings.ToUpper(strings.TrimSpace(query))
-		if strings.HasPrefix(upper, "UPDATE") {
+		if sqlutil.HasPrefixKeyword(upper, "UPDATE") {
 			return s.validateUpdateFromAST(query, cs)
 		}
-		if strings.HasPrefix(upper, "DELETE") && sqlutil.FindTopLevelKeyword(query, "JOIN") != -1 {
+		if sqlutil.HasPrefixKeyword(upper, "DELETE") && sqlutil.FindTopLevelKeyword(query, "JOIN") != -1 {
 			return nil
 		}
 	}
@@ -309,7 +309,7 @@ func ValidateInsertArity(schema *storage.TableSchema, rawCols string, rawValues 
 		return nil
 	}
 	trimmedVals := strings.TrimSpace(rawValues)
-	if strings.EqualFold(trimmedVals, "DEFAULT VALUES") || strings.HasPrefix(strings.ToUpper(trimmedVals), "EXEC") {
+	if strings.EqualFold(trimmedVals, "DEFAULT VALUES") || sqlutil.HasAnyPrefixKeyword(trimmedVals, "EXEC", "EXECUTE") {
 		return nil
 	}
 	if conflictIdx := sqlutil.FindTopLevelKeyword(trimmedVals, "ON CONFLICT"); conflictIdx != -1 {

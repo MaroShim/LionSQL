@@ -956,6 +956,9 @@ func isFatalSubqueryError(err error) bool {
 	if errors.Is(err, storage.ErrTableNotFound) {
 		return true
 	}
+	if errors.Is(err, storage.ErrDivisionByZero) {
+		return true
+	}
 	msg := strings.ToLower(err.Error())
 	if strings.Contains(msg, "permission denied") ||
 		strings.Contains(msg, "table not found") ||
@@ -963,9 +966,7 @@ func isFatalSubqueryError(err error) bool {
 		strings.Contains(msg, "42p01") ||
 		strings.Contains(msg, "syntax error") ||
 		strings.Contains(msg, "aggregate functions are not allowed") ||
-		strings.Contains(msg, "window functions are not allowed") ||
-		strings.Contains(msg, "division by zero") ||
-		strings.Contains(msg, "divide by zero") {
+		strings.Contains(msg, "window functions are not allowed") {
 		return true
 	}
 	return false

@@ -81,7 +81,7 @@ func (s *Server) handleRegisterProc(w http.ResponseWriter, r *http.Request) {
 
 	if regErr != nil {
 		if errors.Is(regErr, catalog.ErrProcExists) {
-			writeError(w, http.StatusConflict, fmt.Errorf("procedure %q already exists. Use 'CREATE OR ALTER PROCEDURE' or 'ALTER PROCEDURE' to replace it", procName))
+			writeError(w, http.StatusConflict, storage.ClassErrorf(storage.ErrObjectAlreadyExists, "procedure %q already exists. Use 'CREATE OR ALTER PROCEDURE' or 'ALTER PROCEDURE' to replace it", procName))
 			return
 		}
 		if errors.Is(regErr, catalog.ErrProcNotFound) {

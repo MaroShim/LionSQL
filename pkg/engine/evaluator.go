@@ -28,11 +28,11 @@ func EvalBinaryOp(op byte, leftVal, rightVal storage.Value, targetType storage.D
 	// 1. Division / Modulo zero guard ([RULE:PanicRecovery] & [RULE:DefensiveIndexing])
 	if op == '/' || op == '%' {
 		if rightF == 0 || (targetType == storage.TypeInt && rightI == 0) {
-			return storage.NullValue(targetType), fmt.Errorf("divide by zero error encountered")
+			return storage.NullValue(targetType), storage.ClassErrorf(storage.ErrDivisionByZero, "divide by zero error encountered")
 		}
 		if targetType == storage.TypeInt && leftI == math.MinInt64 && rightI == -1 {
 			if op == '/' {
-				return storage.NullValue(targetType), fmt.Errorf("arithmetic overflow error converting expression to data type int")
+				return storage.NullValue(targetType), storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error converting expression to data type int")
 			}
 			return storage.IntValue(0), nil
 		}
@@ -101,7 +101,7 @@ func EvalBinaryOp(op byte, leftVal, rightVal storage.Value, targetType storage.D
 			return storage.DecimalValueFromDecimal(da.Mul(db)), nil
 		case '/':
 			if db.IsZero() {
-				return storage.NullValue(targetType), fmt.Errorf("divide by zero error encountered")
+				return storage.NullValue(targetType), storage.ClassErrorf(storage.ErrDivisionByZero, "divide by zero error encountered")
 			}
 			targetScale := da.Scale()
 			if db.Scale() > targetScale {

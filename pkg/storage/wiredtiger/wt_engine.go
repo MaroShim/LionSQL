@@ -2016,7 +2016,7 @@ func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
 
 	for _, c := range tbl.Columns {
 		if strings.EqualFold(c.Name, col.Name) {
-			return fmt.Errorf("column %q already exists in table %q", col.Name, tableName)
+			return storage.ClassErrorf(storage.ErrObjectAlreadyExists, "column %q already exists in table %q", col.Name, tableName)
 		}
 	}
 

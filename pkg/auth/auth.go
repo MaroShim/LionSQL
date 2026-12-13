@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"lionsql/pkg/storage"
 )
 
 var (
@@ -21,7 +23,7 @@ var (
 	ErrInvalidToken       = errors.New("invalid or expired auth token")
 	ErrTokenRevoked       = errors.New("token has been revoked")
 	ErrUserNotFound       = errors.New("superuser not found")
-	ErrUserExists         = errors.New("superuser already exists")
+	ErrUserExists         = storage.NewClassSentinel(storage.ErrObjectAlreadyExists, "superuser already exists")
 	ErrInvalidAPIKey      = errors.New("invalid or expired api key")
 	ErrPermissionDenied   = errors.New("permission denied: action not permitted for this api key")
 )

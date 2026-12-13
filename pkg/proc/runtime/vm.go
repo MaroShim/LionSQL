@@ -4458,7 +4458,7 @@ func storageDiv(a, b storage.Value) (storage.Value, error) {
 		da := a.Decimal()
 		db := b.Decimal()
 		if db.IsZero() {
-			return storage.NullValue(storage.TypeUnknown), fmt.Errorf("division by zero: divide by zero error encountered")
+			return storage.NullValue(storage.TypeUnknown), storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered")
 		}
 		targetScale := da.Scale()
 		if db.Scale() > targetScale {
@@ -4475,10 +4475,10 @@ func storageDiv(a, b storage.Value) (storage.Value, error) {
 	}
 	if a.Type == storage.TypeInt && b.Type == storage.TypeInt {
 		if b.IVal == 0 {
-			return storage.NullValue(storage.TypeUnknown), fmt.Errorf("division by zero: divide by zero error encountered")
+			return storage.NullValue(storage.TypeUnknown), storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered")
 		}
 		if a.IVal == math.MinInt64 && b.IVal == -1 {
-			return storage.NullValue(storage.TypeUnknown), fmt.Errorf("arithmetic overflow error: bigint out of range")
+			return storage.NullValue(storage.TypeUnknown), storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range")
 		}
 		return storage.IntValue(a.IVal / b.IVal), nil
 	}
@@ -4488,7 +4488,7 @@ func storageDiv(a, b storage.Value) (storage.Value, error) {
 		return storage.NullValue(storage.TypeUnknown), fmt.Errorf("conversion failed when converting varchar value to numeric: invalid input syntax")
 	}
 	if n2 == 0 {
-		return storage.NullValue(storage.TypeUnknown), fmt.Errorf("division by zero: divide by zero error encountered")
+		return storage.NullValue(storage.TypeUnknown), storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered")
 	}
 	div := n1 / n2
 	if div == math.Trunc(div) {
@@ -4509,10 +4509,10 @@ func storageIntDiv(a, b storage.Value) (storage.Value, error) {
 	i1 := int64(n1)
 	i2 := int64(n2)
 	if i2 == 0 {
-		return storage.NullValue(storage.TypeUnknown), fmt.Errorf("divide by zero error encountered")
+		return storage.NullValue(storage.TypeUnknown), storage.ClassErrorf(storage.ErrDivisionByZero, "divide by zero error encountered")
 	}
 	if i1 == math.MinInt64 && i2 == -1 {
-		return storage.NullValue(storage.TypeUnknown), fmt.Errorf("arithmetic overflow error encountered")
+		return storage.NullValue(storage.TypeUnknown), storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error encountered")
 	}
 	return storage.IntValue(i1 / i2), nil
 }
@@ -4529,7 +4529,7 @@ func storageMod(a, b storage.Value) (storage.Value, error) {
 	i1 := int64(n1)
 	i2 := int64(n2)
 	if i2 == 0 {
-		return storage.NullValue(storage.TypeUnknown), fmt.Errorf("divide by zero error encountered")
+		return storage.NullValue(storage.TypeUnknown), storage.ClassErrorf(storage.ErrDivisionByZero, "divide by zero error encountered")
 	}
 	if i1 == math.MinInt64 && i2 == -1 {
 		return storage.IntValue(0), nil

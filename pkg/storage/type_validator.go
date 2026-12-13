@@ -72,17 +72,17 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 
 		if raw == "TINYINT" {
 			if i < 0 || i > 255 {
-				return val, fmt.Errorf("arithmetic overflow converting %d to data type tinyint: value out of range [0, 255] (table %q, column %q)",
+				return val, ClassErrorf(ErrArithmeticOverflow, "arithmetic overflow converting %d to data type tinyint: value out of range [0, 255] (table %q, column %q)",
 					i, tableName, col.Name)
 			}
 		} else if raw == "SMALLINT" || raw == "INT2" {
 			if i < -32768 || i > 32767 {
-				return val, fmt.Errorf("arithmetic overflow converting %d to data type smallint: value out of range [-32768, 32767] (table %q, column %q)",
+				return val, ClassErrorf(ErrArithmeticOverflow, "arithmetic overflow converting %d to data type smallint: value out of range [-32768, 32767] (table %q, column %q)",
 					i, tableName, col.Name)
 			}
 		} else if raw == "INT" || raw == "INT4" {
 			if i < -2147483648 || i > 2147483647 {
-				return val, fmt.Errorf("arithmetic overflow converting %d to data type int: value out of range [-2147483648, 2147483647] (table %q, column %q)",
+				return val, ClassErrorf(ErrArithmeticOverflow, "arithmetic overflow converting %d to data type int: value out of range [-2147483648, 2147483647] (table %q, column %q)",
 					i, tableName, col.Name)
 			}
 		}
@@ -153,13 +153,13 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 
 			if maxIntDigits == 0 {
 				if intPartAbs.Sign() != 0 {
-					return val, fmt.Errorf("arithmetic overflow converting numeric to data type numeric: precision %d, scale %d (table %q, column %q)",
+					return val, ClassErrorf(ErrArithmeticOverflow, "arithmetic overflow converting numeric to data type numeric: precision %d, scale %d (table %q, column %q)",
 						col.Precision, col.Scale, tableName, col.Name)
 				}
 			} else {
 				intStr := intPartAbs.String()
 				if len(intStr) > maxIntDigits {
-					return val, fmt.Errorf("arithmetic overflow converting numeric to data type numeric: precision %d, scale %d (table %q, column %q)",
+					return val, ClassErrorf(ErrArithmeticOverflow, "arithmetic overflow converting numeric to data type numeric: precision %d, scale %d (table %q, column %q)",
 						col.Precision, col.Scale, tableName, col.Name)
 				}
 			}

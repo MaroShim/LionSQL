@@ -347,7 +347,7 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 		// Create table
 		if err := eng.CreateTable(schema); err != nil {
 			// If already exists and not dropping, continue
-			if !opts.DropExisting && strings.Contains(err.Error(), "already exists") {
+			if !opts.DropExisting && errors.Is(err, storage.ErrObjectAlreadyExists) {
 				continue
 			}
 			return nil, fmt.Errorf("failed to recreate table %s: %w", schema.Name, err)

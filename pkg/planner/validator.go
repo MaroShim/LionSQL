@@ -1972,7 +1972,7 @@ func validateConstantBounds(expr proc.Expr, inConditional bool, arithAbortOff bo
 		if bin, ok := expr.(*proc.BinaryExpr); ok {
 			if bin.Op == proc.TokenSlash || bin.Op == proc.TokenPercent {
 				if isLiteralZero(bin.Right) {
-					return fmt.Errorf("division by zero (SQLSTATE 22012)")
+					return storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero (SQLSTATE 22012)")
 				}
 			}
 		}

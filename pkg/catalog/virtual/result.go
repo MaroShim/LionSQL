@@ -2,7 +2,6 @@ package virtual
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -641,7 +640,7 @@ func evaluateSingleConditionMap(rec map[string]any, whereStr string) bool {
 			if op == "~*" {
 				rePat = "(?i)" + rePat
 			}
-			re, err := regexp.Compile(rePat)
+			re, err := sqlutil.CompileCachedRegex(rePat)
 			if err != nil {
 				return false
 			}
@@ -651,7 +650,7 @@ func evaluateSingleConditionMap(rec map[string]any, whereStr string) bool {
 			if op == "!~*" {
 				rePat = "(?i)" + rePat
 			}
-			re, err := regexp.Compile(rePat)
+			re, err := sqlutil.CompileCachedRegex(rePat)
 			if err != nil {
 				return false
 			}

@@ -4,17 +4,17 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
 
 var (
 	ErrVariableUndefined = errors.New("variable is not declared")
-	ErrDivisionByZero    = errors.New("division by zero")
+	ErrDivisionByZero    = storage.ErrDivisionByZero
 	ErrExecutionAborted  = errors.New("execution aborted by error")
 	ErrInfiniteLoopGuard = errors.New("infinite loop limit exceeded (max 100000 iterations)")
 )
@@ -457,7 +457,7 @@ func evalBinary(op TokenType, left, right storage.Value) (storage.Value, error) 
 		if left.IsNull || right.IsNull {
 			return storage.NullValue(storage.TypeBool), nil
 		}
-		re, err := regexp.Compile(right.String())
+		re, err := sqlutil.CompileCachedRegex(right.String())
 		if err != nil {
 			return storage.Value{}, err
 		}
@@ -467,7 +467,7 @@ func evalBinary(op TokenType, left, right storage.Value) (storage.Value, error) 
 		if left.IsNull || right.IsNull {
 			return storage.NullValue(storage.TypeBool), nil
 		}
-		re, err := regexp.Compile("(?i)" + right.String())
+		re, err := sqlutil.CompileCachedRegex("(?i)" + right.String())
 		if err != nil {
 			return storage.Value{}, err
 		}
@@ -477,7 +477,7 @@ func evalBinary(op TokenType, left, right storage.Value) (storage.Value, error) 
 		if left.IsNull || right.IsNull {
 			return storage.NullValue(storage.TypeBool), nil
 		}
-		re, err := regexp.Compile(right.String())
+		re, err := sqlutil.CompileCachedRegex(right.String())
 		if err != nil {
 			return storage.Value{}, err
 		}
@@ -487,7 +487,7 @@ func evalBinary(op TokenType, left, right storage.Value) (storage.Value, error) 
 		if left.IsNull || right.IsNull {
 			return storage.NullValue(storage.TypeBool), nil
 		}
-		re, err := regexp.Compile("(?i)" + right.String())
+		re, err := sqlutil.CompileCachedRegex("(?i)" + right.String())
 		if err != nil {
 			return storage.Value{}, err
 		}

@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-12
+> - **Last Synced**: 2026-12-13
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -539,6 +539,10 @@
 | `DONE` | **`GATE-PROTOCOL-SYMMETRY-1`** | `1.0-GA` | Wire | P1 | Dual-Path Protocol Symmetry Universal Gate Test Suite (TDS Batch/RPC & PGWire Simple/Extended) | [`notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md`](notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md) |  |
 | `DONE` | **`GATE5-TSQL-1000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 1,000개 스위트 확장 (7,312 쿼리, 21,248 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`GATE5-TSQL-3000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 3,000개 스위트 확장 (13,418 쿼리, 47,660 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
+| `PENDING` | **`HEUR-CATALOG-LEXER-1`** | `Post-1.0` | Catalog | P2 | [Post-0.98] 카탈로그 인터셉터 판별을 Lexer 기반 FROM/JOIN 대상 추출로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
+| `DONE` | **`HEUR-ERR-SENTINEL-1`** | `v0.98.0` | Engine | P2 | [v0.98.0] 에러 문자열 매칭 분기를 sentinel 에러 + errors.Is로 교체 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
+| `DONE` | **`HEUR-HASPREFIX-KEYWORD-1`** | `v0.98.0` | Engine | P2 | [v0.98.0] HasPrefix(upper, KEYWORD)를 sqlutil.HasPrefixKeyword로 치환 + ARCH-GUARD | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
+| `DONE` | **`HEUR-REGEX-CACHE-1`** | `v0.98.0` | Execution | P2 | [v0.98.0] 정규식 컴파일 캐시 공용화 (eval/evaluator/vm 중복 제거, bounded) | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`INTEG-ANSWER-1`** |  | Durability | P2 | Apache Answer (Q&A 지식베이스) |  |  |
 | `PENDING` | **`INTEG-DIRECTUS-1`** | `v1.30.0` | Ecosystem | P2 | Directus (Headless CMS/데이터 API) Fast-Fail 호환성 탐색 |  |  |
 | `PENDING` | **`INTEG-GHOST-1`** | `v1.30.0` | Ecosystem | P2 | Ghost (블로그/출판 플랫폼) Fast-Fail 호환성 탐색 |  |  |
@@ -5221,6 +5225,34 @@ v1.0.0 정식 릴리즈 직전 필수 관문. 근거: doc/RELEASE_AUDIT_PROTOCOL
 ### [DONE] Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 3,000개 스위트 확장 (13,418 쿼리, 47,660 레코드 100% PASS) `GATE5-TSQL-3000-SUITES`
 - **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-16 14:21:04
 - **Plan Doc**: [`1.0-GA`](1.0-GA)
+
+---
+
+### [PENDING] [Post-0.98] 카탈로그 인터셉터 판별을 Lexer 기반 FROM/JOIN 대상 추출로 전환 `HEUR-CATALOG-LEXER-1`
+- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-12-12 03:21:07
+- **Milestone**: `Post-1.0`
+- **Plan Doc**: [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md)
+
+---
+
+### [DONE] [v0.98.0] 에러 문자열 매칭 분기를 sentinel 에러 + errors.Is로 교체 `HEUR-ERR-SENTINEL-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-13 01:17:42
+- **Milestone**: `v0.98.0`
+- **Plan Doc**: [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md)
+
+---
+
+### [DONE] [v0.98.0] HasPrefix(upper, KEYWORD)를 sqlutil.HasPrefixKeyword로 치환 + ARCH-GUARD `HEUR-HASPREFIX-KEYWORD-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-13 01:17:42
+- **Milestone**: `v0.98.0`
+- **Plan Doc**: [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md)
+
+---
+
+### [DONE] [v0.98.0] 정규식 컴파일 캐시 공용화 (eval/evaluator/vm 중복 제거, bounded) `HEUR-REGEX-CACHE-1`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-12-13 01:17:42
+- **Milestone**: `v0.98.0`
+- **Plan Doc**: [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md)
 
 ---
 

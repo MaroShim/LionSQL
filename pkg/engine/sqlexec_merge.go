@@ -861,7 +861,7 @@ func (s *Coordinator) loadMergeSourceRows(parsed *parsedMerge, tx storage.Transa
 
 	// Case 1: (VALUES (...), (...))
 	if inner, ok := sqlutil.StripParentheses(raw); ok {
-		if strings.HasPrefix(strings.ToUpper(inner), "VALUES") {
+		if sqlutil.HasPrefixKeyword(inner, "VALUES") {
 			res, err := evaluateValuesToQueryResult(inner, parsed.sourceCols, start)
 			if err != nil {
 				return nil, err
@@ -1193,13 +1193,13 @@ func parseSingleWhenClause(s string) (mergeClause, error) {
 	}
 
 	// Parse action
-	if strings.HasPrefix(upperAction, "DELETE") {
+	if sqlutil.HasPrefixKeyword(upperAction, "DELETE") {
 		if cl.clauseType == mergeNotMatchedSourceDelete {
 			// already set
 		} else {
 			cl.clauseType = mergeMatchedDelete
 		}
-	} else if strings.HasPrefix(upperAction, "UPDATE") {
+	} else if sqlutil.HasPrefixKeyword(upperAction, "UPDATE") {
 		setIdx := sqlutil.FindTopLevelKeyword(actionPart, "SET")
 		if setIdx < 0 {
 			return cl, fmt.Errorf("missing SET in UPDATE action: %s", actionPart)
@@ -1212,7 +1212,7 @@ func parseSingleWhenClause(s string) (mergeClause, error) {
 		setStr := strings.TrimSpace(actionPart[setIdx+len("SET"):])
 		pairs := parseSetPairs(setStr)
 		cl.setPairs = pairs
-	} else if strings.HasPrefix(upperAction, "INSERT") {
+	} else if sqlutil.HasPrefixKeyword(upperAction, "INSERT") {
 		cl.clauseType = mergeNotMatchedInsert
 		valIdx := sqlutil.FindTopLevelKeyword(actionPart, "VALUES")
 		if valIdx == -1 {

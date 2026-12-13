@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -1377,7 +1376,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 						if arithAbortOff {
 							return nil, nil
 						}
-						return nil, fmt.Errorf("division by zero: divide by zero error encountered")
+						return nil, storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered")
 					}
 					scale := d1.Scale()
 					if d2.Scale() > scale {
@@ -1563,7 +1562,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 						if isPG {
 							return nil, fmt.Errorf("ERROR 22003: integer out of range")
 						}
-						return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
+						return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
 					}
 					return storage.Value{Type: storage.TypeInt, IVal: res, Precision: 4}, nil
 				}
@@ -1571,7 +1570,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 					if arithAbortOff {
 						return nil, nil
 					}
-					return nil, fmt.Errorf("arithmetic overflow error: bigint out of range")
+					return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range")
 				}
 				return i1 + i2, nil
 			}
@@ -1611,7 +1610,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 						if isPG {
 							return nil, fmt.Errorf("ERROR 22003: integer out of range")
 						}
-						return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
+						return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
 					}
 					return storage.Value{Type: storage.TypeInt, IVal: res, Precision: 4}, nil
 				}
@@ -1619,7 +1618,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 					if arithAbortOff {
 						return nil, nil
 					}
-					return nil, fmt.Errorf("arithmetic overflow error: bigint out of range")
+					return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range")
 				}
 				return i1 - i2, nil
 			}
@@ -1671,7 +1670,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 						if isPG {
 							return nil, fmt.Errorf("ERROR 22003: integer out of range")
 						}
-						return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
+						return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
 					}
 					return storage.Value{Type: storage.TypeInt, IVal: res, Precision: 4}, nil
 				}
@@ -1680,14 +1679,14 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 						if arithAbortOff {
 							return nil, nil
 						}
-						return nil, fmt.Errorf("arithmetic overflow error: bigint out of range")
+						return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range")
 					}
 					res := i1 * i2
 					if res/i2 != i1 {
 						if arithAbortOff {
 							return nil, nil
 						}
-						return nil, fmt.Errorf("arithmetic overflow error: bigint out of range")
+						return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range")
 					}
 					return res, nil
 				}
@@ -1715,13 +1714,13 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 					if arithAbortOff {
 						return nil, nil
 					}
-					return nil, fmt.Errorf("division by zero: divide by zero error encountered")
+					return nil, storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered")
 				}
 				if i1 == math.MinInt64 && i2 == -1 {
 					if arithAbortOff {
 						return nil, nil
 					}
-					return nil, fmt.Errorf("arithmetic overflow error: bigint out of range")
+					return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range")
 				}
 				return i1 / i2, nil
 			}
@@ -1733,7 +1732,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 				if arithAbortOff {
 					return nil, nil
 				}
-				return nil, fmt.Errorf("division by zero: divide by zero error encountered")
+				return nil, storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered")
 			}
 			div := n1 / n2
 			if div == math.Trunc(div) && div >= float64(math.MinInt64) && div < float64(math.MaxInt64) {
@@ -1753,13 +1752,13 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 					if arithAbortOff {
 						return nil, nil
 					}
-					return nil, fmt.Errorf("division by zero: divide by zero error encountered")
+					return nil, storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered")
 				}
 				if i1 == math.MinInt64 && i2 == -1 {
 					if arithAbortOff {
 						return nil, nil
 					}
-					return nil, fmt.Errorf("arithmetic overflow error encountered")
+					return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error encountered")
 				}
 				return i1 / i2, nil
 			}
@@ -1772,13 +1771,13 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 				if arithAbortOff {
 					return nil, nil
 				}
-				return nil, fmt.Errorf("division by zero: divide by zero error encountered")
+				return nil, storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered")
 			}
 			if int64(n1) == math.MinInt64 && i2 == -1 {
 				if arithAbortOff {
 					return nil, nil
 				}
-				return nil, fmt.Errorf("arithmetic overflow error encountered")
+				return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error encountered")
 			}
 			return int64(n1) / i2, nil
 		}
@@ -2006,7 +2005,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		if isNullVal(left) || isNullVal(right) {
 			return nil, nil
 		}
-		re, err := regexp.Compile(fmt.Sprintf("%v", right))
+		re, err := sqlutil.CompileCachedRegex(fmt.Sprintf("%v", right))
 		if err != nil {
 			return nil, err
 		}
@@ -2016,7 +2015,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		if isNullVal(left) || isNullVal(right) {
 			return nil, nil
 		}
-		re, err := regexp.Compile("(?i)" + fmt.Sprintf("%v", right))
+		re, err := sqlutil.CompileCachedRegex("(?i)" + fmt.Sprintf("%v", right))
 		if err != nil {
 			return nil, err
 		}
@@ -2026,7 +2025,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		if isNullVal(left) || isNullVal(right) {
 			return nil, nil
 		}
-		re, err := regexp.Compile(fmt.Sprintf("%v", right))
+		re, err := sqlutil.CompileCachedRegex(fmt.Sprintf("%v", right))
 		if err != nil {
 			return nil, err
 		}
@@ -2036,7 +2035,7 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		if isNullVal(left) || isNullVal(right) {
 			return nil, nil
 		}
-		re, err := regexp.Compile("(?i)" + fmt.Sprintf("%v", right))
+		re, err := sqlutil.CompileCachedRegex("(?i)" + fmt.Sprintf("%v", right))
 		if err != nil {
 			return nil, err
 		}
@@ -2755,7 +2754,7 @@ func EvalCast(v storage.Value, targetType storage.DataType, prec, scale, style i
 			i = v.TVal.Unix()
 		case storage.TypeDecimal:
 			if !v.DVal.IsInt64() {
-				return fail(fmt.Errorf("arithmetic overflow error converting numeric to data type bigint"))
+				return fail(storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error converting numeric to data type bigint"))
 			}
 			i = v.DVal.Int64()
 		default:
@@ -2765,15 +2764,15 @@ func EvalCast(v storage.Value, targetType storage.DataType, prec, scale, style i
 		switch prec {
 		case 1:
 			if i < 0 || i > 255 {
-				return fail(fmt.Errorf("arithmetic overflow error converting %d to data type tinyint", i))
+				return fail(storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error converting %d to data type tinyint", i))
 			}
 		case 2:
 			if i < math.MinInt16 || i > math.MaxInt16 {
-				return fail(fmt.Errorf("arithmetic overflow error converting %d to data type smallint", i))
+				return fail(storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error converting %d to data type smallint", i))
 			}
 		case 4:
 			if i < math.MinInt32 || i > math.MaxInt32 {
-				return fail(fmt.Errorf("arithmetic overflow error converting %d to data type int", i))
+				return fail(storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error converting %d to data type int", i))
 			}
 		}
 		return storage.IntValue(i), nil

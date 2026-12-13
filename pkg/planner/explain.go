@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
 
@@ -58,9 +59,9 @@ func ParseExplainOptions(query string) (opts ExplainOptions, innerSQL string, er
 			partTrimmed := strings.TrimSpace(part)
 			partUpper := strings.ToUpper(partTrimmed)
 
-			if partUpper == "ANALYZE" || strings.HasPrefix(partUpper, "ANALYZE ") {
+			if sqlutil.HasPrefixKeyword(partUpper, "ANALYZE") {
 				opts.Analyze = !strings.HasSuffix(partUpper, "FALSE") && !strings.HasSuffix(partUpper, "0")
-			} else if partUpper == "VERBOSE" || strings.HasPrefix(partUpper, "VERBOSE ") {
+			} else if sqlutil.HasPrefixKeyword(partUpper, "VERBOSE") {
 				opts.Verbose = !strings.HasSuffix(partUpper, "FALSE") && !strings.HasSuffix(partUpper, "0")
 			} else if partUpper == "COSTS" || strings.HasPrefix(partUpper, "COSTS ") {
 				opts.Costs = !strings.HasSuffix(partUpper, "FALSE") && !strings.HasSuffix(partUpper, "0")

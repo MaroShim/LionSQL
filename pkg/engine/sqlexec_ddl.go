@@ -905,7 +905,7 @@ func (s *Coordinator) execCreateIndex(query string, start time.Time, cs *ClientS
 			ExprPath:    stmt.ExprPath,
 		}
 		if err := s.engine.CreateIndex(idxSchema); err != nil {
-			if stmt.IfNotExists || (s.TolerantDDL() && strings.Contains(strings.ToLower(err.Error()), "already exists")) {
+			if stmt.IfNotExists || (s.TolerantDDL() && errors.Is(err, storage.ErrObjectAlreadyExists)) {
 				return &QueryResult{
 					Success:    true,
 					Command:    "CREATE INDEX",
@@ -1587,7 +1587,7 @@ func (s *Coordinator) execAlterTableAddColumns(tableName string, actions []proc.
 		}
 
 		if err := s.engine.AddColumn(tableName, col); err != nil {
-			if (act.IfNotExists || s.TolerantDDL()) && strings.Contains(strings.ToLower(err.Error()), "already exists") {
+			if (act.IfNotExists || s.TolerantDDL()) && errors.Is(err, storage.ErrObjectAlreadyExists) {
 				continue
 			}
 			return nil, err

@@ -1208,13 +1208,13 @@ func finalizeTsqlIntSum(intSum int64, decSum storage.Decimal, hasInt, isDecimal,
 		if intOverflowed && !isPG {
 			if !decSum.IsInt64() {
 				if isInt32 {
-					return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
+					return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
 				}
-				return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type bigint.")
+				return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type bigint.")
 			}
 			iv := decSum.Int64()
 			if isInt32 && (iv > math.MaxInt32 || iv < math.MinInt32) {
-				return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
+				return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
 			}
 			return iv, nil
 		}
@@ -1222,7 +1222,7 @@ func finalizeTsqlIntSum(intSum int64, decSum storage.Decimal, hasInt, isDecimal,
 	}
 	if hasInt {
 		if !isPG && isInt32 && (intSum > math.MaxInt32 || intSum < math.MinInt32) {
-			return nil, fmt.Errorf("Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
+			return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "Msg 8115, Level 16, State 2: Arithmetic overflow error converting expression to data type int.")
 		}
 		return intSum, nil
 	}

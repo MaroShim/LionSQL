@@ -110,8 +110,7 @@ func isRuntimeDMLError(err error) bool {
 		strings.Contains(err.Error(), "is ambiguous") ||
 		strings.Contains(err.Error(), "violates not-null constraint") ||
 		strings.Contains(err.Error(), "date/time field value out of range") ||
-		strings.Contains(err.Error(), "invalid input syntax for type date") ||
-		strings.Contains(err.Error(), "division by zero")
+		strings.Contains(err.Error(), "invalid input syntax for type date")
 }
 
 type onConflictAction int
@@ -409,7 +408,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 					return nil, err
 				}
 			}
-			if dml.Values != "" && !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(dml.Values)), "EXEC") {
+			if dml.Values != "" && !sqlutil.HasAnyPrefixKeyword(dml.Values, "EXEC", "EXECUTE") {
 				if err := ValidateInsertArity(tblSch, dml.Columns, dml.Values, identityInsertAllowed); err != nil {
 					return nil, err
 				}
@@ -447,7 +446,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 	if s.activeLogicalDB(cs) == "" && !hasOutput && !hasConflict && !isDefaultValues && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "INSERT") {
 		if res, err := s.execVBDEDML("INSERT", cleaned, start, cs); err == nil {
 			return res, nil
-		} else if isRuntimeDMLError(err) || strings.Contains(err.Error(), "IDENTITY_INSERT") || (dml != nil && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(dml.Values)), "EXEC")) {
+		} else if isRuntimeDMLError(err) || strings.Contains(err.Error(), "IDENTITY_INSERT") || (dml != nil && sqlutil.HasAnyPrefixKeyword(dml.Values, "EXEC", "EXECUTE")) {
 			return nil, err
 		}
 	}

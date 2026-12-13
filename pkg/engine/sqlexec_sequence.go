@@ -10,6 +10,7 @@ import (
 	"lionsql/pkg/catalog"
 	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
+	"lionsql/pkg/storage"
 )
 
 // execCreateSequence parses and executes CREATE SEQUENCE.
@@ -216,7 +217,7 @@ func (s *Coordinator) execCreateSequence(query string, start time.Time, cs *Clie
 				DurationUS: time.Since(start).Microseconds(),
 			}, nil
 		}
-		return nil, fmt.Errorf("relation %q already exists", seqName)
+		return nil, storage.ClassErrorf(storage.ErrObjectAlreadyExists, "relation %q already exists", seqName)
 	}
 
 	if err := s.catalog.RegisterSequence(seq); err != nil {

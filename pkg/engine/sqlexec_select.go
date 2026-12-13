@@ -1906,7 +1906,7 @@ func (s *Coordinator) execScalarSelect(query string, start time.Time, cs *Client
 func (s *Coordinator) execSelectInto(targetTable, projections, fromClause string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	// 1. Check if target table already exists
 	if _, err := s.engine.GetTable(targetTable); err == nil {
-		return nil, fmt.Errorf("table %q already exists", targetTable)
+		return nil, storage.ClassErrorf(storage.ErrObjectAlreadyExists, "table %q already exists", targetTable)
 	}
 
 	// 2. Execute underlying SELECT query to retrieve columns and rows

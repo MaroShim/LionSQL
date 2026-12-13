@@ -5,13 +5,15 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"lionsql/pkg/storage"
 )
 
 var (
 	ErrLoginNotFound    = errors.New("login not found")
-	ErrLoginExists      = errors.New("login already exists")
+	ErrLoginExists      = storage.NewClassSentinel(storage.ErrObjectAlreadyExists, "login already exists")
 	ErrDBUserNotFound   = errors.New("database user not found")
-	ErrDBUserExists     = errors.New("database user already exists")
+	ErrDBUserExists     = storage.NewClassSentinel(storage.ErrObjectAlreadyExists, "database user already exists")
 	ErrInvalidPrivilege = errors.New("invalid privilege")
 )
 

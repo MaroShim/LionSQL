@@ -413,7 +413,7 @@ func qualifyUnqualifiedCols(whereStr string, alias string) string {
 func parseInnerSelectWithProj(sql string) (projections, table, alias, whereClause string, ok bool) {
 	sql = strings.TrimSpace(sql)
 	upper := strings.ToUpper(sql)
-	if !strings.HasPrefix(upper, "SELECT") {
+	if !sqlutil.HasPrefixKeyword(upper, "SELECT") {
 		return "", "", "", "", false
 	}
 	for _, kw := range []string{"UNION", "INTERSECT", "EXCEPT", "MINUS", "GROUP BY", "HAVING"} {

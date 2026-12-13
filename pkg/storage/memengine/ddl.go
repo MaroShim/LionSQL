@@ -679,7 +679,7 @@ func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
 
 	for _, c := range td.Schema.Columns {
 		if strings.EqualFold(c.Name, col.Name) {
-			return fmt.Errorf("column %q already exists in table %q", col.Name, tableName)
+			return storage.ClassErrorf(storage.ErrObjectAlreadyExists, "column %q already exists in table %q", col.Name, tableName)
 		}
 	}
 

@@ -1150,7 +1150,7 @@ func hasQueryHint(hints []string, target string) bool {
 func ExtractMaxDOP(hints []string) int {
 	for _, h := range hints {
 		upper := strings.ToUpper(strings.TrimSpace(h))
-		if strings.HasPrefix(upper, "MAXDOP") {
+		if sqlutil.HasPrefixKeyword(upper, "MAXDOP") {
 			rem := strings.TrimSpace(strings.TrimPrefix(upper, "MAXDOP"))
 			rem = strings.Trim(rem, "=() ")
 			if n, err := strconv.Atoi(rem); err == nil && n >= 0 {

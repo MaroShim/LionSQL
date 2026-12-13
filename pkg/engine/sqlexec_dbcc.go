@@ -28,7 +28,7 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 	upperRest := strings.ToUpper(rest)
 
 	// DBCC PERSISTENCE or DBCC ENGINE
-	if strings.HasPrefix(upperRest, "PERSISTENCE") || strings.HasPrefix(upperRest, "ENGINE") {
+	if sqlutil.HasAnyPrefixKeyword(upperRest, "PERSISTENCE", "ENGINE") {
 		engineType := s.engine.Type()
 		persistence := "persistent"
 		if me, ok := s.engine.(*memengine.Engine); ok {
@@ -50,7 +50,7 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 	}
 
 	// 1. DBCC USEROPTIONS
-	if strings.HasPrefix(upperRest, "USEROPTIONS") {
+	if sqlutil.HasPrefixKeyword(upperRest, "USEROPTIONS") {
 		isoLevel := "read committed"
 		if cs != nil {
 			isoLevel = cs.Isolation().String()
@@ -202,7 +202,7 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 	}
 
 	// 3. DBCC CHECKDB [ ( 'database_name' ) ]
-	if strings.HasPrefix(upperRest, "CHECKDB") {
+	if sqlutil.HasPrefixKeyword(upperRest, "CHECKDB") {
 		tables, err := s.engine.ListTables()
 		if err != nil {
 			return nil, fmt.Errorf("failed to list database objects: %w", err)
@@ -279,7 +279,7 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 	}
 
 	// 4. DBCC SHRINKDATABASE / DBCC SHRINKFILE
-	if strings.HasPrefix(upperRest, "SHRINKDATABASE") || strings.HasPrefix(upperRest, "SHRINKFILE") {
+	if sqlutil.HasAnyPrefixKeyword(upperRest, "SHRINKDATABASE", "SHRINKFILE") {
 		return &QueryResult{
 			Success: true,
 			Command: "DBCC",

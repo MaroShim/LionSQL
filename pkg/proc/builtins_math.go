@@ -50,7 +50,7 @@ func evalMathBuiltinWithErr(upper string, args []storage.Value) (storage.Value, 
 	case "MOD", "DIV":
 		if len(args) >= 2 && !args[1].IsNull {
 			if n, ok := toFloatNum(args[1]); ok && n == 0 {
-				return storage.NullValue(storage.TypeInt), fmt.Errorf("division by zero: divide by zero error encountered (%w)", storage.ErrDivisionByZero)
+				return storage.NullValue(storage.TypeInt), storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered (%w)", storage.ErrDivisionByZero)
 			}
 		}
 	}

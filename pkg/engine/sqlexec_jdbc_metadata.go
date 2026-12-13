@@ -45,7 +45,7 @@ func (s *Coordinator) execJdbcMetadataBatch(query string, start time.Time, cs *C
 		upper := strings.ToUpper(trimmed)
 		if strings.HasPrefix(upper, "INSERT INTO @") && sqlutil.FindTopLevelKeyword(trimmed, "EXEC") != -1 {
 			execStmt = trimmed
-		} else if strings.HasPrefix(upper, "SELECT") && strings.Contains(upper, "FROM @") {
+		} else if sqlutil.HasPrefixKeyword(upper, "SELECT") && strings.Contains(upper, "FROM @") {
 			selectSQL = trimmed
 		}
 	}

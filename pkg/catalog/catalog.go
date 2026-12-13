@@ -16,13 +16,13 @@ import (
 )
 
 var (
-	ErrProcExists      = errors.New("stored procedure already exists")
+	ErrProcExists      = storage.NewClassSentinel(storage.ErrObjectAlreadyExists, "stored procedure already exists")
 	ErrProcNotFound    = errors.New("stored procedure not found")
-	ErrFuncExists      = errors.New("user defined function already exists")
+	ErrFuncExists      = storage.NewClassSentinel(storage.ErrObjectAlreadyExists, "user defined function already exists")
 	ErrFuncNotFound    = errors.New("user defined function not found")
-	ErrTriggerExists   = errors.New("trigger already exists")
+	ErrTriggerExists   = storage.NewClassSentinel(storage.ErrObjectAlreadyExists, "trigger already exists")
 	ErrTriggerNotFound = errors.New("trigger not found")
-	ErrViewExists      = errors.New("view already exists")
+	ErrViewExists      = storage.NewClassSentinel(storage.ErrObjectAlreadyExists, "view already exists")
 	ErrViewNotFound    = errors.New("view not found")
 )
 

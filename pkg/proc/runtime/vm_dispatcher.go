@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -233,9 +232,9 @@ func (f *VMFrame) handleCatch(err error, pc *int) error {
 	} else {
 		msgLower := strings.ToLower(err.Error())
 		switch {
-		case errors.Is(err, storage.ErrDivisionByZero) || strings.Contains(msgLower, "division by zero") || strings.Contains(msgLower, "divide by zero"):
+		case errors.Is(err, storage.ErrDivisionByZero):
 			errNum = 8134
-		case strings.Contains(msgLower, "overflow"):
+		case errors.Is(err, storage.ErrArithmeticOverflow):
 			errNum = 8115
 		case strings.Contains(msgLower, "duplicate key") || strings.Contains(msgLower, "unique constraint"):
 			errNum = 2627
@@ -647,7 +646,7 @@ vmLoop:
 					if f.isPostgres {
 						errMsg = "ERROR 22003: integer out of range"
 					}
-					if catchErr := f.handleCatch(fmt.Errorf("%s", errMsg), &pc); catchErr != nil {
+					if catchErr := f.handleCatch(storage.ClassErrorf(storage.ErrArithmeticOverflow, "%s", errMsg), &pc); catchErr != nil {
 						return nil, catchErr
 					}
 					continue vmLoop
@@ -660,7 +659,7 @@ vmLoop:
 					f.regs[inst.A] = storage.NullValue(storage.TypeInt)
 					continue vmLoop
 				}
-				if catchErr := f.handleCatch(fmt.Errorf("arithmetic overflow error: bigint out of range"), &pc); catchErr != nil {
+				if catchErr := f.handleCatch(storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range"), &pc); catchErr != nil {
 					return nil, catchErr
 				}
 				continue vmLoop
@@ -691,7 +690,7 @@ vmLoop:
 					if f.isPostgres {
 						errMsg = "ERROR 22003: integer out of range"
 					}
-					if catchErr := f.handleCatch(fmt.Errorf("%s", errMsg), &pc); catchErr != nil {
+					if catchErr := f.handleCatch(storage.ClassErrorf(storage.ErrArithmeticOverflow, "%s", errMsg), &pc); catchErr != nil {
 						return nil, catchErr
 					}
 					continue vmLoop
@@ -704,7 +703,7 @@ vmLoop:
 					f.regs[inst.A] = storage.NullValue(storage.TypeInt)
 					continue vmLoop
 				}
-				if catchErr := f.handleCatch(fmt.Errorf("arithmetic overflow error: bigint out of range"), &pc); catchErr != nil {
+				if catchErr := f.handleCatch(storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range"), &pc); catchErr != nil {
 					return nil, catchErr
 				}
 				continue vmLoop
@@ -729,7 +728,7 @@ vmLoop:
 					if f.isPostgres {
 						errMsg = "ERROR 22003: integer out of range"
 					}
-					if catchErr := f.handleCatch(fmt.Errorf("%s", errMsg), &pc); catchErr != nil {
+					if catchErr := f.handleCatch(storage.ClassErrorf(storage.ErrArithmeticOverflow, "%s", errMsg), &pc); catchErr != nil {
 						return nil, catchErr
 					}
 					continue vmLoop
@@ -743,7 +742,7 @@ vmLoop:
 						f.regs[inst.A] = storage.NullValue(storage.TypeInt)
 						continue vmLoop
 					}
-					if catchErr := f.handleCatch(fmt.Errorf("arithmetic overflow error: bigint out of range"), &pc); catchErr != nil {
+					if catchErr := f.handleCatch(storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range"), &pc); catchErr != nil {
 						return nil, catchErr
 					}
 					continue vmLoop
@@ -757,7 +756,7 @@ vmLoop:
 	case proc.OpDiv:
 		res, err := storageDiv(f.regs[inst.B], f.regs[inst.C])
 		if err != nil {
-			if f.arithAbortOff && (errors.Is(err, storage.ErrDivisionByZero) || strings.Contains(err.Error(), "division by zero") || strings.Contains(err.Error(), "divide by zero") || strings.Contains(err.Error(), "overflow")) {
+			if f.arithAbortOff && storage.IsArithmeticError(err) {
 				f.regs[inst.A] = storage.NullValue(storage.TypeFloat)
 				continue vmLoop
 			}
@@ -771,7 +770,7 @@ vmLoop:
 	case proc.OpIntDiv:
 		res, err := storageIntDiv(f.regs[inst.B], f.regs[inst.C])
 		if err != nil {
-			if f.arithAbortOff && (errors.Is(err, storage.ErrDivisionByZero) || strings.Contains(err.Error(), "division by zero") || strings.Contains(err.Error(), "divide by zero") || strings.Contains(err.Error(), "overflow")) {
+			if f.arithAbortOff && storage.IsArithmeticError(err) {
 				f.regs[inst.A] = storage.NullValue(storage.TypeInt)
 				continue vmLoop
 			}
@@ -785,7 +784,7 @@ vmLoop:
 	case proc.OpMod:
 		res, err := storageMod(f.regs[inst.B], f.regs[inst.C])
 		if err != nil {
-			if f.arithAbortOff && (errors.Is(err, storage.ErrDivisionByZero) || strings.Contains(err.Error(), "division by zero") || strings.Contains(err.Error(), "divide by zero") || strings.Contains(err.Error(), "overflow")) {
+			if f.arithAbortOff && storage.IsArithmeticError(err) {
 				f.regs[inst.A] = storage.NullValue(storage.TypeInt)
 				continue vmLoop
 			}
@@ -955,7 +954,7 @@ vmLoop:
 				if ci {
 					rxPattern = "(?i)" + rxPattern
 				}
-				re, err := regexp.Compile(rxPattern)
+				re, err := sqlutil.CompileCachedRegex(rxPattern)
 				if err != nil {
 					return nil, err
 				}

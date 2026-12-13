@@ -1396,18 +1396,11 @@ func TestPatindexRegexCache_ConcurrentStressAndBoundedLimit(t *testing.T) {
 	}
 	wg.Wait()
 
-	// 2. Bounded capacity check: exceed maxPatindexRegexCache (1,024)
+	// 2. Bounded capacity: PATINDEX now shares sqlutil.CompileCachedRegex, whose bound is
+	// asserted by sqlutil.TestCompileCachedRegex_Bounded (HEUR-REGEX-CACHE-1).
 	for i := 0; i < 1200; i++ {
 		pat := fmt.Sprintf("%%unique_token_%d%%", i)
 		_ = ComputePatindex(pat, "sample text with unique_token_1")
-	}
-
-	patindexCacheMu.RLock()
-	cacheLen := len(patindexCache)
-	patindexCacheMu.RUnlock()
-
-	if cacheLen > maxPatindexRegexCache {
-		t.Errorf("cache exceeded maxPatindexRegexCache: %d > %d", cacheLen, maxPatindexRegexCache)
 	}
 }
 

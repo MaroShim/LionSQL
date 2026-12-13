@@ -3,10 +3,13 @@ package engine
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
+
+	"lionsql/pkg/storage"
 )
 
 // EnsureAgentTables initializes the msdb sysjobs, sysjobsteps, sysschedules, and sysjobhistory tables if they do not exist.
@@ -29,7 +32,7 @@ func (s *Coordinator) initAgentTables() error {
 		date_modified DATETIME,
 		version_number INT
 	);`
-	if _, err := s.ExecuteSessionSQL("__sys_agent", jobsSchema); err != nil && !strings.Contains(strings.ToLower(err.Error()), "already exists") {
+	if _, err := s.ExecuteSessionSQL("__sys_agent", jobsSchema); err != nil && !errors.Is(err, storage.ErrObjectAlreadyExists) {
 		return fmt.Errorf("failed to create sysjobs table: %w", err)
 	}
 
@@ -42,7 +45,7 @@ func (s *Coordinator) initAgentTables() error {
 		command VARCHAR,
 		flags INT
 	);`
-	if _, err := s.ExecuteSessionSQL("__sys_agent", stepsSchema); err != nil && !strings.Contains(strings.ToLower(err.Error()), "already exists") {
+	if _, err := s.ExecuteSessionSQL("__sys_agent", stepsSchema); err != nil && !errors.Is(err, storage.ErrObjectAlreadyExists) {
 		return fmt.Errorf("failed to create sysjobsteps table: %w", err)
 	}
 
@@ -56,7 +59,7 @@ func (s *Coordinator) initAgentTables() error {
 		cron_expr VARCHAR(64),
 		date_created DATETIME
 	);`
-	if _, err := s.ExecuteSessionSQL("__sys_agent", schedulesSchema); err != nil && !strings.Contains(strings.ToLower(err.Error()), "already exists") {
+	if _, err := s.ExecuteSessionSQL("__sys_agent", schedulesSchema); err != nil && !errors.Is(err, storage.ErrObjectAlreadyExists) {
 		return fmt.Errorf("failed to create sysschedules table: %w", err)
 	}
 
@@ -73,7 +76,7 @@ func (s *Coordinator) initAgentTables() error {
 		run_time INT,
 		run_duration INT
 	);`
-	if _, err := s.ExecuteSessionSQL("__sys_agent", historySchema); err != nil && !strings.Contains(strings.ToLower(err.Error()), "already exists") {
+	if _, err := s.ExecuteSessionSQL("__sys_agent", historySchema); err != nil && !errors.Is(err, storage.ErrObjectAlreadyExists) {
 		return fmt.Errorf("failed to create sysjobhistory table: %w", err)
 	}
 
@@ -161,7 +164,7 @@ func (s *Coordinator) execSpAddJob(args []string, rawArgs []string, start time.T
 	// Check for duplicate job_name
 	dupCheckSQL := fmt.Sprintf("SELECT job_id FROM sysjobs WHERE LOWER(name) = LOWER('%s');", escapeAgentString(jobName))
 	if dupRes, err := s.ExecuteSessionSQL("__sys_agent", dupCheckSQL); err == nil && len(dupRes.Rows) > 0 {
-		return nil, fmt.Errorf("Msg 14261, Level 16, State 1, Procedure sp_add_job: The specified @job_name ('%s') already exists.", jobName)
+		return nil, storage.ClassErrorf(storage.ErrObjectAlreadyExists, "Msg 14261, Level 16, State 1, Procedure sp_add_job: The specified @job_name ('%s') already exists.", jobName)
 	}
 
 	enabled := 1

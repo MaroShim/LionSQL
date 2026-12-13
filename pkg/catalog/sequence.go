@@ -6,10 +6,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"lionsql/pkg/storage"
 )
 
 var (
-	ErrSequenceExists    = errors.New("sequence already exists")
+	ErrSequenceExists    = storage.NewClassSentinel(storage.ErrObjectAlreadyExists, "sequence already exists")
 	ErrSequenceNotFound  = errors.New("sequence not found")
 	ErrSequenceExhausted = errors.New("sequence exceeded maximum value")
 )
@@ -126,7 +128,7 @@ func (c *Catalog) RegisterSequence(seq *SequenceDef) error {
 		c.sequences = make(map[string]*SequenceDef)
 	}
 	if _, exists := c.sequences[key]; exists {
-		return fmt.Errorf("%w: relation %q already exists", ErrSequenceExists, seq.Name)
+		return storage.ClassErrorf(storage.ErrObjectAlreadyExists, "%w: relation %q already exists", ErrSequenceExists, seq.Name)
 	}
 	c.sequences[key] = seq
 	if c.persistenceDir != "" {

@@ -7,6 +7,7 @@ import (
 
 	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
+	"lionsql/pkg/storage"
 )
 
 // isDeclareCursorQuery reports whether query is a SQL server-side cursor declaration.
@@ -59,7 +60,7 @@ func (s *Coordinator) execDeclareCursor(query string, start time.Time, cs *Clien
 	}
 	if _, exists := cs.Cursors[lookupKey]; exists {
 		cs.Mu.Unlock()
-		return nil, fmt.Errorf("cursor %q already exists", cursorName)
+		return nil, storage.ClassErrorf(storage.ErrObjectAlreadyExists, "cursor %q already exists", cursorName)
 	}
 	cs.Mu.Unlock()
 

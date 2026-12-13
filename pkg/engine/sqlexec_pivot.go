@@ -168,7 +168,7 @@ type pivotParsedQuery struct {
 func parsePivotQuery(query string) (*pivotParsedQuery, error) {
 	trimmed := strings.TrimSpace(query)
 	upper := strings.ToUpper(trimmed)
-	if !strings.HasPrefix(upper, "SELECT") {
+	if !sqlutil.HasPrefixKeyword(upper, "SELECT") {
 		return nil, fmt.Errorf("PIVOT query must start with SELECT")
 	}
 
@@ -781,7 +781,7 @@ type unpivotParsedQuery struct {
 func parseUnpivotQuery(query string) (*unpivotParsedQuery, error) {
 	trimmed := strings.TrimSpace(query)
 	upper := strings.ToUpper(trimmed)
-	if !strings.HasPrefix(upper, "SELECT") {
+	if !sqlutil.HasPrefixKeyword(upper, "SELECT") {
 		return nil, fmt.Errorf("UNPIVOT query must start with SELECT")
 	}
 

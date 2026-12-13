@@ -47,13 +47,13 @@ const MaxDropColumnReencodeRows = 10000
 
 var (
 	ErrTableNotFound         = errors.New("table not found")
-	ErrTableExists           = errors.New("table already exists")
+	ErrTableExists           = NewClassSentinel(ErrObjectAlreadyExists, "table already exists")
 	ErrIndexNotFound         = errors.New("index not found")
-	ErrIndexExists           = errors.New("index already exists")
+	ErrIndexExists           = NewClassSentinel(ErrObjectAlreadyExists, "index already exists")
 	ErrIndexDisabled         = errors.New("index is disabled")
 	ErrUniqueViolation       = errors.New("unique constraint violation on index")
 	ErrKeyNotFound           = errors.New("key not found")
-	ErrKeyExists             = errors.New("key already exists (primary key constraint)")
+	ErrKeyExists             = NewClassSentinel(ErrObjectAlreadyExists, "key already exists (primary key constraint)")
 	ErrTxClosed              = errors.New("transaction is already closed")
 	ErrColumnNotFound        = errors.New("column not found")
 	ErrDuplicateColumn       = errors.New("duplicate column name")

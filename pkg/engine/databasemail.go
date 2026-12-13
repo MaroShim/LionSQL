@@ -1,10 +1,13 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
+
+	"lionsql/pkg/storage"
 )
 
 // EnsureDatabaseMailTables initializes the sysmail_mailitems and sysmail_log tables if they do not exist.
@@ -37,7 +40,7 @@ func (s *Coordinator) initDatabaseMailTables() error {
 		last_mod_date DATETIME
 	);`
 
-	if _, err := s.ExecuteSessionSQL("__sys_dbmail", mailItemsSchema); err != nil && !strings.Contains(strings.ToLower(err.Error()), "already exists") {
+	if _, err := s.ExecuteSessionSQL("__sys_dbmail", mailItemsSchema); err != nil && !errors.Is(err, storage.ErrObjectAlreadyExists) {
 		return fmt.Errorf("failed to create sysmail_mailitems table: %w", err)
 	}
 
@@ -49,7 +52,7 @@ func (s *Coordinator) initDatabaseMailTables() error {
 		description VARCHAR
 	);`
 
-	if _, err := s.ExecuteSessionSQL("__sys_dbmail", mailLogSchema); err != nil && !strings.Contains(strings.ToLower(err.Error()), "already exists") {
+	if _, err := s.ExecuteSessionSQL("__sys_dbmail", mailLogSchema); err != nil && !errors.Is(err, storage.ErrObjectAlreadyExists) {
 		return fmt.Errorf("failed to create sysmail_log table: %w", err)
 	}
 
