@@ -771,8 +771,8 @@
 | `DONE` | **`TX-SAVEPOINT-BOUND-1`** | `v0.95.0` | Transaction | P1 | 세이브포인트 스택 무제한 누적 방어 상한선 가드 (Max 128) | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `COMPLETED` | **`TX-SAVEPOINT-MULTI-UNDO-FAULT-1`** | `v0.97.0` | Transaction | P2 | 다중 DDL Undo 실패 시 Fail-Closed 예외 전파 및 롤백 무결성 검증 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`TX-SESSION-TIMEOUT-1`** | `v0.95.0` | Session | P1 | 세션 비정상 단절 시 1.5초 롤백 타임아웃 강제 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
-| `PENDING` | **`VDBE-EVALROWEXPR-ELIM-1`** |  | Runtime | P2 | [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) |  |  |
-| `PENDING` | **`VDBE-VAR-SLOTS-1`** |  | Runtime | P2 | [v0.97/v0.98] Replace string-keyed f.vars map (getVar/setVar) with compile-time integer variable slot array in VMFrame |  |  |
+| `PENDING` | **`VDBE-EVALROWEXPR-ELIM-1`** | `v0.98.0` | Runtime | P2 | [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) |  |  |
+| `PENDING` | **`VDBE-VAR-SLOTS-1`** | `v0.98.0` | Runtime | P2 | [v0.97/v0.98] Replace string-keyed f.vars map (getVar/setVar) with compile-time integer variable slot array in VMFrame |  |  |
 | `DONE` | **`WAL-DELTA-1`** | `Spec-Out` | Engine | P2 | Partial / Delta WAL 로깅 (UPDATE 컬럼 차분 비트마스킹) |  |  |
 | `DONE` | **`WEB-SPA-1`** |  | Ecosystem | P3 | 단일 바이너리 내장 SPA 웹 서버 호스팅 | [`notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md`](notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md) |  |
 | `PENDING` | **`WIRE-FLATBUFFERS-BINARY-RPC-1`** |  | --priority | P3 | FlatBuffers Zero-Copy Binary RPC Protocol for Game Servers (LionSQL & Lioness Shared) |  |  |
@@ -7067,12 +7067,14 @@ SQL Server 호환성 매트릭스 §9.9 잔여 항목(Post-1.0). 클라이언트
 ---
 
 ### [PENDING] [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) `VDBE-EVALROWEXPR-ELIM-1`
-- **Domain**: Runtime | **Priority**: P2 | **Updated**: 2026-12-11 07:23:15
+- **Domain**: Runtime | **Priority**: P2 | **Updated**: 2026-12-13 01:26:55
+- **Milestone**: `v0.98.0`
 
 ---
 
 ### [PENDING] [v0.97/v0.98] Replace string-keyed f.vars map (getVar/setVar) with compile-time integer variable slot array in VMFrame `VDBE-VAR-SLOTS-1`
-- **Domain**: Runtime | **Priority**: P2 | **Updated**: 2026-12-11 07:23:15
+- **Domain**: Runtime | **Priority**: P2 | **Updated**: 2026-12-13 01:26:55
+- **Milestone**: `v0.98.0`
 
 ---
 
