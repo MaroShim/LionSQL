@@ -28,7 +28,7 @@ LionSQL `v0.97.0`은 `v0.96.0` 이후 누적된 144+ 커밋을 집약하여 **�
 - **병렬 부분 집계(Step 1-A), HA 복제 및 휴리스틱 정리**:
   - `GatherIterator` 워커 로컬 전역 부분 집계 + VDBE-to-Volcano 대용량 집계 라우팅(`f3306324`)을 구현하고, 워커 기동 전 `AggregateIterator` 초기화 순서 데이터 레이스를 수정했습니다(`76645d52`).
   - `-auto-failover` 자기 자신 쿼럼 제외 및 split-vote 라이브락을 해결했고(`105c4e95`), WiredTiger 복제본 적용 LSN 영속화(`091df71b`)를 적용했습니다.
-  - `proc.ParseQualifiedIdent`와 `pkg/sqlutil`로 문자열 SQL 휴리스틱을 제거하고, `sqlutil.CompileCachedRegex` 공용 캐시, `storage.ClassErrorf` / `NewClassSentinel` (`errors.Is`), `go/ast` 기반 `[ARCH-GUARD]` 테스트 4종(`7e495efc`, `ae0df415`)을 구축했습니다.
+  - `proc.ParseQualifiedIdent`와 `pkg/sqlutil`로 문자열 SQL 휴리스틱을 제거하고, `sqlutil.CompileCachedRegex` 공용 캐시, `storage.ClassErrorf` / `NewClassSentinel` (`errors.Is`, `HEUR-ERR-SENTINEL-2`로 `TestArchGuard_NoNewErrorStringMatching` 허용 상한 0 달성, `3c08b269`), `go/ast` 기반 `[ARCH-GUARD]` 테스트 4종(`7e495efc`, `ae0df415`)을 구축했으며, `speckit-oracle` `rowsMatch`에 SQL Server `PAD SPACE` `GROUP BY` 정합성을 반영했습니다(`3d94af9d`).
 
 ---
 

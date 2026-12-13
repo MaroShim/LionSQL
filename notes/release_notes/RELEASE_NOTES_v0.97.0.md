@@ -28,7 +28,7 @@ LionSQL `v0.97.0` consolidates 144+ commits since `v0.96.0`, focusing on **logic
 - **Parallel Partial Aggregation (Step 1-A), Replication & Heuristic Hardening**:
   - Implemented Step 1-A worker-local global partial aggregation in `GatherIterator` + `AggregateIterator` with VDBE-to-Volcano large-aggregate routing (`f3306324`) and resolved the `AggregateIterator.Open` worker initialization data race (`76645d52`).
   - Fixed `-auto-failover` self-counting quorum & split-vote livelock (`105c4e95`) and persisted WiredTiger replica applied LSN across restarts (`091df71b`).
-  - Eliminated ad-hoc SQL `strings.*` heuristics via `proc.ParseQualifiedIdent` & `pkg/sqlutil`, consolidated regex compilation onto bounded `sqlutil.CompileCachedRegex`, introduced `storage.ClassErrorf` / `NewClassSentinel` (`errors.Is`), and added `go/ast` `[ARCH-GUARD]` tests (`7e495efc`, `ae0df415`).
+  - Eliminated ad-hoc SQL `strings.*` heuristics via `proc.ParseQualifiedIdent` & `pkg/sqlutil`, consolidated regex compilation onto bounded `sqlutil.CompileCachedRegex`, introduced `storage.ClassErrorf` / `NewClassSentinel` (`errors.Is`, reducing `TestArchGuard_NoNewErrorStringMatching` ceiling to 0 via `HEUR-ERR-SENTINEL-2`, `3c08b269`), added `go/ast` `[ARCH-GUARD]` tests (`7e495efc`, `ae0df415`), and aligned `speckit-oracle` `rowsMatch` with SQL Server `PAD SPACE` `GROUP BY` semantics (`3d94af9d`).
 
 ---
 
