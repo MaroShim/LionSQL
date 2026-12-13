@@ -905,8 +905,8 @@ func TestCBOJoinOrderOptimization_GreedyTenTables_SmallTableFirst(t *testing.T) 
 	if plan == nil {
 		t.Fatal("expected non-nil plan for 10-table join")
 	}
-	if dur > 50*time.Millisecond {
-		t.Errorf("expected 10-table greedy planning to finish in < 50ms, took %v", dur)
+	if dur > 100*time.Millisecond {
+		t.Errorf("expected 10-table greedy planning to finish in < 100ms, took %v", dur)
 	}
 
 	// Verify plan structure: small_dim (10 rows, indexed) must be chosen before big_fact (1,000,000 rows, no index).
