@@ -539,12 +539,12 @@
 | `DONE` | **`GATE-PROTOCOL-SYMMETRY-1`** | `1.0-GA` | Wire | P1 | Dual-Path Protocol Symmetry Universal Gate Test Suite (TDS Batch/RPC & PGWire Simple/Extended) | [`notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md`](notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md) |  |
 | `DONE` | **`GATE5-TSQL-1000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 1,000개 스위트 확장 (7,312 쿼리, 21,248 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`GATE5-TSQL-3000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 3,000개 스위트 확장 (13,418 쿼리, 47,660 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
-| `PENDING` | **`HEUR-CATALOG-LEXER-1`** | `v0.98.0` | Catalog | P2 | [Post-0.98] 카탈로그 인터셉터 판별을 Lexer 기반 FROM/JOIN 대상 추출로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
+| `PENDING` | **`HEUR-CATALOG-LEXER-1`** | `Post-1.0` | Catalog | P2 | [Post-0.98] 카탈로그 인터셉터 판별을 Lexer 기반 FROM/JOIN 대상 추출로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `PENDING` | **`HEUR-DOT-COMMA-SPLIT-1`** | `v0.98.0` | Engine | P2 | [v0.98.0] 잔여 LastIndex(.)/Split(,)/ContainsAny SQL 휴리스틱을 ParseQualifiedIdent/SplitTopLevel로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-ERR-SENTINEL-1`** | `v0.98.0` | Engine | P2 | [v0.98.0] 에러 문자열 매칭 분기를 sentinel 에러 + errors.Is로 교체 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `PENDING` | **`HEUR-ERR-SENTINEL-2`** | `v0.98.0` | Engine | P2 | [v0.98.0] errorStringMatchCeiling 잔여 19건(isRuntimeDMLError 등) sentinel + errors.Is 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-HASPREFIX-KEYWORD-1`** | `v0.98.0` | Engine | P2 | [v0.98.0] HasPrefix(upper, KEYWORD)를 sqlutil.HasPrefixKeyword로 치환 + ARCH-GUARD | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
-| `PENDING` | **`HEUR-HASPREFIX-SLICE-2`** | `v0.98.0` | Engine | P2 | [v0.98.0] hasPrefixKeywordCeiling 잔여 80건(TrimPrefixKeyword/enum 정규화) 소거 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
+| `PENDING` | **`HEUR-HASPREFIX-SLICE-2`** | `Post-1.0` | Engine | P2 | [v0.98.0] hasPrefixKeywordCeiling 잔여 80건(TrimPrefixKeyword/enum 정규화) 소거 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-REGEX-CACHE-1`** | `v0.98.0` | Execution | P2 | [v0.98.0] 정규식 컴파일 캐시 공용화 (eval/evaluator/vm 중복 제거, bounded) | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`INTEG-ANSWER-1`** |  | Durability | P2 | Apache Answer (Q&A 지식베이스) |  |  |
 | `PENDING` | **`INTEG-DIRECTUS-1`** | `v1.30.0` | Ecosystem | P2 | Directus (Headless CMS/데이터 API) Fast-Fail 호환성 탐색 |  |  |
@@ -771,8 +771,8 @@
 | `DONE` | **`TX-SAVEPOINT-BOUND-1`** | `v0.95.0` | Transaction | P1 | 세이브포인트 스택 무제한 누적 방어 상한선 가드 (Max 128) | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `COMPLETED` | **`TX-SAVEPOINT-MULTI-UNDO-FAULT-1`** | `v0.97.0` | Transaction | P2 | 다중 DDL Undo 실패 시 Fail-Closed 예외 전파 및 롤백 무결성 검증 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`TX-SESSION-TIMEOUT-1`** | `v0.95.0` | Session | P1 | 세션 비정상 단절 시 1.5초 롤백 타임아웃 강제 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
-| `PENDING` | **`VDBE-EVALROWEXPR-ELIM-1`** | `v0.98.0` | Runtime | P2 | [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) |  |  |
-| `PENDING` | **`VDBE-VAR-SLOTS-1`** | `v0.98.0` | Runtime | P2 | [v0.97/v0.98] Replace string-keyed f.vars map (getVar/setVar) with compile-time integer variable slot array in VMFrame |  |  |
+| `PENDING` | **`VDBE-EVALROWEXPR-ELIM-1`** | `Post-1.0` | Runtime | P2 | [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) |  |  |
+| `PENDING` | **`VDBE-VAR-SLOTS-1`** | `Post-1.0` | Runtime | P2 | [v0.97/v0.98] Replace string-keyed f.vars map (getVar/setVar) with compile-time integer variable slot array in VMFrame |  |  |
 | `DONE` | **`WAL-DELTA-1`** | `Spec-Out` | Engine | P2 | Partial / Delta WAL 로깅 (UPDATE 컬럼 차분 비트마스킹) |  |  |
 | `DONE` | **`WEB-SPA-1`** |  | Ecosystem | P3 | 단일 바이너리 내장 SPA 웹 서버 호스팅 | [`notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md`](notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md) |  |
 | `PENDING` | **`WIRE-FLATBUFFERS-BINARY-RPC-1`** |  | --priority | P3 | FlatBuffers Zero-Copy Binary RPC Protocol for Game Servers (LionSQL & Lioness Shared) |  |  |
@@ -5232,8 +5232,8 @@ v1.0.0 정식 릴리즈 직전 필수 관문. 근거: doc/RELEASE_AUDIT_PROTOCOL
 ---
 
 ### [PENDING] [Post-0.98] 카탈로그 인터셉터 판별을 Lexer 기반 FROM/JOIN 대상 추출로 전환 `HEUR-CATALOG-LEXER-1`
-- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-12-13 01:19:04
-- **Milestone**: `v0.98.0`
+- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-12-13 03:20:00
+- **Milestone**: `Post-1.0`
 - **Plan Doc**: [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md)
 
 ---
@@ -5267,8 +5267,8 @@ v1.0.0 정식 릴리즈 직전 필수 관문. 근거: doc/RELEASE_AUDIT_PROTOCOL
 ---
 
 ### [PENDING] [v0.98.0] hasPrefixKeywordCeiling 잔여 80건(TrimPrefixKeyword/enum 정규화) 소거 `HEUR-HASPREFIX-SLICE-2`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-13 01:19:04
-- **Milestone**: `v0.98.0`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-13 03:20:00
+- **Milestone**: `Post-1.0`
 - **Plan Doc**: [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md)
 
 ---
@@ -7067,14 +7067,14 @@ SQL Server 호환성 매트릭스 §9.9 잔여 항목(Post-1.0). 클라이언트
 ---
 
 ### [PENDING] [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) `VDBE-EVALROWEXPR-ELIM-1`
-- **Domain**: Runtime | **Priority**: P2 | **Updated**: 2026-12-13 01:26:55
-- **Milestone**: `v0.98.0`
+- **Domain**: Runtime | **Priority**: P2 | **Updated**: 2026-12-13 03:19:59
+- **Milestone**: `Post-1.0`
 
 ---
 
 ### [PENDING] [v0.97/v0.98] Replace string-keyed f.vars map (getVar/setVar) with compile-time integer variable slot array in VMFrame `VDBE-VAR-SLOTS-1`
-- **Domain**: Runtime | **Priority**: P2 | **Updated**: 2026-12-13 01:26:55
-- **Milestone**: `v0.98.0`
+- **Domain**: Runtime | **Priority**: P2 | **Updated**: 2026-12-13 03:19:59
+- **Milestone**: `Post-1.0`
 
 ---
 
