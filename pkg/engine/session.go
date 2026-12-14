@@ -1798,6 +1798,23 @@ checkTTL:
 	return rows, nil
 }
 
+func (w *sessionTxWrapper) SupportsRawPKRangeBatch() bool {
+	if batcher, ok := w.Transaction.(storage.RawPKRangeBatcher); ok {
+		return batcher.SupportsRawPKRangeBatch()
+	}
+	return false
+}
+
+func (w *sessionTxWrapper) GetIntPKRangeRawBatch(tableName string, startPK, step int64, numKeys int, dstSlab *[]byte, dstOffsets *[]uint32) (int, int, error) {
+	if w.isDropped(tableName) {
+		return 0, 0, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
+	}
+	if batcher, ok := w.Transaction.(storage.RawPKRangeBatcher); ok {
+		return batcher.GetIntPKRangeRawBatch(tableName, startPK, step, numKeys, dstSlab, dstOffsets)
+	}
+	return 0, 0, fmt.Errorf("underlying transaction does not support RawPKRangeBatcher")
+}
+
 func (w *sessionTxWrapper) IndexScan(tableName string, indexName string, low, high *storage.Value) (storage.Cursor, error) {
 	if w.isDropped(tableName) {
 		return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)

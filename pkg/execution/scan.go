@@ -36,6 +36,8 @@ type SeqScanIterator struct {
 	seekKeys     []storage.Value
 	seekIdx      int
 	seekBuf      []storage.Value
+	rawSlab      []byte
+	rawOffsets   []uint32
 	pkColIdxs    []int
 	seenPKs      map[string]struct{}
 }
@@ -564,6 +566,8 @@ type IndexScanIterator struct {
 	seekKeys     []storage.Value
 	seekIdx      int
 	seekBuf      []storage.Value
+	rawSlab      []byte
+	rawOffsets   []uint32
 	pkColIdxs    []int
 	seenPKs      map[string]struct{}
 }
@@ -859,18 +863,61 @@ func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
 			}
 			return s.pkRangeCur <= s.pkRangeEnd
 		}
-		for hasMore() && len(dest.Tuples) == 0 {
-			s.seekBuf = s.seekBuf[:0]
-			for hasMore() && len(s.seekBuf) < 1024 {
-				s.seekBuf = append(s.seekBuf, storage.IntValue(s.pkRangeCur))
-				s.pkRangeCur += step
+		if batcher, ok := s.tx.(storage.RawPKRangeBatcher); ok && batcher.SupportsRawPKRangeBatch() && s.schema != nil && s.schema.TTLColumn == "" && !storage.IsTemporaryTable(s.tableName) {
+			hasSelection := len(s.requiredCols) > 0 && len(s.requiredCols) < len(s.schema.Columns)
+			for hasMore() && len(dest.Tuples) == 0 {
+				var rem int64
+				if s.Desc {
+					rem = s.pkRangeCur - s.pkRangeEnd + 1
+				} else {
+					rem = s.pkRangeEnd - s.pkRangeCur + 1
+				}
+				if rem > 1024 {
+					rem = 1024
+				}
+				cnt, doneKeys, err := batcher.GetIntPKRangeRawBatch(s.tableName, s.pkRangeCur, step, int(rem), &s.rawSlab, &s.rawOffsets)
+				if err != nil {
+					return fmt.Errorf("pk range raw batch on %q: %w", s.tableName, err)
+				}
+				if doneKeys == 0 {
+					break
+				}
+				s.pkRangeCur += step * int64(doneKeys)
+				for ri := 0; ri < cnt; ri++ {
+					rawData := s.rawSlab[s.rawOffsets[ri]:s.rawOffsets[ri+1]]
+					var row storage.Row
+					var dErr error
+					if hasSelection {
+						row, dErr = storage.DecodeTupleSelectedWithArena(s.schema, rawData, s.requiredCols, s.arena)
+					} else {
+						row, dErr = storage.DecodeTupleToRowWithArena(s.schema, rawData, s.arena)
+					}
+					if dErr != nil {
+						return dErr
+					}
+					tuple, matched, evalErr := s.formatAndFilterPKRow(row)
+					if evalErr != nil {
+						return evalErr
+					}
+					if matched {
+						dest.Tuples = append(dest.Tuples, tuple)
+					}
+				}
 			}
-			rows, err := s.tx.GetRows(s.tableName, s.seekBuf)
-			if err != nil {
-				return fmt.Errorf("pk range seek on %q: %w", s.tableName, err)
-			}
-			if err := s.appendFilteredPKRows(dest, rows); err != nil {
-				return err
+		} else {
+			for hasMore() && len(dest.Tuples) == 0 {
+				s.seekBuf = s.seekBuf[:0]
+				for hasMore() && len(s.seekBuf) < 1024 {
+					s.seekBuf = append(s.seekBuf, storage.IntValue(s.pkRangeCur))
+					s.pkRangeCur += step
+				}
+				rows, err := s.tx.GetRows(s.tableName, s.seekBuf)
+				if err != nil {
+					return fmt.Errorf("pk range seek on %q: %w", s.tableName, err)
+				}
+				if err := s.appendFilteredPKRows(dest, rows); err != nil {
+					return err
+				}
 			}
 		}
 		if !hasMore() {

@@ -224,7 +224,7 @@ func (s *Coordinator) prepareQueryPlanWithDB(_ string, rawQuery string, dialect 
 	canVDBE := !isUnnest && CanCompileToVDBE(rawQuery, qc, s.catalog)
 	if plan.PointLookup == nil && !isUnnest && sqlutil.HasPrefixKeyword(strings.TrimSpace(rawQuery), "SELECT") {
 		if selPlan, err := s.PrepareSelectPlanForDialect(rawQuery, dialect); err == nil && selPlan != nil {
-			if !canVDBE || planUsesParallelGather(selPlan.Plan) {
+			if !canVDBE || (planHasNodeType(selPlan.Plan, planner.NodeAggregate) && planUsesParallelGather(selPlan.Plan)) {
 				plan.SelectPlan = selPlan
 				plan.Tier = PlanTierSelect
 				canVDBE = false
@@ -362,7 +362,7 @@ func (s *Coordinator) ExecutePreparedNonVDBEPlan(
 		} else {
 			return nil, false, nil
 		}
-		res, err := s.ExecutePointLookup(sessID, pl.TableName, pkVal, pl.Projections)
+		res, err := s.ExecutePointLookupWithSchema(sessID, pl.TableName, pl.Schema, pkVal, pl.Projections)
 		return res, true, err
 
 	case PlanTierSelect:
@@ -464,6 +464,21 @@ func resolveTableProjectionTypes(schema *storage.TableSchema, projections []stri
 		out = append(out, colDef.Type)
 	}
 	return out
+}
+
+func planHasNodeType(n *planner.PlanNode, target planner.NodeType) bool {
+	if n == nil {
+		return false
+	}
+	if n.Type == target {
+		return true
+	}
+	for _, ch := range n.Children {
+		if planHasNodeType(ch, target) {
+			return true
+		}
+	}
+	return false
 }
 
 func planUsesParallelGather(n *planner.PlanNode) bool {

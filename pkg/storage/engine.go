@@ -1653,6 +1653,13 @@ type RawBatchCursor interface {
 	NextRawBatch(slab *[]byte, offsets *[]uint32, maxRows int) int
 }
 
+// RawPKRangeBatcher is optionally implemented by transactions (e.g. WiredTiger) that can
+// fetch raw V2 tuple bytes for a contiguous integer PK range in a single CGo call.
+type RawPKRangeBatcher interface {
+	SupportsRawPKRangeBatch() bool
+	GetIntPKRangeRawBatch(tableName string, startPK, step int64, numKeys int, dstSlab *[]byte, dstOffsets *[]uint32) (count int, doneKeys int, err error)
+}
+
 // ArenaRowCursor is an optional interface implemented by cursors that can decode
 // rows into a caller-managed Arena without altering Cursor.Row() ownership semantics.
 type ArenaRowCursor interface {

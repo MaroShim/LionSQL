@@ -155,3 +155,76 @@ func BenchmarkWT_GetRows100(b *testing.B) {
 		_ = tx.Rollback()
 	}
 }
+
+func TestWT_GetIntPKRangeRawBatch(t *testing.T) {
+	eng := New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer eng.Close()
+
+	setupWTGetRowsTable(t, eng, 20)
+	schema, err := eng.GetTable("items")
+	if err != nil {
+		t.Fatalf("GetTable failed: %v", err)
+	}
+
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession failed: %v", err)
+	}
+	defer sess.Close()
+	tx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatalf("BeginTx failed: %v", err)
+	}
+
+	wtTx := tx.(*WTTx)
+	var slab []byte
+	var offsets []uint32
+
+	// 1. ASC sparse range spanning missing keys (18..25)
+	cnt, doneKeys, err := wtTx.GetIntPKRangeRawBatch("items", 18, 1, 8, &slab, &offsets)
+	if err != nil {
+		t.Fatalf("GetIntPKRangeRawBatch ASC failed: %v", err)
+	}
+	if doneKeys != 8 || cnt != 2 {
+		t.Fatalf("ASC got cnt=%d doneKeys=%d, want cnt=2 doneKeys=8", cnt, doneKeys)
+	}
+	for i, wantID := range []int64{18, 19} {
+		raw := slab[offsets[i]:offsets[i+1]]
+		row, decErr := storage.DecodeTupleToRow(schema, raw)
+		if decErr != nil {
+			t.Fatalf("DecodeTupleToRow[%d] failed: %v", i, decErr)
+		}
+		if row.Values[0].IVal != wantID {
+			t.Fatalf("ASC row[%d].id = %d, want %d", i, row.Values[0].IVal, wantID)
+		}
+	}
+
+	// 2. DESC range (5..2), note 5 is skipped by setupWTGetRowsTable
+	cnt, doneKeys, err = wtTx.GetIntPKRangeRawBatch("items", 5, -1, 4, &slab, &offsets)
+	if err != nil {
+		t.Fatalf("GetIntPKRangeRawBatch DESC failed: %v", err)
+	}
+	if doneKeys != 4 || cnt != 3 {
+		t.Fatalf("DESC got cnt=%d doneKeys=%d, want cnt=3 doneKeys=4", cnt, doneKeys)
+	}
+	for i, wantID := range []int64{4, 3, 2} {
+		raw := slab[offsets[i]:offsets[i+1]]
+		row, decErr := storage.DecodeTupleToRow(schema, raw)
+		if decErr != nil {
+			t.Fatalf("DecodeTupleToRow[%d] failed: %v", i, decErr)
+		}
+		if row.Values[0].IVal != wantID {
+			t.Fatalf("DESC row[%d].id = %d, want %d", i, row.Values[0].IVal, wantID)
+		}
+	}
+
+	if err := tx.Rollback(); err != nil {
+		t.Fatalf("Rollback failed: %v", err)
+	}
+	if _, _, err := wtTx.GetIntPKRangeRawBatch("items", 1, 1, 5, &slab, &offsets); !errors.Is(err, storage.ErrTxClosed) {
+		t.Fatalf("expected ErrTxClosed on closed tx, got: %v", err)
+	}
+}

@@ -383,6 +383,71 @@ static int go_wt_cursor_next_raw_batch(
     return 0;
 }
 
+static int go_wt_cursor_get_int_range_batch(
+    WT_CURSOR *cursor,
+    int64_t start_pk,
+    int64_t step,
+    int num_keys,
+    uint8_t *buf,
+    size_t cap,
+    uint32_t *offsets,
+    int *out_count,
+    int *out_done_keys,
+    size_t *out_need_cap
+) {
+    int count = 0;
+    size_t written = 0;
+    *out_count = 0;
+    *out_done_keys = 0;
+    *out_need_cap = 0;
+    offsets[0] = 0;
+    char key_buf[32];
+
+    for (int k = 0; k < num_keys; k++) {
+        int64_t pk = start_pk + (int64_t)k * step;
+        snprintf(key_buf, sizeof(key_buf), "%lld", (long long)pk);
+        cursor->set_key(cursor, key_buf);
+        int ret = cursor->search(cursor);
+        if (ret != 0) {
+            if (ret == WT_NOTFOUND) {
+                continue;
+            }
+            cursor->reset(cursor);
+            *out_count = count;
+            *out_done_keys = k;
+            return ret;
+        }
+        const void *pData = NULL;
+        size_t sz = 0;
+        ret = go_wt_cursor_get_val_raw(cursor, &pData, &sz);
+        if (ret != 0) {
+            cursor->reset(cursor);
+            *out_count = count;
+            *out_done_keys = k;
+            return ret;
+        }
+        if (written + sz > cap) {
+            cursor->reset(cursor);
+            *out_count = count;
+            *out_done_keys = k;
+            if (count == 0) {
+                *out_need_cap = sz;
+            }
+            return 0;
+        }
+        if (sz > 0 && pData != NULL) {
+            memcpy(buf + written, pData, sz);
+        }
+        written += sz;
+        count++;
+        offsets[count] = (uint32_t)written;
+    }
+    cursor->reset(cursor);
+    *out_count = count;
+    *out_done_keys = num_keys;
+    return 0;
+}
+
 static int go_wt_cursor_insert_raw(WT_CURSOR *cursor, const char *key, const void *data, size_t size) {
     cursor->set_key(cursor, key);
     go_wt_cursor_set_val_raw(cursor, data, size);
@@ -5563,6 +5628,77 @@ func (tx *WTTx) GetRows(tableName string, pks []storage.Value) ([]storage.Row, e
 		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+// SupportsRawPKRangeBatch reports that WiredTiger supports single-CGo integer PK range batching.
+func (tx *WTTx) SupportsRawPKRangeBatch() bool { return true }
+
+// GetIntPKRangeRawBatch fetches raw V2 tuple bytes for numKeys contiguous integer PKs
+// (startPK + k*step) in a single CGo call into dstSlab/dstOffsets.
+func (tx *WTTx) GetIntPKRangeRawBatch(tableName string, startPK, step int64, numKeys int, dstSlab *[]byte, dstOffsets *[]uint32) (int, int, error) {
+	tx.mu.Lock()
+	defer tx.mu.Unlock()
+	if tx.closed {
+		return 0, 0, storage.ErrTxClosed
+	}
+	if numKeys <= 0 || storage.IsTemporaryTable(tableName) {
+		return 0, 0, nil
+	}
+	tbl, err := tx.getTableLocked(tableName)
+	if err != nil {
+		return 0, 0, err
+	}
+	cur, err := tx.getTxCursor(tbl.TableURI())
+	if err != nil {
+		return 0, 0, err
+	}
+
+	if cap(*dstSlab) < 64*1024 {
+		*dstSlab = make([]byte, 64*1024)
+	} else {
+		*dstSlab = (*dstSlab)[:cap(*dstSlab)]
+	}
+	if cap(*dstOffsets) < numKeys+1 {
+		*dstOffsets = make([]uint32, numKeys+1)
+	} else {
+		*dstOffsets = (*dstOffsets)[:numKeys+1]
+	}
+
+	tx.sess.mu.Lock()
+	if tx.sess.closed || tx.sess.sess == nil {
+		tx.sess.mu.Unlock()
+		return 0, 0, storage.ErrTxClosed
+	}
+	defer tx.sess.mu.Unlock()
+
+	for {
+		var outCount, outDoneKeys C.int
+		var outNeedCap C.size_t
+		ret := C.go_wt_cursor_get_int_range_batch(
+			cur,
+			C.int64_t(startPK),
+			C.int64_t(step),
+			C.int(numKeys),
+			(*C.uint8_t)(unsafe.Pointer(&(*dstSlab)[0])),
+			C.size_t(len(*dstSlab)),
+			(*C.uint32_t)(unsafe.Pointer(&(*dstOffsets)[0])),
+			&outCount,
+			&outDoneKeys,
+			&outNeedCap,
+		)
+		if ret != 0 {
+			return 0, 0, wtOpError("cursor_get_int_range_batch", int(ret))
+		}
+		if outNeedCap > 0 {
+			newCap := int(outNeedCap)
+			if newCap < len(*dstSlab)*2 {
+				newCap = len(*dstSlab) * 2
+			}
+			*dstSlab = make([]byte, newCap)
+			continue
+		}
+		return int(outCount), int(outDoneKeys), nil
+	}
 }
 
 func (tx *WTTx) getRawBytesLocked(tableName string, pk storage.Value) ([]byte, error) {

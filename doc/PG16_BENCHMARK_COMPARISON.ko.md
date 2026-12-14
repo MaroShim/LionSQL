@@ -53,8 +53,8 @@
 
 | 패턴 | 워크로드 | PostgreSQL 16.16<br>TPS (평균 지연) | LionSQL WiredTiger<br>TPS (평균 지연) | PG 16 대비 |
 | :--- | :--- | :---: | :---: | :---: |
-| **1** | **PK 단건 SELECT**<br>`WHERE aid = :aid` | 71,688.41 (`0.056 ms`) | 52,760.68 (`0.076 ms`) | **73.6%** |
-| **2** | **범위 SELECT 100행**<br>`WHERE aid BETWEEN :aid AND :aid + 99 ORDER BY aid` | 33,003.47 (`0.121 ms`) | 9,936.05 (`0.403 ms`) | **30.1%** |
+| **1** | **PK 단건 SELECT**<br>`WHERE aid = :aid` | 71,688.41 (`0.056 ms`) | 53,135.07 (`0.075 ms`) | **74.1%** |
+| **2** | **범위 SELECT 100행**<br>`WHERE aid BETWEEN :aid AND :aid + 99 ORDER BY aid` | 33,003.47 (`0.121 ms`) | 10,509.89 (`0.381 ms`) | **31.8%** |
 | **3** | **PK 단건 UPDATE**<br>`SET abalance = abalance + 1 WHERE aid = :aid` | 22,010.51 (`0.182 ms`) | **38,036.60 (`0.105 ms`)** | **172.8% (우위)** |
 | **4a** | **소규모 JOIN + ORDER BY LIMIT 50**<br>`pgbench_tellers JOIN pgbench_branches ORDER BY t.tid LIMIT 50` | 44,440.33 (`0.090 ms`) | 12,651.96 (`0.316 ms`) | **28.5%** |
 | **4b** | **대용량 JOIN + GROUP BY (100만 행)**<br>`pgbench_accounts JOIN pgbench_branches GROUP BY b.bid` | 22.47 (`177.996 ms`) | **42.04 (`95.147 ms`)** | **187.1% (우위)** |
