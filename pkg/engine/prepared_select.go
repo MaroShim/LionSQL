@@ -409,8 +409,7 @@ func (s *Coordinator) ExecutePreparedSelectPlan(sessID string, prep *PreparedSel
 
 	ctx := cs.GetQueryContext()
 	opts.SubqueryExecutor = s.buildSubqueryExecutor(ctx, cs)
-	plan := prep.Plan.Clone()
-	res, err := s.runVolcanoPlan(ctx, plan, tx, cs, prep.QueryInfo, opts, start)
+	res, err := s.runVolcanoPlan(ctx, prep.Plan, tx, cs, prep.QueryInfo, opts, start)
 
 	cs.Mu.Lock()
 	if err != nil {

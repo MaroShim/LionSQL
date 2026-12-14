@@ -342,7 +342,7 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 	h.valSlabOffset = 0
 
 	var flatItems []flatIntMatch
-	h.bloomFilter = NewFastBloomFilter(1024)
+	h.bloomFilter = nil
 
 	inChunk := GetChunk()
 	defer PutChunk(inChunk)
@@ -531,6 +531,21 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 		}
 		h.isFlatIntTable = true
 		h.intHashTable = nil // Free map memory; flatIntTable handles 100% of probes
+	}
+
+	if !h.isFlatIntTable && (len(h.intHashTable) > 64 || len(h.hashTable) > 64) {
+		bf := NewFastBloomFilter(1024)
+		for k := range h.intHashTable {
+			bf.AddInt(k)
+			bf.AddString(strconv.FormatInt(k, 10))
+		}
+		for kStr := range h.hashTable {
+			bf.AddString(kStr)
+			if pInt, pErr := strconv.ParseInt(kStr, 10, 64); pErr == nil {
+				bf.AddInt(pInt)
+			}
+		}
+		h.bloomFilter = bf
 	}
 
 	if isSemiOrAntiJoin(h.joinType) {

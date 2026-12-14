@@ -46,7 +46,7 @@
 ## 3. `pgbench -s 10` (100만 행) 7종 패턴 비교 (2026-12-14)
 
 - **측정 일시**: 2026-12-14
-- **대상 빌드**: LionSQL `main` (`HEAD`, `RawBatchCursor` + `GatherIterator` 슬랩 패킹 + 조인 전 부분 집계 푸시다운 + Zero-Alloc V2 정수 로컬 집계 + Prepared 병렬 플랜 라우팅 반영; 패턴 1, 3, 4a는 `30e677d5` 동일 조건 측정치) vs PostgreSQL `16.16` (Homebrew)
+- **대상 빌드**: LionSQL `main` (`HEAD`, `RawBatchCursor` + `GatherIterator` 슬랩 패킹 + 조인 전 부분 집계 푸시다운 + Zero-Alloc V2 정수 로컬 집계 + Prepared 병렬 플랜 라우팅 + `RawPKRangeBatcher` + 소형 조인 할당 제거 반영; 패턴 3은 `30e677d5` 동일 조건 측정치) vs PostgreSQL `16.16` (Homebrew)
 - **워크로드 및 조건**: `pgbench -i -s 10` (`pgbench_accounts` 1,000,000행, `pgbench_tellers` 100행, `pgbench_branches` 10행), 양측 모두 `ANALYZE` 수행, `pgbench -n -c 4 -j 4 -M prepared -T 5`
   - PostgreSQL `16.16`: 로컬 기본 설정 (`127.0.0.1:5432`)
   - LionSQL WiredTiger: `-auth=false -engine=wiredtiger` (`127.0.0.1:15433`)
@@ -56,7 +56,7 @@
 | **1** | **PK 단건 SELECT**<br>`WHERE aid = :aid` | 71,688.41 (`0.056 ms`) | 53,135.07 (`0.075 ms`) | **74.1%** |
 | **2** | **범위 SELECT 100행**<br>`WHERE aid BETWEEN :aid AND :aid + 99 ORDER BY aid` | 33,003.47 (`0.121 ms`) | 10,509.89 (`0.381 ms`) | **31.8%** |
 | **3** | **PK 단건 UPDATE**<br>`SET abalance = abalance + 1 WHERE aid = :aid` | 22,010.51 (`0.182 ms`) | **38,036.60 (`0.105 ms`)** | **172.8% (우위)** |
-| **4a** | **소규모 JOIN + ORDER BY LIMIT 50**<br>`pgbench_tellers JOIN pgbench_branches ORDER BY t.tid LIMIT 50` | 44,440.33 (`0.090 ms`) | 12,651.96 (`0.316 ms`) | **28.5%** |
+| **4a** | **소규모 JOIN + ORDER BY LIMIT 50**<br>`pgbench_tellers JOIN pgbench_branches ORDER BY t.tid LIMIT 50` | 44,440.33 (`0.090 ms`) | 14,848.93 (`0.269 ms`) | **33.4%** |
 | **4b** | **대용량 JOIN + GROUP BY (100만 행)**<br>`pgbench_accounts JOIN pgbench_branches GROUP BY b.bid` | 22.47 (`177.996 ms`) | **42.04 (`95.147 ms`)** | **187.1% (우위)** |
 | **5** | **대용량 전체 집계 (100만 행)**<br>`SELECT COUNT(*), SUM(abalance), AVG(abalance) FROM pgbench_accounts` | 34.10 (`117.316 ms`) | **44.86 (`89.157 ms`)** | **131.6% (우위)** |
 | **6** | **대용량 GROUP BY (100만 행)**<br>`SELECT bid, COUNT(*), SUM(abalance) FROM pgbench_accounts GROUP BY bid ORDER BY bid` | 23.14 (`172.853 ms`) | **41.49 (`96.415 ms`)** | **179.3% (우위)** |
