@@ -9,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"lionsql/pkg/storage"
 )
 
 // MetricsCollector gathers high-frequency server and engine metrics with zero lock contention.
@@ -133,7 +135,9 @@ type PrometheusServerState struct {
 	MemoryLimitBytes      int64  // max memory budget
 	ReplicationRole       string // "primary", "replica", "standalone"
 	ReplicationLagBytes   int64
+	ReplicationLagMs      int64
 	ReplicationCurrentLSN int64
+	RowLockStats          storage.RowLockQueueStats
 }
 
 // FormatPrometheus serializes current server state into the Prometheus standard text-based format (0.0.4).
@@ -237,9 +241,35 @@ func (m *MetricsCollector) FormatPrometheus(st PrometheusServerState) string {
 	b.WriteString("# HELP lionsql_replication_lag_bytes Replica replication lag in bytes behind primary.\n")
 	b.WriteString("# TYPE lionsql_replication_lag_bytes gauge\n")
 	b.WriteString(fmt.Sprintf("lionsql_replication_lag_bytes %d\n", st.ReplicationLagBytes))
+	b.WriteString("# HELP lionsql_replication_lag_ms Replica replication lag in milliseconds behind primary.\n")
+	b.WriteString("# TYPE lionsql_replication_lag_ms gauge\n")
+	b.WriteString(fmt.Sprintf("lionsql_replication_lag_ms %d\n", st.ReplicationLagMs))
 	b.WriteString("# HELP lionsql_replication_current_lsn Current Log Sequence Number (LSN).\n")
 	b.WriteString("# TYPE lionsql_replication_current_lsn counter\n")
 	b.WriteString(fmt.Sprintf("lionsql_replication_current_lsn %d\n\n", st.ReplicationCurrentLSN))
+
+	// 7.3 RowLockQueue Contention Diagnostics
+	b.WriteString("# HELP lionsql_rowlock_active_locks Current number of active hotspot stripe locks held.\n")
+	b.WriteString("# TYPE lionsql_rowlock_active_locks gauge\n")
+	b.WriteString(fmt.Sprintf("lionsql_rowlock_active_locks %d\n", st.RowLockStats.ActiveLocks))
+	b.WriteString("# HELP lionsql_rowlock_active_waiters Current number of goroutines waiting in RowLockQueue.\n")
+	b.WriteString("# TYPE lionsql_rowlock_active_waiters gauge\n")
+	b.WriteString(fmt.Sprintf("lionsql_rowlock_active_waiters %d\n", st.RowLockStats.ActiveWaiters))
+	b.WriteString("# HELP lionsql_rowlock_acquire_total Total number of RowLockQueue stripe lock acquisitions.\n")
+	b.WriteString("# TYPE lionsql_rowlock_acquire_total counter\n")
+	b.WriteString(fmt.Sprintf("lionsql_rowlock_acquire_total %d\n", st.RowLockStats.AcquireTotal))
+	b.WriteString("# HELP lionsql_rowlock_wait_total Total number of contended lock waits in RowLockQueue.\n")
+	b.WriteString("# TYPE lionsql_rowlock_wait_total counter\n")
+	b.WriteString(fmt.Sprintf("lionsql_rowlock_wait_total %d\n", st.RowLockStats.WaitTotal))
+	b.WriteString("# HELP lionsql_rowlock_wait_timeouts_total Total number of lock wait timeouts in RowLockQueue.\n")
+	b.WriteString("# TYPE lionsql_rowlock_wait_timeouts_total counter\n")
+	b.WriteString(fmt.Sprintf("lionsql_rowlock_wait_timeouts_total %d\n", st.RowLockStats.WaitTimeouts))
+	b.WriteString("# HELP lionsql_rowlock_wait_microseconds_total Cumulative microseconds spent waiting in RowLockQueue.\n")
+	b.WriteString("# TYPE lionsql_rowlock_wait_microseconds_total counter\n")
+	b.WriteString(fmt.Sprintf("lionsql_rowlock_wait_microseconds_total %d\n", st.RowLockStats.WaitMicrosTotal))
+	b.WriteString("# HELP lionsql_rowlock_hot_marks_total Total number of hotspot stripe marks recorded.\n")
+	b.WriteString("# TYPE lionsql_rowlock_hot_marks_total counter\n")
+	b.WriteString(fmt.Sprintf("lionsql_rowlock_hot_marks_total %d\n\n", st.RowLockStats.HotMarksTotal))
 
 	// 8. Total tables
 	tblCount := st.TableCount
@@ -388,7 +418,15 @@ func (m *MetricsCollector) FormatOpenTelemetry(st PrometheusServerState) ([]byte
 		makeGaugeInt("lionsql.memory_heap_alloc_bytes", "Bytes of allocated heap memory", "By", int64(mem.HeapAlloc)),
 		makeGaugeInt("lionsql.goroutines", "Number of currently running Go routines", "1", int64(runtime.NumGoroutine())),
 		makeGaugeInt("lionsql.replication_lag_bytes", "Replica replication lag in bytes behind primary", "By", st.ReplicationLagBytes),
+		makeGaugeInt("lionsql.replication_lag_ms", "Replica replication lag in milliseconds behind primary", "ms", st.ReplicationLagMs),
 		makeSumInt("lionsql.replication_current_lsn", "Current Log Sequence Number (LSN)", "1", st.ReplicationCurrentLSN),
+		makeGaugeInt("lionsql.rowlock_active_locks", "Current number of active hotspot stripe locks held", "1", int64(st.RowLockStats.ActiveLocks)),
+		makeGaugeInt("lionsql.rowlock_active_waiters", "Current number of goroutines waiting in RowLockQueue", "1", int64(st.RowLockStats.ActiveWaiters)),
+		makeSumInt("lionsql.rowlock_acquire_total", "Total number of RowLockQueue stripe lock acquisitions", "1", st.RowLockStats.AcquireTotal),
+		makeSumInt("lionsql.rowlock_wait_total", "Total number of contended lock waits in RowLockQueue", "1", st.RowLockStats.WaitTotal),
+		makeSumInt("lionsql.rowlock_wait_timeouts_total", "Total number of lock wait timeouts in RowLockQueue", "1", st.RowLockStats.WaitTimeouts),
+		makeSumInt("lionsql.rowlock_wait_microseconds_total", "Cumulative microseconds spent waiting in RowLockQueue", "us", st.RowLockStats.WaitMicrosTotal),
+		makeSumInt("lionsql.rowlock_hot_marks_total", "Total number of hotspot stripe marks recorded", "1", st.RowLockStats.HotMarksTotal),
 	}
 
 	if st.MemoryLimitBytes > 0 {

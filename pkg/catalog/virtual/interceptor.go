@@ -385,7 +385,7 @@ var catalogRouteTable = []RouteRule{
 		Name: "MSSQL_Programmables",
 		Match: func(info *catalogQueryInfo) bool {
 			return info.HasIdent("SQLOBJECTTYPE") ||
-				(info.HasTable("SYS.OBJECTS") && info.HasStringLiteral("P") && info.HasStringLiteral("IF") && info.HasStringLiteral("FN") && info.HasStringLiteral("TF"))
+				(info.HasTable("SYS.OBJECTS") && !info.HasStringLiteral("U", "V") && info.HasStringLiteral("P") && info.HasStringLiteral("IF") && info.HasStringLiteral("FN") && info.HasStringLiteral("TF"))
 		},
 		Handler: func(src Source, sql string) (*Result, error) {
 			return execSysObjectsProgrammables(src, sql)
@@ -459,7 +459,7 @@ var catalogRouteTable = []RouteRule{
 	{
 		Name: "PG_ConstraintTableDetailFK",
 		Match: func(info *catalogQueryInfo) bool {
-			return info.HasTable("PG_CONSTRAINT") && info.HasIdent("CONFRELID") && info.HasIdent("ONTABLE", "CONDEF")
+			return info.HasTable("PG_CONSTRAINT") && info.HasIdent("CONFRELID") && info.HasIdent("ONTABLE", "CONDEF", "CONDEFERRABLE", "CONDEFERRED", "TO_TABLE")
 		},
 		Handler: func(src Source, sql string) (*Result, error) {
 			return execPgConstraintTableDetailFKSelect(src, sql)

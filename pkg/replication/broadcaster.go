@@ -21,13 +21,14 @@ var ErrInvalidLSN = errors.New("replication error: requested from_lsn cannot be 
 
 // WALBroadcaster manages real-time WAL stream fan-out to connected secondary replicas.
 type WALBroadcaster struct {
-	mu          sync.RWMutex
-	subscribers map[string]*subscriber
-	history     []memengine.WALRecord
-	historyCap  int
-	historyHead int
-	historyLen  int
-	closed      bool
+	mu           sync.RWMutex
+	subscribers  map[string]*subscriber
+	history      []memengine.WALRecord
+	historyTimes []time.Time
+	historyCap   int
+	historyHead  int
+	historyLen   int
+	closed       bool
 }
 
 type subscriber struct {
@@ -53,9 +54,10 @@ func NewWALBroadcaster(historyCap int) *WALBroadcaster {
 		historyCap = 10000
 	}
 	return &WALBroadcaster{
-		subscribers: make(map[string]*subscriber),
-		history:     make([]memengine.WALRecord, historyCap),
-		historyCap:  historyCap,
+		subscribers:  make(map[string]*subscriber),
+		history:      make([]memengine.WALRecord, historyCap),
+		historyTimes: make([]time.Time, historyCap),
+		historyCap:   historyCap,
 	}
 }
 
@@ -69,12 +71,15 @@ func (b *WALBroadcaster) Broadcast(rec memengine.WALRecord) {
 	}
 
 	// 1. Append to ring buffer
+	now := time.Now()
 	idx := (b.historyHead + b.historyLen) % b.historyCap
 	if b.historyLen < b.historyCap {
 		b.history[idx] = rec
+		b.historyTimes[idx] = now
 		b.historyLen++
 	} else {
 		b.history[b.historyHead] = rec
+		b.historyTimes[b.historyHead] = now
 		b.historyHead = (b.historyHead + 1) % b.historyCap
 	}
 
@@ -205,6 +210,22 @@ func (b *WALBroadcaster) GetReplicas(primaryLSN int64) []ReplicaInfo {
 			state = "CATCHING_UP"
 		}
 
+		var lagMs int64
+		if lag > 0 {
+			foundUnacked := false
+			for i := 0; i < b.historyLen; i++ {
+				hIdx := (b.historyHead + i) % b.historyCap
+				if b.history[hIdx].LSN > sub.ackedLSN && !b.historyTimes[hIdx].IsZero() {
+					lagMs = max(0, now.Sub(b.historyTimes[hIdx]).Milliseconds())
+					foundUnacked = true
+					break
+				}
+			}
+			if !foundUnacked && !sub.lastSeen.IsZero() {
+				lagMs = max(0, now.Sub(sub.lastSeen).Milliseconds())
+			}
+		}
+
 		result = append(result, ReplicaInfo{
 			NodeID:         sub.id,
 			RemoteAddr:     sub.remoteAddr,
@@ -212,6 +233,7 @@ func (b *WALBroadcaster) GetReplicas(primaryLSN int64) []ReplicaInfo {
 			LastHeartbeat:  sub.lastSeen,
 			AckedLSN:       sub.ackedLSN,
 			ReplicationLag: lag,
+			LagMs:          lagMs,
 			State:          state,
 		})
 	}

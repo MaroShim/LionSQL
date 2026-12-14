@@ -32,6 +32,7 @@ type ReplicaInfo struct {
 	LastHeartbeat  time.Time `json:"last_heartbeat"`
 	AckedLSN       int64     `json:"acked_lsn"`
 	ReplicationLag int64     `json:"replication_lag"` // PrimaryLSN - AckedLSN
+	LagMs          int64     `json:"lag_ms"`          // Millisecond age of oldest unacknowledged WAL record
 	State          string    `json:"state"`           // "STREAMING", "CATCHING_UP", "DISCONNECTED"
 }
 

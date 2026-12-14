@@ -53,13 +53,45 @@ func (t RowLockToken) Acquired() bool { return t.acquired }
 // Waited reports whether the caller queued behind an active lock holder before acquiring this token.
 func (t RowLockToken) Waited() bool { return t.waited }
 
+// RowLockQueueStats captures contention and hotspot diagnostics for RowLockQueue.
+type RowLockQueueStats struct {
+	ActiveLocks     int32 `json:"active_locks"`
+	ActiveWaiters   int32 `json:"active_waiters"`
+	AcquireTotal    int64 `json:"acquire_total"`
+	WaitTotal       int64 `json:"wait_total"`
+	WaitTimeouts    int64 `json:"wait_timeouts"`
+	WaitMicrosTotal int64 `json:"wait_micros_total"`
+	HotMarksTotal   int64 `json:"hot_marks_total"`
+}
+
 // RowLockQueue is a fixed-stripe passive FIFO lock queue used only after an OCC/MVCC
 // write conflict to serialize hotspot retries without overhead on non-conflicting paths.
 type RowLockQueue struct {
-	stripes     [DefaultRowLockStripes]rowLockStripe
-	activeLocks atomic.Int32
-	waiterCount atomic.Int32
-	lastHotNano atomic.Int64
+	stripes         [DefaultRowLockStripes]rowLockStripe
+	activeLocks     atomic.Int32
+	waiterCount     atomic.Int32
+	lastHotNano     atomic.Int64
+	acquireTotal    atomic.Int64
+	waitTotal       atomic.Int64
+	waitTimeouts    atomic.Int64
+	waitMicrosTotal atomic.Int64
+	hotMarksTotal   atomic.Int64
+}
+
+// Stats returns a point-in-time atomic snapshot of RowLockQueue contention metrics.
+func (q *RowLockQueue) Stats() RowLockQueueStats {
+	if q == nil {
+		return RowLockQueueStats{}
+	}
+	return RowLockQueueStats{
+		ActiveLocks:     q.activeLocks.Load(),
+		ActiveWaiters:   q.waiterCount.Load(),
+		AcquireTotal:    q.acquireTotal.Load(),
+		WaitTotal:       q.waitTotal.Load(),
+		WaitTimeouts:    q.waitTimeouts.Load(),
+		WaitMicrosTotal: q.waitMicrosTotal.Load(),
+		HotMarksTotal:   q.hotMarksTotal.Load(),
+	}
 }
 
 // NewRowLockQueue allocates a new fixed-stripe Passive RowLockQueue.
@@ -111,11 +143,13 @@ func (q *RowLockQueue) Acquire(ctx context.Context, tableName string, pkBytes []
 	until := time.Now().UnixNano() + int64(DefaultRowLockHotTTL)
 	s.hotUntilNano.Store(until)
 	q.lastHotNano.Store(until)
+	q.hotMarksTotal.Add(1)
 
 	s.mu.Lock()
 	if !s.locked {
 		s.locked = true
 		q.activeLocks.Add(1)
+		q.acquireTotal.Add(1)
 		s.mu.Unlock()
 		return RowLockToken{stripeIdx: idx, acquired: true}, nil
 	}
@@ -169,6 +203,7 @@ func (q *RowLockQueue) AcquireIfContended(ctx context.Context, tableName string,
 		}
 		s.locked = true
 		q.activeLocks.Add(1)
+		q.acquireTotal.Add(1)
 		s.mu.Unlock()
 		return RowLockToken{stripeIdx: idx, acquired: true}, nil
 	}
@@ -192,6 +227,7 @@ func (q *RowLockQueue) MarkHot(tableName string, pkBytes []byte) {
 	until := time.Now().UnixNano() + int64(DefaultRowLockHotTTL)
 	q.stripes[idx].hotUntilNano.Store(until)
 	q.lastHotNano.Store(until)
+	q.hotMarksTotal.Add(1)
 }
 
 // AcquireProactive acquires the stripe lock only when the queue has active locks or a recent
@@ -217,6 +253,8 @@ func (q *RowLockQueue) HasWaiters() bool {
 func (q *RowLockQueue) enqueueAndWaitLocked(ctx context.Context, s *rowLockStripe, idx uint32, timeout time.Duration) (RowLockToken, error) {
 	q.waiterCount.Add(1)
 	defer q.waiterCount.Add(-1)
+	q.waitTotal.Add(1)
+	waitStart := time.Now()
 
 	w := rowLockWaiterPool.Get().(*rowLockWaiter)
 	w.next = nil
@@ -238,12 +276,17 @@ func (q *RowLockQueue) enqueueAndWaitLocked(ctx context.Context, s *rowLockStrip
 
 	select {
 	case <-w.ch:
+		q.waitMicrosTotal.Add(time.Since(waitStart).Microseconds())
+		q.acquireTotal.Add(1)
 		rowLockWaiterPool.Put(w)
 		return RowLockToken{stripeIdx: idx, acquired: true, waited: true}, nil
 	case <-ctx.Done():
+		q.waitMicrosTotal.Add(time.Since(waitStart).Microseconds())
 		q.cancelWaiter(s, idx, w)
 		return RowLockToken{}, ctx.Err()
 	case <-timer.C:
+		q.waitMicrosTotal.Add(time.Since(waitStart).Microseconds())
+		q.waitTimeouts.Add(1)
 		q.cancelWaiter(s, idx, w)
 		return RowLockToken{}, ErrLockTimeout
 	}

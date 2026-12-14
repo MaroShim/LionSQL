@@ -54,8 +54,15 @@ func TestWALBroadcaster_SubscribeAndBroadcast(t *testing.T) {
 	if len(replicas) != 1 {
 		t.Fatalf("expected 1 replica, got %d", len(replicas))
 	}
-	if replicas[0].ReplicationLag != 0 {
-		t.Fatalf("expected 0 lag, got %d", replicas[0].ReplicationLag)
+	if replicas[0].ReplicationLag != 0 || replicas[0].LagMs != 0 {
+		t.Fatalf("expected 0 lag and 0 lag_ms, got lag=%d lag_ms=%d", replicas[0].ReplicationLag, replicas[0].LagMs)
+	}
+
+	// 5. Broadcast LSN 4 without ack -> ReplicationLag == 1 and LagMs >= 0
+	b.Broadcast(memengine.WALRecord{LSN: 4, Ops: []memengine.WALOp{{Type: memengine.OpCreateTable}}})
+	replicas = b.GetReplicas(4)
+	if len(replicas) != 1 || replicas[0].ReplicationLag != 1 || replicas[0].LagMs < 0 {
+		t.Fatalf("expected lag=1 and non-negative lag_ms, got %+v", replicas)
 	}
 }
 

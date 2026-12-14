@@ -286,6 +286,10 @@ func (s *Server) buildPrometheusServerState() engine.PrometheusServerState {
 		st.MemoryLimitBytes = memLimit
 	}
 
+	if s.coordinator != nil && s.coordinator.RowLockQueue() != nil {
+		st.RowLockStats = s.coordinator.RowLockQueue().Stats()
+	}
+
 	if s.replication != nil {
 		repStatus := s.replication.Status()
 		st.ReplicationRole = string(repStatus.Role)
@@ -293,12 +297,17 @@ func (s *Server) buildPrometheusServerState() engine.PrometheusServerState {
 			st.ReplicationCurrentLSN = repStatus.CurrentLSN
 		}
 		var maxLag int64
+		var maxLagMs int64
 		for _, rep := range repStatus.Replicas {
 			if rep.ReplicationLag > maxLag {
 				maxLag = rep.ReplicationLag
 			}
+			if rep.LagMs > maxLagMs {
+				maxLagMs = rep.LagMs
+			}
 		}
 		st.ReplicationLagBytes = maxLag
+		st.ReplicationLagMs = maxLagMs
 	} else {
 		st.ReplicationRole = "standalone"
 	}

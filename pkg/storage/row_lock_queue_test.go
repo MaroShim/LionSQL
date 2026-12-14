@@ -185,3 +185,45 @@ func TestRowLockQueue_ShouldExtendRetry(t *testing.T) {
 		t.Fatalf("expected token with commit progress to extend retry")
 	}
 }
+
+func TestRowLockQueue_ContentionStats(t *testing.T) {
+	q := NewRowLockQueue()
+	ctx := context.Background()
+	pk := []byte("hot_pk")
+
+	// Uncontended acquire
+	tok, err := q.Acquire(ctx, "orders", pk, DefaultRowLockTimeout)
+	if err != nil || !tok.Acquired() {
+		t.Fatalf("Acquire failed: tok=%+v err=%v", tok, err)
+	}
+
+	// Contended timeout while first holder holds the stripe
+	if _, err := q.Acquire(ctx, "orders", pk, 5*time.Millisecond); err != ErrLockTimeout {
+		t.Fatalf("expected ErrLockTimeout, got %v", err)
+	}
+
+	// Contended wait that succeeds after release
+	done := make(chan RowLockToken, 1)
+	go func() {
+		tok2, err2 := q.Acquire(ctx, "orders", pk, time.Second)
+		if err2 != nil {
+			t.Errorf("background Acquire failed: %v", err2)
+		}
+		done <- tok2
+	}()
+	// Wait until waiterCount > 0 deterministically
+	for !q.HasWaiters() {
+		time.Sleep(100 * time.Microsecond)
+	}
+	q.Release(tok)
+	tok2 := <-done
+	q.Release(tok2)
+
+	st := q.Stats()
+	if st.ActiveLocks != 0 || st.ActiveWaiters != 0 {
+		t.Fatalf("expected 0 active locks/waiters after release, got %+v", st)
+	}
+	if st.AcquireTotal != 2 || st.WaitTotal != 2 || st.WaitTimeouts != 1 || st.HotMarksTotal < 3 {
+		t.Fatalf("unexpected RowLockQueueStats: %+v", st)
+	}
+}
