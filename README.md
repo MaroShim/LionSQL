@@ -157,6 +157,21 @@ LionSQL overcomes the traditional database test oracle problem by coupling indep
 
 ## Quick Start Guide
 
+### 0. Installing Pre-built Packages (Debian/Ubuntu `.deb` & macOS Homebrew)
+
+- **Debian / Ubuntu (`.deb` from GitHub Releases)**:
+  ```bash
+  curl -LO https://github.com/MaroShim/LionSQL/releases/download/v0.97.0/lionsql_0.97.0_amd64.deb
+  sudo dpkg -i lionsql_0.97.0_amd64.deb
+  sudo systemctl enable --now lionsql
+  ```
+- **macOS / Linux (Homebrew Tap)**:
+  ```bash
+  brew install MaroShim/tap/lionsql
+  brew services start lionsql
+  ```
+  *(Or install directly from this repository's [`Formula/lionsql.rb`](Formula/lionsql.rb): `brew install --formula ./Formula/lionsql.rb`.)*
+
 ### 1. Building from Source
 
 #### Prerequisites

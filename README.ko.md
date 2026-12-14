@@ -155,6 +155,21 @@ LionSQL은 외부 DB에 의존하는 오라클 문제를 완전히 극복하기 
 
 ## 3. 빠른 시작 가이드 (Quick Start Guide)
 
+### 3.0. 사전 빌드 패키지 설치 (Debian/Ubuntu `.deb` & macOS Homebrew)
+
+- **Debian / Ubuntu (GitHub Releases `.deb`)**:
+  ```bash
+  curl -LO https://github.com/MaroShim/LionSQL/releases/download/v0.97.0/lionsql_0.97.0_amd64.deb
+  sudo dpkg -i lionsql_0.97.0_amd64.deb
+  sudo systemctl enable --now lionsql
+  ```
+- **macOS / Linux (Homebrew Tap)**:
+  ```bash
+  brew install MaroShim/tap/lionsql
+  brew services start lionsql
+  ```
+  *(저장소 내 [`Formula/lionsql.rb`](Formula/lionsql.rb)로 직접 설치할 수도 있습니다: `brew install --formula ./Formula/lionsql.rb`)*
+
 ### 3.1. 소스코드 빌드
 
 #### 사전 요구 사항

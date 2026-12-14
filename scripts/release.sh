@@ -732,6 +732,12 @@ echo ""
 echo -e "${CLR_BLUE}[5/5] Creating Release Commit, Git Tag, and Pushing...${CLR_RESET}"
 
 # Stage modified version files and generated notes
+if [ -f "bin/lionsql-darwin-arm64" ] && [ -f "bin/lionsql-linux-amd64" ] && [ -f "scripts/gen_homebrew_formula.sh" ]; then
+    DARWIN_SHA=$(shasum -a 256 bin/lionsql-darwin-arm64 | awk '{print $1}')
+    LINUX_SHA=$(shasum -a 256 bin/lionsql-linux-amd64 | awk '{print $1}')
+    bash scripts/gen_homebrew_formula.sh "${VER}" "${DARWIN_SHA}" "${LINUX_SHA}" "${ROOT_DIR}/Formula/lionsql.rb"
+    git add "${ROOT_DIR}/Formula/lionsql.rb"
+fi
 git add "${CHANGELOG_FILE}" "${VERSION_GO_FILE}" "${VERSION_FILE}" "${README_FILE}" "${README_KO_FILE}"
 [ -f "${NOTES_DOC_MD}" ] && git add "${NOTES_DOC_MD}"
 [ -f "${NOTES_DOC_KO}" ] && git add "${NOTES_DOC_KO}"
