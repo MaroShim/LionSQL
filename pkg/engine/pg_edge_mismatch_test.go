@@ -97,6 +97,18 @@ func TestPG_EdgeAndMismatchSuite(t *testing.T) {
 		if _, err := coord.ExecuteSQL("SELECT DISTINCT ON (grp) grp, val FROM edge_items ORDER BY val DESC;"); err == nil || !strings.Contains(err.Error(), "42P10") {
 			t.Fatalf("expected SQLSTATE 42P10 for DISTINCT ON / ORDER BY mismatch, got: %v", err)
 		}
+
+		// Alias and ordinal ORDER BY matching DISTINCT ON must succeed
+		if resAlias, err := coord.ExecuteSQL("SELECT DISTINCT ON (grp) grp AS g, val FROM edge_items ORDER BY g ASC, val DESC;"); err != nil || len(resAlias.Rows) != 2 {
+			t.Fatalf("expected alias ORDER BY DISTINCT ON to return 2 rows, got res=%v err=%v", resAlias, err)
+		}
+		if resOrd, err := coord.ExecuteSQL("SELECT DISTINCT ON (grp) grp, val FROM edge_items ORDER BY 1 ASC, 2 DESC;"); err != nil || len(resOrd.Rows) != 2 {
+			t.Fatalf("expected ordinal ORDER BY DISTINCT ON to return 2 rows, got res=%v err=%v", resOrd, err)
+		}
+		// DISTINCT ON without ORDER BY must succeed
+		if resNoOB, err := coord.ExecuteSQL("SELECT DISTINCT ON (grp) grp, val FROM edge_items;"); err != nil || len(resNoOB.Rows) != 2 {
+			t.Fatalf("expected DISTINCT ON without ORDER BY to return 2 rows, got res=%v err=%v", resNoOB, err)
+		}
 	})
 
 	t.Run("WindowAggregateFilterClause", func(t *testing.T) {
@@ -113,6 +125,30 @@ func TestPG_EdgeAndMismatchSuite(t *testing.T) {
 		}
 		if len(res.Rows) > 1 && res.Rows[1]["grp"] == "A" && res.Rows[1]["run_sum_gt10"] != int64(30) {
 			t.Fatalf("expected row 1 run_sum_gt10=30, got %v", res.Rows[1])
+		}
+
+		// Coexistence of unfiltered & filtered window aggregates, 0-match behavior, and AVG/MIN/MAX + ROWS frame
+		res2, err := coord.ExecuteSQL(`SELECT id,
+			COUNT(*) OVER (PARTITION BY grp) AS total_cnt,
+			COUNT(*) FILTER (WHERE val > 999) OVER (PARTITION BY grp) AS zero_cnt,
+			SUM(val) FILTER (WHERE val > 999) OVER (PARTITION BY grp) AS null_sum,
+			AVG(val) FILTER (WHERE val >= 10) OVER (PARTITION BY grp) AS avg_ge10,
+			MIN(val) FILTER (WHERE val > 10) OVER (PARTITION BY grp) AS min_gt10,
+			MAX(val) FILTER (WHERE val <= 30) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS max_le30_frame
+			FROM edge_items ORDER BY id;`)
+		if err != nil {
+			t.Fatalf("Window FILTER coexistence/frame query failed: %v", err)
+		}
+		if len(res2.Rows) < 2 {
+			t.Fatalf("expected at least 2 rows, got %d", len(res2.Rows))
+		}
+		r0 := res2.Rows[0]
+		if r0["total_cnt"] != int64(2) || r0["zero_cnt"] != int64(0) || r0["null_sum"] != nil || r0["avg_ge10"] != float64(20) || r0["min_gt10"] != int64(30) || r0["max_le30_frame"] != int64(10) {
+			t.Fatalf("unexpected row 0 window FILTER values: %v", r0)
+		}
+		r1 := res2.Rows[1]
+		if r1["max_le30_frame"] != int64(30) {
+			t.Fatalf("expected row 1 max_le30_frame=30, got %v", r1)
 		}
 	})
 

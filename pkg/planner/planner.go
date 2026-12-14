@@ -2247,6 +2247,25 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 	// Order By -> Sort Node (Pre-projection for table column sorting)
 	if q.OrderByClause != "" && !sortAfterProj {
 		orderItems := sqlutil.ParseOrderBy(q.OrderByClause)
+		resolvedDistinctAlias := false
+		if len(q.DistinctOn) > 0 && q.AST != nil && len(q.AST.Projections) > 0 {
+			aliasMap := make(map[string]string, len(q.AST.Projections))
+			for _, pr := range q.AST.Projections {
+				if pr.Alias != "" && pr.Expr != nil {
+					aliasMap[strings.ToLower(sqlutil.CleanIdentifier(pr.Alias))] = pr.Expr.String()
+				}
+			}
+			for i := range orderItems {
+				cleanCol := strings.ToLower(sqlutil.CleanIdentifier(orderItems[i].Column))
+				if srcExpr, ok := aliasMap[cleanCol]; ok {
+					orderItems[i].Column = srcExpr
+					resolvedDistinctAlias = true
+				}
+			}
+		}
+		if resolvedDistinctAlias && len(orderItems) > 1 {
+			q.OrderByClause = formatOrderByWithPGNulls(orderItems)
+		}
 		bypassed := false
 		if len(orderItems) == 1 {
 			if _, _, ok := proc.ParseQualifiedIdent(orderItems[0].Column); ok {

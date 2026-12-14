@@ -787,4 +787,32 @@ func TestContract_TriStateColumnResolution(t *testing.T) {
 	}
 }
 
+func TestContract_DistinctOnOrderBy(t *testing.T) {
+	schemas := setupContractCatalog()
+
+	// 1. Multi-column DISTINCT ON (name, age) with reordered initial ORDER BY (age, name, id) -> PASS
+	if err := parseAndValidate(t, "SELECT DISTINCT ON (name, age) id, name, age FROM users ORDER BY age, name, id;", schemas); err != nil {
+		t.Errorf("expected reordered multi-column DISTINCT ON ORDER BY to pass, got: %v", err)
+	}
+
+	// 2. Multi-column DISTINCT ON (name, age) with partial mismatch ORDER BY (name, id) -> 42P10
+	err := parseAndValidate(t, "SELECT DISTINCT ON (name, age) id, name, age FROM users ORDER BY name, id;", schemas)
+	if err == nil || !strings.Contains(err.Error(), "42P10") {
+		t.Errorf("expected 42P10 for partial DISTINCT ON ORDER BY mismatch, got: %v", err)
+	}
+
+	// 3. Alias and ordinal ORDER BY matching DISTINCT ON -> PASS
+	if err := parseAndValidate(t, "SELECT DISTINCT ON (name) name AS uname, age FROM users ORDER BY uname, age DESC;", schemas); err != nil {
+		t.Errorf("expected alias ORDER BY matching DISTINCT ON to pass, got: %v", err)
+	}
+	if err := parseAndValidate(t, "SELECT DISTINCT ON (name) name, age FROM users ORDER BY 1, 2 DESC;", schemas); err != nil {
+		t.Errorf("expected ordinal ORDER BY matching DISTINCT ON to pass, got: %v", err)
+	}
+
+	// 4. DISTINCT ON without ORDER BY -> PASS
+	if err := parseAndValidate(t, "SELECT DISTINCT ON (name) name, age FROM users;", schemas); err != nil {
+		t.Errorf("expected DISTINCT ON without ORDER BY to pass, got: %v", err)
+	}
+}
+
 
