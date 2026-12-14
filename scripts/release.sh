@@ -821,6 +821,17 @@ with open(path, 'w', encoding='utf-8') as f:
                 "${ASSETS[@]}"
             rm -f "${GH_NOTES_FILE}"
             echo -e "${CLR_GREEN}GitHub Release published: https://github.com/MaroShim/LionSQL/releases/tag/${TAG}${CLR_RESET}"
+
+            if [ -f "${ROOT_DIR}/Formula/lionsql.rb" ]; then
+                TAP_TMP_DIR="$(mktemp -d)"
+                if gh repo clone MaroShim/homebrew-tap "${TAP_TMP_DIR}" >/dev/null 2>&1; then
+                    mkdir -p "${TAP_TMP_DIR}/Formula"
+                    cp "${ROOT_DIR}/Formula/lionsql.rb" "${TAP_TMP_DIR}/Formula/lionsql.rb"
+                    (cd "${TAP_TMP_DIR}" && git add Formula/lionsql.rb && (git diff --cached --quiet || (git commit -m "chore(formula): update lionsql to ${TAG}" && git push origin HEAD))) || true
+                    echo -e "${CLR_GREEN}Homebrew Tap updated: MaroShim/homebrew-tap (${TAG})${CLR_RESET}"
+                fi
+                rm -rf "${TAP_TMP_DIR}"
+            fi
         else
             echo -e "${CLR_YELLOW}Note: GitHub CLI (gh) not logged in. Skipped GitHub Release creation.${CLR_RESET}"
         fi
