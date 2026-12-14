@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+- add `test/e2e/pg_tooling_validation_test.go` covering GORM (`MemEngine` & `WiredTiger` AutoMigrate, HasTable, `WHERE bool`, `OnConflict`, Tx rollback/commit, Delete), `psql` (`\d`, CRUD, Tx), DBeaver catalog introspection, and conditional `prisma db push` E2E (`FEAT-PG-E2E-TOOLING-VALIDATION-1`)
+
 ### Performance
 - add `storage.RawBatchCursor` + `WTCursor.NextRawBatch` (`go_wt_cursor_next_raw_batch` C-Go batch fetch) and `GatherIterator` `scanJob` reusable slab packing (`slab []byte` + `offsets []uint32`), eliminating per-row `make([]byte)` heap allocations and reducing WT lock/CGO round-trips by 256x
 - extend `GatherIterator` worker-local partial aggregation to simple `GROUP BY` queries with `MaxWorkerLocalGroupByKeys = 8192` high-cardinality spill fallback, CS/CI collation parity, and VDBE-to-Volcano large-`GROUP BY` routing (`PERF-GATHER-LOCAL-PARTIAL-AGG-1`, Phase 3 Step 1-B)
