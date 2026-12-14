@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -176,6 +177,38 @@ func TestPG_EdgeAndMismatchSuite(t *testing.T) {
 		}
 		if len(tdsRes.Rows) != 1 || tdsRes.Rows[0]["current_schema"] != "dbo" {
 			t.Fatalf("expected TDS current_schema='dbo', got %v", tdsRes.Rows)
+		}
+	})
+
+	t.Run("AuditCompletion_TimeZoneParseStatActivityAndCatalogFuncs", func(t *testing.T) {
+		// 1. TSQL-FUNC-AT-TIME-ZONE (IANA + Windows Timezone)
+		tzRes, err := coord.ExecuteSQL("SELECT ('2026-12-14 00:00:00' AT TIME ZONE 'Korea Standard Time') AS kst, ('2026-12-14 00:00:00' AT TIME ZONE 'Asia/Seoul') AS iana;")
+		if err != nil || len(tzRes.Rows) != 1 {
+			t.Fatalf("AT TIME ZONE failed: res=%v err=%v", tzRes, err)
+		}
+		if fmt.Sprintf("%v", tzRes.Rows[0]["kst"]) != fmt.Sprintf("%v", tzRes.Rows[0]["iana"]) {
+			t.Fatalf("expected Windows 'Korea Standard Time' to match IANA 'Asia/Seoul': %v", tzRes.Rows[0])
+		}
+
+		// 2. TSQL-FUNC-PARSE
+		parseRes, err := coord.ExecuteSQL("SELECT PARSE('123.45' AS DECIMAL(10,2) USING 'en-US') AS p, TRY_PARSE('not_a_number' AS INT) AS tp;")
+		if err != nil || len(parseRes.Rows) != 1 {
+			t.Fatalf("PARSE/TRY_PARSE failed: res=%v err=%v", parseRes, err)
+		}
+		if parseRes.Rows[0]["tp"] != nil {
+			t.Fatalf("expected TRY_PARSE invalid to return nil, got %v", parseRes.Rows[0]["tp"])
+		}
+
+		// 3. FEAT-PG-STAT-ACTIVITY-AND-SETTINGS-1
+		actRes, err := coord.ExecuteSQL("SELECT datname, usename, state, backend_type FROM pg_stat_activity;")
+		if err != nil || len(actRes.Rows) == 0 || actRes.Rows[0]["state"] != "active" {
+			t.Fatalf("pg_stat_activity failed: res=%v err=%v", actRes, err)
+		}
+
+		// 4. FEAT-PG-CATALOG-FUNCTIONS-1 (pg_get_expr scalar)
+		exprRes, err := coord.ExecuteSQL("SELECT pg_get_expr(NULL, 0) AS ex;")
+		if err != nil || len(exprRes.Rows) != 1 || exprRes.Rows[0]["ex"] != nil {
+			t.Fatalf("pg_get_expr(NULL, 0) failed: res=%v err=%v", exprRes, err)
 		}
 	})
 }

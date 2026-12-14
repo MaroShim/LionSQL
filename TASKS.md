@@ -341,7 +341,7 @@
 | `DONE` | **`FEAT-OPENJSON-TVF-1`** | `v0.94.0` | Engine | P2 | T-SQL OPENJSON Table-Valued Function (TVF) 파싱 및 가상 테이블 스캔 엔진 구현 | [`notes/plans/PARSER_ENHANCEMENT_V2_PLAN.ko.md`](notes/plans/PARSER_ENHANCEMENT_V2_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-AGG-FILTER-CLAUSE-1`** | `v1.10.0` | Engine | P2 | 집계 함수 FILTER (WHERE ...) 구문 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1`** | `v1.2.0` | Engine | P2 | 배열 리터럴, 인덱싱 arr[1], UNNEST(), ANY() 연산자 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
-| `PENDING` | **`FEAT-PG-CATALOG-FUNCTIONS-1`** | `v1.2.0` | Catalog | P2 | format_type(), pg_get_expr(), pg_get_constraintdef() 등 메타 함수 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `DONE` | **`FEAT-PG-CATALOG-FUNCTIONS-1`** | `v1.2.0` | Catalog | P2 | format_type(), pg_get_expr(), pg_get_constraintdef() 등 메타 함수 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-COMPAT-5`** | `v0.96.0` | Engine | P2 | Implement PG compat 5 items: FROM current_schema/to_regclass, IS DISTINCT FROM, typed literals, EXTRACT FROM, pg_typeof |  |  |
 | `DONE` | **`FEAT-PG-DISCARD-COMMANDS-1`** | `v0.95.0` | Wire | P2 | 커넥션 풀러용 DISCARD ALL / PLANS / SEQUENCES / TEMP 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-DISTINCT-ON-1`** | `v1.10.0` | Engine | P2 | SELECT DISTINCT ON (...) 구문 지원 및 정렬 기반 중복 제거 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
@@ -352,7 +352,7 @@
 | `DONE` | **`FEAT-PG-SEQUENCE-FUNCS-1`** | `v0.97.0` | Engine | P2 | nextval(), currval(), setval() 시퀀스 함수 및 SERIAL 연동 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `COMPLETED` | **`FEAT-PG-SEQUENCE-OBJECTS-1`** | `v0.97.0` | Catalog | P2 | CREATE/ALTER/DROP SEQUENCE DDL 및 원자적 카운터 엔진 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-SESSION-SETTINGS-PARITY-1`** | `v0.96.0` | Wire | P2 | SET/SHOW search_path, timezone, current_setting(), set_config() | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
-| `PENDING` | **`FEAT-PG-STAT-ACTIVITY-AND-SETTINGS-1`** | `v1.2.0` | Catalog | P2 | pg_stat_activity, pg_settings 가상 뷰 확충 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `DONE` | **`FEAT-PG-STAT-ACTIVITY-AND-SETTINGS-1`** | `v1.2.0` | Catalog | P2 | pg_stat_activity, pg_settings 가상 뷰 확충 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-POSTGRES-SYNTAX-SUGAR-1`** | `v0.94.0` | Engine | P2 | PostgreSQL 호환 문법 슈가 지원 (CREATE TEMP TABLE DDL 라우팅 및 RETURNING -> OUTPUT AST 로워링) | [`notes/plans/PARSER_ENHANCEMENT_V2_PLAN.ko.md`](notes/plans/PARSER_ENHANCEMENT_V2_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PRATT-DML-SUBQUERY-EXPANSION-1`** | `v0.97.0` | Engine | P2 | Pratt 파서 DML 서브쿼리 및 복합 구문 확장 (UPDATE FROM, MERGE 자체 소화로 ANTLR4 전이 최소화) | [`notes/plans/v0.95.0_PLAN.ko.md`](notes/plans/v0.95.0_PLAN.ko.md) |  |
 | `PENDING` | **`FEAT-PUREGO-WT-ENGINE`** | `v1.20.0` | Storage | P3 | WiredTiger 호환 자체 Pure-Go MVCC 스토리지 엔진 구현 및 CGo 분리 (Post-1.0) |  |  |
@@ -755,9 +755,9 @@
 | `DONE` | **`TEST-TDS-TEDIOUS-ORACLE-1`** | `1.0-GA` | Protocol | P1 | tediousjs/tedious 통합 테스트(datatypes-in-results, parameterised-statements, rpc-test, prepare-execute, transactions 등 971개 케이스) TDS/엔진 오라클 포팅 | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`TEST-TSQL-ARITHABORT-SLT-1`** | `1.0-GA` | testing | P1 | Implement T-SQL SET ARITHABORT & ANSI_WARNINGS session semantics and achieve 100% SLT conformance across 90 canonical files | [`notes/TSQL_ARITHABORT_AND_SLT_CONFORMANCE_PLAN.ko.md`](notes/TSQL_ARITHABORT_AND_SLT_CONFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`TEST-TX-ELLE-ANOMALY-DETECTOR-1`** | `v0.97.0` | Test | P2 | Elle 스타일 트랜잭션 직렬화 의존성 그래프(DSG) 이상현상(G0~G2) 검출기 구축 | [`notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md`](notes/plans/DEEP_CORE_DBMS_TECHNICAL_AUDIT_PLAN.ko.md) |  |
-| `PENDING` | **`TSQL-FUNC-AT-TIME-ZONE`** | `v1.10.0` | Engine | P2 | AT TIME ZONE 시간대 변환 구문 및 함수 (IANA/Windows Timezone) | [`notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md`](notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md) |  |
+| `DONE` | **`TSQL-FUNC-AT-TIME-ZONE`** | `v1.10.0` | Engine | P2 | AT TIME ZONE 시간대 변환 구문 및 함수 (IANA/Windows Timezone) | [`notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md`](notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md) |  |
 | `DONE` | **`TSQL-FUNC-COMPRESS`** | `1.0-GA` | Engine | P2 | COMPRESS 및 DECOMPRESS GZIP 바이너리 압축/해제 내장 함수 | [`notes/TSQL_COMPATIBILITY_MATRIX.ko.md`](notes/TSQL_COMPATIBILITY_MATRIX.ko.md) |  |
-| `PENDING` | **`TSQL-FUNC-PARSE`** | `v1.10.0` | Engine | P2 | PARSE 및 TRY_PARSE 문화권(Culture) 기반 문자열 파싱 함수 | [`notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md`](notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md) |  |
+| `DONE` | **`TSQL-FUNC-PARSE`** | `v1.10.0` | Engine | P2 | PARSE 및 TRY_PARSE 문화권(Culture) 기반 문자열 파싱 함수 | [`notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md`](notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md) |  |
 | `PENDING` | **`TSQL-MULTI-TVF-1`** | `v1.60.0` | Engine | P2 | T-SQL 멀티-스테이트먼트 테이블 반환 함수 (Multi-Statement TVF) | [`notes/TSQL_COMPATIBILITY_MATRIX.ko.md`](notes/TSQL_COMPATIBILITY_MATRIX.ko.md) |  |
 | `DONE` | **`TSQL-SYSVAR-DATEFIRST-DBTS`** | `1.0-GA` | Engine | P2 | @@DATEFIRST 및 @@DBTS 시스템 세션/타임스탬프 변수 지원 | [`notes/TSQL_COMPATIBILITY_MATRIX.ko.md`](notes/TSQL_COMPATIBILITY_MATRIX.ko.md) |  |
 | `PENDING` | **`TSQL-TVP-TYPE-1`** | `v1.60.0` | Engine | P3 | T-SQL 사용자 정의 테이블 타입(CREATE TYPE ... AS TABLE) 및 TVP 매개변수 지원 | [`notes/TSQL_COMPATIBILITY_MATRIX.ko.md`](notes/TSQL_COMPATIBILITY_MATRIX.ko.md) |  |
@@ -3892,8 +3892,8 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
-### [PENDING] format_type(), pg_get_expr(), pg_get_constraintdef() 등 메타 함수 `FEAT-PG-CATALOG-FUNCTIONS-1`
-- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-11-18 01:26:18
+### [DONE] format_type(), pg_get_expr(), pg_get_constraintdef() 등 메타 함수 `FEAT-PG-CATALOG-FUNCTIONS-1`
+- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-12-14 06:14:02
 - **Milestone**: `v1.2.0`
 - **Plan Doc**: [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
 
@@ -3968,8 +3968,8 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
-### [PENDING] pg_stat_activity, pg_settings 가상 뷰 확충 `FEAT-PG-STAT-ACTIVITY-AND-SETTINGS-1`
-- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-11-18 01:26:18
+### [DONE] pg_stat_activity, pg_settings 가상 뷰 확충 `FEAT-PG-STAT-ACTIVITY-AND-SETTINGS-1`
+- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-12-14 06:14:02
 - **Milestone**: `v1.2.0`
 - **Plan Doc**: [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
 
@@ -6912,8 +6912,8 @@ SSMS Object Explorer 테이블 하위 트리(Columns, Keys, Indexes, Triggers) �
 
 ---
 
-### [PENDING] AT TIME ZONE 시간대 변환 구문 및 함수 (IANA/Windows Timezone) `TSQL-FUNC-AT-TIME-ZONE`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
+### [DONE] AT TIME ZONE 시간대 변환 구문 및 함수 (IANA/Windows Timezone) `TSQL-FUNC-AT-TIME-ZONE`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-14 06:14:02
 - **Milestone**: `v1.10.0`
 - **Plan Doc**: [`notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md`](notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md)
 
@@ -6932,8 +6932,8 @@ T-SQL AT TIME ZONE 절 지원 및 IANA/Windows 타임존 데이터셋 연동 날
 
 ---
 
-### [PENDING] PARSE 및 TRY_PARSE 문화권(Culture) 기반 문자열 파싱 함수 `TSQL-FUNC-PARSE`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
+### [DONE] PARSE 및 TRY_PARSE 문화권(Culture) 기반 문자열 파싱 함수 `TSQL-FUNC-PARSE`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-14 06:14:02
 - **Milestone**: `v1.10.0`
 - **Plan Doc**: [`notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md`](notes/plans/TIMEZONE_LOCALE_PARSING_PLAN.ko.md)
 

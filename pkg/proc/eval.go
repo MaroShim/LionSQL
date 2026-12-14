@@ -2234,6 +2234,17 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 		return evalAtTimeZone(v, zoneStr)
 	}
 
+	if uName == "PG_GET_EXPR" || uName == "PG_CATALOG.PG_GET_EXPR" {
+		if len(args) < 2 {
+			return nil, fmt.Errorf("pg_get_expr requires at least 2 arguments")
+		}
+		v, err := EvalRowExpr(args[0], row, execSubquery)
+		if err != nil || v == nil || isNullVal(v) {
+			return nil, err
+		}
+		return fmt.Sprintf("%v", v), nil
+	}
+
 	if uName == "ISNULL" {
 		if len(args) < 2 {
 			return nil, fmt.Errorf("ISNULL requires 2 arguments")
@@ -3201,12 +3212,49 @@ func isJSONProducingExpr(expr Expr) bool {
 	return false
 }
 
-func evalAtTimeZone(val any, zoneStr string) (any, error) {
+var windowsToIANATimeZone = map[string]string{
+	"UTC":                            "UTC",
+	"COORDINATED UNIVERSAL TIME":     "UTC",
+	"GMT STANDARD TIME":              "Europe/London",
+	"GREENWICH STANDARD TIME":        "Atlantic/Reykjavik",
+	"W. EUROPE STANDARD TIME":        "Europe/Berlin",
+	"CENTRAL EUROPE STANDARD TIME":   "Europe/Budapest",
+	"ROMANCE STANDARD TIME":          "Europe/Paris",
+	"CENTRAL EUROPEAN STANDARD TIME": "Europe/Warsaw",
+	"EASTERN STANDARD TIME":          "America/New_York",
+	"CENTRAL STANDARD TIME":          "America/Chicago",
+	"MOUNTAIN STANDARD TIME":         "America/Denver",
+	"PACIFIC STANDARD TIME":          "America/Los_Angeles",
+	"ALASKAN STANDARD TIME":          "America/Anchorage",
+	"HAWAIIAN STANDARD TIME":         "Pacific/Honolulu",
+	"KOREA STANDARD TIME":            "Asia/Seoul",
+	"TOKYO STANDARD TIME":            "Asia/Tokyo",
+	"CHINA STANDARD TIME":            "Asia/Shanghai",
+	"SINGAPORE STANDARD TIME":        "Asia/Singapore",
+	"INDIA STANDARD TIME":            "Asia/Kolkata",
+	"AUS EASTERN STANDARD TIME":      "Australia/Sydney",
+}
+
+func resolveTimeZoneLocation(zoneStr string) *time.Location {
 	zoneStr = strings.Trim(strings.TrimSpace(zoneStr), "'\"")
-	loc, err := time.LoadLocation(zoneStr)
-	if err != nil {
-		loc = time.UTC
+	if iana, ok := windowsToIANATimeZone[strings.ToUpper(zoneStr)]; ok {
+		zoneStr = iana
 	}
+	if loc, err := time.LoadLocation(zoneStr); err == nil {
+		return loc
+	}
+	// Support fixed numeric offsets such as +09:00 or -05:00
+	if len(zoneStr) == 6 && (zoneStr[0] == '+' || zoneStr[0] == '-') && zoneStr[3] == ':' {
+		if t, err := time.Parse("-07:00", zoneStr); err == nil {
+			_, offset := t.Zone()
+			return time.FixedZone(zoneStr, offset)
+		}
+	}
+	return time.UTC
+}
+
+func evalAtTimeZone(val any, zoneStr string) (any, error) {
+	loc := resolveTimeZoneLocation(zoneStr)
 	switch t := val.(type) {
 	case time.Time:
 		return t.In(loc), nil
