@@ -131,7 +131,8 @@ type SortIterator struct {
 	mHeap      *tupleMergeHeap
 	spillCount int
 	spillBytes int64
-	sortMethod string // "quicksort" or "external merge"
+	sortMethod     string // "quicksort" or "external merge"
+	passthrough    bool
 	peakMemory     int64
 	outChunk       Chunk
 	outIdx         int
@@ -1084,6 +1085,16 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 	}
 	s.childIndexMap = childIndexMap
 
+	if len(s.items) == 1 && !s.hasExpr && s.items[0].parsed == nil && s.items[0].nullsFirst == nil {
+		if _, posErr := strconv.Atoi(s.items[0].key); posErr != nil {
+			if idxScan := findIndexScanIterator(s.child); idxScan != nil && idxScan.IsPKRangeSorted(s.items[0].key, s.items[0].descending) {
+				s.passthrough = true
+				s.sortMethod = "index-order passthrough"
+				return nil
+			}
+		}
+	}
+
 	if childIndexMap != nil {
 		for _, item := range s.items {
 			if pos, err := strconv.Atoi(item.key); err == nil {
@@ -1457,6 +1468,9 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 }
 
 func (s *SortIterator) NextChunk(ctx context.Context, dest *Chunk) error {
+	if s.passthrough {
+		return PullChunk(ctx, s.child, dest, DefaultChunkSize)
+	}
 	dest.Reset()
 	select {
 	case <-ctx.Done():
@@ -1498,6 +1512,23 @@ func (s *SortIterator) NextChunk(ctx context.Context, dest *Chunk) error {
 
 	if dest.Len() == 0 {
 		return io.EOF
+	}
+	return nil
+}
+
+func findIndexScanIterator(it Iterator) *IndexScanIterator {
+	curr := it
+	for curr != nil {
+		switch v := curr.(type) {
+		case *IndexScanIterator:
+			return v
+		case *InstrumentedIterator:
+			curr = v.child
+		case *FilterIterator:
+			curr = v.child
+		default:
+			return nil
+		}
 	}
 	return nil
 }

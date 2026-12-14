@@ -701,7 +701,19 @@ func (s *IndexScanIterator) Open(ctx context.Context) error {
 					return nil
 				}
 				if hi > lo {
-					// Large integer PK range falls back to full table scan (Filter node enforces range).
+					// Large integer PK range falls back to full table scan (enforcing range in scan).
+					if pkCol, ok := singlePrimaryKeyCol(s.schema); ok {
+						rangeExpr := &proc.BetweenExpr{
+							Expr: &proc.ColumnRefExpr{Name: pkCol},
+							Low:  &proc.LiteralExpr{Val: *s.low},
+							High: &proc.LiteralExpr{Val: *s.high},
+						}
+						if s.filterExpr == nil {
+							s.filterExpr = rangeExpr
+						} else {
+							s.filterExpr = &proc.BinaryExpr{Op: proc.TokenAnd, Left: rangeExpr, Right: s.filterExpr}
+						}
+					}
 					cur, err := s.tx.Scan(s.tableName)
 					if err != nil {
 						return fmt.Errorf("pk range fallback scan on %q: %w", s.tableName, err)
@@ -796,6 +808,39 @@ func (s *IndexScanIterator) appendFilteredPKRows(dest *Chunk, rows []storage.Row
 		}
 	}
 	return nil
+}
+
+func singlePrimaryKeyCol(schema *storage.TableSchema) (string, bool) {
+	if schema == nil {
+		return "", false
+	}
+	var pk string
+	for _, col := range schema.Columns {
+		if col.PrimaryKey {
+			if pk != "" {
+				return "", false
+			}
+			pk = col.Name
+		}
+	}
+	return pk, pk != ""
+}
+
+// IsPKRangeSorted reports whether this IndexScanIterator is executing an integer PK range
+// scan in exact sorted order matching the requested column and direction.
+func (s *IndexScanIterator) IsPKRangeSorted(col string, desc bool) bool {
+	if !s.pkRangeMode || s.Desc != desc {
+		return false
+	}
+	pkCol, ok := singlePrimaryKeyCol(s.schema)
+	if !ok {
+		return false
+	}
+	cleanCol := strings.TrimSpace(sqlutil.CleanIdentifier(col))
+	if dot := strings.Index(cleanCol, "."); dot != -1 {
+		cleanCol = cleanCol[dot+1:]
+	}
+	return strings.EqualFold(pkCol, cleanCol)
 }
 
 func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {

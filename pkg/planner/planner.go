@@ -1935,7 +1935,7 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 						}
 					}
 				}
-			} else if c == chosenCond && (chosenOp == "=" || chosenOp == "==" || chosenOp == ">=" || chosenOp == "<=" || (chosenOp == "BETWEEN" && chosenIndex.Name != "__pk__")) {
+			} else if c == chosenCond && (chosenOp == "=" || chosenOp == "==" || chosenOp == ">=" || chosenOp == "<=" || (chosenOp == "BETWEEN" && (chosenIndex.Name != "__pk__" || isIntColumn(schema, chosenCol)))) {
 				if !(p != nil && p.Dialect == DialectPostgres && isVarCharColumn(schema, chosenCol)) {
 					isUsedInIndex = true
 				}
@@ -3866,6 +3866,16 @@ func isVarCharColumn(schema *storage.TableSchema, colName string) bool {
 	}
 	if colMeta, _, found := schema.FindColumn(colName); found && colMeta != nil {
 		return colMeta.Type == storage.TypeVarChar
+	}
+	return false
+}
+
+func isIntColumn(schema *storage.TableSchema, colName string) bool {
+	if schema == nil || colName == "" {
+		return false
+	}
+	if colMeta, _, found := schema.FindColumn(colName); found && colMeta != nil {
+		return colMeta.Type == storage.TypeInt
 	}
 	return false
 }

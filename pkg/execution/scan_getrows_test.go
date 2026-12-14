@@ -130,4 +130,55 @@ func TestIndexScanIterator_PKRangeAndMultiSeek_BatchGetRows(t *testing.T) {
 	if fmt.Sprint(gotMulti) != "[1505 10]" {
 		t.Fatalf("multiSeek got %v, want [1505 10]", gotMulti)
 	}
+
+	// 4. SortIterator passthrough on pkRangeMode
+	idxAsc := execution.NewIndexScanIterator(readTx, "items", "", "__pk__", &lo, &hi, schema)
+	sortPass := execution.NewSortIterator(idxAsc, "id ASC")
+	if err := sortPass.Open(context.Background()); err != nil {
+		t.Fatalf("Open sortPass failed: %v", err)
+	}
+	if sortPass.SortMethod() != "index-order passthrough" {
+		t.Fatalf("expected index-order passthrough, got %q", sortPass.SortMethod())
+	}
+	var gotPass []int64
+	for {
+		tup, err := sortPass.Next(context.Background())
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("Next sortPass failed: %v", err)
+		}
+		gotPass = append(gotPass, tup.Get("id").(int64))
+	}
+	_ = sortPass.Close()
+	if fmt.Sprint(gotPass) != "[10 20 1500 1505]" {
+		t.Fatalf("sortPass got %v, want [10 20 1500 1505]", gotPass)
+	}
+
+	// 5. Wide range (>= 4096) fallback enforces range and sorts normally
+	wideLo, wideHi := storage.IntValue(15), storage.IntValue(5000)
+	idxWide := execution.NewIndexScanIterator(readTx, "items", "", "__pk__", &wideLo, &wideHi, schema)
+	sortWide := execution.NewSortIterator(idxWide, "id ASC")
+	if err := sortWide.Open(context.Background()); err != nil {
+		t.Fatalf("Open sortWide failed: %v", err)
+	}
+	if sortWide.SortMethod() == "index-order passthrough" {
+		t.Fatalf("expected wide range fallback to sort normally, got passthrough")
+	}
+	var gotWide []int64
+	for {
+		tup, err := sortWide.Next(context.Background())
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("Next sortWide failed: %v", err)
+		}
+		gotWide = append(gotWide, tup.Get("id").(int64))
+	}
+	_ = sortWide.Close()
+	if fmt.Sprint(gotWide) != "[20 1500 1505]" {
+		t.Fatalf("sortWide got %v, want [20 1500 1505]", gotWide)
+	}
 }
