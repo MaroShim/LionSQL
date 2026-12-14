@@ -129,6 +129,8 @@ func runServer(args []string) error {
 	restartFlag := fs.Bool("restart", false, "Restart LionSQL daemon")
 	pidFile := fs.String("pidfile", "", "Path to PID file (default: <dir>/lionsql.pid)")
 	logFile := fs.String("logfile", "", "Path to log file (default: <dir>/lionsql.log)")
+	logMaxSizeMB := fs.Int("log-max-size-mb", 100, "Maximum size in MB of lionsql.log before rotation")
+	logMaxBackups := fs.Int("log-max-backups", 10, "Maximum number of rotated lionsql.log backup files to retain")
 	isChildWorker := fs.Bool("is-child-worker", false, "Internal flag for daemon worker child")
 	var versionFlag bool
 	fs.BoolVar(&versionFlag, "v", false, "Display version and build information")
@@ -281,6 +283,12 @@ func runServer(args []string) error {
 	}
 	if visited["logfile"] {
 		cfg.Server.LogFile = *logFile
+	}
+	if visited["log-max-size-mb"] {
+		cfg.Logging.MaxSizeMB = *logMaxSizeMB
+	}
+	if visited["log-max-backups"] {
+		cfg.Logging.MaxBackups = *logMaxBackups
 	}
 	if visited["dev"] {
 		cfg.Logging.DevMode = *devFlag
@@ -447,16 +455,24 @@ func runServer(args []string) error {
 		defer dirLock.Release()
 	}
 
-	var fgLogFd *os.File
+	var fgLogWriter *api.RotatingLogWriter
 	if !*isChildWorker {
-		// In foreground server mode, tee all system/error logs to data/lionsql.log ([RULE:ExplicitError], [RULE:PathSecurity])
+		// In foreground server mode, tee all system/error logs to bounded rotating data/lionsql.log ([RULE:BoundedBuffers], [RULE:PathSecurity])
 		if *backupTarget == "" && *restoreSource == "" && *archiveWalFile == "" && cfg.Server.DataDir != "" && resolvedLogFile != "" {
-			if fd, err := openDaemonLogFile(resolvedLogFile); err == nil {
-				fgLogFd = fd
-				log.SetOutput(io.MultiWriter(os.Stderr, fgLogFd))
+			maxMB := cfg.Logging.MaxSizeMB
+			if maxMB <= 0 {
+				maxMB = 100
+			}
+			maxBackups := cfg.Logging.MaxBackups
+			if maxBackups <= 0 {
+				maxBackups = 10
+			}
+			if rw, err := api.NewRotatingLogWriterWithOptions(resolvedLogFile, int64(maxMB)*1024*1024, maxBackups, !cfg.Logging.NoCompress); err == nil {
+				fgLogWriter = rw
+				log.SetOutput(io.MultiWriter(os.Stderr, fgLogWriter))
 				defer func() {
 					log.SetOutput(os.Stderr)
-					_ = fgLogFd.Close()
+					_ = fgLogWriter.Close()
 				}()
 			}
 		}
@@ -896,6 +912,9 @@ func runServer(args []string) error {
 	}
 
 	sharedCache := server.BytecodePlanCache()
+	if coord := server.Coordinator(); coord != nil {
+		coord.SetDevMode(cfg.Logging.DevMode)
+	}
 	var wireServer *wire.Server
 	var tdsServer *tds.Server
 
@@ -1013,8 +1032,8 @@ func runServer(args []string) error {
 
 		banner := renderStartupBanner(cfg, bCtx)
 		fmt.Print(banner)
-		if fgLogFd != nil {
-			_, _ = fgLogFd.WriteString(banner)
+		if fgLogWriter != nil {
+			_, _ = fgLogWriter.Write([]byte(banner))
 		}
 
 		if httpServer != nil {

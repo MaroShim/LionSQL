@@ -35,7 +35,8 @@ var (
 	ErrPoolExhausted = engine.ErrPoolExhausted
 
 	NewMetricsCollector  = engine.NewMetricsCollector
-	NewRotatingLogWriter = engine.NewRotatingLogWriter
+	NewRotatingLogWriter            = engine.NewRotatingLogWriter
+	NewRotatingLogWriterWithOptions = engine.NewRotatingLogWriterWithOptions
 	NewSlowQueryLogger   = engine.NewSlowQueryLogger
 	NewGeneralLogger     = engine.NewGeneralLogger
 	NewSessionPool       = engine.NewSessionPool

@@ -686,7 +686,9 @@ func (s *Coordinator) execReadOnlySelectFast(trimmed string, cs *ClientSession) 
 		} else if res != nil {
 			errStr = res.Error
 		}
-		log.Printf("[QUERY-ERROR] session=%s duration=%s err=%s query=%q", cs.ID, dur, errStr, truncateForLog(trimmed, 500))
+		if s.DevMode() {
+			log.Printf("[QUERY-ERROR] session=%s duration=%s err=%s query=%q", cs.ID, dur, errStr, truncateForLog(trimmed, 500))
+		}
 	} else if isSlow {
 		log.Printf("[SLOW-QUERY] session=%s duration=%s rows=%d query=%q", cs.ID, dur, rowsAffected, truncateForLog(trimmed, 500))
 	}
@@ -865,7 +867,9 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 			} else if lastRes != nil {
 				errStr = lastRes.Error
 			}
-			log.Printf("[QUERY-ERROR] session=%s duration=%s err=%s query=%q", sessionID, dur, errStr, truncateForLog(query, 500))
+			if s.DevMode() {
+				log.Printf("[QUERY-ERROR] session=%s duration=%s err=%s query=%q", sessionID, dur, errStr, truncateForLog(query, 500))
+			}
 		} else if isSlow {
 			log.Printf("[SLOW-QUERY] session=%s duration=%s rows=%d query=%q", sessionID, dur, rowsAffected, truncateForLog(query, 500))
 		}

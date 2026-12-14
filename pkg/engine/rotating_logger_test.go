@@ -1,9 +1,17 @@
 package engine
 
 import (
+	"bytes"
+	"compress/gzip"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"lionsql/pkg/catalog"
+	"lionsql/pkg/storage/memengine"
 )
 
 // TestRegression_RotatingLogWriterPermissions verifies TASK-SEC-02:
@@ -76,5 +84,77 @@ func TestRegression_RotatingLogWriterPermissions(t *testing.T) {
 	}
 	if tightenedStat.Mode().Perm() != 0600 {
 		t.Fatalf("log permission was not tightened to 0600: got %04o", tightenedStat.Mode().Perm())
+	}
+}
+
+func TestRotatingLogWriter_GzipAndWrite(t *testing.T) {
+	tempDir := t.TempDir()
+	logPath := filepath.Join(tempDir, "lionsql.log")
+
+	w, err := NewRotatingLogWriterWithOptions(logPath, 80, 2, true)
+	if err != nil {
+		t.Fatalf("NewRotatingLogWriterWithOptions failed: %v", err)
+	}
+	defer w.Close()
+
+	line := []byte("2026/12/14 23:00:00 [LionSQL] sample log line for gzip rotation test\n")
+	for i := 0; i < 6; i++ {
+		if _, err := w.Write(line); err != nil {
+			t.Fatalf("Write %d failed: %v", i, err)
+		}
+	}
+
+	gz1 := logPath + ".1.gz"
+	f, err := os.Open(gz1)
+	if err != nil {
+		t.Fatalf("expected compressed backup %s: %v", gz1, err)
+	}
+	defer f.Close()
+
+	gzr, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatalf("gzip.NewReader failed: %v", err)
+	}
+	defer gzr.Close()
+
+	decompressed, err := io.ReadAll(gzr)
+	if err != nil {
+		t.Fatalf("io.ReadAll gzip failed: %v", err)
+	}
+	if !bytes.Contains(decompressed, []byte("sample log line for gzip rotation test")) {
+		t.Fatalf("unexpected decompressed content: %q", string(decompressed))
+	}
+	if _, err := os.Stat(logPath + ".3.gz"); !os.IsNotExist(err) {
+		t.Fatalf("expected at most maxBackups=2 rotated files, got .3.gz")
+	}
+}
+
+func TestCoordinator_DevMode_QueryErrorGating(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("eng.Open failed: %v", err)
+	}
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, Config{})
+	defer coord.Close()
+
+	var logBuf bytes.Buffer
+	prevOut := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(prevOut)
+
+	// Default (DevMode = false): [QUERY-ERROR] must NOT be logged
+	_, _ = coord.ExecuteSessionSQL("s1", "SELECT * FROM non_existent_table_xyz;")
+	if strings.Contains(logBuf.String(), "[QUERY-ERROR]") {
+		t.Fatalf("expected no [QUERY-ERROR] in non-dev mode, got %q", logBuf.String())
+	}
+
+	// DevMode = true: [QUERY-ERROR] must be logged
+	coord.SetDevMode(true)
+	_, _ = coord.ExecuteSessionSQL("s1", "SELECT * FROM non_existent_table_xyz;")
+	if !strings.Contains(logBuf.String(), "[QUERY-ERROR]") {
+		t.Fatalf("expected [QUERY-ERROR] in dev mode, got %q", logBuf.String())
 	}
 }

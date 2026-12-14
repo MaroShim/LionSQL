@@ -117,6 +117,9 @@ type LoggingConfig struct {
 	SlowQuery    SlowQueryLogConfig    `json:"slow_query"`
 	GeneralQuery GeneralQueryLogConfig `json:"general_query"`
 	DevMode      bool                  `json:"dev_mode,omitempty"`
+	MaxSizeMB    int                   `json:"max_size_mb,omitempty"`
+	MaxBackups   int                   `json:"max_backups,omitempty"`
+	NoCompress   bool                  `json:"no_compress,omitempty"`
 }
 
 // ReplicationConfig defines 1-Writer Multi-Reader HA availability group parameters.
@@ -313,6 +316,8 @@ func DefaultConfig() *Config {
 			GeneralQuery: GeneralQueryLogConfig{
 				File: "",
 			},
+			MaxSizeMB:  100,
+			MaxBackups: 10,
 		},
 	}
 }

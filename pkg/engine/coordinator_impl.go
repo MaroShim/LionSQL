@@ -89,6 +89,7 @@ type Coordinator struct {
 	autoAnalyzer         *AutoAnalyzer
 	startTime            time.Time
 	tolerantDDL          atomic.Bool
+	devMode              atomic.Bool
 	clientSessionIdleTTL   atomic.Int64
 	maxConnections         atomic.Int64
 	maxConflictSpinRetries atomic.Int32
@@ -113,6 +114,21 @@ func (c *Coordinator) SetOnCloseSessionMidway(fn func(sessID string)) {
 	c.sessMu.Lock()
 	defer c.sessMu.Unlock()
 	c.onCloseSessionMidway = fn
+}
+
+// SetDevMode enables or disables verbose query error logging on this coordinator.
+func (c *Coordinator) SetDevMode(enabled bool) {
+	if c != nil {
+		c.devMode.Store(enabled)
+	}
+}
+
+// DevMode reports whether developer mode verbose logging is enabled.
+func (c *Coordinator) DevMode() bool {
+	if c == nil {
+		return false
+	}
+	return c.devMode.Load()
 }
 
 // SetMaxConflictSpinRetries updates the zero-sleep spin/yield retry budget for both Coordinator and Executor.
