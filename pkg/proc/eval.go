@@ -1194,7 +1194,8 @@ func evalRowAllComparison(op TokenType, leftVal, rightVal any) (any, error) {
 	return true, nil
 }
 
-func isNullVal(v any) bool {
+// IsNullVal reports whether an arbitrary SQL evaluation value is nil or a NULL storage.Value.
+func IsNullVal(v any) bool {
 	if v == nil {
 		return true
 	}
@@ -1202,6 +1203,10 @@ func isNullVal(v any) bool {
 		return true
 	}
 	return false
+}
+
+func isNullVal(v any) bool {
+	return IsNullVal(v)
 }
 
 func isStringType(v any) (string, bool) {
@@ -1877,45 +1882,12 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		s2 := jsonArgToString(right)
 		return sqlutil.TSMatch(s1, s2), nil
 
-	case TokenBitwiseNot, TokenRegexMatch:
-		if isNullVal(left) || isNullVal(right) {
-			return nil, nil
-		}
-		re, err := sqlutil.CompileCachedRegex(fmt.Sprintf("%v", right))
-		if err != nil {
+	case TokenBitwiseNot, TokenRegexMatch, TokenRegexMatchCI, TokenNotRegexMatch, TokenNotRegexMatchCI:
+		res, _ := EvalPOSIXRegexOp(op, left, right)
+		if err, isErr := res.(error); isErr {
 			return nil, err
 		}
-		return re.MatchString(fmt.Sprintf("%v", left)), nil
-
-	case TokenRegexMatchCI:
-		if isNullVal(left) || isNullVal(right) {
-			return nil, nil
-		}
-		re, err := sqlutil.CompileCachedRegex("(?i)" + fmt.Sprintf("%v", right))
-		if err != nil {
-			return nil, err
-		}
-		return re.MatchString(fmt.Sprintf("%v", left)), nil
-
-	case TokenNotRegexMatch:
-		if isNullVal(left) || isNullVal(right) {
-			return nil, nil
-		}
-		re, err := sqlutil.CompileCachedRegex(fmt.Sprintf("%v", right))
-		if err != nil {
-			return nil, err
-		}
-		return !re.MatchString(fmt.Sprintf("%v", left)), nil
-
-	case TokenNotRegexMatchCI:
-		if isNullVal(left) || isNullVal(right) {
-			return nil, nil
-		}
-		re, err := sqlutil.CompileCachedRegex("(?i)" + fmt.Sprintf("%v", right))
-		if err != nil {
-			return nil, err
-		}
-		return !re.MatchString(fmt.Sprintf("%v", left)), nil
+		return res, nil
 	}
 
 	return nil, fmt.Errorf("unsupported binary operator %v", op)
@@ -3207,6 +3179,35 @@ func EvalJSONBinaryOp(op TokenType, left, right any) (any, bool) {
 		return storage.JSONKeyExistsAll(jsonArgToString(left), storage.ParseStringArray(jsonArgToString(right))), true
 	}
 	return nil, false
+}
+
+// EvalPOSIXRegexOp evaluates PostgreSQL POSIX regular expression binary operators
+// (~, ~*, !~, !~*) with uniform NULL propagation across proc and execution evaluators.
+func EvalPOSIXRegexOp(op TokenType, left, right any) (any, bool) {
+	var caseInsensitive, negate bool
+	switch op {
+	case TokenBitwiseNot, TokenRegexMatch:
+	case TokenRegexMatchCI:
+		caseInsensitive = true
+	case TokenNotRegexMatch:
+		negate = true
+	case TokenNotRegexMatchCI:
+		caseInsensitive = true
+		negate = true
+	default:
+		return nil, false
+	}
+	if IsNullVal(left) || IsNullVal(right) {
+		return nil, true
+	}
+	matched, err := sqlutil.MatchPOSIXRegex(fmt.Sprintf("%v", right), fmt.Sprintf("%v", left), caseInsensitive)
+	if err != nil {
+		return err, true
+	}
+	if negate {
+		return !matched, true
+	}
+	return matched, true
 }
 
 func evalAtTimeZone(val any, zoneStr string) (any, error) {

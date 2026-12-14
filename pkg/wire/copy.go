@@ -403,7 +403,7 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 		var err error
 		localSess, err = s.engine.NewSession()
 		if err != nil {
-			_ = WriteError(conn, fmt.Sprintf("failed to open session: %v", err))
+			_ = WriteErrorFromErr(conn, fmt.Errorf("failed to open session: %w", err))
 			_ = s.writeReady(conn, sessID)
 			return
 		}
@@ -417,7 +417,7 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 		}
 		tx, err = localSess.BeginTx(txOpts)
 		if err != nil {
-			_ = WriteError(conn, fmt.Sprintf("failed to begin transaction: %v", err))
+			_ = WriteErrorFromErr(conn, fmt.Errorf("failed to begin transaction: %w", err))
 			_ = s.writeReady(conn, sessID)
 			return
 		}
@@ -535,7 +535,7 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 				} else if !inTx {
 					rollbackOnce()
 				}
-				_ = WriteError(conn, fmt.Sprintf("malformed CSV stream: %v", err))
+				_ = WriteErrorFromErr(conn, fmt.Errorf("malformed CSV stream: %w", err))
 				_ = s.writeReady(conn, sessID)
 				return
 			}
@@ -591,7 +591,7 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 			} else if !inTx {
 				rollbackOnce()
 			}
-			_ = WriteError(conn, fmt.Sprintf("COPY scan error: %v", err))
+			_ = WriteErrorFromErr(conn, fmt.Errorf("COPY scan error: %w", err))
 			_ = s.writeReady(conn, sessID)
 			return
 		}
@@ -605,7 +605,7 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 		} else if !inTx {
 			rollbackOnce()
 		}
-		_ = WriteError(conn, fmt.Sprintf("line %d: %v", rowIdx, err))
+		_ = WriteErrorFromErr(conn, fmt.Errorf("line %d: %w", rowIdx, err))
 		_ = s.writeReady(conn, sessID)
 		return
 	}
@@ -625,7 +625,7 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 	if !inTx {
 		if err := tx.Commit(); err != nil {
 			rollbackOnce()
-			_ = WriteError(conn, fmt.Sprintf("failed to commit COPY transaction: %v", err))
+			_ = WriteErrorFromErr(conn, fmt.Errorf("failed to commit COPY transaction: %w", err))
 			_ = s.writeReady(conn, sessID)
 			return
 		}
@@ -717,7 +717,7 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 		var err error
 		localSess, err = s.engine.NewSession()
 		if err != nil {
-			_ = WriteError(conn, fmt.Sprintf("failed to open session: %v", err))
+			_ = WriteErrorFromErr(conn, fmt.Errorf("failed to open session: %w", err))
 			_ = s.writeReady(conn, sessID)
 			return
 		}
@@ -725,7 +725,7 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 
 		tx, err = localSess.BeginTx(storage.TxOptions{ReadOnly: true})
 		if err != nil {
-			_ = WriteError(conn, fmt.Sprintf("failed to begin snapshot transaction: %v", err))
+			_ = WriteErrorFromErr(conn, fmt.Errorf("failed to begin snapshot transaction: %w", err))
 			_ = s.writeReady(conn, sessID)
 			return
 		}
@@ -762,7 +762,7 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 	// 6. Scan table rows and stream as CopyData
 	cur, err := tx.Scan(tbl.Name)
 	if err != nil {
-		_ = WriteError(conn, fmt.Sprintf("failed to scan table: %v", err))
+		_ = WriteErrorFromErr(conn, fmt.Errorf("failed to scan table: %w", err))
 		_ = s.writeReady(conn, sessID)
 		return
 	}
@@ -811,7 +811,7 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 		}
 	}
 	if err := cur.Err(); err != nil {
-		_ = WriteError(conn, fmt.Sprintf("COPY TO scan error: %v", err))
+		_ = WriteErrorFromErr(conn, fmt.Errorf("COPY TO scan error: %w", err))
 		_ = s.writeReady(conn, sessID)
 		return
 	}

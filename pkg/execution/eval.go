@@ -48,13 +48,7 @@ func tsqlValuesEqual(v1, v2 any, isCS bool) bool {
 }
 
 func isNullVal(v any) bool {
-	if v == nil {
-		return true
-	}
-	if sv, ok := v.(storage.Value); ok && sv.IsNull {
-		return true
-	}
-	return false
+	return proc.IsNullVal(v)
 }
 
 func isTruthyVal(v any) bool {
@@ -1383,41 +1377,9 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		return sqlutil.TSMatch(fmt.Sprintf("%v", left), fmt.Sprintf("%v", right)), true
 
 	// 4. POSIX Regular Expression Operators (~, ~*, !~, !~*)
-	case proc.TokenBitwiseNot, proc.TokenRegexMatch:
-		leftStr := fmt.Sprintf("%v", left)
-		rightStr := fmt.Sprintf("%v", right)
-		matched, err := sqlutil.MatchPOSIXRegex(rightStr, leftStr, false)
-		if err != nil {
-			return err, true
-		}
-		return matched, true
-
-	case proc.TokenRegexMatchCI:
-		leftStr := fmt.Sprintf("%v", left)
-		rightStr := fmt.Sprintf("%v", right)
-		matched, err := sqlutil.MatchPOSIXRegex(rightStr, leftStr, true)
-		if err != nil {
-			return err, true
-		}
-		return matched, true
-
-	case proc.TokenNotRegexMatch:
-		leftStr := fmt.Sprintf("%v", left)
-		rightStr := fmt.Sprintf("%v", right)
-		matched, err := sqlutil.MatchPOSIXRegex(rightStr, leftStr, false)
-		if err != nil {
-			return err, true
-		}
-		return !matched, true
-
-	case proc.TokenNotRegexMatchCI:
-		leftStr := fmt.Sprintf("%v", left)
-		rightStr := fmt.Sprintf("%v", right)
-		matched, err := sqlutil.MatchPOSIXRegex(rightStr, leftStr, true)
-		if err != nil {
-			return err, true
-		}
-		return !matched, true
+	case proc.TokenBitwiseNot, proc.TokenRegexMatch, proc.TokenRegexMatchCI,
+		proc.TokenNotRegexMatch, proc.TokenNotRegexMatchCI:
+		return proc.EvalPOSIXRegexOp(e.Op, left, right)
 	}
 
 	return nil, false

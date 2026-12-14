@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - extend `GatherIterator` worker-local partial aggregation to simple `GROUP BY` queries with `MaxWorkerLocalGroupByKeys = 8192` high-cardinality spill fallback, CS/CI collation parity, and VDBE-to-Volcano large-`GROUP BY` routing (`PERF-GATHER-LOCAL-PARTIAL-AGG-1`, Phase 3 Step 1-B)
 
 ### Changed
+- add `wire.WriteErrorFromErr` with `errors.Is` sentinel SQLSTATE priority across `pkg/wire/server.go` and `pkg/wire/copy.go` (`%w` wrapped COPY errors), and unify `proc.EvalJSONBinaryOp`, `proc.EvalPOSIXRegexOp`, and `proc.IsNullVal` between `pkg/proc` and `pkg/execution` (`STRUCTURAL_REFACTORING_NO_SPLIT_PLAN` Track 1-A/1-B)
 - eliminate all 23 SQL `strings.LastIndex(..., ".")` calls and 9 SQL `strings.Split(..., ",")` calls across `pkg/engine`, `pkg/planner`, `pkg/execution`, and `pkg/wire/tds` using `proc.ParseQualifiedIdent` and `sqlutil.SplitTopLevel` (`HEUR-DOT-COMMA-SPLIT-1`), ratcheting `TestArchGuard_Invariant12_NoNewContainsAnyOrLastIndexDot` down to 8 `ContainsAny` sites (0 `LastIndex(".")`) and adding `TestArchGuard_NoNewSplitComma`
 
 ## [0.97.0] - 2026-12-14
