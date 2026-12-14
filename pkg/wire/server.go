@@ -977,7 +977,7 @@ func (s *Server) handleSimpleQuery(conn net.Conn, query string, sessID string, s
 	switch upper {
 	case "BEGIN", "START TRANSACTION", "BEGIN WORK", "BEGIN TRANSACTION":
 		if err := s.coordinator.BeginSessionTx(sessID, storage.TxOptions{}); err != nil {
-			_ = WriteError(conn, err.Error())
+			_ = WriteErrorFromErr(conn, err)
 		} else {
 			_ = WriteCommandComplete(conn, "BEGIN")
 		}
@@ -985,7 +985,7 @@ func (s *Server) handleSimpleQuery(conn net.Conn, query string, sessID string, s
 
 	case "COMMIT", "END", "COMMIT TRANSACTION", "COMMIT WORK":
 		if err := s.coordinator.CommitSessionTx(sessID); err != nil {
-			_ = WriteError(conn, err.Error())
+			_ = WriteErrorFromErr(conn, err)
 		} else {
 			_ = WriteCommandComplete(conn, "COMMIT")
 		}
@@ -993,7 +993,7 @@ func (s *Server) handleSimpleQuery(conn net.Conn, query string, sessID string, s
 
 	case "ROLLBACK", "ABORT", "ROLLBACK TRANSACTION", "ROLLBACK WORK":
 		if err := s.coordinator.RollbackSessionTx(sessID); err != nil && !errors.Is(err, storage.ErrNoActiveTx) {
-			_ = WriteError(conn, err.Error())
+			_ = WriteErrorFromErr(conn, err)
 		} else {
 			_ = WriteCommandComplete(conn, "ROLLBACK")
 		}
@@ -2045,7 +2045,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		if portal.Statement != nil && portal.Statement.Query != "" && portal.Statement.SchemaVersion != s.SchemaVersion() {
 			if s.coordinator != nil {
 				if err := s.coordinator.ValidatePreparedStatementSchemaForSession(sessID, portal.Statement.Query, engine.DialectPostgres); err != nil {
-					_ = WriteError(conn, err.Error())
+					_ = WriteErrorFromErr(conn, err)
 					return
 				}
 			}
@@ -2065,7 +2065,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		if portal.Statement != nil && portal.Statement.Plan != nil && portal.Statement.Plan.Tier == engine.PlanTierPointLookup && s.coordinator != nil {
 			if res, handled, err := s.coordinator.ExecutePreparedNonVDBEPlan(sessID, portal.Statement.Plan, nil, portal.ParamValues, portal.Params); handled {
 				if err != nil {
-					_ = WriteError(conn, err.Error())
+					_ = WriteErrorFromErr(conn, err)
 					return
 				}
 				portal.Result = res
@@ -2135,7 +2135,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 				if s.DevMode() {
 					log.Printf("[DEV][PGWire][ExecuteVDBEError] query=%s err=%v", portal.Statement.Query, execErr)
 				}
-				_ = WriteError(conn, execErr.Error())
+				_ = WriteErrorFromErr(conn, execErr)
 				return
 			}
 			cmd := portal.Statement.Program.Type
@@ -2186,7 +2186,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		if !portal.Executed && portal.Statement != nil && portal.Statement.Plan != nil && s.coordinator != nil {
 			if res, handled, err := s.coordinator.ExecutePreparedNonVDBEPlan(sessID, portal.Statement.Plan, nil, portal.ParamValues, portal.Params); handled {
 				if err != nil {
-					_ = WriteError(conn, err.Error())
+					_ = WriteErrorFromErr(conn, err)
 					return
 				}
 				portal.Result = res
@@ -2212,7 +2212,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		switch upper {
 		case "BEGIN", "START TRANSACTION", "BEGIN WORK", "BEGIN TRANSACTION":
 			if err := s.coordinator.BeginSessionTx(sessID, storage.TxOptions{}); err != nil {
-				_ = WriteError(conn, err.Error())
+				_ = WriteErrorFromErr(conn, err)
 				return
 			}
 			_ = WriteCommandComplete(conn, "BEGIN")
@@ -2221,7 +2221,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 
 		case "COMMIT", "END", "COMMIT TRANSACTION", "COMMIT WORK":
 			if err := s.coordinator.CommitSessionTx(sessID); err != nil {
-				_ = WriteError(conn, err.Error())
+				_ = WriteErrorFromErr(conn, err)
 				return
 			}
 			_ = WriteCommandComplete(conn, "COMMIT")
@@ -2230,7 +2230,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 
 		case "ROLLBACK", "ABORT", "ROLLBACK TRANSACTION", "ROLLBACK WORK":
 			if err := s.coordinator.RollbackSessionTx(sessID); err != nil && !errors.Is(err, storage.ErrNoActiveTx) {
-				_ = WriteError(conn, err.Error())
+				_ = WriteErrorFromErr(conn, err)
 				return
 			}
 			_ = WriteCommandComplete(conn, "ROLLBACK")
@@ -2241,7 +2241,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		res, err := s.coordinator.ExecuteSessionSQL(sessID, substitutedSQL)
 		if err != nil {
 			log.Printf("[DEV][PGWire][ExecuteError] query=%s err=%v", substitutedSQL, err)
-			_ = WriteError(conn, err.Error())
+			_ = WriteErrorFromErr(conn, err)
 			return
 		}
 		if s.DevMode() {
@@ -2636,7 +2636,7 @@ func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeR
 	res, err := s.coordinator.ExecuteSessionSQL(sessID, trimmed)
 	if err != nil {
 		log.Printf("[DEV][PGWire][Error] query=%s err=%v", trimmed, err)
-		_ = WriteError(conn, err.Error())
+		_ = WriteErrorFromErr(conn, err)
 		return false
 	}
 	if s.DevMode() {

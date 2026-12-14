@@ -1819,59 +1819,11 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		}
 		return nil, fmt.Errorf("conversion failed when converting varchar value to numeric: invalid input syntax")
 
-	case TokenJSONExtract:
-		if left == nil {
-			return nil, nil
-		}
-		docStr := fmt.Sprintf("%v", left)
-		var res string
-		var ok bool
-		switch r := right.(type) {
-		case int:
-			res, ok = storage.ExtractJSON(docStr, r)
-		case int64:
-			res, ok = storage.ExtractJSON(docStr, int(r))
-		case float64:
-			res, ok = storage.ExtractJSON(docStr, int(r))
-		default:
-			res, ok = storage.ExtractJSON(docStr, fmt.Sprintf("%v", right))
-		}
-		if !ok {
-			return nil, nil
-		}
-		return res, nil
-
-	case TokenJSONExtractText:
-		if left == nil {
-			return nil, nil
-		}
-		docStr := fmt.Sprintf("%v", left)
-		var res string
-		var ok bool
-		switch r := right.(type) {
-		case int:
-			res, ok = storage.ExtractJSONText(docStr, r)
-		case int64:
-			res, ok = storage.ExtractJSONText(docStr, int(r))
-		case float64:
-			res, ok = storage.ExtractJSONText(docStr, int(r))
-		default:
-			res, ok = storage.ExtractJSONText(docStr, fmt.Sprintf("%v", right))
-		}
-		if !ok {
-			return nil, nil
-		}
-		return res, nil
-
-	case TokenJSONPath, TokenJSONPathText:
-		if left == nil || right == nil {
-			return nil, nil
-		}
-		res, ok := storage.ExtractJSONPath(fmt.Sprintf("%v", left), fmt.Sprintf("%v", right), op == TokenJSONPathText)
-		if !ok {
-			return nil, nil
-		}
-		return res, nil
+	case TokenJSONExtract, TokenJSONExtractText, TokenJSONPath, TokenJSONPathText,
+		TokenJSONContains, TokenJSONContained,
+		TokenJSONKeyExists, TokenJSONKeyExistsAny, TokenJSONKeyExistsAll:
+		val, _ := EvalJSONBinaryOp(op, left, right)
+		return val, nil
 
 	case TokenConcat:
 		if isNullVal(left) || isNullVal(right) {
@@ -1917,89 +1869,13 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 		}
 		return nil, fmt.Errorf("bitwise operands must be integers")
 
-	case TokenJSONContains:
-		if isNullVal(left) || isNullVal(right) {
-			return nil, nil
-		}
-		s1 := fmt.Sprintf("%v", left)
-		if sv, ok := left.(storage.Value); ok {
-			s1 = sv.String()
-		}
-		s2 := fmt.Sprintf("%v", right)
-		if sv, ok := right.(storage.Value); ok {
-			s2 = sv.String()
-		}
-		return storage.JSONContains(s1, s2), nil
-
 	case TokenTSMatch:
 		if isNullVal(left) || isNullVal(right) {
 			return nil, nil
 		}
-		s1 := fmt.Sprintf("%v", left)
-		if sv, ok := left.(storage.Value); ok {
-			s1 = sv.String()
-		}
-		s2 := fmt.Sprintf("%v", right)
-		if sv, ok := right.(storage.Value); ok {
-			s2 = sv.String()
-		}
+		s1 := jsonArgToString(left)
+		s2 := jsonArgToString(right)
 		return sqlutil.TSMatch(s1, s2), nil
-
-	case TokenJSONContained:
-		if isNullVal(left) || isNullVal(right) {
-			return nil, nil
-		}
-		s1 := fmt.Sprintf("%v", left)
-		if sv, ok := left.(storage.Value); ok {
-			s1 = sv.String()
-		}
-		s2 := fmt.Sprintf("%v", right)
-		if sv, ok := right.(storage.Value); ok {
-			s2 = sv.String()
-		}
-		return storage.JSONContains(s2, s1), nil
-
-	case TokenJSONKeyExists:
-		if isNullVal(left) || isNullVal(right) {
-			return nil, nil
-		}
-		s1 := fmt.Sprintf("%v", left)
-		if sv, ok := left.(storage.Value); ok {
-			s1 = sv.String()
-		}
-		s2 := fmt.Sprintf("%v", right)
-		if sv, ok := right.(storage.Value); ok {
-			s2 = sv.String()
-		}
-		return storage.JSONKeyExists(s1, s2), nil
-
-	case TokenJSONKeyExistsAny:
-		if isNullVal(left) || isNullVal(right) {
-			return nil, nil
-		}
-		s1 := fmt.Sprintf("%v", left)
-		if sv, ok := left.(storage.Value); ok {
-			s1 = sv.String()
-		}
-		s2 := fmt.Sprintf("%v", right)
-		if sv, ok := right.(storage.Value); ok {
-			s2 = sv.String()
-		}
-		return storage.JSONKeyExistsAny(s1, storage.ParseStringArray(s2)), nil
-
-	case TokenJSONKeyExistsAll:
-		if isNullVal(left) || isNullVal(right) {
-			return nil, nil
-		}
-		s1 := fmt.Sprintf("%v", left)
-		if sv, ok := left.(storage.Value); ok {
-			s1 = sv.String()
-		}
-		s2 := fmt.Sprintf("%v", right)
-		if sv, ok := right.(storage.Value); ok {
-			s2 = sv.String()
-		}
-		return storage.JSONKeyExistsAll(s1, storage.ParseStringArray(s2)), nil
 
 	case TokenBitwiseNot, TokenRegexMatch:
 		if isNullVal(left) || isNullVal(right) {
@@ -3251,6 +3127,86 @@ func resolveTimeZoneLocation(zoneStr string) *time.Location {
 		}
 	}
 	return time.UTC
+}
+
+func jsonArgToString(v any) string {
+	if sv, ok := v.(storage.Value); ok {
+		return sv.String()
+	}
+	return fmt.Sprintf("%v", v)
+}
+
+// EvalJSONBinaryOp evaluates PostgreSQL JSON/JSONB binary operators (->, ->>, #>, #>>, @>, <@, ?, ?|, ?&)
+// with uniform NULL propagation across both proc and execution evaluators.
+func EvalJSONBinaryOp(op TokenType, left, right any) (any, bool) {
+	switch op {
+	case TokenJSONExtract, TokenJSONExtractText:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
+		docStr := jsonArgToString(left)
+		extractFn := storage.ExtractJSON
+		if op == TokenJSONExtractText {
+			extractFn = storage.ExtractJSONText
+		}
+		var res string
+		var ok bool
+		switch r := right.(type) {
+		case int:
+			res, ok = extractFn(docStr, r)
+		case int64:
+			res, ok = extractFn(docStr, int(r))
+		case float64:
+			res, ok = extractFn(docStr, int(r))
+		default:
+			res, ok = extractFn(docStr, jsonArgToString(right))
+		}
+		if !ok {
+			return nil, true
+		}
+		return res, true
+
+	case TokenJSONPath, TokenJSONPathText:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
+		res, ok := storage.ExtractJSONPath(jsonArgToString(left), jsonArgToString(right), op == TokenJSONPathText)
+		if !ok {
+			return nil, true
+		}
+		return res, true
+
+	case TokenJSONContains:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
+		return storage.JSONContains(jsonArgToString(left), jsonArgToString(right)), true
+
+	case TokenJSONContained:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
+		return storage.JSONContains(jsonArgToString(right), jsonArgToString(left)), true
+
+	case TokenJSONKeyExists:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
+		return storage.JSONKeyExists(jsonArgToString(left), jsonArgToString(right)), true
+
+	case TokenJSONKeyExistsAny:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
+		return storage.JSONKeyExistsAny(jsonArgToString(left), storage.ParseStringArray(jsonArgToString(right))), true
+
+	case TokenJSONKeyExistsAll:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
+		return storage.JSONKeyExistsAll(jsonArgToString(left), storage.ParseStringArray(jsonArgToString(right))), true
+	}
+	return nil, false
 }
 
 func evalAtTimeZone(val any, zoneStr string) (any, error) {

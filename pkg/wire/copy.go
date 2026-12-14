@@ -221,7 +221,7 @@ func (s *Server) writeReady(conn net.Conn, sessID string) error {
 func (s *Server) handleCopy(conn net.Conn, query string, sessID string) {
 	stmt, err := ParseCopyStmt(query)
 	if err != nil {
-		_ = WriteError(conn, err.Error())
+		_ = WriteErrorFromErr(conn, err)
 		_ = s.writeReady(conn, sessID)
 		return
 	}
@@ -554,7 +554,7 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 				} else if !inTx {
 					rollbackOnce()
 				}
-				_ = WriteError(conn, err.Error())
+				_ = WriteErrorFromErr(conn, err)
 				_ = s.writeReady(conn, sessID)
 				return
 			}
@@ -579,7 +579,7 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 				} else if !inTx {
 					rollbackOnce()
 				}
-				_ = WriteError(conn, err.Error())
+				_ = WriteErrorFromErr(conn, err)
 				_ = s.writeReady(conn, sessID)
 				return
 			}
@@ -617,7 +617,7 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 		} else if !inTx {
 			rollbackOnce()
 		}
-		_ = WriteError(conn, copyReader.err.Error())
+		_ = WriteErrorFromErr(conn, copyReader.err)
 		_ = s.writeReady(conn, sessID)
 		return
 	}

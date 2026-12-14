@@ -1,10 +1,14 @@
 package wire
 
 import (
+	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"strings"
 	"sync"
+
+	"lionsql/pkg/storage"
 )
 
 // PostgreSQL Wire Protocol v3 backend message types
@@ -512,6 +516,58 @@ func WriteErrorWithCode(w io.Writer, message string, code string) error {
 }
 
 // WriteError sends an ErrorResponse with automatic standard PostgreSQL SQLSTATE code.
+var sentinelSQLStates = []struct {
+	target error
+	code   string
+}{
+	{storage.ErrSerializationFailure, "40001"},
+	{storage.ErrCheckViolation, "23514"},
+	{storage.ErrForeignKeyViolation, "23503"},
+	{storage.ErrNotNullViolation, "23502"},
+	{storage.ErrDivisionByZero, "22012"},
+	{storage.ErrUniqueViolation, "23505"},
+	{storage.ErrReadOnlyTransaction, "25006"},
+	{storage.ErrReadOnlyReplica, "25006"},
+	{storage.ErrTableFull, "53200"},
+	{storage.ErrTooManyColumns, "54011"},
+	{storage.ErrTooManyPartitions, "54011"},
+	{storage.ErrTooManyIndexColumns, "54011"},
+	{storage.ErrIdentifierTooLong, "42622"},
+	{storage.ErrIndexKeyTooLarge, "54000"},
+	{storage.ErrTooManyIndexes, "54000"},
+	{storage.ErrTooManySavepoints, "54000"},
+	{storage.ErrSavepointNotFound, "3B001"},
+	{storage.ErrDuplicateColumn, "42701"},
+	{storage.ErrInvalidDataType, "42704"},
+	{storage.ErrInvalidJSON, "22P02"},
+	{context.DeadlineExceeded, "57014"},
+	{context.Canceled, "57014"},
+}
+
+func sqlstateFromErr(err error) (string, bool) {
+	if err == nil {
+		return "", false
+	}
+	for _, entry := range sentinelSQLStates {
+		if errors.Is(err, entry.target) {
+			return entry.code, true
+		}
+	}
+	return "", false
+}
+
+// WriteErrorFromErr sends an ErrorResponse message using sentinel error classification first
+// and falling back to string matching only for uncategorized errors.
+func WriteErrorFromErr(w io.Writer, err error) error {
+	if err == nil {
+		return nil
+	}
+	if code, ok := sqlstateFromErr(err); ok {
+		return WriteErrorWithCode(w, err.Error(), code)
+	}
+	return WriteError(w, err.Error())
+}
+
 func WriteError(w io.Writer, message string) error {
 	code := "XX000"
 	upper := strings.ToUpper(message)
