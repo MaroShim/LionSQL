@@ -218,10 +218,19 @@ func (s *Coordinator) prepareQueryPlanWithDB(_ string, rawQuery string, dialect 
 		}
 	}
 
-	// 2. VDBE bytecode fast-path or prepared stored procedure
+	// 2. Prefer PlanTierSelect over VDBE when the CBO plan uses parallel Gather (e.g. large-table scans/aggs).
 	qc, tokens := proc.TokenizeWithCharacteristics(rawQuery)
 	isUnnest := isUnnestSelect(rawQuery)
 	canVDBE := !isUnnest && CanCompileToVDBE(rawQuery, qc, s.catalog)
+	if plan.PointLookup == nil && !isUnnest && sqlutil.HasPrefixKeyword(strings.TrimSpace(rawQuery), "SELECT") {
+		if selPlan, err := s.PrepareSelectPlanForDialect(rawQuery, dialect); err == nil && selPlan != nil {
+			if !canVDBE || planUsesParallelGather(selPlan.Plan) {
+				plan.SelectPlan = selPlan
+				plan.Tier = PlanTierSelect
+				canVDBE = false
+			}
+		}
+	}
 	if canVDBE && sqlutil.HasPrefixKeyword(strings.TrimSpace(rawQuery), "SELECT") {
 		if err := s.ValidatePreparedStatementSchemaForDialect(rawQuery, dialect); err != nil {
 			canVDBE = false
@@ -273,7 +282,7 @@ func (s *Coordinator) prepareQueryPlanWithDB(_ string, rawQuery string, dialect 
 	}
 
 	// 3. LinearWritableCTE / SelectPlan / DMLPlan fast-paths
-	if plan.PointLookup == nil && plan.Program == nil && !isUnnest {
+	if plan.PointLookup == nil && plan.Program == nil && plan.SelectPlan == nil && !isUnnest {
 		if prog, cols, ok := tryPrepareLinearWritableCTE(rawQuery); ok {
 			plan.LinearCTEProg = prog
 			plan.LinearCTECols = cols
@@ -455,4 +464,19 @@ func resolveTableProjectionTypes(schema *storage.TableSchema, projections []stri
 		out = append(out, colDef.Type)
 	}
 	return out
+}
+
+func planUsesParallelGather(n *planner.PlanNode) bool {
+	if n == nil {
+		return false
+	}
+	if n.Type == planner.NodeGather || n.Workers > 1 {
+		return true
+	}
+	for _, ch := range n.Children {
+		if planUsesParallelGather(ch) {
+			return true
+		}
+	}
+	return false
 }
