@@ -46,7 +46,7 @@
 ## 3. `pgbench -s 10` (100만 행) 7종 패턴 비교 (2026-12-14)
 
 - **측정 일시**: 2026-12-14
-- **대상 빌드**: LionSQL `main` (`654270a4`, `RawBatchCursor` + `GatherIterator` 슬랩 패킹 + 조인 전 부분 집계 푸시다운 및 워커 내 조인-집계 융합 반영; 패턴 1~4a, 5는 `30e677d5` 동일 조건 측정치) vs PostgreSQL `16.16` (Homebrew)
+- **대상 빌드**: LionSQL `main` (`HEAD`, `RawBatchCursor` + `GatherIterator` 슬랩 패킹 + 조인 전 부분 집계 푸시다운 + Zero-Alloc V2 정수 로컬 집계 Fast-Path 반영; 패턴 1~4a는 `30e677d5` 동일 조건 측정치) vs PostgreSQL `16.16` (Homebrew)
 - **워크로드 및 조건**: `pgbench -i -s 10` (`pgbench_accounts` 1,000,000행, `pgbench_tellers` 100행, `pgbench_branches` 10행), 양측 모두 `ANALYZE` 수행, `pgbench -n -c 4 -j 4 -M prepared -T 5`
   - PostgreSQL `16.16`: 로컬 기본 설정 (`127.0.0.1:5432`)
   - LionSQL WiredTiger: `-auth=false -engine=wiredtiger` (`127.0.0.1:15433`)
@@ -57,11 +57,11 @@
 | **2** | **범위 SELECT 100행**<br>`WHERE aid BETWEEN :aid AND :aid + 99 ORDER BY aid` | 33,003.47 (`0.121 ms`) | 8,212.84 (`0.487 ms`) | **24.9%** |
 | **3** | **PK 단건 UPDATE**<br>`SET abalance = abalance + 1 WHERE aid = :aid` | 22,010.51 (`0.182 ms`) | **38,036.60 (`0.105 ms`)** | **172.8% (우위)** |
 | **4a** | **소규모 JOIN + ORDER BY LIMIT 50**<br>`pgbench_tellers JOIN pgbench_branches ORDER BY t.tid LIMIT 50` | 44,440.33 (`0.090 ms`) | 12,651.96 (`0.316 ms`) | **28.5%** |
-| **4b** | **대용량 JOIN + GROUP BY (100만 행)**<br>`pgbench_accounts JOIN pgbench_branches GROUP BY b.bid` | 22.47 (`177.996 ms`) | 3.07 (`1,301.305 ms`) | **13.7%** |
-| **5** | **대용량 전체 집계 (100만 행)**<br>`SELECT COUNT(*), SUM(abalance), AVG(abalance) FROM pgbench_accounts` | 34.10 (`117.316 ms`) | 12.04 (`332.136 ms`) | **35.3%** |
-| **6** | **대용량 GROUP BY (100만 행)**<br>`SELECT bid, COUNT(*), SUM(abalance) FROM pgbench_accounts GROUP BY bid ORDER BY bid` | 23.14 (`172.853 ms`) | 13.13 (`304.545 ms`) | **56.8%** |
+| **4b** | **대용량 JOIN + GROUP BY (100만 행)**<br>`pgbench_accounts JOIN pgbench_branches GROUP BY b.bid` | 22.47 (`177.996 ms`) | **42.04 (`95.147 ms`)** | **187.1% (우위)** |
+| **5** | **대용량 전체 집계 (100만 행)**<br>`SELECT COUNT(*), SUM(abalance), AVG(abalance) FROM pgbench_accounts` | 34.10 (`117.316 ms`) | 13.28 (`301.307 ms`) | **38.9%** |
+| **6** | **대용량 GROUP BY (100만 행)**<br>`SELECT bid, COUNT(*), SUM(abalance) FROM pgbench_accounts GROUP BY bid ORDER BY bid` | 23.14 (`172.853 ms`) | 13.05 (`306.528 ms`) | **56.4%** |
 
 ### 핵심 요약
 1. **단건 OLTP**: PK 단건 `UPDATE`(패턴 3)는 LionSQL WiredTiger(`38,036.60 TPS`)가 PG 16(`22,010.51 TPS`) 대비 **1.73배(172.8%)** 우위를 기록했고, PK 단건 `SELECT`(패턴 1)는 PG 16의 **73.6%** 수준을 유지함.
-2. **대용량 단일 테이블 스캔 집계**: `RawBatchCursor` 및 `GatherIterator` 로컬 부분 집계(`isSimpleParsedArg` 보완 포함) 적용 이후 100만 행 `GROUP BY`(패턴 6)는 `13.13 TPS` (`304.545 ms`)로 PG 16의 **56.8%**, 전체 집계(패턴 5)는 **35.3%** 수준까지 도달함.
-3. **대용량 조인 집계 개선 및 잔여 병목**: 조인 전 프로브 측 부분 집계 푸시다운 및 워커 내 병렬 조인-집계 융합(`654270a4`)으로 100만 행 `JOIN + GROUP BY`(패턴 4b)는 `2.24 TPS (1,783.277 ms)`에서 `3.07 TPS (1,301.305 ms)`(+37% TPS)로 개선되었으나, PG 16(`22.47 TPS`) 대비 **13.7%** 수준으로 고동시성 대용량 조인 집계 경로의 추가 최적화가 남아 있음.
+2. **대용량 단일 테이블 스캔 집계**: Zero-Alloc V2 정수 로컬 집계 적용 이후 100만 행 `GROUP BY`(패턴 6)는 `13.05 TPS` (`306.528 ms`)로 PG 16의 **56.4%**, 전체 집계(패턴 5)는 `13.28 TPS` (`301.307 ms`)로 **38.9%** 수준까지 도달함.
+3. **대용량 조인 집계 대폭 돌파**: 조인 전 부분 집계 푸시다운과 Zero-Alloc V2 정수 직접 누적(`DecodeV2IntColsInto` + `fastV2IntAggPlan`) 결합으로 `FormatRowWithSelectedCols` 박싱 및 `mcentral.cacheSpan` Mutex 경합을 제거하여, 100만 행 `JOIN + GROUP BY`(패턴 4b)가 `2.24 TPS (1,783.277 ms)`에서 **`42.04 TPS (95.147 ms)`**(PG 16 대비 **187.1% 우위**, **18.8배 향상**)로 도약함.

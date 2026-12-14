@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"runtime"
 	"strings"
 	"sync"
@@ -309,6 +310,10 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 
 	// 2. Worker Pool: Multiple parallel workers evaluating filter expressions and decoding columns
 	hasSelection := len(g.requiredCols) > 0 && g.schema != nil && len(g.requiredCols) < len(g.schema.Columns)
+	var fastIntAgg *fastV2IntAggPlan
+	if g.parallelAgg != nil && g.parallelAgg.TemplateAgg != nil && g.parallelJoin == nil && g.filterExpr == nil {
+		fastIntAgg = buildFastV2IntAggPlan(g.schema, g.parallelAgg.TemplateAgg)
+	}
 
 	for w := 0; w < workers; w++ {
 		g.wg.Add(1)
@@ -318,6 +323,8 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 
 			var localAcc *groupAccumulator
 			var localSlotMap map[uint64]*groupSlot
+			var localIntMap map[int64]*groupAccumulator
+			var localNullAcc *groupAccumulator
 			var localOrderedAccs []*groupAccumulator
 			var localMask uint64
 			var localSpilled bool
@@ -326,6 +333,8 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 			if useLocalAgg {
 				if len(g.parallelAgg.TemplateAgg.groupKeys) == 0 {
 					localAcc = g.parallelAgg.TemplateAgg.newGroupAccumulator(Tuple{}, 0)
+				} else if fastIntAgg != nil {
+					localIntMap = make(map[int64]*groupAccumulator, 16)
 				} else {
 					localSlotMap = make(map[uint64]*groupSlot)
 					localMask = (uint64(1) << len(g.parallelAgg.TemplateAgg.groupKeys)) - 1
@@ -350,6 +359,86 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 
 				if job.hasRaw {
 					numRaw := len(job.offsets) - 1
+					if fastIntAgg != nil && useLocalAgg && !localSpilled {
+						var vals [16]int64
+						var nulls [16]bool
+						tmpl := g.parallelAgg.TemplateAgg
+						for ri := 0; ri < numRaw; ri++ {
+							rawData := job.slab[job.offsets[ri]:job.offsets[ri+1]]
+							if dErr := storage.DecodeV2IntColsInto(g.schema, rawData, fastIntAgg.slotForCol, vals[:], nulls[:]); dErr != nil {
+								abortWorker(dErr)
+								return
+							}
+							localHasRows = true
+							var acc *groupAccumulator
+							if !fastIntAgg.hasGroup {
+								acc = localAcc
+							} else if nulls[fastIntAgg.groupSlot] {
+								if localNullAcc == nil {
+									gVals := make([]any, len(g.schema.Columns))
+									localNullAcc = tmpl.newGroupAccumulator(Tuple{Values: gVals, Index: g.colIndexMap}, 1)
+									localOrderedAccs = append(localOrderedAccs, localNullAcc)
+								}
+								acc = localNullAcc
+							} else {
+								key := vals[fastIntAgg.groupSlot]
+								acc = localIntMap[key]
+								if acc == nil {
+									gVals := make([]any, len(g.schema.Columns))
+									gVals[fastIntAgg.groupColIdx] = key
+									acc = tmpl.newGroupAccumulator(Tuple{Values: gVals, Index: g.colIndexMap}, 1)
+									localIntMap[key] = acc
+									localOrderedAccs = append(localOrderedAccs, acc)
+									if len(localOrderedAccs) >= MaxWorkerLocalGroupByKeys {
+										localSpilled = true
+									}
+								}
+							}
+							if aErr := fastIntAgg.accumulate(tmpl, acc, vals[:], nulls[:]); aErr != nil {
+								abortWorker(aErr)
+								return
+							}
+							if localSpilled {
+								// Spill remaining rows in this job through standard path.
+								for sri := ri + 1; sri < numRaw; sri++ {
+									sRaw := job.slab[job.offsets[sri]:job.offsets[sri+1]]
+									if chunk == nil {
+										chunk = GetChunk()
+									}
+									var st Tuple
+									if hasSelection {
+										if row, dErr := storage.DecodeTupleSelectedWithArena(g.schema, sRaw, g.requiredCols, wArena); dErr == nil {
+											st = FormatRowWithSelectedCols(row, g.schema, g.alias, g.colIndexMap, g.requiredCols, wArena)
+										}
+									}
+									if st.IsNil() {
+										cp := make([]byte, len(sRaw))
+										copy(cp, sRaw)
+										if lazy, lErr := storage.NewLazyTuple(g.schema, cp); lErr == nil {
+											st = Tuple{Values: wArena.AllocAnySlice(len(g.schema.Columns)), Index: g.colIndexMap, Lazy: lazy}
+										}
+									}
+									if !st.IsNil() {
+										chunk.Tuples = append(chunk.Tuples, st)
+									}
+								}
+								break
+							}
+						}
+						if chunk != nil && len(chunk.Tuples) > 0 {
+							select {
+							case g.chunkCh <- chunk:
+							case <-workerCtx.Done():
+								PutChunk(chunk)
+								scanJobPool.Put(job)
+								return
+							}
+						} else if chunk != nil {
+							PutChunk(chunk)
+						}
+						scanJobPool.Put(job)
+						continue
+					}
 					for ri := 0; ri < numRaw; ri++ {
 						rawData := job.slab[job.offsets[ri]:job.offsets[ri+1]]
 						if g.filterExpr != nil {
@@ -465,6 +554,10 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 						}
 						if useLocalAgg && !localSpilled {
 							localHasRows = true
+							if len(g.parallelAgg.TemplateAgg.groupKeys) > 0 && localSlotMap == nil {
+								localSlotMap = make(map[uint64]*groupSlot)
+								localMask = (uint64(1) << len(g.parallelAgg.TemplateAgg.groupKeys)) - 1
+							}
 							accFn := func(target Tuple) error {
 								if len(g.parallelAgg.TemplateAgg.groupKeys) == 0 {
 									return g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, target)
@@ -775,4 +868,153 @@ func mergeTuplesDirect(probeTuple, buildTuple Tuple, buildRight bool, colMap *Co
 		Values: vals,
 		Index:  colMap,
 	}
+}
+
+type fastV2IntAggPlan struct {
+	hasGroup    bool
+	groupColIdx int
+	groupSlot   int
+	slotForCol  []int
+	fieldSlots  []int
+}
+
+func buildFastV2IntAggPlan(schema *storage.TableSchema, tmpl *AggregateIterator) *fastV2IntAggPlan {
+	if schema == nil || tmpl == nil || len(tmpl.groupKeys) > 1 || len(tmpl.fields) == 0 || len(tmpl.fields) > 16 {
+		return nil
+	}
+	if tmpl.groupByMod != proc.GroupByNormal || len(tmpl.groupingSets) > 0 {
+		return nil
+	}
+	colMap := make(map[int]int, 8)
+	maxCol := -1
+	addCol := func(cIdx int) (int, bool) {
+		if cIdx < 0 || cIdx >= len(schema.Columns) {
+			return -1, false
+		}
+		if schema.Columns[cIdx].Type != storage.TypeInt {
+			return -1, false
+		}
+		if s, ok := colMap[cIdx]; ok {
+			return s, true
+		}
+		if len(colMap) >= 16 {
+			return -1, false
+		}
+		s := len(colMap)
+		colMap[cIdx] = s
+		if cIdx > maxCol {
+			maxCol = cIdx
+		}
+		return s, true
+	}
+
+	plan := &fastV2IntAggPlan{
+		groupColIdx: -1,
+		groupSlot:   -1,
+		fieldSlots:  make([]int, len(tmpl.fields)),
+	}
+	if len(tmpl.groupKeys) == 1 {
+		if len(tmpl.groupKeyIdx) != 1 {
+			return nil
+		}
+		gs, ok := addCol(tmpl.groupKeyIdx[0])
+		if !ok {
+			return nil
+		}
+		plan.hasGroup = true
+		plan.groupColIdx = tmpl.groupKeyIdx[0]
+		plan.groupSlot = gs
+	}
+
+	for i := range tmpl.fields {
+		f := &tmpl.fields[i]
+		plan.fieldSlots[i] = -1
+		if f.isLiteral || f.isStar {
+			continue
+		}
+		if f.isDistinct || !isSimpleParsedArg(f.parsed) || f.isInt32Sum {
+			return nil
+		}
+		switch f.fnType {
+		case aggCount, aggSum, aggTotal, aggAvg, aggMin, aggMax:
+		default:
+			return nil
+		}
+		fs, ok := addCol(f.argColIdx)
+		if !ok {
+			return nil
+		}
+		plan.fieldSlots[i] = fs
+	}
+
+	if maxCol < 0 {
+		plan.slotForCol = nil
+	} else {
+		plan.slotForCol = make([]int, maxCol+1)
+		for i := range plan.slotForCol {
+			plan.slotForCol[i] = -1
+		}
+		for cIdx, slot := range colMap {
+			plan.slotForCol[cIdx] = slot
+		}
+	}
+	return plan
+}
+
+func (p *fastV2IntAggPlan) accumulate(tmpl *AggregateIterator, acc *groupAccumulator, vals []int64, nulls []bool) error {
+	for fIdx := range tmpl.fields {
+		f := &tmpl.fields[fIdx]
+		if f.isLiteral || f.fnType == aggGrouping {
+			continue
+		}
+		if f.isStar {
+			acc.counts[fIdx]++
+			continue
+		}
+		slot := p.fieldSlots[fIdx]
+		if slot < 0 || nulls[slot] {
+			continue
+		}
+		v := vals[slot]
+		switch f.fnType {
+		case aggCount:
+			acc.counts[fIdx]++
+		case aggSum, aggTotal, aggAvg:
+			if !acc.intOverflowed[fIdx] && !acc.isDecimal[fIdx] {
+				if acc.counts[fIdx] == 0 {
+					acc.hasIntSum[fIdx] = true
+				}
+				if acc.hasIntSum[fIdx] {
+					cur := acc.intSums[fIdx]
+					if (v > 0 && cur > math.MaxInt64-v) || (v < 0 && cur < math.MinInt64-v) {
+						if err := tmpl.addIntSum(acc, fIdx, v, f.fnType); err != nil {
+							return err
+						}
+						continue
+					}
+					acc.intSums[fIdx] = cur + v
+					acc.counts[fIdx]++
+					continue
+				}
+			}
+			if err := tmpl.addIntSum(acc, fIdx, v, f.fnType); err != nil {
+				return err
+			}
+		case aggMin:
+			acc.counts[fIdx]++
+			if acc.mins[fIdx] == nil {
+				acc.mins[fIdx] = v
+			} else if cur, ok := acc.mins[fIdx].(int64); ok && v < cur {
+				acc.mins[fIdx] = v
+			}
+		case aggMax:
+			acc.counts[fIdx]++
+			if acc.maxs[fIdx] == nil {
+				acc.maxs[fIdx] = v
+			} else if cur, ok := acc.maxs[fIdx].(int64); ok && v > cur {
+				acc.maxs[fIdx] = v
+			}
+		}
+	}
+	return nil
 }

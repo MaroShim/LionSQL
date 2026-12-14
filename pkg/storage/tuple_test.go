@@ -731,6 +731,49 @@ func TestRegression_TwoTierRowSizeLimits(t *testing.T) {
 	}
 }
 
+func TestDecodeV2IntColsInto(t *testing.T) {
+	baseSchema := &TableSchema{
+		Name: "v2_int_fast",
+		Columns: []Column{
+			{Name: "aid", Type: TypeInt, PrimaryKey: true},
+			{Name: "tag", Type: TypeVarChar, Nullable: true},
+			{Name: "bid", Type: TypeInt, Nullable: true},
+			{Name: "abalance", Type: TypeInt, Nullable: true},
+		},
+	}
+	data1, err := EncodeRow(baseSchema, Row{Values: []Value{
+		IntValue(42),
+		StringValue("skip_me"),
+		IntValue(7),
+		NullValue(TypeInt),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	extSchema := &TableSchema{
+		Name: "v2_int_fast",
+		Columns: append(append([]Column(nil), baseSchema.Columns...), Column{
+			Name: "added_col", Type: TypeInt, Nullable: true, Default: "99",
+		}),
+	}
+	slotForCol := []int{-1, -1, 0, 1, 2} // bid->0, abalance->1, added_col->2
+	var vals [4]int64
+	var nulls [4]bool
+	if err := DecodeV2IntColsInto(extSchema, data1, slotForCol, vals[:], nulls[:]); err != nil {
+		t.Fatalf("DecodeV2IntColsInto failed: %v", err)
+	}
+	if nulls[0] || vals[0] != 7 {
+		t.Fatalf("expected bid=7, got val=%d null=%v", vals[0], nulls[0])
+	}
+	if !nulls[1] {
+		t.Fatalf("expected abalance=NULL, got val=%d", vals[1])
+	}
+	if nulls[2] || vals[2] != 99 {
+		t.Fatalf("expected added_col=99 default, got val=%d null=%v", vals[2], nulls[2])
+	}
+}
+
 
 
 

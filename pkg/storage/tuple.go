@@ -704,6 +704,72 @@ func decodeTupleSelectedInto(schema *TableSchema, data []byte, needed []bool, ma
 	return nil
 }
 
+// DecodeV2IntColsInto decodes selected TypeInt columns directly into caller-provided
+// int64/bool slices without allocating Value or any slices.
+// slotForCol maps column index i (0..maxNeeded) to destination slot (>= 0), or -1 to skip.
+func DecodeV2IntColsInto(schema *TableSchema, data []byte, slotForCol []int, vals []int64, nulls []bool) error {
+	if schema == nil {
+		return errors.New("nil table schema")
+	}
+	_, encodedCols, bitmap, offset, err := readTupleHeader(data)
+	if err != nil {
+		return err
+	}
+	limit := len(slotForCol)
+	if limit > len(schema.Columns) {
+		limit = len(schema.Columns)
+	}
+	for i := 0; i < limit; i++ {
+		slot := slotForCol[i]
+		col := schema.Columns[i]
+		if i >= encodedCols {
+			if slot >= 0 {
+				if col.Default != "" {
+					dv := ParseLiteralDefault(col.Default, col.Type)
+					if dv.IsNull {
+						nulls[slot] = true
+					} else {
+						vals[slot] = dv.IVal
+						nulls[slot] = false
+					}
+				} else {
+					nulls[slot] = true
+				}
+			}
+			continue
+		}
+		isNull := (bitmap[i/8] & (1 << (i % 8))) != 0
+		if isNull {
+			if slot >= 0 {
+				nulls[slot] = true
+			}
+			continue
+		}
+		if slot < 0 {
+			nextOffset, sErr := SkipTupleColumn(col.Type, data, offset)
+			if sErr != nil {
+				return fmt.Errorf("%w at col %d (%s)", sErr, i, col.Name)
+			}
+			offset = nextOffset
+			continue
+		}
+		if col.Type != TypeInt {
+			return fmt.Errorf("DecodeV2IntColsInto: column %d (%s) is %v, expected TypeInt", i, col.Name, col.Type)
+		}
+		if offset < 0 || offset > len(data) {
+			return ErrTupleBufferTooShort
+		}
+		iVal, n := binary.Varint(data[offset:])
+		if n <= 0 {
+			return ErrTupleBufferTooShort
+		}
+		vals[slot] = iVal
+		nulls[slot] = false
+		offset += n
+	}
+	return nil
+}
+
 // LazyTuple represents a lazily-decoded binary tuple where columns are decoded on demand.
 type LazyTuple struct {
 	mu            sync.Mutex
