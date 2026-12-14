@@ -8,7 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
-- add `test/e2e/pg_tooling_validation_test.go` covering GORM (`MemEngine` & `WiredTiger` AutoMigrate, HasTable, `WHERE bool`, `OnConflict`, Tx rollback/commit, Delete), `psql` (`\d`, CRUD, Tx), DBeaver catalog introspection, and conditional `prisma db push` E2E (`FEAT-PG-E2E-TOOLING-VALIDATION-1`)
+- add `pg_table_is_visible` and `pg_get_userbyid` system builtins (`pkg/proc/builtins_sys.go`) so `psql \dt` lists user tables, and support single-table `pg_attribute` `attrelid = '<table>'::regclass` filtering (`pkg/catalog/virtual`)
+- add `test/e2e/pg_tooling_validation_test.go` covering GORM (`MemEngine` & `WiredTiger` AutoMigrate, HasTable, `WHERE bool`, `OnConflict`, Tx rollback/commit, Delete), `psql` (`\dt`, `\d`, CRUD, Tx), DBeaver catalog introspection, and conditional `prisma db push` E2E (`FEAT-PG-E2E-TOOLING-VALIDATION-1`)
 
 ### Performance
 - add `storage.RawBatchCursor` + `WTCursor.NextRawBatch` (`go_wt_cursor_next_raw_batch` C-Go batch fetch) and `GatherIterator` `scanJob` reusable slab packing (`slab []byte` + `offsets []uint32`), eliminating per-row `make([]byte)` heap allocations and reducing WT lock/CGO round-trips by 256x

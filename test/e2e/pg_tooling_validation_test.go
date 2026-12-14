@@ -167,7 +167,7 @@ SELECT id, label FROM psql_tooling_items ORDER BY id;
 	}
 
 	out := stdout.String()
-	for _, want := range []string{"id|integer", "label|character varying(64)", "1|one", "2|two"} {
+	for _, want := range []string{"psql_tooling_items", "id|integer", "label|character varying(64)", "1|one", "2|two"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("psql output missing %q\nfull output:\n%s", want, out)
 		}
@@ -239,7 +239,38 @@ func TestE2E_PGTooling_DBeaverIntrospection(t *testing.T) {
 		t.Fatalf("rows.Err failed: %v", err)
 	}
 	if len(cols) < 3 {
-		t.Fatalf("expected at least 3 columns from pg_attribute, got %v", cols)
+		t.Fatalf("expected at least 3 columns from pg_attribute JOIN pg_class, got %v", cols)
+	}
+
+	// Single-table pg_attribute with ::regclass cast filter
+	regRows, err := pgDB.Query(`
+		SELECT a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod)
+		FROM pg_attribute a
+		WHERE a.attrelid = 'dbeaver_tooling_tbl'::regclass
+		  AND a.attnum > 0
+		  AND NOT a.attisdropped
+		ORDER BY a.attnum
+	`)
+	if err != nil {
+		t.Fatalf("pg_attribute ::regclass lookup failed: %v", err)
+	}
+	defer regRows.Close()
+
+	var regCols []string
+	for regRows.Next() {
+		var name, typ string
+		if err := regRows.Scan(&name, &typ); err != nil {
+			t.Fatalf("regRows.Scan failed: %v", err)
+		}
+		if name != "" && typ != "" {
+			regCols = append(regCols, name+":"+typ)
+		}
+	}
+	if err := regRows.Err(); err != nil {
+		t.Fatalf("regRows.Err failed: %v", err)
+	}
+	if len(regCols) < 3 {
+		t.Fatalf("expected at least 3 columns from pg_attribute ::regclass, got %v", regCols)
 	}
 
 	var colCount int

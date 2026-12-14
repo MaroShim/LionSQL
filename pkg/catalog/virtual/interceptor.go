@@ -128,7 +128,7 @@ func IsVirtualCatalogJoinQuery(sql string) bool {
 	if info.HasTable("PG_PROC") && info.HasTable("PG_NAMESPACE") {
 		return true
 	}
-	if info.HasTable("PG_ATTRIBUTE") && (info.hasJoin || info.HasTable("PG_CLASS")) {
+	if info.HasTable("PG_ATTRIBUTE") && (info.hasJoin || info.HasTable("PG_CLASS") || info.HasIdent("REGCLASS")) {
 		return true
 	}
 	if info.HasTable("PG_SHDESCRIPTION", "PG_CONVERSION") {

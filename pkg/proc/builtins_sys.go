@@ -223,7 +223,7 @@ func isSysBuiltin(name string) bool {
 		"PG_TRY_ADVISORY_LOCK", "PG_TRY_ADVISORY_XACT_LOCK",
 		"PG_ADVISORY_UNLOCK", "PG_ADVISORY_UNLOCK_ALL",
 		"PG_ADVISORY_LOCK", "PG_ADVISORY_XACT_LOCK",
-		"PG_GET_VIEWDEF":
+		"PG_GET_VIEWDEF", "PG_TABLE_IS_VISIBLE", "PG_GET_USERBYID":
 		return true
 	default:
 		return false
@@ -256,6 +256,18 @@ func evalSysBuiltinWithErrAndSession(upper string, args []storage.Value, sessID 
 			return storage.NullValue(storage.TypeVarChar), nil
 		}
 		return storage.StringValue(rel), nil
+
+	case "PG_TABLE_IS_VISIBLE":
+		if len(args) == 0 || args[0].IsNull {
+			return storage.BoolValue(false), nil
+		}
+		return storage.BoolValue(true), nil
+
+	case "PG_GET_USERBYID":
+		if len(args) == 0 || args[0].IsNull {
+			return storage.NullValue(storage.TypeVarChar), nil
+		}
+		return storage.StringValue("postgres"), nil
 
 	case "PG_GET_VIEWDEF":
 		if len(args) == 0 || args[0].IsNull {

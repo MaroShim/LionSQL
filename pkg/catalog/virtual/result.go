@@ -402,6 +402,26 @@ func evaluateWhereConditionMap(rec map[string]any, whereStr string) bool {
 		}
 	}
 
+	orParts := splitLogicalConditions(whereStr, " OR ")
+	if len(orParts) > 1 {
+		for _, part := range orParts {
+			if evaluateWhereConditionMap(rec, part) {
+				return true
+			}
+		}
+		return false
+	}
+
+	andParts := splitLogicalConditions(whereStr, " AND ")
+	if len(andParts) > 1 {
+		for _, part := range andParts {
+			if !evaluateWhereConditionMap(rec, part) {
+				return false
+			}
+		}
+		return true
+	}
+
 	if targetName, ok := sqlutil.ExtractRegclassCall(whereStr); ok {
 		targetName = cleanTargetTableName(targetName)
 		if relname := getMapValueCaseInsensitive(rec, "relname"); relname != nil {
@@ -421,26 +441,6 @@ func evaluateWhereConditionMap(rec map[string]any, whereStr string) bool {
 	expr := p.ParseExpr()
 	if expr != nil && len(p.Errors()) == 0 {
 		return proc.EvalBoolExpr(expr, rec, nil)
-	}
-
-	orParts := splitLogicalConditions(whereStr, " OR ")
-	if len(orParts) > 1 {
-		for _, part := range orParts {
-			if evaluateWhereConditionMap(rec, part) {
-				return true
-			}
-		}
-		return false
-	}
-
-	andParts := splitLogicalConditions(whereStr, " AND ")
-	if len(andParts) > 1 {
-		for _, part := range andParts {
-			if !evaluateWhereConditionMap(rec, part) {
-				return false
-			}
-		}
-		return true
 	}
 
 	return evaluateSingleConditionMap(rec, whereStr)

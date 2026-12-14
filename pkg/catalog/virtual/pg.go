@@ -1034,6 +1034,11 @@ func execColumnMetadataSelect(src Source, sql string) (*Result, error) {
 	if tbl, ok := sqlutil.ExtractEqualityFilter(sql, "pgc.relname", "c.relname", "s.relname", "pgc.table_name", "c.table_name", "s.table_name", "relname", "table_name"); ok {
 		targetTable = tbl
 	}
+	if targetTable == "" {
+		if rel, ok := sqlutil.ExtractRegclassCall(sql); ok {
+			targetTable = rel
+		}
+	}
 
 	targetSchema := "public"
 	if sch, ok := sqlutil.ExtractEqualityFilter(sql, "n.nspname", "s.table_schema", "nspname", "table_schema"); ok {
