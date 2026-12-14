@@ -704,6 +704,20 @@ func (w *WindowIterator) computeWindowPercentile(winDef planner.WindowDef, indic
 	}
 }
 
+func (w *WindowIterator) matchesWindowFilter(t Tuple, filter proc.Expr) bool {
+	if filter == nil {
+		return true
+	}
+	matched, err := EvalTupleBoolExprWithContextErr(t, filter, nil, w.sessionVars)
+	if err != nil {
+		if w.evalErr == nil {
+			w.evalErr = err
+		}
+		return false
+	}
+	return matched
+}
+
 func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indices []int, winValues []any) {
 	fn := strings.ToUpper(winDef.Function)
 	targetCol := ""
@@ -728,6 +742,12 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 		case "COUNT":
 			cnt := int64(0)
 			for _, rowIdx := range indices {
+				if !w.matchesWindowFilter(w.rows[rowIdx], winDef.FilterExpr) {
+					continue
+				}
+				if w.evalErr != nil {
+					return
+				}
 				if targetCol == "" || targetCol == "*" || getValFromRow(w.rows[rowIdx], targetCol, parsedExpr) != nil {
 					cnt++
 				}
@@ -741,6 +761,12 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 				isInt32: isTsqlInt32Column(w.child, targetCol, w.sessionVars),
 			}
 			for _, rowIdx := range indices {
+				if !w.matchesWindowFilter(w.rows[rowIdx], winDef.FilterExpr) {
+					continue
+				}
+				if w.evalErr != nil {
+					return
+				}
 				if v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr); v != nil {
 					acc.add(v)
 					if acc.err != nil {
@@ -761,6 +787,12 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			sum := float64(0)
 			count := 0
 			for _, rowIdx := range indices {
+				if !w.matchesWindowFilter(w.rows[rowIdx], winDef.FilterExpr) {
+					continue
+				}
+				if w.evalErr != nil {
+					return
+				}
 				if v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr); v != nil {
 					if f, ok := toFloat64(v); ok {
 						sum += f
@@ -779,6 +811,12 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			cmpFn := w.valueComparator()
 			var minVal any = nil
 			for _, rowIdx := range indices {
+				if !w.matchesWindowFilter(w.rows[rowIdx], winDef.FilterExpr) {
+					continue
+				}
+				if w.evalErr != nil {
+					return
+				}
 				v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr)
 				if v != nil {
 					if minVal == nil || cmpFn(v, minVal) < 0 {
@@ -793,6 +831,12 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			cmpFn := w.valueComparator()
 			var maxVal any = nil
 			for _, rowIdx := range indices {
+				if !w.matchesWindowFilter(w.rows[rowIdx], winDef.FilterExpr) {
+					continue
+				}
+				if w.evalErr != nil {
+					return
+				}
 				v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr)
 				if v != nil {
 					if maxVal == nil || cmpFn(v, maxVal) > 0 {
@@ -859,6 +903,12 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 					continue
 				}
 				kRowIdx := indices[k]
+				if !w.matchesWindowFilter(w.rows[kRowIdx], winDef.FilterExpr) {
+					continue
+				}
+				if w.evalErr != nil {
+					return
+				}
 				if targetCol == "" || targetCol == "*" || getValFromRow(w.rows[kRowIdx], targetCol, parsedExpr) != nil {
 					cnt++
 				}
@@ -875,6 +925,12 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 					continue
 				}
 				kRowIdx := indices[k]
+				if !w.matchesWindowFilter(w.rows[kRowIdx], winDef.FilterExpr) {
+					continue
+				}
+				if w.evalErr != nil {
+					return
+				}
 				if v := getValFromRow(w.rows[kRowIdx], targetCol, parsedExpr); v != nil {
 					acc.add(v)
 					if acc.err != nil {
@@ -897,6 +953,12 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 					continue
 				}
 				kRowIdx := indices[k]
+				if !w.matchesWindowFilter(w.rows[kRowIdx], winDef.FilterExpr) {
+					continue
+				}
+				if w.evalErr != nil {
+					return
+				}
 				if v := getValFromRow(w.rows[kRowIdx], targetCol, parsedExpr); v != nil {
 					if f, ok := toFloat64(v); ok {
 						sum += f
@@ -917,6 +979,12 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 					continue
 				}
 				kRowIdx := indices[k]
+				if !w.matchesWindowFilter(w.rows[kRowIdx], winDef.FilterExpr) {
+					continue
+				}
+				if w.evalErr != nil {
+					return
+				}
 				v := getValFromRow(w.rows[kRowIdx], targetCol, parsedExpr)
 				if v != nil {
 					if minVal == nil || CompareValues(v, minVal) < 0 {
@@ -933,6 +1001,12 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 					continue
 				}
 				kRowIdx := indices[k]
+				if !w.matchesWindowFilter(w.rows[kRowIdx], winDef.FilterExpr) {
+					continue
+				}
+				if w.evalErr != nil {
+					return
+				}
 				v := getValFromRow(w.rows[kRowIdx], targetCol, parsedExpr)
 				if v != nil {
 					if maxVal == nil || CompareValues(v, maxVal) > 0 {

@@ -267,7 +267,7 @@ func validateQueryASTInternal(stmt *proc.GeneralSelectStmt, schemas map[string]*
 	}
 
 	// 7. ORDER BY Clause Validation
-	if err := validateOrderByClause(stmt.OrderBy, stmt.Projections, stmt.Distinct, resolvedGroupBy, hasGroupBy, hasHavingOnly, scope, schemas); err != nil {
+	if err := validateOrderByClause(stmt.OrderBy, stmt.Projections, stmt.Distinct, stmt.DistinctOn, resolvedGroupBy, hasGroupBy, hasHavingOnly, scope, schemas); err != nil {
 		return err
 	}
 
@@ -799,7 +799,7 @@ func validateProjections(projections []proc.Projection, resolvedGroupBy []proc.E
 	return nil
 }
 
-func validateOrderByClause(orderBy []proc.OrderByItem, projections []proc.Projection, isDistinct bool, resolvedGroupBy []proc.Expr, hasGroupBy bool, hasHavingOnly bool, scope *TableScope, schemas map[string]*storage.TableSchema) error {
+func validateOrderByClause(orderBy []proc.OrderByItem, projections []proc.Projection, isDistinct bool, distinctOn []proc.Expr, resolvedGroupBy []proc.Expr, hasGroupBy bool, hasHavingOnly bool, scope *TableScope, schemas map[string]*storage.TableSchema) error {
 	if len(orderBy) == 0 {
 		return nil
 	}
@@ -807,6 +807,11 @@ func validateOrderByClause(orderBy []proc.OrderByItem, projections []proc.Projec
 	// 1. DISTINCT ORDER BY invariant (SQLSTATE 42P10)
 	if isDistinct {
 		if err := ValidateDistinctOrderBy(projections, orderBy); err != nil {
+			return err
+		}
+	}
+	if len(distinctOn) > 0 {
+		if err := ValidateDistinctOnOrderBy(distinctOn, projections, orderBy); err != nil {
 			return err
 		}
 	}
@@ -1944,6 +1949,50 @@ func ValidateDistinctOrderBy(projections []proc.Projection, orderBy []proc.Order
 			continue
 		}
 		return fmt.Errorf("for SELECT DISTINCT, ORDER BY expressions must appear in select list (SQLSTATE 42P10)")
+	}
+	return nil
+}
+
+// ValidateDistinctOnOrderBy verifies the PostgreSQL invariant that initial ORDER BY expressions
+// match SELECT DISTINCT ON expressions (SQLSTATE 42P10).
+func ValidateDistinctOnOrderBy(distinctOn []proc.Expr, projections []proc.Projection, orderBy []proc.OrderByItem) error {
+	if len(distinctOn) == 0 || len(orderBy) == 0 {
+		return nil
+	}
+
+	aliasExprs := make(map[string]proc.Expr, len(projections))
+	for _, p := range projections {
+		if p.Alias != "" && p.Expr != nil {
+			aliasExprs[strings.ToLower(sqlutil.CleanIdentifier(p.Alias))] = p.Expr
+		}
+	}
+
+	limit := min(len(distinctOn), len(orderBy))
+	for i := 0; i < limit; i++ {
+		obExpr := orderBy[i].Expr
+		if obExpr == nil {
+			continue
+		}
+		// Resolve ordinal ORDER BY integer (e.g. ORDER BY 1, 2)
+		if lit, ok := obExpr.(*proc.LiteralExpr); ok && lit.Val.Type == storage.TypeInt && !lit.Val.IsNull {
+			ord := int(lit.Val.IVal)
+			if ord >= 1 && ord <= len(projections) && projections[ord-1].Expr != nil {
+				obExpr = projections[ord-1].Expr
+			} else {
+				continue
+			}
+		} else if proc.IsConstantExpr(obExpr) {
+			continue
+		}
+		if colRef, ok := obExpr.(*proc.ColumnRefExpr); ok {
+			cleanName := strings.ToLower(sqlutil.CleanIdentifier(colRef.Name))
+			if aliased, exists := aliasExprs[cleanName]; exists {
+				obExpr = aliased
+			}
+		}
+		if !exprMatchesGroupBy(obExpr, distinctOn) {
+			return fmt.Errorf("SELECT DISTINCT ON expressions must match initial ORDER BY expressions (SQLSTATE 42P10)")
+		}
 	}
 	return nil
 }

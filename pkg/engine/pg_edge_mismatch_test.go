@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -90,6 +91,28 @@ func TestPG_EdgeAndMismatchSuite(t *testing.T) {
 		}
 		if res.Rows[1]["grp"] != "B" || res.Rows[1]["val"] != int64(50) {
 			t.Fatalf("expected row 1 = (B, 50), got %v", res.Rows[1])
+		}
+
+		// Initial ORDER BY mismatch must fail with SQLSTATE 42P10
+		if _, err := coord.ExecuteSQL("SELECT DISTINCT ON (grp) grp, val FROM edge_items ORDER BY val DESC;"); err == nil || !strings.Contains(err.Error(), "42P10") {
+			t.Fatalf("expected SQLSTATE 42P10 for DISTINCT ON / ORDER BY mismatch, got: %v", err)
+		}
+	})
+
+	t.Run("WindowAggregateFilterClause", func(t *testing.T) {
+		res, err := coord.ExecuteSQL("SELECT id, grp, COUNT(*) FILTER (WHERE val > 10) OVER (PARTITION BY grp) AS cnt_gt10, SUM(val) FILTER (WHERE val > 10) OVER (ORDER BY id) AS run_sum_gt10 FROM edge_items ORDER BY id;")
+		if err != nil {
+			t.Fatalf("Window FILTER (WHERE ...) failed: %v", err)
+		}
+		if len(res.Rows) == 0 {
+			t.Fatalf("expected non-empty rows for window FILTER")
+		}
+		// edge_items has (1,'A',10), (2,'A',30), ... -> for grp='A', only val=30 > 10 so cnt_gt10=1.
+		if res.Rows[0]["grp"] != "A" || res.Rows[0]["cnt_gt10"] != int64(1) || res.Rows[0]["run_sum_gt10"] != nil {
+			t.Fatalf("expected row 0 = (grp=A, cnt_gt10=1, run_sum_gt10=nil), got %v", res.Rows[0])
+		}
+		if len(res.Rows) > 1 && res.Rows[1]["grp"] == "A" && res.Rows[1]["run_sum_gt10"] != int64(30) {
+			t.Fatalf("expected row 1 run_sum_gt10=30, got %v", res.Rows[1])
 		}
 	})
 

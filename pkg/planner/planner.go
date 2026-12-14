@@ -88,6 +88,7 @@ type WindowDef struct {
 	Frame         *WindowFrame `json:"frame,omitempty"`
 	Alias         string       `json:"alias,omitempty"`
 	RawExpr       string       `json:"raw_expr,omitempty"`
+	FilterExpr    proc.Expr    `json:"-"`
 }
 
 // CTEInfo contains metadata for a Common Table Expression.
@@ -2775,7 +2776,9 @@ func windowDefFromASTNode(node proc.Expr, alias string) (*WindowDef, bool) {
 				args = append(args, argStr)
 			}
 		}
-		return buildWindowDefFromOver(n.Name, args, n.String(), alias, n.OverClause), true
+		w := buildWindowDefFromOver(n.Name, args, n.String(), alias, n.OverClause)
+		w.FilterExpr = n.Filter
+		return w, true
 
 	case *proc.WithinGroupExpr:
 		if !n.HasOver || n.Function == nil || len(n.Function.Args) == 0 || n.OrderBy == nil {
@@ -2784,7 +2787,9 @@ func windowDefFromASTNode(node proc.Expr, alias string) (*WindowDef, bool) {
 		targetCol := strings.Trim(strings.TrimSpace(n.OrderBy.String()), "\"`[]'")
 		pctStr := strings.TrimSpace(n.Function.Args[0].String())
 		args := []string{targetCol, pctStr}
-		return buildWindowDefFromOver(n.Function.Name, args, n.String(), alias, n.OverClause), true
+		w := buildWindowDefFromOver(n.Function.Name, args, n.String(), alias, n.OverClause)
+		w.FilterExpr = n.Function.Filter
+		return w, true
 	}
 	return nil, false
 }
