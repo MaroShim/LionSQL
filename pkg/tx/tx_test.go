@@ -159,7 +159,7 @@ func TestTxManager_InErrorStateAndSavepointRecovery(t *testing.T) {
 	}
 
 	// 4. Test savepoint recovery: Begin -> savepoint -> InError -> RollbackTo -> Active
-	_, err = mgr.Begin(ctx, tx.Options{})
+	spTxCtx, err := mgr.Begin(ctx, tx.Options{})
 	if err != nil {
 		t.Fatalf("Begin failed: %v", err)
 	}
@@ -177,6 +177,9 @@ func TestTxManager_InErrorStateAndSavepointRecovery(t *testing.T) {
 	}
 	if mgr.State() != tx.StateActive {
 		t.Fatalf("expected StateActive after RollbackTo, got %v", mgr.State())
+	}
+	if spTxCtx.GetError() != nil {
+		t.Fatalf("expected nil txCtx error after RollbackTo recovery, got %v", spTxCtx.GetError())
 	}
 
 	if err := mgr.Commit(ctx); err != nil {

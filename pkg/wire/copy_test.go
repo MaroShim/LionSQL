@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"bytes"
 	"encoding/binary"
 	"io"
 	"net"
@@ -682,6 +683,83 @@ func TestWire_CopyFromStdin_Error_NoDoubleRollback(t *testing.T) {
 	rows := sendPGQuery(t, clientConn, "SELECT COUNT(*) FROM t_copy_err;")
 	if len(rows) != 1 {
 		t.Fatalf("expected 1 row, got %d", len(rows))
+	}
+}
+
+func TestWire_CopyFromStdin_DuplicatePK_SQLState23505(t *testing.T) {
+	srv, eng, _ := setupTestWireServer(t)
+
+	schema := &storage.TableSchema{
+		Name: "t_copy_dup_pk",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "val", Type: storage.TypeInt, Nullable: false},
+		},
+	}
+	if err := eng.CreateTable(schema); err != nil {
+		t.Fatalf("failed to create t_copy_dup_pk: %v", err)
+	}
+
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+
+	go srv.handleConnection(serverConn)
+
+	doHandshake(t, clientConn)
+
+	sendSimpleQuery(t, clientConn, "COPY t_copy_dup_pk FROM STDIN;")
+
+	hdr := make([]byte, 5)
+	if _, err := io.ReadFull(clientConn, hdr); err != nil {
+		t.Fatalf("failed to read CopyInResponse header: %v", err)
+	}
+	if hdr[0] != MsgCopyInResponse {
+		t.Fatalf("expected MsgCopyInResponse ('G'), got %c", hdr[0])
+	}
+	respLen := binary.BigEndian.Uint32(hdr[1:5])
+	payload := make([]byte, respLen-4)
+	if _, err := io.ReadFull(clientConn, payload); err != nil {
+		t.Fatalf("failed to read CopyInResponse payload: %v", err)
+	}
+
+	// Send duplicate PK rows to trigger wrapped ErrUniqueViolation on flushBatch
+	tsvData := []byte("1\t10\n1\t20\n\\.\n")
+	copyDataMsg := make([]byte, 1+4+len(tsvData))
+	copyDataMsg[0] = MsgCopyData
+	binary.BigEndian.PutUint32(copyDataMsg[1:5], uint32(4+len(tsvData)))
+	copy(copyDataMsg[5:], tsvData)
+	if _, err := clientConn.Write(copyDataMsg); err != nil {
+		t.Fatalf("failed to write CopyData: %v", err)
+	}
+
+	copyDoneMsg := []byte{MsgCopyDone, 0, 0, 0, 4}
+	if _, err := clientConn.Write(copyDoneMsg); err != nil {
+		t.Fatalf("failed to write CopyDone: %v", err)
+	}
+
+	var errPayload []byte
+	for {
+		msgHdr := make([]byte, 5)
+		if _, err := io.ReadFull(clientConn, msgHdr); err != nil {
+			t.Fatalf("failed to read response header: %v", err)
+		}
+		mLen := binary.BigEndian.Uint32(msgHdr[1:5])
+		mPayload := make([]byte, mLen-4)
+		if _, err := io.ReadFull(clientConn, mPayload); err != nil {
+			t.Fatalf("failed to read response payload: %v", err)
+		}
+		if msgHdr[0] == MsgErrorResponse {
+			errPayload = mPayload
+		} else if msgHdr[0] == MsgReadyForQuery {
+			break
+		}
+	}
+	if len(errPayload) == 0 {
+		t.Fatal("expected MsgErrorResponse on duplicate PK in COPY IN")
+	}
+	if !bytes.Contains(errPayload, []byte("C23505\x00")) {
+		t.Fatalf("expected SQLSTATE 23505 in COPY IN error payload, got %q", strings.ReplaceAll(string(errPayload), "\x00", "\\0"))
 	}
 }
 
