@@ -644,7 +644,7 @@
 | `COMPLETED` | **`PERF-PROJ-WINDOW-SLOT-RESOLVE-1`** | `v0.97.0` | Execution | P2 | ProjectIterator 및 WindowIterator Open() 시점 정수 슬롯 사전 캐싱 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-PROJECTION-PUSHDOWN-1`** | `Post-1.0` | Engine | P3 | WiredTiger & MemoryCompact LazyTuple 제거 및 Projection Pushdown 선택 컬럼 디코딩 (DecodeTupleSelectedWithArena / DecodeFlatSelectedWithArena + ArenaRowCursor) 동시 적용 (Post-1.0) |  |  |
 | `DONE` | **`PERF-REGRESSION-RECOVERY-1`** |  | Performance | P1 | 성능 회귀 정상화 및 회귀 방지 게이트 구축 |  | - [x] **Phase 3 (`VERIFY-BENCH-RESTOR... |
-| `PENDING` | **`PERF-REPL-SONIC-1`** | `v1.10.0` | Replication | P2 | 고성능 SIMD JSON (ByteDance Sonic) 기반 복제 스트리밍 가속 |  |  |
+| `DONE` | **`PERF-REPL-SONIC-1`** | `v1.10.0` | Replication | P2 | 고성능 SIMD JSON (ByteDance Sonic) 기반 복제 스트리밍 가속 |  |  |
 | `DONE` | **`PERF-RESULT-ROW-STREAM-1`** | `v1.10.0` | Engine | P2 | 쿼리 결과셋 Rows 맵 이중 구체화 제거 및 []storage.Row Zero-Boxing 스트리밍 | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
 | `DONE` | **`PERF-RUNTIME-BLOOM-FILTER-1`** | `v0.95.0` | Execution | P2 | Runtime Bloom Filter 푸시다운 (해시 조인 빌드 측 비트셋 기반 대형 프로브 테이블 조기 필터링) | [`notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-RUNTIME-BLOOM-FILTER-JOIN-1`** | `Post-1.0` | Execution | P2 | Runtime Bloom Filter Pushdown (Join Build-side 블룸 필터 Probe Scan 주입) | [`notes/plans/RUNTIME_BLOOM_FILTER_PLAN.ko.md`](notes/plans/RUNTIME_BLOOM_FILTER_PLAN.ko.md) |  |
@@ -6089,8 +6089,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] 고성능 SIMD JSON (ByteDance Sonic) 기반 복제 스트리밍 가속 `PERF-REPL-SONIC-1`
-- **Domain**: Replication | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
+### [DONE] 고성능 SIMD JSON (ByteDance Sonic) 기반 복제 스트리밍 가속 `PERF-REPL-SONIC-1`
+- **Domain**: Replication | **Priority**: P2 | **Updated**: 2026-12-14 06:38:40
 - **Milestone**: `v1.10.0`
 
 ---

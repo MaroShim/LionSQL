@@ -151,11 +151,14 @@ func (m *Manager) handleStream(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			data, err := json.Marshal(rec)
+			data, err := marshalWALRecordJSON(rec)
 			if err != nil {
 				continue
 			}
-			if _, err := fmt.Fprintf(w, "%s\n", data); err != nil {
+			if _, err := w.Write(data); err != nil {
+				return
+			}
+			if _, err := w.Write([]byte{'\n'}); err != nil {
 				return
 			}
 			flusher.Flush()

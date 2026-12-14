@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -221,7 +220,7 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 		}
 
 		var rec memengine.WALRecord
-		if err := json.Unmarshal(line, &rec); err != nil {
+		if err := unmarshalWALRecordJSON(line, &rec); err != nil {
 			return fmt.Errorf("replication stream corruption: failed to unmarshal WAL record at line %q: %w", string(line), err)
 		}
 
