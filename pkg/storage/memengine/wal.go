@@ -189,6 +189,11 @@ const walBinaryMagic = 0x02
 //     [1B HasMeta: 0 or 1]
 //     (if HasMeta == 1: [4B MetaLen][N bytes JSON-encoded extra fields])
 func MarshalWALRecordBinary(rec WALRecord) ([]byte, error) {
+	return appendWALRecordBinary(nil, rec)
+}
+
+// appendWALRecordBinary appends the binary encoding of rec onto buf and returns the resulting slice.
+func appendWALRecordBinary(buf []byte, rec WALRecord) ([]byte, error) {
 	// Pre-calculate estimated buffer size
 	size := 1 + 8 + 8 + 8 + 4
 	for _, op := range rec.Ops {
@@ -197,7 +202,11 @@ func MarshalWALRecordBinary(rec WALRecord) ([]byte, error) {
 			size += 4 + 256 // estimated meta size
 		}
 	}
-	buf := make([]byte, 0, size)
+	if cap(buf)-len(buf) < size {
+		grown := make([]byte, len(buf), len(buf)+size)
+		copy(grown, buf)
+		buf = grown
+	}
 
 	buf = append(buf, walBinaryMagic)
 	var numBuf [8]byte
@@ -452,23 +461,57 @@ func UnmarshalWALRecordBinary(data []byte, rec *WALRecord) error {
 }
 
 // [4-byte big-endian payload length | 4-byte big-endian IEEE CRC32 checksum].
-const walFrameHeaderSize = 8
+const (
+	walFrameHeaderSize = 8
+	walFrameDefaultCap = 4096
+	walFrameMaxPoolCap = 256 * 1024
+)
 
-// writeFrame marshals rec and writes a single length+CRC32-prefixed frame to the OS file buffer
-// under w.mu, returning the assigned write sequence number without calling fsync.
+var walFramePool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, walFrameHeaderSize, walFrameDefaultCap)
+		return &buf
+	},
+}
+
+func getWALFrameBuf() *[]byte {
+	return walFramePool.Get().(*[]byte)
+}
+
+func putWALFrameBuf(bufPtr *[]byte) {
+	if bufPtr == nil || cap(*bufPtr) > walFrameMaxPoolCap {
+		return
+	}
+	*bufPtr = (*bufPtr)[:0]
+	walFramePool.Put(bufPtr)
+}
+
+// writeFrame marshals rec into a pooled contiguous frame buffer and writes a single
+// length+CRC32-prefixed frame to the OS file buffer under w.mu, returning the assigned
+// write sequence number without calling fsync.
 func (w *WALWriter) writeFrame(rec WALRecord) (int64, error) {
-	payload, err := MarshalWALRecordBinary(rec)
+	framePtr := getWALFrameBuf()
+	defer putWALFrameBuf(framePtr)
+
+	frame := (*framePtr)
+	if cap(frame) < walFrameHeaderSize {
+		frame = make([]byte, walFrameHeaderSize, walFrameDefaultCap)
+	} else {
+		frame = frame[:walFrameHeaderSize]
+	}
+
+	frame, err := appendWALRecordBinary(frame, rec)
 	if err != nil {
 		return 0, fmt.Errorf("failed to marshal binary WAL record: %w", err)
 	}
+	*framePtr = frame
 
 	// Build single contiguous frame [4-byte big-endian length | 4-byte CRC32 | payload]
 	// outside the lock so we issue a single write(2) syscall under w.mu.
+	payload := frame[walFrameHeaderSize:]
 	checksum := crc32.ChecksumIEEE(payload)
-	frame := make([]byte, walFrameHeaderSize+len(payload))
 	binary.BigEndian.PutUint32(frame[0:4], uint32(len(payload)))
 	binary.BigEndian.PutUint32(frame[4:8], checksum)
-	copy(frame[walFrameHeaderSize:], payload)
 
 	w.mu.Lock()
 	if w.closed || w.file == nil {

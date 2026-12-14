@@ -667,7 +667,7 @@
 | `DONE` | **`PERF-VDBE-ZERO-ALLOC-ACCELERATION-1`** | `v0.96.0` | Engine | P1 | VDBE 제로-얼로케이션 및 슬롯 직접 참조 가속 (evalCtx 제거, TxReadCache 풀링, OpUpdate 인플레이스 갱신) | [`notes/VDBE_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/VDBE_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-VECTOR-PRIMITIVE-ACCUM-1`** | `v0.95.0` | Execution | P1 | Vectorized Primitive Accumulator: Interface 언박싱 제거 및 타입 특화 집계 루프 | [`notes/plans/VECTOR_PRIMITIVE_ACCUM_PLAN.ko.md`](notes/plans/VECTOR_PRIMITIVE_ACCUM_PLAN.ko.md) |  |
 | `DONE` | **`PERF-VIRTUAL-CATALOG-GETTABLE-1`** | `v0.97.0` | Catalog | P2 | 가상 카탈로그(pg.go) 단일 테이블 GetTable Fast-Path | [`notes/IN_MULTISEEK_AND_VIRTUAL_GETTABLE_PLAN.ko.md`](notes/IN_MULTISEEK_AND_VIRTUAL_GETTABLE_PLAN.ko.md) |  |
-| `PENDING` | **`PERF-WAL-ZERO-ALLOC-1`** | `v1.10.0` | Storage | P2 | In-Memory OCC WAL 단일 풀 버퍼 직렬화 및 writeFrame Zero-Alloc | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
+| `DONE` | **`PERF-WAL-ZERO-ALLOC-1`** | `v1.10.0` | Storage | P2 | In-Memory OCC WAL 단일 풀 버퍼 직렬화 및 writeFrame Zero-Alloc | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WIRE-ZEROALLOC-1`** |  | Wire | P1 | 와이어 프로토콜(PGWire / TDS) 직렬화 제로 할당 및 청크 스트리밍 버퍼 결합 | [`notes/plans/WIRE_PROTOCOL_ZERO_ALLOC_STREAMING_PLAN.ko.md`](notes/plans/WIRE_PROTOCOL_ZERO_ALLOC_STREAMING_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WT-ARENA-SLAB-DECODE-1`** | `v0.95.0` | Storage | P2 | WiredTiger sync.Pool/Arena 기반 고정 버퍼 디코딩 및 C.GoBytes 절감 | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WT-BEGINTX-SNAPTABLES-1`** |  | Engine | P2 | Replace ReadOnly BeginTx ListTables() deep-clone with CoW atomic.Pointer snapshot in WiredTiger |  |  |
@@ -6260,8 +6260,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] In-Memory OCC WAL 단일 풀 버퍼 직렬화 및 writeFrame Zero-Alloc `PERF-WAL-ZERO-ALLOC-1`
-- **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
+### [DONE] In-Memory OCC WAL 단일 풀 버퍼 직렬화 및 writeFrame Zero-Alloc `PERF-WAL-ZERO-ALLOC-1`
+- **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-12-14 06:29:44
 - **Milestone**: `v1.10.0`
 - **Plan Doc**: [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md)
 
