@@ -463,6 +463,20 @@ LionSQL 서버를 운영체제 백그라운드 데몬 프로세스로 분기(For
   ```bash
   lionsql restore -in <archive_path.tar.gz> -dir <target_data_dir>
   ```
+
+#### 12. `schema` (전체 SQL DDL 스키마 추출)
+현재 데이터베이스의 시퀀스, 외래키 위상 정렬된 테이블(PK/CHECK/FK/인덱스/파티션/`WITH` 옵션 포함), 뷰, 함수, 저장 프로시저, 트리거를 순수 SQL DDL 스크립트로 내보냅니다.
+
+* **구문(Syntax)**:
+  ```bash
+  lionsql schema [output.sql] [-dir <path>]
+  lionsql schema -o <output.sql> [-dir <path>]
+  ```
+* **실행 예시**:
+  ```bash
+  lionsql schema -dir ./data > schema.sql
+  lionsql schema schema.sql -dir ./data
+  ```
   > [!WARNING] 대상 데이터 디렉토리가 이미 존재하는 경우 데이터 손실을 방지하기 위해 복원이 중단됩니다. 새로운 경로를 지정하거나 기존 디렉토리를 비워야 합니다.
 
 #### 12. `version` (엔진 버전 및 빌드 메타데이터)
@@ -1669,6 +1683,7 @@ Web Studio 대시보드가 1초 주기로 CPU 사용량, QPS, 메모리 거버�
 
 * **`GET /api/logs/requests`**: 인바운드 활동 로그 링 버퍼 최근 500건 반환.
 * **`GET /api/slow-queries`**: 임계치(`-slow-threshold-ms`)를 초과한 슬로우 쿼리 내역 및 실행 시간 반환.
+* **`GET /api/schema`**: 현재 데이터베이스의 전체 SQL DDL 스키마(시퀀스, 테이블, 인덱스, 뷰, 함수, 프로시저, 트리거)를 `text/plain`으로 반환 (Superuser 인증).
 * **`POST /api/backup`**: 가동 중인 데이터베이스 스냅샷 압축 아카이브(`.tar.gz`) 스트리밍 다운로드.
 * **`POST /api/restore`**: `multipart/form-data`로 `.tar.gz` 백업 파일을 업로드하여 스토리지 복원 수행.
 * **`GET /api/replication/status`**: 클러스터 노드 역할(`PRIMARY` 또는 `REPLICA`), 현재 LSN, 지연 시간 반환.

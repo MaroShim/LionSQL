@@ -465,6 +465,20 @@ Extracts a generated backup archive into the designated data directory and verif
   ```bash
   lionsql restore -in <archive_path.tar.gz> -dir <target_data_dir>
   ```
+
+#### 12. `schema` (Full SQL DDL Schema Export)
+Exports all sequences, foreign-key topologically ordered tables (including PK/CHECK/FK/indexes/partitions/`WITH` options), views, functions, stored procedures, and triggers as a SQL DDL script.
+
+* **Syntax**:
+  ```bash
+  lionsql schema [output.sql] [-dir <path>]
+  lionsql schema -o <output.sql> [-dir <path>]
+  ```
+* **Execution Example**:
+  ```bash
+  lionsql schema -dir ./data > schema.sql
+  lionsql schema schema.sql -dir ./data
+  ```
   > [!WARNING]
   > If the target data directory already exists, restoration aborts immediately to prevent accidental data loss. You must specify a new path or empty the existing directory beforehand.
 
@@ -1672,6 +1686,7 @@ PocketBase-style RESTful resource endpoints automatically activated upon table c
 
 * **`GET /api/logs/requests`**: Returns the recent 500 entries from the circular request audit log buffer.
 * **`GET /api/slow-queries`**: Returns history and execution duration of queries exceeding `-slow-threshold-ms`.
+* **`GET /api/schema`**: Returns the full database SQL DDL schema (sequences, tables, indexes, views, functions, procedures, triggers) as `text/plain` (Superuser auth).
 * **`POST /api/backup`**: Initiates streaming download of active database snapshot archive (`.tar.gz`).
 * **`POST /api/restore`**: Restores database files from uploaded `.tar.gz` archive via `multipart/form-data`.
 * **`GET /api/replication/status`**: Returns node replication role (`PRIMARY` or `REPLICA`), current LSN, and replication lag.

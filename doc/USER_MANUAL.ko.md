@@ -1415,6 +1415,19 @@ curl -s -X POST "http://127.0.0.1:8090/api/backup" \
   --output remote_backup.tar.gz
 ```
 
+#### 2-1. 전체 스키마 DDL 저장 (`lionsql schema` / `GET /api/schema`)
+데이터 없이 순수 스키마(`CREATE TABLE`, 인덱스, 뷰, 프로시저 등)만 `.sql` 파일로 저장할 수 있습니다:
+```bash
+# 서버 중지 상태 (오프라인 CLI)
+lionsql schema schema.sql -dir ./data
+lionsql schema -dir ./data > schema.sql
+
+# 서버 실행 중 (무중단 HTTP API)
+curl -s "http://127.0.0.1:8090/api/schema" \
+  -H "Authorization: Bearer <ADMIN_JWT_TOKEN>" \
+  --output schema.sql
+```
+
 #### 3. 백업 아카이브 복원 (Restore)
 새로운 서버 또는 대상 디렉토리에 백업을 복원합니다:
 ```bash

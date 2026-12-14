@@ -1387,6 +1387,19 @@ curl -s -X POST "http://127.0.0.1:8090/api/backup" \
   --output remote_backup.tar.gz
 ```
 
+#### 2-1. Export Full Schema DDL (`lionsql schema` / `GET /api/schema`)
+Save only the SQL DDL schema (`CREATE TABLE`, indexes, views, procedures, etc.) without row data:
+```bash
+# Offline CLI (daemon stopped)
+lionsql schema schema.sql -dir ./data
+lionsql schema -dir ./data > schema.sql
+
+# Online HTTP API (daemon running)
+curl -s "http://127.0.0.1:8090/api/schema" \
+  -H "Authorization: Bearer <ADMIN_JWT_TOKEN>" \
+  --output schema.sql
+```
+
 #### 3. Restoring Backup Archives
 Restore backups into a new server or target directory:
 ```bash
