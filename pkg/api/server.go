@@ -813,6 +813,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/procs/{name}/exec", s.wrapAuth(s.handleExecProc, false, ""))
 
 	// Online Snapshot Hot Backup & Restore API
+	s.mux.HandleFunc("GET /api/schema", s.wrapSuperuser(s.handleDumpSchema))
 	s.mux.HandleFunc("POST /api/backup", s.wrapSuperuser(s.handleBackup))
 	s.mux.HandleFunc("GET /api/backup", s.wrapSuperuser(s.handleBackup))
 	s.mux.HandleFunc("POST /api/restore", s.wrapSuperuser(s.handleRestore))

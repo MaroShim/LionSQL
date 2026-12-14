@@ -90,6 +90,8 @@ func runServer(args []string) error {
 	requireSSL := fs.Bool("require-ssl", false, "Require SSL/TLS for PostgreSQL and TDS wire connections")
 	backupTarget := fs.String("backup", "", "Perform live point-in-time snapshot backup to target archive and exit")
 	restoreSource := fs.String("restore", "", "Restore database from backup archive and exit")
+	schemaFlag := fs.Bool("schema", false, "Dump full database schema DDL and exit")
+	schemaOut := fs.String("o", "", "Output file path for -schema (default: stdout)")
 	walArchiveDir := fs.String("wal-archive", "", "Path to WAL archive directory for continuous archiving and PITR")
 	restoreTimeStr := fs.String("restore-time", "", "Target timestamp for Point-In-Time Recovery (RFC3339 or 'YYYY-MM-DD HH:MM:SS')")
 	restoreLSN := fs.Int64("restore-lsn", 0, "Target Log Sequence Number (LSN) for Point-In-Time Recovery")
@@ -395,7 +397,7 @@ func runServer(args []string) error {
 	// 5. Production Security Guard (PROD-SEC-1):
 	// Default superuser password ("1234567890") is strictly permitted ONLY on loopback (127.0.0.1, localhost).
 	// If bound to 0.0.0.0 or any external interface with the default password, abort startup immediately.
-	if *backupTarget == "" && *restoreSource == "" && *archiveWalFile == "" {
+	if *backupTarget == "" && *restoreSource == "" && *archiveWalFile == "" && !*schemaFlag {
 		if err := cfg.ValidateSecurityGuard(); err != nil {
 			fmt.Println()
 			fmt.Println("================================================================================")
@@ -458,7 +460,7 @@ func runServer(args []string) error {
 	var fgLogWriter *api.RotatingLogWriter
 	if !*isChildWorker {
 		// In foreground server mode, tee all system/error logs to bounded rotating data/lionsql.log ([RULE:BoundedBuffers], [RULE:PathSecurity])
-		if *backupTarget == "" && *restoreSource == "" && *archiveWalFile == "" && cfg.Server.DataDir != "" && resolvedLogFile != "" {
+		if *backupTarget == "" && *restoreSource == "" && *archiveWalFile == "" && !*schemaFlag && cfg.Server.DataDir != "" && resolvedLogFile != "" {
 			maxMB := cfg.Logging.MaxSizeMB
 			if maxMB <= 0 {
 				maxMB = 100
@@ -498,7 +500,7 @@ func runServer(args []string) error {
 		}
 
 		// Pre-flight port collision verification for server mode
-		if *backupTarget == "" && *restoreSource == "" {
+		if *backupTarget == "" && *restoreSource == "" && !*schemaFlag {
 			if cfg.Network.IsHTTPEnabled() {
 				if l, err := net.Listen("tcp", cfg.Network.HTTPAddr); err != nil {
 					fmt.Printf("\n[LionSQL] Error: HTTP/REST port conflict (%s): %v\n", cfg.Network.HTTPAddr, err)
@@ -626,7 +628,31 @@ func runServer(args []string) error {
 		}
 	}
 
-	// 7. Handle Standalone WAL Archiving / Backup / Restore operations
+	// 7. Handle Standalone Schema Dump / WAL Archiving / Backup / Restore operations
+	if *schemaFlag {
+		ddl, err := cat.DumpSchemaDDL()
+		if err != nil {
+			return fmt.Errorf("schema dump failed: %w", err)
+		}
+		if *schemaOut == "" {
+			fmt.Print(ddl)
+			return nil
+		}
+		if err := pathutil.ValidateRegularFile(*schemaOut, false); err != nil {
+			return fmt.Errorf("schema output path validation failed: %w", err)
+		}
+		cleanOut := filepath.Clean(*schemaOut)
+		tmpOut := fmt.Sprintf("%s.%d.tmp", cleanOut, time.Now().UnixNano())
+		if err := os.WriteFile(tmpOut, []byte(ddl), 0644); err != nil {
+			return fmt.Errorf("failed to write schema file: %w", err)
+		}
+		if err := os.Rename(tmpOut, cleanOut); err != nil {
+			_ = os.Remove(tmpOut)
+			return fmt.Errorf("failed to commit schema file: %w", err)
+		}
+		return nil
+	}
+
 	if *backupTarget != "" {
 		if err := pathutil.ValidateRegularFile(*backupTarget, false); err != nil {
 			log.Fatalf("[LionSQL] Backup target path validation failed: %v", err)

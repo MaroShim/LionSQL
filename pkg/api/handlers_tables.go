@@ -95,6 +95,17 @@ func (s *Server) handleGetTableSchema(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toTableDTO(schema))
 }
 
+func (s *Server) handleDumpSchema(w http.ResponseWriter, r *http.Request) {
+	ddl, err := s.catalog.DumpSchemaDDL()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(ddl))
+}
+
 type createTableReq struct {
 	Name    string             `json:"name"`
 	Columns []createColumnItem `json:"columns"`

@@ -30,6 +30,7 @@ Commands:
   sql "<statement>"         Execute offline SQL query or -f <file> (daemon stopped)
   doctor                    Run system and storage diagnostic checks
   backup | restore <file>   Point-in-time database backup and restore
+  schema [file]             Export full database schema as SQL DDL
   migrate <subcommand>      Manage schema migrations (status, up, down)
   init-config [path]        Generate default configuration file
   version                   Display version and engine information
@@ -77,6 +78,7 @@ Commands (기본 명령체계):
   set <key> <val>        Update runtime configuration parameter (sudo-like password prompt)
   backup <file>          Create a point-in-time database snapshot backup archive
   restore <file>         Restore database state from a backup archive
+  schema [file]          Export full database schema as SQL DDL (stdout or file)
   studio [flags]         Run standalone Web Studio proxy server connecting to remote LionSQL
   dbmail-worker          Run DatabaseMail background queue dispatcher worker
   version                Display version and storage engine information
@@ -293,6 +295,18 @@ func main() {
 		}
 		sourceArchive := subargs[0]
 		passArgs := append([]string{"-restore=" + sourceArchive}, subargs[1:]...)
+		if err := runServer(passArgs); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+	case "schema":
+		passArgs := []string{"-schema"}
+		if len(subargs) > 0 && !strings.HasPrefix(subargs[0], "-") {
+			passArgs = append(passArgs, "-o="+subargs[0])
+			passArgs = append(passArgs, subargs[1:]...)
+		} else {
+			passArgs = append(passArgs, subargs...)
+		}
 		if err := runServer(passArgs); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)

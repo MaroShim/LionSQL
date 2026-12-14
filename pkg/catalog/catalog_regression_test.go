@@ -2,10 +2,12 @@ package catalog_test
 
 import (
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
 	"lionsql/pkg/catalog"
+	"lionsql/pkg/storage"
 	"lionsql/pkg/storage/memengine"
 )
 
@@ -151,4 +153,79 @@ func TestCatalog_Regression_P0_22_GetView_DataRace(t *testing.T) {
 			vw.Query, freshView.Query)
 	}
 	t.Logf("[P0-22 PASS] GetView returns isolated copy; internal catalog view is intact.")
+}
+
+func TestCatalog_DumpSchemaDDL(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("eng.Open failed: %v", err)
+	}
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+
+	// Child table registered alphabetically before parent ("a_orders" < "z_users") to verify FK topological order
+	if err := eng.CreateTable(&storage.TableSchema{
+		Name: "z_users",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true, Identity: true},
+			{Name: "email", Type: storage.TypeVarChar, Precision: 120, Nullable: false},
+		},
+	}); err != nil {
+		t.Fatalf("CreateTable z_users failed: %v", err)
+	}
+	if err := eng.CreateTable(&storage.TableSchema{
+		Name: "a_orders",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "user_id", Type: storage.TypeInt, Nullable: false},
+			{Name: "_row_id", Type: storage.TypeInt, Hidden: true},
+		},
+		Indexes: []storage.IndexSchema{
+			{Name: "idx_orders_user", TableName: "a_orders", Columns: []string{"user_id"}},
+		},
+		ForeignKeys: []storage.ForeignKeySchema{
+			{
+				Name:          "fk_orders_user",
+				ChildTable:    "a_orders",
+				ChildColumns:  []string{"user_id"},
+				ParentTable:   "z_users",
+				ParentColumns: []string{"id"},
+				OnDelete:      storage.ActionCascade,
+			},
+		},
+	}); err != nil {
+		t.Fatalf("CreateTable a_orders failed: %v", err)
+	}
+	if err := cat.CreateView(&catalog.View{Name: "v_users", Query: "SELECT id, email FROM z_users"}); err != nil {
+		t.Fatalf("CreateView failed: %v", err)
+	}
+	if err := cat.CreateProcedure(&catalog.Procedure{Name: "sp_ping", Body: "CREATE PROCEDURE sp_ping AS BEGIN SELECT 1; END"}); err != nil {
+		t.Fatalf("CreateProcedure failed: %v", err)
+	}
+
+	ddl, err := cat.DumpSchemaDDL()
+	if err != nil {
+		t.Fatalf("DumpSchemaDDL failed: %v", err)
+	}
+
+	usersPos := strings.Index(ddl, "CREATE TABLE z_users")
+	ordersPos := strings.Index(ddl, "CREATE TABLE a_orders")
+	if usersPos == -1 || ordersPos == -1 || usersPos > ordersPos {
+		t.Fatalf("expected parent table z_users before child a_orders in DDL:\n%s", ddl)
+	}
+	for _, want := range []string{
+		"IDENTITY(1,1)",
+		"CREATE INDEX idx_orders_user ON a_orders (user_id);",
+		"CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES z_users (id) ON DELETE CASCADE",
+		"CREATE VIEW v_users AS SELECT id, email FROM z_users;",
+		"CREATE PROCEDURE sp_ping AS BEGIN SELECT 1; END;",
+	} {
+		if !strings.Contains(ddl, want) {
+			t.Fatalf("DDL missing %q:\n%s", want, ddl)
+		}
+	}
+	if strings.Contains(ddl, "_row_id") {
+		t.Fatalf("hidden _row_id column must not appear in DDL:\n%s", ddl)
+	}
 }

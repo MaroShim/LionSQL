@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1071,4 +1072,260 @@ func (c *Catalog) ListStatistics(tableName string) []*StatisticDef {
 		}
 	}
 	return res
+}
+
+// DumpSchemaDDL exports the entire database schema (sequences, tables, indexes, views,
+// functions, procedures, and triggers) as a deterministic SQL DDL script.
+func (c *Catalog) DumpSchemaDDL() (string, error) {
+	if c == nil || c.engine == nil {
+		return "", fmt.Errorf("catalog or storage engine is nil")
+	}
+
+	var sb strings.Builder
+	sb.WriteString("-- LionSQL Schema Dump\n\n")
+
+	// 1. Sequences
+	seqs := c.ListSequences()
+	sort.Slice(seqs, func(i, j int) bool { return seqs[i].Name < seqs[j].Name })
+	for _, seq := range seqs {
+		fmt.Fprintf(&sb, "CREATE SEQUENCE %s START WITH %d INCREMENT BY %d", seq.Name, seq.StartWith, seq.Increment)
+		if seq.MinValue != 0 {
+			fmt.Fprintf(&sb, " MINVALUE %d", seq.MinValue)
+		}
+		if seq.MaxValue != 0 {
+			fmt.Fprintf(&sb, " MAXVALUE %d", seq.MaxValue)
+		}
+		if seq.Cycle {
+			sb.WriteString(" CYCLE")
+		}
+		sb.WriteString(";\n")
+	}
+	if len(seqs) > 0 {
+		sb.WriteString("\n")
+	}
+
+	// 2. Tables (topologically ordered so FK parents precede children)
+	rawTables, err := c.engine.ListTables()
+	if err != nil {
+		return "", fmt.Errorf("failed to list tables: %w", err)
+	}
+	var userTables []*storage.TableSchema
+	for _, tbl := range rawTables {
+		if tbl == nil {
+			continue
+		}
+		lower := strings.ToLower(tbl.Name)
+		if strings.HasPrefix(lower, "__temp_") || strings.HasPrefix(lower, "__tv_") || strings.HasPrefix(lower, "__var_") {
+			continue
+		}
+		userTables = append(userTables, tbl)
+	}
+	sortTablesForDDL(userTables)
+
+	for _, tbl := range userTables {
+		writeTableDDL(&sb, tbl)
+		sb.WriteString("\n")
+	}
+
+	// 3. Views
+	views := c.ListViews()
+	sort.Slice(views, func(i, j int) bool { return views[i].Name < views[j].Name })
+	for _, v := range views {
+		q := strings.TrimSpace(v.Query)
+		if len(q) >= 6 && strings.EqualFold(q[:6], "CREATE") {
+			sb.WriteString(ensureTrailingSemicolon(q))
+		} else {
+			fmt.Fprintf(&sb, "CREATE VIEW %s AS %s;", v.Name, strings.TrimSuffix(q, ";"))
+		}
+		sb.WriteString("\n\n")
+	}
+
+	// 4. Functions, Procedures, Triggers
+	funcs := c.ListFunctions()
+	sort.Slice(funcs, func(i, j int) bool { return funcs[i].Name < funcs[j].Name })
+	for _, fn := range funcs {
+		if body := strings.TrimSpace(fn.Body); body != "" {
+			sb.WriteString(ensureTrailingSemicolon(body))
+			sb.WriteString("\n\n")
+		}
+	}
+
+	procs := c.ListProcedures()
+	sort.Slice(procs, func(i, j int) bool { return procs[i].Name < procs[j].Name })
+	for _, pr := range procs {
+		if body := strings.TrimSpace(pr.Body); body != "" {
+			sb.WriteString(ensureTrailingSemicolon(body))
+			sb.WriteString("\n\n")
+		}
+	}
+
+	trigs := c.ListTriggers()
+	sort.Slice(trigs, func(i, j int) bool { return trigs[i].Name < trigs[j].Name })
+	for _, tr := range trigs {
+		if body := strings.TrimSpace(tr.Body); body != "" {
+			sb.WriteString(ensureTrailingSemicolon(body))
+			sb.WriteString("\n\n")
+		}
+	}
+
+	return sb.String(), nil
+}
+
+func sortTablesForDDL(tables []*storage.TableSchema) {
+	sort.Slice(tables, func(i, j int) bool {
+		return strings.ToLower(tables[i].Name) < strings.ToLower(tables[j].Name)
+	})
+	byName := make(map[string]*storage.TableSchema, len(tables))
+	for _, t := range tables {
+		byName[strings.ToLower(t.Name)] = t
+	}
+	visited := make(map[string]int, len(tables)) // 0=unvisited, 1=visiting, 2=done
+	ordered := make([]*storage.TableSchema, 0, len(tables))
+	var visit func(t *storage.TableSchema)
+	visit = func(t *storage.TableSchema) {
+		key := strings.ToLower(t.Name)
+		if visited[key] != 0 {
+			return
+		}
+		visited[key] = 1
+		for _, fk := range t.ForeignKeys {
+			if parent, ok := byName[strings.ToLower(fk.ParentTable)]; ok {
+				visit(parent)
+			}
+		}
+		visited[key] = 2
+		ordered = append(ordered, t)
+	}
+	for _, t := range tables {
+		visit(t)
+	}
+	copy(tables, ordered)
+}
+
+func writeTableDDL(sb *strings.Builder, tbl *storage.TableSchema) {
+	fmt.Fprintf(sb, "CREATE TABLE %s (\n", tbl.Name)
+	var defs []string
+	var pkCols []string
+
+	for _, col := range tbl.Columns {
+		if col.Hidden {
+			continue
+		}
+		if col.PrimaryKey {
+			pkCols = append(pkCols, col.Name)
+		}
+		var colDef strings.Builder
+		colDef.WriteString("  ")
+		colDef.WriteString(col.Name)
+		if col.HasComputedExpr() {
+			fmt.Fprintf(&colDef, " AS (%s)", col.ComputedExpr)
+		} else {
+			colDef.WriteByte(' ')
+			colDef.WriteString(formatSchemaColType(col))
+			if col.Identity {
+				fmt.Fprintf(&colDef, " IDENTITY(%d,%d)", col.GetIdentitySeed(), col.GetIdentityIncrement())
+			}
+			if !col.Nullable || col.PrimaryKey {
+				colDef.WriteString(" NOT NULL")
+			}
+			if col.Default != "" {
+				fmt.Fprintf(&colDef, " DEFAULT %s", col.Default)
+			}
+			if col.CheckExpr != "" {
+				fmt.Fprintf(&colDef, " CHECK (%s)", col.CheckExpr)
+			}
+		}
+		defs = append(defs, colDef.String())
+	}
+
+	if len(pkCols) > 0 {
+		defs = append(defs, fmt.Sprintf("  PRIMARY KEY (%s)", strings.Join(pkCols, ", ")))
+	}
+	for _, chk := range tbl.CheckConstraints {
+		if strings.TrimSpace(chk) != "" {
+			defs = append(defs, fmt.Sprintf("  CHECK (%s)", chk))
+		}
+	}
+	for _, fk := range tbl.ForeignKeys {
+		var fkDef strings.Builder
+		if fk.Name != "" {
+			fmt.Fprintf(&fkDef, "  CONSTRAINT %s ", fk.Name)
+		} else {
+			fkDef.WriteString("  ")
+		}
+		fmt.Fprintf(&fkDef, "FOREIGN KEY (%s) REFERENCES %s (%s)",
+			strings.Join(fk.ChildColumns, ", "),
+			fk.ParentTable,
+			strings.Join(fk.ParentColumns, ", "))
+		if fk.OnDelete != storage.ActionNoAction {
+			fmt.Fprintf(&fkDef, " ON DELETE %s", fk.OnDelete.String())
+		}
+		if fk.OnUpdate != storage.ActionNoAction {
+			fmt.Fprintf(&fkDef, " ON UPDATE %s", fk.OnUpdate.String())
+		}
+		defs = append(defs, fkDef.String())
+	}
+
+	sb.WriteString(strings.Join(defs, ",\n"))
+	sb.WriteString("\n)")
+	if tbl.Partition != nil && tbl.Partition.Expr != "" {
+		fmt.Fprintf(sb, " PARTITION BY %s", tbl.Partition.Expr)
+	}
+	var withOpts []string
+	if tbl.Durability != "" && tbl.Durability != storage.DurabilitySchemaAndData {
+		withOpts = append(withOpts, fmt.Sprintf("DURABILITY = %s", tbl.Durability))
+	}
+	if tbl.TTLColumn != "" {
+		withOpts = append(withOpts, fmt.Sprintf("TTL_COLUMN = '%s'", tbl.TTLColumn))
+	}
+	if len(withOpts) > 0 {
+		fmt.Fprintf(sb, " WITH (%s)", strings.Join(withOpts, ", "))
+	}
+	sb.WriteString(";\n")
+
+	for _, idx := range tbl.Indexes {
+		uniqueKw := ""
+		if idx.Unique {
+			uniqueKw = "UNIQUE "
+		}
+		target := strings.Join(idx.Columns, ", ")
+		if idx.Expression != "" {
+			target = fmt.Sprintf("(%s)", idx.Expression)
+		}
+		fmt.Fprintf(sb, "CREATE %sINDEX %s ON %s (%s)", uniqueKw, idx.Name, tbl.Name, target)
+		if len(idx.IncludeCols) > 0 {
+			fmt.Fprintf(sb, " INCLUDE (%s)", strings.Join(idx.IncludeCols, ", "))
+		}
+		if idx.WhereClause != "" {
+			fmt.Fprintf(sb, " WHERE %s", idx.WhereClause)
+		}
+		sb.WriteString(";\n")
+	}
+}
+
+func formatSchemaColType(col storage.Column) string {
+	if col.RawType != "" {
+		return col.RawType
+	}
+	switch col.Type {
+	case storage.TypeVarChar:
+		if col.Precision > 0 {
+			return fmt.Sprintf("VARCHAR(%d)", col.Precision)
+		}
+		return "VARCHAR"
+	case storage.TypeDecimal:
+		if col.Precision > 0 {
+			return fmt.Sprintf("DECIMAL(%d,%d)", col.Precision, col.Scale)
+		}
+		return "DECIMAL"
+	default:
+		return col.Type.String()
+	}
+}
+
+func ensureTrailingSemicolon(s string) string {
+	if strings.HasSuffix(s, ";") {
+		return s
+	}
+	return s + ";"
 }
