@@ -576,8 +576,8 @@ func (a *AggregateIterator) parseFields() {
 		if p == "" {
 			continue
 		}
-		if strings.HasPrefix(strings.ToUpper(p), "ALL ") {
-			p = strings.TrimSpace(p[4:])
+		if afterAll, ok := sqlutil.TrimPrefixKeyword(p, "ALL"); ok {
+			p = afterAll
 		}
 		if isWildcard(p) {
 			prefix := ""

@@ -2142,7 +2142,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			if cmd == "" || cmd == "QUERY" || cmd == "INTERACTIVE_QUERY" || cmd == "DML" || cmd == "BLOCK" {
 				cmd = portal.Statement.Query
 			}
-			if len(execRes.Rows) > 0 && (strings.HasPrefix(strings.ToUpper(cmd), "SELECT") || cmd == "") {
+			if len(execRes.Rows) > 0 && (sqlutil.HasPrefixKeyword(cmd, "SELECT") || cmd == "") {
 				cmd = "SELECT"
 			}
 			if len(execRes.ResultSets) > 1 {
@@ -2466,7 +2466,7 @@ func (s *Server) writeExecutionResult(conn net.Conn, res *runtime.ExecutionResul
 		}
 		rowCnt := res.RowCount()
 		cmd := query
-		if strings.HasPrefix(strings.ToUpper(cmd), "FETCH") {
+		if sqlutil.HasPrefixKeyword(cmd, "FETCH") {
 			cmd = fmt.Sprintf("FETCH %d", rowCnt)
 		}
 		_ = WriteCommandComplete(bw, formatPgCommandComplete(cmd, int64(rowCnt), rowCnt))
@@ -3820,7 +3820,7 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 		}
 	}
 
-	if strings.HasPrefix(upperLookup, "COUNT") || strings.HasPrefix(upperRaw, "COUNT(") ||
+	if sqlutil.HasPrefixKeyword(upperLookup, "COUNT") || strings.HasPrefix(upperRaw, "COUNT(") ||
 		strings.HasPrefix(upperRaw, "NEXTVAL(") || strings.HasPrefix(upperRaw, "CURRVAL(") ||
 		strings.HasPrefix(upperRaw, "LASTVAL(") || strings.HasPrefix(upperRaw, "SETVAL(") {
 		return 20

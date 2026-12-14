@@ -982,15 +982,9 @@ func cloneRecord(r storage.Record) storage.Record {
 }
 
 func parseMergeQuery(query string) (*parsedMerge, error) {
-	upper := strings.ToUpper(query)
-
 	// Strip MERGE [INTO]
-	var rest string
-	if strings.HasPrefix(upper, "MERGE INTO ") {
-		rest = query[len("MERGE INTO "):]
-	} else if strings.HasPrefix(upper, "MERGE ") {
-		rest = query[len("MERGE "):]
-	} else {
+	rest, ok := sqlutil.TrimAnyPrefixKeyword(query, "MERGE INTO", "MERGE")
+	if !ok {
 		return nil, fmt.Errorf("expected MERGE statement")
 	}
 
@@ -1096,8 +1090,8 @@ func parseSourcePart(s string) (sourceRaw, sourceAlias string, sourceCols []stri
 			sourceRaw = s[:endIdx+1]
 			rem := strings.TrimSpace(s[endIdx+1:])
 			// Check optional alias and col list
-			if strings.HasPrefix(strings.ToUpper(rem), "AS") && (len(rem) == 2 || rem[2] == ' ' || rem[2] == '\t') {
-				rem = strings.TrimSpace(rem[2:])
+			if afterAs, ok := sqlutil.TrimPrefixKeyword(rem, "AS"); ok {
+				rem = afterAs
 			}
 			if parenIdx := strings.Index(rem, "("); parenIdx != -1 {
 				sourceAlias = cleanIdentifier(strings.TrimSpace(rem[:parenIdx]))
@@ -1149,12 +1143,10 @@ func parseWhenClauses(s string) ([]mergeClause, error) {
 
 func parseSingleWhenClause(s string) (mergeClause, error) {
 	var cl mergeClause
-	upper := strings.ToUpper(s)
-	if !strings.HasPrefix(upper, "WHEN ") {
+	rem, ok := sqlutil.TrimPrefixKeyword(s, "WHEN")
+	if !ok {
 		return cl, fmt.Errorf("expected WHEN clause, got: %s", s)
 	}
-
-	rem := strings.TrimSpace(s[len("WHEN "):])
 
 	thenIdx := sqlutil.FindTopLevelKeyword(rem, "THEN")
 	if thenIdx < 0 {
@@ -1163,30 +1155,26 @@ func parseSingleWhenClause(s string) (mergeClause, error) {
 
 	conditionPart := strings.TrimSpace(rem[:thenIdx])
 	actionPart := strings.TrimSpace(rem[thenIdx+len("THEN"):])
-	upperCond := strings.ToUpper(conditionPart)
 	upperAction := strings.ToUpper(actionPart)
 
 	// Parse condition: MATCHED vs NOT MATCHED [BY TARGET | BY SOURCE]
-	if strings.HasPrefix(upperCond, "NOT MATCHED BY SOURCE") {
+	if andPart, ok := sqlutil.TrimPrefixKeyword(conditionPart, "NOT MATCHED BY SOURCE"); ok {
 		cl.clauseType = mergeNotMatchedSourceDelete
-		andPart := strings.TrimSpace(conditionPart[len("NOT MATCHED BY SOURCE"):])
-		if strings.HasPrefix(strings.ToUpper(andPart), "AND ") {
-			cl.andCond = strings.TrimSpace(andPart[4:])
+		if cond, hasAnd := sqlutil.TrimPrefixKeyword(andPart, "AND"); hasAnd {
+			cl.andCond = cond
 		}
-	} else if strings.HasPrefix(upperCond, "NOT MATCHED") {
+	} else if restCond, ok := sqlutil.TrimPrefixKeyword(conditionPart, "NOT MATCHED"); ok {
 		cl.clauseType = mergeNotMatchedInsert
-		restCond := strings.TrimSpace(conditionPart[len("NOT MATCHED"):])
-		if strings.HasPrefix(strings.ToUpper(restCond), "BY TARGET") {
-			restCond = strings.TrimSpace(restCond[len("BY TARGET"):])
+		if afterTarget, hasTarget := sqlutil.TrimPrefixKeyword(restCond, "BY TARGET"); hasTarget {
+			restCond = afterTarget
 		}
-		if strings.HasPrefix(strings.ToUpper(restCond), "AND ") {
-			cl.andCond = strings.TrimSpace(restCond[4:])
+		if cond, hasAnd := sqlutil.TrimPrefixKeyword(restCond, "AND"); hasAnd {
+			cl.andCond = cond
 		}
-	} else if strings.HasPrefix(upperCond, "MATCHED") {
+	} else if restCond, ok := sqlutil.TrimPrefixKeyword(conditionPart, "MATCHED"); ok {
 		cl.clauseType = mergeMatchedUpdate
-		restCond := strings.TrimSpace(conditionPart[len("MATCHED"):])
-		if strings.HasPrefix(strings.ToUpper(restCond), "AND ") {
-			cl.andCond = strings.TrimSpace(restCond[4:])
+		if cond, hasAnd := sqlutil.TrimPrefixKeyword(restCond, "AND"); hasAnd {
+			cl.andCond = cond
 		}
 	} else {
 		return cl, fmt.Errorf("unrecognized WHEN condition: %s", conditionPart)

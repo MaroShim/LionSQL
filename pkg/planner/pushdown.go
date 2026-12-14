@@ -314,7 +314,7 @@ func PushDownPredicates(q *QueryInfo, schema *storage.TableSchema, rightSchemas 
 			joinIdx := firstTbl - 1
 			j := joinList[joinIdx]
 			// Push down only if this table is not on the nullable side of its own join or any later RIGHT/FULL join.
-			if (strings.EqualFold(j.Type, "INNER") || strings.EqualFold(j.Type, "SEMI") || strings.HasPrefix(strings.ToUpper(j.Type), "ANTI") || strings.EqualFold(j.Type, "CROSS") || j.Type == "") &&
+			if (strings.EqualFold(j.Type, "INNER") || strings.EqualFold(j.Type, "SEMI") || sqlutil.HasPrefixKeyword(j.Type, "ANTI") || strings.EqualFold(j.Type, "ANTI_NULL_AWARE") || strings.EqualFold(j.Type, "CROSS") || j.Type == "") &&
 				!isNullableSideOfLaterOuterJoin(firstTbl, joinList) {
 				res.JoinConds[joinIdx] = append(res.JoinConds[joinIdx], cond)
 			} else {
@@ -633,7 +633,7 @@ func InferTransitivePredicates(res *PushDownResult, ctx *PushdownContext) {
 				} else {
 					joinIdx := member.tableIdx - 1
 					jType := strings.ToUpper(strings.TrimSpace(ctx.Joins[joinIdx].Type))
-					if jType == "INNER" || jType == "SEMI" || strings.HasPrefix(jType, "ANTI") || jType == "CROSS" || jType == "" {
+					if jType == "INNER" || jType == "SEMI" || sqlutil.HasPrefixKeyword(jType, "ANTI") || jType == "ANTI_NULL_AWARE" || jType == "CROSS" || jType == "" {
 						res.JoinConds[joinIdx] = append(res.JoinConds[joinIdx], newCond)
 					}
 				}
@@ -770,8 +770,7 @@ func CollectReferencedColumns(schema *storage.TableSchema, tblName string, alias
 
 func isRightOrFullJoinType(jType string) bool {
 	u := strings.ToUpper(strings.TrimSpace(jType))
-	return u == "RIGHT" || u == "RIGHT OUTER" || strings.HasPrefix(u, "RIGHT ") ||
-		u == "FULL" || u == "FULL OUTER" || strings.HasPrefix(u, "FULL ")
+	return sqlutil.HasAnyPrefixKeyword(u, "RIGHT", "FULL")
 }
 
 // isNullableSideOfLaterOuterJoin reports whether table tblIdx (0 = primary, 1..N = joinList[i-1])

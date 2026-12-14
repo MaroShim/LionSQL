@@ -173,18 +173,15 @@ func parseOnConflict(s string) (*onConflictClause, error) {
 		}, nil
 	}
 
-	afterDoUpper := strings.ToUpper(afterDo)
-	if !strings.HasPrefix(afterDoUpper, "UPDATE") {
+	afterUpdate, ok := sqlutil.TrimPrefixKeyword(afterDo, "UPDATE")
+	if !ok {
 		return nil, fmt.Errorf("expected NOTHING or UPDATE after DO, got %q", afterDo)
 	}
 
-	afterUpdate := strings.TrimSpace(afterDo[6:])
-	afterUpdateUpper := strings.ToUpper(afterUpdate)
-	if !strings.HasPrefix(afterUpdateUpper, "SET") {
+	setBody, ok := sqlutil.TrimPrefixKeyword(afterUpdate, "SET")
+	if !ok {
 		return nil, fmt.Errorf("expected SET after DO UPDATE, got %q", afterUpdate)
 	}
-
-	setBody := strings.TrimSpace(afterUpdate[3:])
 	whereCond := ""
 
 	whereIdx := sqlutil.FindTopLevelKeyword(setBody, "WHERE")

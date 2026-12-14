@@ -311,8 +311,8 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 		return fmt.Errorf("hash join build open error: %w", err)
 	}
 
-	isFull := h.joinType == "FULL" || strings.HasPrefix(h.joinType, "FULL")
-	isRight := h.joinType == "RIGHT" || strings.HasPrefix(h.joinType, "RIGHT")
+	isFull := sqlutil.HasPrefixKeyword(h.joinType, "FULL")
+	isRight := sqlutil.HasPrefixKeyword(h.joinType, "RIGHT")
 	trackRight := (isFull || isRight) && h.buildSide != "LEFT"
 
 	h.hashTable = make(map[string][]hashMatch)
@@ -798,8 +798,8 @@ func (h *HashJoinIterator) mergeNullsWithBuild(leftColsCount int, build Tuple) T
 }
 
 func (h *HashJoinIterator) nextTuple(ctx context.Context) (Tuple, error) {
-	isFull := h.joinType == "FULL" || strings.HasPrefix(h.joinType, "FULL")
-	isRight := h.joinType == "RIGHT" || strings.HasPrefix(h.joinType, "RIGHT")
+	isFull := sqlutil.HasPrefixKeyword(h.joinType, "FULL")
+	isRight := sqlutil.HasPrefixKeyword(h.joinType, "RIGHT")
 	trackRight := (isFull || isRight) && h.buildSide != "LEFT"
 
 	probeKey := h.leftKey
@@ -1040,7 +1040,7 @@ func (h *HashJoinIterator) nextTuple(ctx context.Context) (Tuple, error) {
 		}
 
 		// If LEFT JOIN or FULL JOIN and no matches, emit probe tuple with NULLs
-		isLeftOrFull := h.joinType == "LEFT" || strings.HasPrefix(h.joinType, "LEFT") || isFull
+		isLeftOrFull := sqlutil.HasPrefixKeyword(h.joinType, "LEFT") || isFull
 		if isLeftOrFull && !h.emittedAny {
 			h.currentProbe = Tuple{}
 			rightColsCount := 0
@@ -1468,7 +1468,7 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 			}
 
 			// If LEFT JOIN and had no match for this outer tuple
-			if (n.joinType == "LEFT" || strings.HasPrefix(n.joinType, "LEFT")) && !n.hasMatch && !n.currentOuter.IsNil() {
+			if sqlutil.HasPrefixKeyword(n.joinType, "LEFT") && !n.hasMatch && !n.currentOuter.IsNil() {
 				out := mergeTuplesWithNulls(n.currentOuter, len(n.innerSchemaColumns()), n.colIndexMap)
 				n.currentOuter = Tuple{}
 				return out, nil
@@ -1503,7 +1503,7 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 				n.currentOuter = Tuple{}
 				return outerTuple, nil
 			}
-			if n.joinType == "LEFT" || strings.HasPrefix(n.joinType, "LEFT") {
+			if sqlutil.HasPrefixKeyword(n.joinType, "LEFT") {
 				n.currentOuter = Tuple{}
 				return mergeTuplesWithNulls(outerTuple, len(n.innerSchemaColumns()), n.colIndexMap), nil
 			}
@@ -1576,7 +1576,7 @@ func (n *IndexNestedLoopJoinIterator) nextTuple(ctx context.Context) (Tuple, err
 				n.currentOuter = Tuple{}
 				return out, nil
 			}
-			if (n.joinType == "LEFT" || strings.HasPrefix(n.joinType, "LEFT")) && !n.currentOuter.IsNil() {
+			if sqlutil.HasPrefixKeyword(n.joinType, "LEFT") && !n.currentOuter.IsNil() {
 				out := mergeTuplesWithNulls(n.currentOuter, len(n.innerSchemaColumns()), n.colIndexMap)
 				n.currentOuter = Tuple{}
 				return out, nil
@@ -2084,10 +2084,10 @@ func extractIntKey(val any) (int64, bool) {
 
 func isSemiOrAntiJoin(jType string) bool {
 	u := strings.ToUpper(strings.TrimSpace(jType))
-	return u == "SEMI" || strings.HasPrefix(u, "ANTI")
+	return u == "SEMI" || sqlutil.HasPrefixKeyword(u, "ANTI") || u == "ANTI_NULL_AWARE"
 }
 
 func isAntiJoin(jType string) bool {
 	u := strings.ToUpper(strings.TrimSpace(jType))
-	return strings.HasPrefix(u, "ANTI")
+	return sqlutil.HasPrefixKeyword(u, "ANTI") || u == "ANTI_NULL_AWARE"
 }

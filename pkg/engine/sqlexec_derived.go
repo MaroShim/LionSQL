@@ -114,8 +114,8 @@ func findNextDerivedTable(sql string) (openParenIdx int, closeParenIdx int) {
 		}
 
 		if parenDepth == 0 && (ch == 'F' || ch == 'J') {
-			isFrom := strings.HasPrefix(upper[i:], "FROM") && (i == 0 || isSep(upper[i-1])) && (i+4 == n || (i+4 < n && isSep(upper[i+4])))
-			isJoin := strings.HasPrefix(upper[i:], "JOIN") && (i == 0 || isSep(upper[i-1])) && (i+4 == n || (i+4 < n && isSep(upper[i+4])))
+			isFrom := (i == 0 || isSep(upper[i-1])) && sqlutil.HasPrefixKeyword(upper[i:], "FROM")
+			isJoin := (i == 0 || isSep(upper[i-1])) && sqlutil.HasPrefixKeyword(upper[i:], "JOIN")
 			if isFrom || isJoin {
 				inFrom = true
 				kwLen := 4
@@ -128,10 +128,7 @@ func findNextDerivedTable(sql string) (openParenIdx int, closeParenIdx int) {
 					for innerPos < n && (upper[innerPos] == ' ' || upper[innerPos] == '\t' || innerPos < n && (upper[innerPos] == '\r' || upper[innerPos] == '\n')) {
 						innerPos++
 					}
-					isSelect := strings.HasPrefix(upper[innerPos:], "SELECT") && (innerPos+6 == n || (innerPos+6 < n && isSep(upper[innerPos+6])))
-					isValues := strings.HasPrefix(upper[innerPos:], "VALUES") && (innerPos+6 == n || (innerPos+6 < n && isSep(upper[innerPos+6])))
-					isWith := strings.HasPrefix(upper[innerPos:], "WITH") && (innerPos+4 == n || (innerPos+4 < n && isSep(upper[innerPos+4])))
-					if isSelect || isValues || isWith {
+					if sqlutil.HasAnyPrefixKeyword(upper[innerPos:], "SELECT", "VALUES", "WITH") {
 						cIdx := sqlutil.FindMatchingParen(sql, pos)
 						if cIdx != -1 {
 							return pos, cIdx
@@ -154,10 +151,7 @@ func findNextDerivedTable(sql string) (openParenIdx int, closeParenIdx int) {
 				for innerPos < n && (upper[innerPos] == ' ' || upper[innerPos] == '\t' || innerPos < n && (upper[innerPos] == '\r' || upper[innerPos] == '\n')) {
 					innerPos++
 				}
-				isSelect := strings.HasPrefix(upper[innerPos:], "SELECT") && (innerPos+6 == n || (innerPos+6 < n && isSep(upper[innerPos+6])))
-				isValues := strings.HasPrefix(upper[innerPos:], "VALUES") && (innerPos+6 == n || (innerPos+6 < n && isSep(upper[innerPos+6])))
-				isWith := strings.HasPrefix(upper[innerPos:], "WITH") && (innerPos+4 == n || (innerPos+4 < n && isSep(upper[innerPos+4])))
-				if isSelect || isValues || isWith {
+				if sqlutil.HasAnyPrefixKeyword(upper[innerPos:], "SELECT", "VALUES", "WITH") {
 					cIdx := sqlutil.FindMatchingParen(sql, pos)
 					if cIdx != -1 {
 						return pos, cIdx
@@ -170,22 +164,7 @@ func findNextDerivedTable(sql string) (openParenIdx int, closeParenIdx int) {
 
 		// Check for clause keywords that terminate the FROM/JOIN table list
 		if parenDepth == 0 && inFrom && (i == 0 || isSep(upper[i-1])) {
-			switch {
-			case strings.HasPrefix(upper[i:], "WHERE") && (i+5 == n || isSep(upper[i+5])):
-				inFrom = false
-			case strings.HasPrefix(upper[i:], "GROUP") && (i+5 == n || isSep(upper[i+5])):
-				inFrom = false
-			case strings.HasPrefix(upper[i:], "HAVING") && (i+6 == n || isSep(upper[i+6])):
-				inFrom = false
-			case strings.HasPrefix(upper[i:], "ORDER") && (i+5 == n || isSep(upper[i+5])):
-				inFrom = false
-			case strings.HasPrefix(upper[i:], "LIMIT") && (i+5 == n || isSep(upper[i+5])):
-				inFrom = false
-			case strings.HasPrefix(upper[i:], "OFFSET") && (i+6 == n || isSep(upper[i+6])):
-				inFrom = false
-			case strings.HasPrefix(upper[i:], "UNION") && (i+5 == n || isSep(upper[i+5])):
-				inFrom = false
-			case strings.HasPrefix(upper[i:], "WINDOW") && (i+6 == n || isSep(upper[i+6])):
+			if sqlutil.HasAnyPrefixKeyword(upper[i:], "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "OFFSET", "UNION", "WINDOW") {
 				inFrom = false
 			}
 		}
@@ -412,14 +391,14 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 		var innerRes *QueryResult
 		var err error
 		trimmedInner := strings.TrimSpace(innerSQL)
-		if strings.HasPrefix(strings.ToUpper(trimmedInner), "VALUES") && (len(trimmedInner) == 6 || isSep(trimmedInner[6])) {
+		if sqlutil.HasPrefixKeyword(trimmedInner, "VALUES") {
 			innerRes, err = evaluateValuesToQueryResult(trimmedInner, colNames, start)
 		} else {
 			// If the enclosing query defines CTEs (WITH ...), pass the CTE definitions to the inner query
 			// so inner subqueries can reference CTE tables (e.g. Vikunja permission queries).
 			queryToExec := innerSQL
 			trimmedCurrent := strings.TrimSpace(currentSQL)
-			if strings.HasPrefix(strings.ToUpper(trimmedCurrent), "WITH") && len(trimmedCurrent) > 4 && (trimmedCurrent[4] == ' ' || trimmedCurrent[4] == '\t' || trimmedCurrent[4] == '\n' || trimmedCurrent[4] == '\r') {
+			if sqlutil.HasPrefixKeyword(trimmedCurrent, "WITH") {
 				if ctes, mainQ := planner.ParseCTEs(trimmedCurrent); len(ctes) > 0 {
 					ctePrefix := strings.TrimSpace(trimmedCurrent[:len(trimmedCurrent)-len(mainQ)])
 					if ctePrefix != "" && openParenIdx >= len(ctePrefix) {
@@ -602,8 +581,7 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 					sqlutil.FindTopLevelChar(prefixPart[fromIdx+4:], ',') != -1
 				if afterFrom == "" && !hasJoinOrComma {
 					trimmedPrefix := strings.TrimSpace(prefixPart[:fromIdx])
-					upperPrefix := strings.ToUpper(trimmedPrefix)
-					if strings.HasPrefix(upperPrefix, "SELECT") && strings.TrimSpace(trimmedPrefix[6:]) == "*" {
+					if afterSel, ok := sqlutil.TrimPrefixKeyword(trimmedPrefix, "SELECT"); ok && strings.TrimSpace(afterSel) == "*" {
 						var qualifiedCols []string
 						for _, col := range innerRes.Columns {
 							qualifiedCols = append(qualifiedCols, fmt.Sprintf("%s.%s", alias, col))

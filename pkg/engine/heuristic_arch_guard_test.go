@@ -190,25 +190,8 @@ func TestArchGuard_NoNewHasPrefixKeyword(t *testing.T) {
 		"use sqlutil.HasPrefixKeyword / HasAnyPrefixKeyword / TrimPrefixKeyword")
 }
 
-// hasPrefixKeywordCeiling lists legacy keyword HasPrefix calls still pending conversion.
-var hasPrefixKeywordCeiling = map[string]int{
-	"pkg/engine/dml_parser.go":      2,
-	"pkg/engine/sqlexec.go":         1,
-	"pkg/engine/sqlexec_apply.go":   1,
-	"pkg/engine/sqlexec_dbcc.go":    2,
-	"pkg/engine/sqlexec_derived.go": 19,
-	"pkg/engine/sqlexec_dml.go":     2,
-	"pkg/engine/sqlexec_merge.go":   11,
-	"pkg/engine/sqlexec_pivot.go":   1,
-	"pkg/engine/sqlexec_prepare.go": 5,
-	"pkg/execution/aggregate.go":    1,
-	"pkg/execution/join.go":         10,
-	"pkg/execution/project.go":      1,
-	"pkg/planner/explain.go":        5,
-	"pkg/planner/planner.go":        12,
-	"pkg/planner/pushdown.go":       4,
-	"pkg/wire/server.go":            3,
-}
+// hasPrefixKeywordCeiling is now empty (HEUR-HASPREFIX-SLICE-2): zero raw keyword HasPrefix calls allowed.
+var hasPrefixKeywordCeiling = map[string]int{}
 
 // TestArchGuard_NoBlankIgnoredEvalErrors prevents silently discarding the error return
 // of *WithContextErr evaluation helpers via `, _ :=` / `, _ =` ([RULE:ExplicitError]).

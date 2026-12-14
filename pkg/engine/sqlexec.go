@@ -2603,7 +2603,7 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 	}
 
 	// 2. Procedure Invocation: EXEC / CALL / sp_*
-	if sqlutil.HasAnyPrefixKeyword(trimmed, "EXEC", "EXECUTE", "CALL") || strings.HasPrefix(strings.ToUpper(trimmed), "SP_") {
+	if sqlutil.HasAnyPrefixKeyword(trimmed, "EXEC", "EXECUTE", "CALL") || (len(trimmed) >= 3 && strings.EqualFold(trimmed[:3], "SP_")) {
 		return s.execProcedureCall(trimmed, start, cs)
 	}
 

@@ -17,12 +17,9 @@ import (
 
 func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	cleaned := strings.TrimRight(strings.TrimSpace(query), ";")
-	upper := strings.ToUpper(cleaned)
 
-	var rest string
-	if strings.HasPrefix(upper, "DBCC ") {
-		rest = strings.TrimSpace(cleaned[5:])
-	} else {
+	rest, ok := sqlutil.TrimPrefixKeyword(cleaned, "DBCC")
+	if !ok {
 		rest = strings.TrimSpace(cleaned[4:])
 	}
 	upperRest := strings.ToUpper(rest)
@@ -101,8 +98,7 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 	}
 
 	// 2. DBCC CHECKTABLE ( 'table_name' )
-	if strings.HasPrefix(upperRest, "CHECKTABLE") {
-		sub := strings.TrimSpace(rest[10:])
+	if sub, ok := sqlutil.TrimPrefixKeyword(rest, "CHECKTABLE"); ok {
 		var rawTbl string
 		if strings.HasPrefix(sub, "(") {
 			closeParen := sqlutil.FindMatchingParen(sub, 0)

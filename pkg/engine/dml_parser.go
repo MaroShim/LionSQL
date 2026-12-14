@@ -406,12 +406,12 @@ func parseDeleteBody(st *DMLStatement, sc *dmlScanner) error {
 		// Allow T-SQL table hints on DELETE target: e.g. DELETE FROM dbo.t (ROWLOCK) or WITH (ROWLOCK)
 		upperHead := strings.ToUpper(strings.TrimSpace(head))
 		isHint := (strings.HasPrefix(upperHead, "(") && strings.HasSuffix(upperHead, ")")) ||
-			(strings.HasPrefix(upperHead, "WITH") && strings.HasSuffix(upperHead, ")"))
+			(sqlutil.HasPrefixKeyword(upperHead, "WITH") && strings.HasSuffix(upperHead, ")"))
 		if !isHint {
 			// Allow target table alias before USING/FROM: e.g. DELETE FROM t_child c USING t_parent p ...
 			aliasCand := strings.TrimSpace(head)
-			if strings.HasPrefix(strings.ToUpper(aliasCand), "AS ") {
-				aliasCand = strings.TrimSpace(aliasCand[3:])
+			if afterAs, ok := sqlutil.TrimPrefixKeyword(aliasCand, "AS"); ok {
+				aliasCand = afterAs
 			}
 			if from != "" && sqlutil.IsColumnIdent(aliasCand) {
 				if st.TableAlias == "" {

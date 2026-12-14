@@ -660,14 +660,12 @@ func (p *Planner) ParseSelect(query string) (*QueryInfo, error) {
 // ParseCTEs parses common table expressions defined via WITH clause.
 func ParseCTEs(query string) ([]CTEInfo, string) {
 	trimmed := strings.TrimSpace(query)
-	upper := strings.ToUpper(trimmed)
-	if !strings.HasPrefix(upper, "WITH") || len(trimmed) < 5 || (trimmed[4] != ' ' && trimmed[4] != '\t' && trimmed[4] != '\n' && trimmed[4] != '\r') {
+	cur, ok := sqlutil.TrimPrefixKeyword(trimmed, "WITH")
+	if !ok {
 		return nil, trimmed
 	}
-
-	cur := strings.TrimSpace(trimmed[4:])
-	if strings.HasPrefix(strings.ToUpper(cur), "RECURSIVE") && len(cur) > 9 && (cur[9] == ' ' || cur[9] == '\t' || cur[9] == '\n' || cur[9] == '\r') {
-		cur = strings.TrimSpace(cur[9:])
+	if afterRec, hasRec := sqlutil.TrimPrefixKeyword(cur, "RECURSIVE"); hasRec {
+		cur = afterRec
 	}
 	var ctes []CTEInfo
 
@@ -692,11 +690,8 @@ func ParseCTEs(query string) ([]CTEInfo, string) {
 		cteName = strings.Trim(cteName, "\"`[]")
 		afterAs := strings.TrimSpace(cur[asIdx+3:])
 		// Optional PostgreSQL [NOT] MATERIALIZED keyword before '('
-		upperAfterAs := strings.ToUpper(afterAs)
-		if strings.HasPrefix(upperAfterAs, "NOT MATERIALIZED") {
-			afterAs = strings.TrimSpace(afterAs[len("NOT MATERIALIZED"):])
-		} else if strings.HasPrefix(upperAfterAs, "MATERIALIZED") {
-			afterAs = strings.TrimSpace(afterAs[len("MATERIALIZED"):])
+		if rem, ok := sqlutil.TrimAnyPrefixKeyword(afterAs, "NOT MATERIALIZED", "MATERIALIZED"); ok {
+			afterAs = rem
 		}
 		if !strings.HasPrefix(afterAs, "(") {
 			break
@@ -1114,9 +1109,7 @@ func (p *Planner) BuildJoinPlanWithStats(q *QueryInfo, schema *storage.TableSche
 func parseIndexHint(hints []string) (forceIndex string, forceTableScan bool) {
 	for _, h := range hints {
 		trimmed := strings.TrimSpace(h)
-		u := strings.ToUpper(trimmed)
-		if strings.HasPrefix(u, "INDEX") {
-			rest := strings.TrimSpace(trimmed[5:])
+		if rest, ok := sqlutil.TrimPrefixKeyword(trimmed, "INDEX"); ok {
 			rest = strings.TrimPrefix(rest, "=")
 			rest = strings.TrimSpace(rest)
 			rest = strings.TrimPrefix(rest, "(")
@@ -1137,7 +1130,7 @@ func hasQueryHint(hints []string, target string) bool {
 	targetUpper := strings.ToUpper(strings.TrimSpace(target))
 	for _, h := range hints {
 		u := strings.ToUpper(strings.TrimSpace(h))
-		if u == targetUpper || strings.HasPrefix(u, targetUpper) {
+		if u == targetUpper || sqlutil.HasPrefixKeyword(u, targetUpper) {
 			return true
 		}
 	}
@@ -2864,29 +2857,25 @@ func ParseWindowDef(item string) (*WindowDef, bool) {
 
 func parseWindowFrame(frameStr string) *WindowFrame {
 	s := strings.TrimSpace(frameStr)
-	sUpper := strings.ToUpper(s)
 	unit := FrameRows
-	if strings.HasPrefix(sUpper, "ROWS ") {
+	if rest, ok := sqlutil.TrimPrefixKeyword(s, "ROWS"); ok {
 		unit = FrameRows
-		s = strings.TrimSpace(s[5:])
-		sUpper = strings.TrimSpace(sUpper[5:])
-	} else if strings.HasPrefix(sUpper, "RANGE ") {
+		s = rest
+	} else if rest, ok := sqlutil.TrimPrefixKeyword(s, "RANGE"); ok {
 		unit = FrameRange
-		s = strings.TrimSpace(s[6:])
-		sUpper = strings.TrimSpace(sUpper[6:])
+		s = rest
 	} else {
 		return nil
 	}
+	sUpper := strings.ToUpper(s)
 
 	excludeCurrentRow := false
 	if exclIdx := sqlutil.FindTopLevelKeyword(sUpper, "EXCLUDE CURRENT ROW"); exclIdx != -1 {
 		excludeCurrentRow = true
 		s = strings.TrimSpace(s[:exclIdx])
-		sUpper = strings.TrimSpace(sUpper[:exclIdx])
 	}
 
-	if strings.HasPrefix(sUpper, "BETWEEN ") {
-		rest := strings.TrimSpace(s[8:])
+	if rest, ok := sqlutil.TrimPrefixKeyword(s, "BETWEEN"); ok {
 		andIdx := sqlutil.FindTopLevelKeyword(rest, "AND")
 		if andIdx == -1 {
 			return nil
@@ -3377,7 +3366,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 				innerIndex = idx
 			}
 		}
-		if innerIndex == nil && leftKey != "" && join.Type != "SEMI" && !strings.HasPrefix(strings.ToUpper(join.Type), "ANTI") {
+		if innerIndex == nil && leftKey != "" && join.Type != "SEMI" && !sqlutil.HasPrefixKeyword(join.Type, "ANTI") && !strings.EqualFold(join.Type, "ANTI_NULL_AWARE") {
 			tblL := extractTableQualifier(leftKey)
 			rightQual := strings.ToLower(rTable)
 			if rAlias != "" {
@@ -3407,7 +3396,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 		if joinEstRows < 1 {
 			joinEstRows = 1
 		}
-	} else if strings.HasPrefix(strings.ToUpper(join.Type), "ANTI") {
+	} else if sqlutil.HasPrefixKeyword(join.Type, "ANTI") || strings.EqualFold(join.Type, "ANTI_NULL_AWARE") {
 		joinEstRows = int64(math.Max(1, float64(currentEstimatedRows)*0.5))
 	}
 
@@ -3444,7 +3433,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 
 	var nextNode *PlanNode
 	// CBO Decision: Compare Hash Join vs Index Nested Loop Join vs Sort-Merge Join
-	isOuterUnmatched := strings.HasPrefix(strings.ToUpper(join.Type), "FULL") || strings.HasPrefix(strings.ToUpper(join.Type), "RIGHT")
+	isOuterUnmatched := sqlutil.HasAnyPrefixKeyword(join.Type, "FULL", "RIGHT")
 
 	forceHashJoin := hasQueryHint(queryHints, "HASH JOIN") || strings.Contains(strings.ToUpper(join.Type), "HASH")
 	forceLoopJoin := hasQueryHint(queryHints, "LOOP JOIN") || strings.Contains(strings.ToUpper(join.Type), "LOOP")

@@ -1154,9 +1154,8 @@ func parseForJSONQuery(query string) (*forJSONOptions, error) {
 					opts.WithoutArrayWrapper = true
 				} else if pUpper == "INCLUDE_NULL_VALUES" {
 					opts.IncludeNullValues = true
-				} else if strings.HasPrefix(pUpper, "ROOT") {
+				} else if afterRoot, ok := sqlutil.TrimPrefixKeyword(p, "ROOT"); ok {
 					// ROOT or ROOT('name')
-					afterRoot := strings.TrimSpace(p[4:])
 					if strings.HasPrefix(afterRoot, "(") && strings.HasSuffix(afterRoot, ")") {
 						inner := strings.Trim(strings.TrimSpace(afterRoot[1:len(afterRoot)-1]), "'\"")
 						if inner != "" {

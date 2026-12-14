@@ -33,16 +33,14 @@ type ExplainOptions struct {
 // and legacy syntax: EXPLAIN ANALYZE SELECT ...
 func ParseExplainOptions(query string) (opts ExplainOptions, innerSQL string, err error) {
 	trimmed := strings.TrimSpace(query)
-	upper := strings.ToUpper(trimmed)
 
 	opts.Costs = true
 	opts.Format = FormatText
 
-	if !strings.HasPrefix(upper, "EXPLAIN") {
+	rest, ok := sqlutil.TrimPrefixKeyword(trimmed, "EXPLAIN")
+	if !ok {
 		return opts, trimmed, fmt.Errorf("not an EXPLAIN statement")
 	}
-
-	rest := strings.TrimSpace(trimmed[7:])
 
 	// 1. Check for parenthesized options: EXPLAIN (opt1, opt2, ...) ...
 	if strings.HasPrefix(rest, "(") {
@@ -63,12 +61,11 @@ func ParseExplainOptions(query string) (opts ExplainOptions, innerSQL string, er
 				opts.Analyze = !strings.HasSuffix(partUpper, "FALSE") && !strings.HasSuffix(partUpper, "0")
 			} else if sqlutil.HasPrefixKeyword(partUpper, "VERBOSE") {
 				opts.Verbose = !strings.HasSuffix(partUpper, "FALSE") && !strings.HasSuffix(partUpper, "0")
-			} else if partUpper == "COSTS" || strings.HasPrefix(partUpper, "COSTS ") {
+			} else if sqlutil.HasPrefixKeyword(partUpper, "COSTS") {
 				opts.Costs = !strings.HasSuffix(partUpper, "FALSE") && !strings.HasSuffix(partUpper, "0")
-			} else if partUpper == "BUFFERS" || strings.HasPrefix(partUpper, "BUFFERS ") {
+			} else if sqlutil.HasPrefixKeyword(partUpper, "BUFFERS") {
 				opts.Buffers = !strings.HasSuffix(partUpper, "FALSE") && !strings.HasSuffix(partUpper, "0")
-			} else if strings.HasPrefix(partUpper, "FORMAT ") {
-				fmtVal := strings.TrimSpace(partUpper[7:])
+			} else if fmtVal, ok := sqlutil.TrimPrefixKeyword(partUpper, "FORMAT"); ok {
 				switch fmtVal {
 				case "JSON":
 					opts.Format = FormatJSON
@@ -85,10 +82,9 @@ func ParseExplainOptions(query string) (opts ExplainOptions, innerSQL string, er
 	}
 
 	// 2. Legacy prefix syntax: EXPLAIN ANALYZE SELECT ... or EXPLAIN SELECT ...
-	upperRest := strings.ToUpper(rest)
-	if strings.HasPrefix(upperRest, "ANALYZE ") {
+	if afterAnalyze, ok := sqlutil.TrimPrefixKeyword(rest, "ANALYZE"); ok {
 		opts.Analyze = true
-		innerSQL = strings.TrimSpace(rest[8:])
+		innerSQL = afterAnalyze
 	} else {
 		innerSQL = rest
 	}

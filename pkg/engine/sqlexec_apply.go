@@ -74,7 +74,7 @@ func (s *Coordinator) execApplySelect(query string, start time.Time, cs *ClientS
 
 	// 2. Process each APPLY join iteratively
 	for _, join := range selStmt.Joins {
-		isOuter := strings.HasPrefix(strings.ToUpper(join.Type), "OUTER")
+		isOuter := sqlutil.HasPrefixKeyword(join.Type, "OUTER")
 		rightAlias := join.Table.Alias
 		if rightAlias == "" {
 			rightAlias = join.Table.Name

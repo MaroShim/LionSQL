@@ -172,19 +172,21 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 		// Scan-Filter Fusion Pushdown:
 		// Push filter condition down directly into child scan for zero-GC early tuple rejection.
 		// If instrumentation is requested (e.g. EXPLAIN ANALYZE node measurement), keep individual node counters intact.
+		childPlan := plan.Children[0]
 		if !instrument {
-			childPlan := plan.Children[0]
 			if childPlan.Type == planner.NodeTableScan || childPlan.Type == planner.NodeIndexScan || childPlan.Type == planner.NodeIndexOnlyScan {
 				if !sqlutil.ContainsKeyword(plan.FilterCond, "SELECT", true) && !sqlutil.ContainsKeyword(plan.FilterCond, "EXISTS", true) {
-					if childPlan.FilterCond == "" {
-						childPlan.FilterCond = plan.FilterCond
+					cp := *childPlan
+					if cp.FilterCond == "" {
+						cp.FilterCond = plan.FilterCond
 					} else {
-						childPlan.FilterCond = "(" + childPlan.FilterCond + ") AND (" + plan.FilterCond + ")"
+						cp.FilterCond = "(" + cp.FilterCond + ") AND (" + plan.FilterCond + ")"
 					}
+					childPlan = &cp
 				}
 			}
 		}
-		child, cErr := buildExecutorRecursive(plan.Children[0], tx, getTable, opts, instrument)
+		child, cErr := buildExecutorRecursive(childPlan, tx, getTable, opts, instrument)
 		if cErr != nil {
 			return nil, cErr
 		}

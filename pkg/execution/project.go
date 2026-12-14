@@ -121,8 +121,8 @@ func NewProjectionIterator(child Iterator, projections []string) *ProjectionIter
 
 	for _, item := range projections {
 		item = strings.TrimSpace(item)
-		if strings.HasPrefix(strings.ToUpper(item), "ALL ") {
-			item = strings.TrimSpace(item[4:])
+		if afterAll, ok := sqlutil.TrimPrefixKeyword(item, "ALL"); ok {
+			item = afterAll
 		}
 		if isWildcard(item) {
 			prefix := ""

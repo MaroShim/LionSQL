@@ -16,12 +16,10 @@ import (
 // execPrepare parses and compiles PREPARE statement into a cached session PreparedStatement.
 func (s *Coordinator) execPrepare(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	trimmed := strings.TrimSpace(query)
-	upper := strings.ToUpper(trimmed)
-	if !strings.HasPrefix(upper, "PREPARE ") {
+	raw, ok := sqlutil.TrimPrefixKeyword(trimmed, "PREPARE")
+	if !ok {
 		return nil, fmt.Errorf("invalid PREPARE syntax")
 	}
-
-	raw := strings.TrimSpace(trimmed[len("PREPARE "):])
 
 	var stmtName string
 	var queryPart string
@@ -124,16 +122,9 @@ func (s *Coordinator) execPrepare(query string, start time.Time, cs *ClientSessi
 // execDeallocate drops one or all prepared statements from the active session.
 func (s *Coordinator) execDeallocate(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	trimmed := strings.TrimSpace(query)
-	upper := strings.ToUpper(trimmed)
 
-	target := ""
-	if strings.HasPrefix(upper, "DEALLOCATE PREPARE ") {
-		target = strings.TrimSpace(trimmed[len("DEALLOCATE PREPARE "):])
-	} else if strings.HasPrefix(upper, "DEALLOCATE ") {
-		target = strings.TrimSpace(trimmed[len("DEALLOCATE "):])
-	} else if strings.HasPrefix(upper, "DROP PREPARE ") {
-		target = strings.TrimSpace(trimmed[len("DROP PREPARE "):])
-	} else {
+	target, ok := sqlutil.TrimAnyPrefixKeyword(trimmed, "DEALLOCATE PREPARE", "DEALLOCATE", "DROP PREPARE")
+	if !ok {
 		return nil, fmt.Errorf("invalid DEALLOCATE syntax")
 	}
 
@@ -236,8 +227,8 @@ func (s *Coordinator) execPreparedStatement(prep *PreparedStatement, rawArgs []s
 	args := make([]string, 0, len(rawArgs))
 	for _, a := range rawArgs {
 		trimmedA := strings.TrimSpace(a)
-		if strings.HasPrefix(strings.ToUpper(trimmedA), "USING ") {
-			trimmedA = strings.TrimSpace(trimmedA[len("USING "):])
+		if afterUsing, ok := sqlutil.TrimPrefixKeyword(trimmedA, "USING"); ok {
+			trimmedA = afterUsing
 		}
 		if trimmedA != "" {
 			args = append(args, trimmedA)
