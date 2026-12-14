@@ -180,6 +180,7 @@ if [ "${PUSH_ONLY}" = true ]; then
             [ -f "bin/lionsql-darwin-arm64" ] && ASSETS+=("bin/lionsql-darwin-arm64")
             [ -f "bin/lionsql-linux-amd64" ] && ASSETS+=("bin/lionsql-linux-amd64")
             [ -f "bin/lionsql-windows-amd64.exe" ] && ASSETS+=("bin/lionsql-windows-amd64.exe")
+            [ -f "${DEB_ASSET:-}" ] && ASSETS+=("${DEB_ASSET}")
 
             # Check if comprehensive release notes exist in notes/ (e.g. notes/RELEASE_NOTES_v0.90.0.md)
             GH_NOTES_CONTENT=""
@@ -354,6 +355,8 @@ if ! ./bin/lionsql version | grep -q "WiredTiger"; then
     exit 1
 fi
 echo -e "${CLR_GREEN}Binary Validation Gate OK: All 3 binaries verified (<45MB stripped, valid version, WiredTiger engine).${CLR_RESET}"
+DEB_ASSET="bin/lionsql_${VER}_amd64.deb"
+go run ./cmd/debpkg -version "${VER}" -arch amd64 -bin "bin/lionsql-linux-amd64" -out "${DEB_ASSET}"
 
 if [ "${SKIP_TESTS}" = true ]; then
     echo -e "${CLR_YELLOW}Skipping test pipeline (--skip-tests specified).${CLR_RESET}"
@@ -765,6 +768,7 @@ else
             [ -f "bin/lionsql-darwin-arm64" ] && ASSETS+=("bin/lionsql-darwin-arm64")
             [ -f "bin/lionsql-linux-amd64" ] && ASSETS+=("bin/lionsql-linux-amd64")
             [ -f "bin/lionsql-windows-amd64.exe" ] && ASSETS+=("bin/lionsql-windows-amd64.exe")
+            [ -f "${DEB_ASSET:-}" ] && ASSETS+=("${DEB_ASSET}")
 
             # Check if comprehensive release notes exist in notes/ (e.g. notes/release_notes/RELEASE_NOTES_v0.90.0.md)
             GH_NOTES_CONTENT=""
