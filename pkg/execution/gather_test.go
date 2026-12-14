@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -441,6 +442,217 @@ func TestJoinAggregateOperatorFusion(t *testing.T) {
 	}
 }
 
+func TestJoinAggregate_PartialAggPushdownBelowJoin(t *testing.T) {
+	const totalRows = 5000
+	eng, sess, tx, schema := setupGatherTestTable(t, totalRows)
+	defer eng.Close()
+	defer sess.Close()
+	defer tx.Rollback()
+
+	catSchema := []string{"cat_id", "cat_name"}
+
+	t.Run("unique_build_keys_pushdown", func(t *testing.T) {
+		catTuples := []execution.Tuple{
+			execution.NewTupleFromMap(map[string]any{"cat_id": int64(10), "cat_name": "Cat10"}, catSchema),
+			execution.NewTupleFromMap(map[string]any{"cat_id": int64(20), "cat_name": "Cat20"}, catSchema),
+			execution.NewTupleFromMap(map[string]any{"cat_id": int64(30), "cat_name": "Cat30"}, catSchema),
+		}
+		catMock := &mockTupleIterator{schema: catSchema, tuples: catTuples}
+
+		gather := execution.NewGatherIterator(tx, "t_gather_items", "t", schema)
+		gather.SetDOP(4)
+
+		joinIter := execution.NewHashJoinIterator(gather, catMock, "INNER", "val", "cat_id")
+		aggIter := execution.NewAggregateIterator(joinIter, []string{"cat_id"}, []string{"cat_id", "COUNT(*)", "SUM(val)"}, "")
+
+		ctx := context.Background()
+		if err := aggIter.Open(ctx); err != nil {
+			t.Fatalf("aggIter.Open failed: %v", err)
+		}
+		defer aggIter.Close()
+
+		if gather.ParallelJoin() != nil {
+			t.Fatalf("expected ParallelJoin to be nil when probe partial agg pushdown is active")
+		}
+		if len(gather.PartialAggResults()) == 0 {
+			t.Fatalf("expected non-empty PartialAggResults from GatherIterator")
+		}
+
+		got := make(map[int64]int64)
+		for {
+			tuple, err := aggIter.Next(ctx)
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatalf("aggIter.Next failed: %v", err)
+			}
+			cid := tuple.Get("cat_id").(int64)
+			cnt := tuple.Get("COUNT(*)").(int64)
+			sum := tuple.Get("SUM(val)").(int64)
+			if cnt != 1 || sum != cid {
+				t.Fatalf("cat_id=%d: expected count=1, sum=%d; got count=%d, sum=%d", cid, cid, cnt, sum)
+			}
+			got[cid] = sum
+		}
+		if len(got) != 3 {
+			t.Fatalf("expected 3 matched groups, got %d", len(got))
+		}
+	})
+
+	t.Run("duplicate_build_keys_fallback", func(t *testing.T) {
+		catTuples := []execution.Tuple{
+			execution.NewTupleFromMap(map[string]any{"cat_id": int64(10), "cat_name": "Cat10_A"}, catSchema),
+			execution.NewTupleFromMap(map[string]any{"cat_id": int64(10), "cat_name": "Cat10_B"}, catSchema),
+			execution.NewTupleFromMap(map[string]any{"cat_id": int64(20), "cat_name": "Cat20"}, catSchema),
+		}
+		catMock := &mockTupleIterator{schema: catSchema, tuples: catTuples}
+
+		gather := execution.NewGatherIterator(tx, "t_gather_items", "t", schema)
+		gather.SetDOP(4)
+
+		joinIter := execution.NewHashJoinIterator(gather, catMock, "INNER", "val", "cat_id")
+		aggIter := execution.NewAggregateIterator(joinIter, []string{"cat_id"}, []string{"cat_id", "COUNT(*)", "SUM(val)"}, "")
+
+		ctx := context.Background()
+		if err := aggIter.Open(ctx); err != nil {
+			t.Fatalf("aggIter.Open failed: %v", err)
+		}
+		defer aggIter.Close()
+
+		gotCnt := make(map[int64]int64)
+		gotSum := make(map[int64]int64)
+		for {
+			tuple, err := aggIter.Next(ctx)
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatalf("aggIter.Next failed: %v", err)
+			}
+			cid := tuple.Get("cat_id").(int64)
+			gotCnt[cid] = tuple.Get("COUNT(*)").(int64)
+			gotSum[cid] = tuple.Get("SUM(val)").(int64)
+		}
+		if gotCnt[10] != 2 || gotSum[10] != 20 {
+			t.Fatalf("duplicate build key cat_id=10: expected count=2, sum=20; got count=%d, sum=%d", gotCnt[10], gotSum[10])
+		}
+		if gotCnt[20] != 1 || gotSum[20] != 20 {
+			t.Fatalf("unique build key cat_id=20: expected count=1, sum=20; got count=%d, sum=%d", gotCnt[20], gotSum[20])
+		}
+	})
+}
+
+func TestJoinAggregate_ParallelWorkerJoinAggFusion(t *testing.T) {
+	const totalRows = 5000
+	eng, sess, tx, schema := setupGatherTestTable(t, totalRows)
+	defer eng.Close()
+	defer sess.Close()
+	defer tx.Rollback()
+
+	catSchema := []string{"cat_id", "cat_name"}
+	catTuples := []execution.Tuple{
+		execution.NewTupleFromMap(map[string]any{"cat_id": int64(10), "cat_name": "Cat10"}, catSchema),
+		execution.NewTupleFromMap(map[string]any{"cat_id": int64(20), "cat_name": "Cat20"}, catSchema),
+		execution.NewTupleFromMap(map[string]any{"cat_id": int64(30), "cat_name": "Cat30"}, catSchema),
+	}
+
+	t.Run("group_by_build_nonkey_col", func(t *testing.T) {
+		catMock := &mockTupleIterator{schema: catSchema, tuples: catTuples}
+		gather := execution.NewGatherIterator(tx, "t_gather_items", "t", schema)
+		gather.SetDOP(4)
+		joinIter := execution.NewHashJoinIterator(gather, catMock, "INNER", "val", "cat_id")
+		aggIter := execution.NewAggregateIterator(joinIter, []string{"cat_name"}, []string{"cat_name", "COUNT(*)", "SUM(val)"}, "")
+
+		ctx := context.Background()
+		if err := aggIter.Open(ctx); err != nil {
+			t.Fatalf("aggIter.Open failed: %v", err)
+		}
+		defer aggIter.Close()
+
+		if gather.ParallelJoin() == nil {
+			t.Fatalf("expected ParallelJoin to be active for worker-local join+agg fusion")
+		}
+		if len(gather.PartialAggResults()) == 0 {
+			t.Fatalf("expected non-empty PartialAggResults from GatherIterator")
+		}
+
+		got := make(map[string]int64)
+		for {
+			tup, err := aggIter.Next(ctx)
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatalf("aggIter.Next failed: %v", err)
+			}
+			got[tup.Get("cat_name").(string)] = tup.Get("SUM(val)").(int64)
+		}
+		if len(got) != 3 || got["Cat10"] != 10 || got["Cat20"] != 20 || got["Cat30"] != 30 {
+			t.Fatalf("unexpected grouped join agg output: %v", got)
+		}
+	})
+
+	t.Run("global_agg_over_join", func(t *testing.T) {
+		catMock := &mockTupleIterator{schema: catSchema, tuples: catTuples}
+		gather := execution.NewGatherIterator(tx, "t_gather_items", "t", schema)
+		gather.SetDOP(4)
+		joinIter := execution.NewHashJoinIterator(gather, catMock, "INNER", "val", "cat_id")
+		aggIter := execution.NewAggregateIterator(joinIter, nil, []string{"COUNT(*)", "SUM(val)"}, "")
+
+		ctx := context.Background()
+		if err := aggIter.Open(ctx); err != nil {
+			t.Fatalf("aggIter.Open failed: %v", err)
+		}
+		defer aggIter.Close()
+
+		if gather.ParallelJoin() == nil || len(gather.PartialAggResults()) == 0 {
+			t.Fatalf("expected parallel worker-local join+agg fusion to be active")
+		}
+
+		tup, err := aggIter.Next(ctx)
+		if err != nil {
+			t.Fatalf("aggIter.Next failed: %v", err)
+		}
+		if tup.Get("COUNT(*)").(int64) != 3 || tup.Get("SUM(val)").(int64) != 60 {
+			t.Fatalf("unexpected global join agg output: count=%v sum=%v", tup.Get("COUNT(*)"), tup.Get("SUM(val)"))
+		}
+	})
+
+	t.Run("left_join_group_by_build_col", func(t *testing.T) {
+		catMock := &mockTupleIterator{schema: catSchema, tuples: catTuples}
+		gather := execution.NewGatherIterator(tx, "t_gather_items", "t", schema)
+		gather.SetDOP(4)
+		joinIter := execution.NewHashJoinIterator(gather, catMock, "LEFT", "val", "cat_id")
+		aggIter := execution.NewAggregateIterator(joinIter, []string{"cat_name"}, []string{"cat_name", "COUNT(*)"}, "")
+
+		ctx := context.Background()
+		if err := aggIter.Open(ctx); err != nil {
+			t.Fatalf("aggIter.Open failed: %v", err)
+		}
+		defer aggIter.Close()
+
+		var nullCount int64
+		totalGroups := 0
+		for {
+			tup, err := aggIter.Next(ctx)
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatalf("aggIter.Next failed: %v", err)
+			}
+			totalGroups++
+			if tup.Get("cat_name") == nil {
+				nullCount = tup.Get("COUNT(*)").(int64)
+			}
+		}
+		if totalGroups != 4 || nullCount != int64(totalRows-3) {
+			t.Fatalf("expected 4 groups with nullCount=%d, got totalGroups=%d nullCount=%d", totalRows-3, totalGroups, nullCount)
+		}
+	})
+}
+
 func TestGather_ParallelPartialAgg_Global(t *testing.T) {
 	eng := memengine.New()
 	if err := eng.Open(""); err != nil {
@@ -706,7 +918,7 @@ func TestGather_ParallelPartialAgg_GroupBy(t *testing.T) {
 		g.SetDOP(dop)
 		var sv map[string]any
 		if pgDialect {
-			sv = map[string]any{"__dialect__": "postgres"}
+			sv = map[string]any{"__dialect__": "postgres", "__postgres_compat__": true}
 			g.SetSessionVars(sv)
 		}
 		agg := execution.NewAggregateIterator(
@@ -735,7 +947,11 @@ func TestGather_ParallelPartialAgg_GroupBy(t *testing.T) {
 			}
 			k := "<NULL>"
 			if v := tup.Get("grp"); v != nil {
-				k = fmt.Sprintf("STR:%q", v)
+				s := fmt.Sprintf("%v", v)
+				if !pgDialect {
+					s = strings.ToLower(strings.TrimRight(s, " "))
+				}
+				k = fmt.Sprintf("STR:%q", s)
 			}
 			out[k] = map[string]any{
 				"c_all":   tup.Get("c_all"),

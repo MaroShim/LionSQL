@@ -322,7 +322,7 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 			var localMask uint64
 			var localSpilled bool
 			var localHasRows bool
-			useLocalAgg := g.parallelAgg != nil && g.parallelAgg.TemplateAgg != nil && g.parallelJoin == nil
+			useLocalAgg := g.parallelAgg != nil && g.parallelAgg.TemplateAgg != nil
 			if useLocalAgg {
 				if len(g.parallelAgg.TemplateAgg.groupKeys) == 0 {
 					localAcc = g.parallelAgg.TemplateAgg.newGroupAccumulator(Tuple{}, 0)
@@ -400,19 +400,26 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 						if !t.IsNil() {
 							if useLocalAgg && !localSpilled {
 								localHasRows = true
-								if len(g.parallelAgg.TemplateAgg.groupKeys) == 0 {
-									if accErr := g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, t); accErr != nil {
-										abortWorker(accErr)
-										return
+								accFn := func(target Tuple) error {
+									if len(g.parallelAgg.TemplateAgg.groupKeys) == 0 {
+										return g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, target)
 									}
-								} else {
-									if _, accErr := g.parallelAgg.TemplateAgg.accumulateTupleSlotHash(t, localMask, localSlotMap, &localOrderedAccs); accErr != nil {
-										abortWorker(accErr)
-										return
+									if _, accErr := g.parallelAgg.TemplateAgg.accumulateTupleSlotHash(target, localMask, localSlotMap, &localOrderedAccs); accErr != nil {
+										return accErr
 									}
 									if len(localOrderedAccs) >= MaxWorkerLocalGroupByKeys {
 										localSpilled = true
 									}
+									return nil
+								}
+								if g.parallelJoin != nil {
+									if jErr := g.probeJoinMatches(t, wArena, accFn); jErr != nil {
+										abortWorker(jErr)
+										return
+									}
+								} else if accErr := accFn(t); accErr != nil {
+									abortWorker(accErr)
+									return
 								}
 								continue
 							}
@@ -458,19 +465,26 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 						}
 						if useLocalAgg && !localSpilled {
 							localHasRows = true
-							if len(g.parallelAgg.TemplateAgg.groupKeys) == 0 {
-								if accErr := g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, t); accErr != nil {
-									abortWorker(accErr)
-									return
+							accFn := func(target Tuple) error {
+								if len(g.parallelAgg.TemplateAgg.groupKeys) == 0 {
+									return g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, target)
 								}
-							} else {
-								if _, accErr := g.parallelAgg.TemplateAgg.accumulateTupleSlotHash(t, localMask, localSlotMap, &localOrderedAccs); accErr != nil {
-									abortWorker(accErr)
-									return
+								if _, accErr := g.parallelAgg.TemplateAgg.accumulateTupleSlotHash(target, localMask, localSlotMap, &localOrderedAccs); accErr != nil {
+									return accErr
 								}
 								if len(localOrderedAccs) >= MaxWorkerLocalGroupByKeys {
 									localSpilled = true
 								}
+								return nil
+							}
+							if g.parallelJoin != nil {
+								if jErr := g.probeJoinMatches(t, wArena, accFn); jErr != nil {
+									abortWorker(jErr)
+									return
+								}
+							} else if accErr := accFn(t); accErr != nil {
+								abortWorker(accErr)
+								return
 							}
 							continue
 						}
@@ -644,16 +658,22 @@ func (g *GatherIterator) ColIndexMap() *ColumnIndexMap {
 }
 
 func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *storage.Arena) error {
+	return g.probeJoinMatches(t, arena, func(merged Tuple) error {
+		chunk.Tuples = append(chunk.Tuples, merged)
+		return nil
+	})
+}
+
+func (g *GatherIterator) probeJoinMatches(t Tuple, arena *storage.Arena, onMatch func(Tuple) error) error {
 	cfg := g.parallelJoin
 	if cfg == nil {
-		chunk.Tuples = append(chunk.Tuples, t)
-		return nil
+		return onMatch(t)
 	}
 	val, ok := t.GetIdx(cfg.ProbeKeyIdx)
 	if !ok || val == nil {
 		if cfg.JoinType == "LEFT" && cfg.BuildRight {
 			merged := mergeTuplesWithNullsAndArena(t, cfg.BuildColsCount, cfg.JoinColMap, arena)
-			chunk.Tuples = append(chunk.Tuples, merged)
+			return onMatch(merged)
 		}
 		return nil
 	}
@@ -661,7 +681,7 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *s
 	if !isInt {
 		if cfg.JoinType == "LEFT" && cfg.BuildRight {
 			merged := mergeTuplesWithNullsAndArena(t, cfg.BuildColsCount, cfg.JoinColMap, arena)
-			chunk.Tuples = append(chunk.Tuples, merged)
+			return onMatch(merged)
 		}
 		return nil
 	}
@@ -675,14 +695,18 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *s
 				buildTuple := cfg.FlatIntTable[slot].tuple
 				merged := mergeTuplesDirect(t, buildTuple, cfg.BuildRight, cfg.JoinColMap, arena)
 				if cfg.ParsedJoinFilter == nil {
-					chunk.Tuples = append(chunk.Tuples, merged)
+					if err := onMatch(merged); err != nil {
+						return err
+					}
 				} else {
 					matched, evalErr := g.evalJoinFilter(merged, cfg.ParsedJoinFilter)
 					if evalErr != nil {
 						return evalErr
 					}
 					if matched {
-						chunk.Tuples = append(chunk.Tuples, merged)
+						if err := onMatch(merged); err != nil {
+							return err
+						}
 					}
 				}
 			}
@@ -694,14 +718,18 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *s
 				found = true
 				merged := mergeTuplesDirect(t, m.tuple, cfg.BuildRight, cfg.JoinColMap, arena)
 				if cfg.ParsedJoinFilter == nil {
-					chunk.Tuples = append(chunk.Tuples, merged)
+					if err := onMatch(merged); err != nil {
+						return err
+					}
 				} else {
 					matched, evalErr := g.evalJoinFilter(merged, cfg.ParsedJoinFilter)
 					if evalErr != nil {
 						return evalErr
 					}
 					if matched {
-						chunk.Tuples = append(chunk.Tuples, merged)
+						if err := onMatch(merged); err != nil {
+							return err
+						}
 					}
 				}
 			}
@@ -710,7 +738,7 @@ func (g *GatherIterator) probeAndAppendJoinTuple(chunk *Chunk, t Tuple, arena *s
 
 	if !found && cfg.JoinType == "LEFT" && cfg.BuildRight {
 		merged := mergeTuplesWithNullsAndArena(t, cfg.BuildColsCount, cfg.JoinColMap, arena)
-		chunk.Tuples = append(chunk.Tuples, merged)
+		return onMatch(merged)
 	}
 	return nil
 }

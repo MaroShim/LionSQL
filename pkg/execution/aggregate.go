@@ -1243,7 +1243,7 @@ func (a *AggregateIterator) tryScanAggregateFusion(ctx context.Context, orderedA
 
 func (a *AggregateIterator) tryJoinAggregateFusion(ctx context.Context, orderedAccs *[]*groupAccumulator, hasRows *bool) (bool, error) {
 	h := findHashJoinIterator(a.child)
-	if h == nil || !h.CanFuseWithAggregate(a.groupKeys, a.groupByMod) {
+	if h == nil || h.parallelJoinAggActive || !h.CanFuseWithAggregate(a.groupKeys, a.groupByMod) {
 		return false, nil
 	}
 
@@ -1388,6 +1388,208 @@ func (a *AggregateIterator) tryJoinAggregateFusion(ctx context.Context, orderedA
 	return true, nil
 }
 
+func isSimpleParsedArg(p proc.Expr) bool {
+	if p == nil {
+		return true
+	}
+	_, isCol := p.(*proc.ColumnRefExpr)
+	return isCol
+}
+
+func stripIdentQualifier(ident string) string {
+	cleaned := strings.ToLower(cleanIdentifierParts(strings.TrimSpace(ident)))
+	if dot := strings.Index(cleaned, "."); dot != -1 {
+		return cleaned[dot+1:]
+	}
+	return cleaned
+}
+
+func (a *AggregateIterator) tryBuildProbePartialAggTemplate(h *HashJoinIterator) *AggregateIterator {
+	if h == nil || h.joinType != "INNER" || h.parsedJoinFilter != nil {
+		return nil
+	}
+	if a.groupByMod != proc.GroupByNormal || len(a.groupingSets) > 0 || len(a.groupKeys) != 1 || len(a.fields) == 0 {
+		return nil
+	}
+	g := findGatherIterator(h.getProbeIter())
+	if g == nil {
+		return nil
+	}
+	probeColMap := g.ColIndexMap()
+	probeSchema := g.Schema()
+	if probeColMap == nil || len(probeSchema) == 0 {
+		return nil
+	}
+
+	probeKey := h.leftKey
+	buildKey := h.rightKey
+	if h.buildSide == "LEFT" {
+		probeKey = h.rightKey
+		buildKey = h.leftKey
+	}
+	cleanProbeKey := stripIdentQualifier(probeKey)
+	cleanBuildKey := stripIdentQualifier(buildKey)
+	cleanGk := stripIdentQualifier(a.groupKeys[0])
+	if cleanGk == "" || (cleanGk != cleanProbeKey && cleanGk != cleanBuildKey) {
+		return nil
+	}
+
+	pKeyIdx, ok := probeColMap.Index(probeKey)
+	if !ok || pKeyIdx < 0 || pKeyIdx >= len(probeSchema) {
+		pKeyIdx, ok = probeColMap.Index(cleanProbeKey)
+		if !ok || pKeyIdx < 0 || pKeyIdx >= len(probeSchema) {
+			return nil
+		}
+	}
+	probeGroupCol := probeSchema[pKeyIdx]
+
+	probeFields := make([]aggField, len(a.fields))
+	copy(probeFields, a.fields)
+	for i := range probeFields {
+		f := &probeFields[i]
+		if f.isLiteral {
+			continue
+		}
+		if f.isDistinct || !isSimpleParsedArg(f.parsed) {
+			return nil
+		}
+		if fnCall, ok := f.fnExpr.(*proc.FunctionCallExpr); ok && fnCall.Filter != nil {
+			return nil
+		}
+		if wg, ok := f.fnExpr.(*proc.WithinGroupExpr); ok && wg.Function != nil && wg.Function.Filter != nil {
+			return nil
+		}
+		switch f.fnType {
+		case aggCount, aggSum, aggTotal, aggAvg, aggMin, aggMax:
+		default:
+			return nil
+		}
+		if !f.isStar {
+			idx, ok := probeColMap.Index(f.argCol)
+			if !ok {
+				idx, ok = probeColMap.Index(cleanIdentifierParts(f.argCol))
+			}
+			if (!ok || idx < 0) && stripIdentQualifier(f.argCol) == cleanBuildKey {
+				idx = pKeyIdx
+				ok = true
+			}
+			if !ok || idx < 0 || idx >= len(probeSchema) {
+				return nil
+			}
+			f.argCol = probeSchema[idx]
+			f.parsed = nil
+		}
+	}
+
+	probeAgg := &AggregateIterator{
+		child:       g,
+		groupKeys:   []string{probeGroupCol},
+		groupByMod:  proc.GroupByNormal,
+		fields:      probeFields,
+		sessionVars: a.sessionVars,
+		arena:       a.arena,
+	}
+	if !probeAgg.canPushDownPartialAgg(g) {
+		return nil
+	}
+	probeAgg.initAccumulatorNeeds()
+	return probeAgg
+}
+
+func (a *AggregateIterator) tryProbePartialAggJoin(ctx context.Context, orderedAccs *[]*groupAccumulator, hasRows *bool) (bool, error) {
+	h := findHashJoinIterator(a.child)
+	if h == nil || !h.probePartialAggActive {
+		return false, nil
+	}
+	g := findGatherIterator(h.getProbeIter())
+	if g == nil {
+		return false, nil
+	}
+	probeKeyIdx := h.leftKeyIdx
+	if h.buildSide == "LEFT" {
+		probeKeyIdx = h.rightKeyIdx
+	}
+	if probeKeyIdx < 0 {
+		return false, nil
+	}
+
+	keyAccMap := make(map[int64]*groupAccumulator)
+	var orderKeys []int64
+
+	inChunk := GetChunk()
+	defer PutChunk(inChunk)
+	for {
+		select {
+		case <-ctx.Done():
+			_ = a.child.Close()
+			return true, ctx.Err()
+		default:
+		}
+		err := PullChunk(ctx, g, inChunk, DefaultChunkSize)
+		if err != nil && err != io.EOF {
+			_ = a.child.Close()
+			return true, err
+		}
+		for _, t := range inChunk.Tuples {
+			val, ok := t.GetIdx(probeKeyIdx)
+			if !ok || val == nil {
+				continue
+			}
+			iKey, isInt := toInt64Fast(val)
+			if !isInt {
+				continue
+			}
+			acc := keyAccMap[iKey]
+			if acc == nil {
+				acc = a.newGroupAccumulator(t, 1)
+				keyAccMap[iKey] = acc
+				orderKeys = append(orderKeys, iKey)
+			}
+			if aErr := h.probePartialAggTemplate.accumulateTuple(acc, t); aErr != nil {
+				_ = a.child.Close()
+				return true, aErr
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+	}
+
+	for _, src := range g.PartialAggResults() {
+		val, ok := src.groupTuple.GetIdx(probeKeyIdx)
+		if !ok || val == nil {
+			continue
+		}
+		iKey, isInt := toInt64Fast(val)
+		if !isInt {
+			continue
+		}
+		dst := keyAccMap[iKey]
+		if dst == nil {
+			dst = a.newGroupAccumulator(src.groupTuple, 1)
+			keyAccMap[iKey] = dst
+			orderKeys = append(orderKeys, iKey)
+		}
+		if mErr := a.mergeGroupAccumulator(dst, src); mErr != nil {
+			_ = a.child.Close()
+			return true, mErr
+		}
+	}
+
+	for _, iKey := range orderKeys {
+		buildTuple, matched := h.lookupUniqueIntBuildTuple(iKey)
+		if !matched {
+			continue
+		}
+		acc := keyAccMap[iKey]
+		acc.groupTuple = mergeTuplesDirect(acc.groupTuple, buildTuple, h.buildSide != "LEFT", h.colIndexMap, a.arena)
+		*orderedAccs = append(*orderedAccs, acc)
+	}
+
+	*hasRows = len(*orderedAccs) > 0
+	return true, nil
+}
+
 func (a *AggregateIterator) canFuseWithHashJoin(h *HashJoinIterator) bool {
 	if h == nil || h.joinType != "INNER" || h.parsedJoinFilter != nil {
 		return false
@@ -1396,7 +1598,7 @@ func (a *AggregateIterator) canFuseWithHashJoin(h *HashJoinIterator) bool {
 		return false
 	}
 	for _, f := range a.fields {
-		if f.isDistinct || f.parsed != nil {
+		if f.isDistinct || !isSimpleParsedArg(f.parsed) {
 			return false
 		}
 	}
@@ -1443,13 +1645,48 @@ func (a *AggregateIterator) canPushDownPartialAgg(g *GatherIterator) bool {
 			}
 		}
 	}
-	colMap := g.ColIndexMap()
+	return a.validatePartialAggFields(g.ColIndexMap(), g)
+}
+
+func (a *AggregateIterator) canPushDownParallelJoinAggCandidate(h *HashJoinIterator) bool {
+	if h == nil || (h.joinType != "INNER" && h.joinType != "LEFT") {
+		return false
+	}
+	if a.groupByMod != proc.GroupByNormal || len(a.groupingSets) > 0 || len(a.groupKeys) >= 64 || len(a.fields) == 0 {
+		return false
+	}
+	if findGatherIterator(h.getProbeIter()) == nil {
+		return false
+	}
+	return a.validatePartialAggFields(nil, nil)
+}
+
+func (a *AggregateIterator) canPushDownPartialAggWithJoin(h *HashJoinIterator, g *GatherIterator) bool {
+	if h == nil || g == nil || h.colIndexMap == nil || a.groupByMod != proc.GroupByNormal || len(a.groupingSets) > 0 || len(a.groupKeys) >= 64 || len(a.fields) == 0 {
+		return false
+	}
+	if len(a.groupKeys) > 0 {
+		a.initGroupKeys(h.colIndexMap.Columns())
+		for _, idx := range a.groupKeyIdx {
+			if idx < 0 {
+				return false
+			}
+		}
+	}
+	if !a.validatePartialAggFields(h.colIndexMap, h) {
+		return false
+	}
+	a.initAccumulatorNeeds()
+	return true
+}
+
+func (a *AggregateIterator) validatePartialAggFields(colMap *ColumnIndexMap, src Iterator) bool {
 	for i := range a.fields {
 		f := &a.fields[i]
 		if f.isLiteral {
 			continue
 		}
-		if f.isDistinct || f.parsed != nil {
+		if f.isDistinct || !isSimpleParsedArg(f.parsed) {
 			return false
 		}
 		if fnCall, ok := f.fnExpr.(*proc.FunctionCallExpr); ok && fnCall.Filter != nil {
@@ -1463,10 +1700,7 @@ func (a *AggregateIterator) canPushDownPartialAgg(g *GatherIterator) bool {
 		default:
 			return false
 		}
-		if !f.isStar {
-			if colMap == nil {
-				return false
-			}
+		if !f.isStar && colMap != nil {
 			idx, ok := colMap.Index(f.argCol)
 			if !ok {
 				idx, ok = colMap.Index(cleanIdentifierParts(f.argCol))
@@ -1475,8 +1709,8 @@ func (a *AggregateIterator) canPushDownPartialAgg(g *GatherIterator) bool {
 				return false
 			}
 			f.argColIdx = idx
-			if f.fnType == aggSum {
-				f.isInt32Sum = isTsqlInt32Column(g, f.argCol, a.sessionVars)
+			if f.fnType == aggSum && src != nil {
+				f.isInt32Sum = isTsqlInt32Column(src, f.argCol, a.sessionVars)
 			}
 		}
 	}
@@ -1581,8 +1815,16 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 	if a.child == nil {
 		return fmt.Errorf("aggregate: child iterator is nil")
 	}
-	if h := findHashJoinIterator(a.child); h != nil && a.canFuseWithHashJoin(h) {
-		h.fusedWithParentAgg = true
+	var joinChild *HashJoinIterator
+	if h := findHashJoinIterator(a.child); h != nil {
+		joinChild = h
+		if tmpl := a.tryBuildProbePartialAggTemplate(h); tmpl != nil {
+			h.probePartialAggTemplate = tmpl
+		} else if a.canPushDownParallelJoinAggCandidate(h) {
+			h.parallelJoinAggTemplate = a
+		} else if a.canFuseWithHashJoin(h) {
+			h.fusedWithParentAgg = true
+		}
 	}
 	var parallelGather *GatherIterator
 	if g := findGatherIterator(a.child); g != nil && a.canPushDownPartialAgg(g) {
@@ -1593,9 +1835,14 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 	if err := a.child.Open(ctx); err != nil {
 		return err
 	}
-	for i := range a.fields {
-		if a.fields[i].fnType == aggSum {
-			a.fields[i].isInt32Sum = isTsqlInt32Column(a.child, a.fields[i].argCol, a.sessionVars)
+	if joinChild != nil && joinChild.parallelJoinAggActive {
+		parallelGather = findGatherIterator(joinChild.getProbeIter())
+	}
+	if parallelGather == nil {
+		for i := range a.fields {
+			if a.fields[i].fnType == aggSum {
+				a.fields[i].isInt32Sum = isTsqlInt32Column(a.child, a.fields[i].argCol, a.sessionVars)
+			}
 		}
 	}
 	defer func() {
@@ -1772,7 +2019,11 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 	// [PERF-JOIN-AGG-OPERATOR-FUSION-1] Operator Fusion Fast-Path:
 	// If child is HashJoin with a materialized small build table and matching group key,
 	// fuse join probe and aggregation into a single direct-slot loop, bypassing 100% of intermediate merged tuples.
-	if fused, fErr := a.tryJoinAggregateFusion(ctx, &orderedAccs, &hasRows); fused {
+	if fused, pErr := a.tryProbePartialAggJoin(ctx, &orderedAccs, &hasRows); fused {
+		if pErr != nil {
+			return pErr
+		}
+	} else if fused, fErr := a.tryJoinAggregateFusion(ctx, &orderedAccs, &hasRows); fused {
 		if fErr != nil {
 			return fErr
 		}
@@ -3199,6 +3450,7 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 			}
 			acc.counts[fIdx]++
 		case aggMin:
+			acc.counts[fIdx]++
 			if acc.mins[fIdx] == nil {
 				acc.mins[fIdx] = val
 			} else {
@@ -3223,6 +3475,7 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 				}
 			}
 		case aggMax:
+			acc.counts[fIdx]++
 			if acc.maxs[fIdx] == nil {
 				acc.maxs[fIdx] = val
 			} else {

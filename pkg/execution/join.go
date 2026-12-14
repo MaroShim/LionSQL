@@ -109,9 +109,14 @@ type HashJoinIterator struct {
 	parsedJoinFilter    proc.Expr
 	hasJoinFilter       bool
 	sessionVars         map[string]any
-	parallelProbeActive bool
-	fusedWithParentAgg  bool
-	bloomFilter         *FastBloomFilter
+	parallelProbeActive     bool
+	fusedWithParentAgg      bool
+	buildHasDuplicateKeys   bool
+	probePartialAggTemplate *AggregateIterator
+	probePartialAggActive   bool
+	parallelJoinAggTemplate *AggregateIterator
+	parallelJoinAggActive   bool
+	bloomFilter             *FastBloomFilter
 	hasIntZoneMap       bool
 	minIntKey           int64
 	maxIntKey           int64
@@ -321,6 +326,9 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 	h.buildMemory = 0
 	h.rightHasNullKey = false
 	h.rightRowCount = 0
+	h.buildHasDuplicateKeys = false
+	h.probePartialAggActive = false
+	h.parallelJoinAggActive = false
 	h.inChunk.Reset()
 	h.inIdx = 0
 	h.outChunk.Reset()
@@ -401,6 +409,9 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 					continue
 				}
 				h.hashTable[kStr] = append(h.hashTable[kStr], hashMatch{tuple: bTuple, idx: rIdx})
+				if len(h.hashTable[kStr]) > 1 {
+					h.buildHasDuplicateKeys = true
+				}
 				if !h.hasStrZoneMap {
 					h.minStrKey = kStr
 					h.maxStrKey = kStr
@@ -424,6 +435,9 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 				}
 				if iKey, isInt := extractIntKey(keyVal); isInt {
 					h.intHashTable[iKey] = append(h.intHashTable[iKey], hashMatch{tuple: bTuple, idx: rIdx})
+					if len(h.intHashTable[iKey]) > 1 {
+						h.buildHasDuplicateKeys = true
+					}
 					flatItems = append(flatItems, flatIntMatch{key: iKey, tuple: bTuple, idx: rIdx})
 					if !h.hasIntZoneMap {
 						h.minIntKey = iKey
@@ -447,6 +461,9 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 						kStr = h.arena.AllocString(kStr)
 					}
 					h.hashTable[kStr] = append(h.hashTable[kStr], hashMatch{tuple: bTuple, idx: rIdx})
+					if len(h.hashTable[kStr]) > 1 {
+						h.buildHasDuplicateKeys = true
+					}
 					if !h.hasStrZoneMap {
 						h.minStrKey = kStr
 						h.maxStrKey = kStr
@@ -522,10 +539,21 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 		h.colIndexMap = MergeColumnIndexMaps(h.left.ColIndexMap(), h.right.ColIndexMap())
 	}
 
+	// [PERF-PARTIAL-AGG-PUSHDOWN-BELOW-JOIN-1] If parent AggregateIterator pushed down a probe-only
+	// partial aggregate template and the build side has unique integer keys, push ParallelAgg directly
+	// to the probe GatherIterator so workers aggregate raw V2 bytes before the join.
+	if h.probePartialAggTemplate != nil && !h.buildHasDuplicateKeys && h.joinType == "INNER" && h.parsedJoinFilter == nil && (h.isFlatIntTable || len(h.intHashTable) > 0) {
+		if gather := findGatherIterator(probeIter); gather != nil && h.probePartialAggTemplate.canPushDownPartialAgg(gather) {
+			h.probePartialAggTemplate.initAccumulatorNeeds()
+			gather.SetParallelAgg(&ParallelAggConfig{TemplateAgg: h.probePartialAggTemplate})
+			h.probePartialAggActive = true
+		}
+	}
+
 	// [PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1] Parallel Hash Join Activation:
 	// If probe child is GatherIterator (parallel scan worker pool) and build table is materialized,
 	// push down read-only build table into GatherIterator so 8 workers probe and merge in parallel.
-	if !h.fusedWithParentAgg && (h.joinType == "INNER" || h.joinType == "LEFT") && (h.isFlatIntTable || len(h.intHashTable) > 0) {
+	if !h.probePartialAggActive && !h.fusedWithParentAgg && (h.joinType == "INNER" || h.joinType == "LEFT") && (h.isFlatIntTable || len(h.intHashTable) > 0) {
 		if gather := findGatherIterator(probeIter); gather != nil {
 			var probeKeyIdx int
 			var probeKey string
@@ -561,6 +589,10 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 					ParsedJoinFilter: h.parsedJoinFilter,
 				})
 				h.parallelProbeActive = true
+				if h.parallelJoinAggTemplate != nil && h.parallelJoinAggTemplate.canPushDownPartialAggWithJoin(h, gather) {
+					gather.SetParallelAgg(&ParallelAggConfig{TemplateAgg: h.parallelJoinAggTemplate})
+					h.parallelJoinAggActive = true
+				}
 			}
 		}
 	}
@@ -611,6 +643,25 @@ func (h *HashJoinIterator) probeFlatInt(key int64) bool {
 		return true
 	}
 	return false
+}
+
+// lookupUniqueIntBuildTuple returns the single matching build-side tuple for key when
+// the build side has unique integer keys.
+func (h *HashJoinIterator) lookupUniqueIntBuildTuple(key int64) (Tuple, bool) {
+	if h.isFlatIntTable {
+		slot := int(splitmix64(uint64(key)) & uint64(h.flatIntMask))
+		for h.flatIntTable[slot].used {
+			if h.flatIntTable[slot].key == key {
+				return h.flatIntTable[slot].tuple, true
+			}
+			slot = (slot + 1) & h.flatIntMask
+		}
+		return Tuple{}, false
+	}
+	if matches := h.intHashTable[key]; len(matches) == 1 {
+		return matches[0].tuple, true
+	}
+	return Tuple{}, false
 }
 
 func (h *HashJoinIterator) pullProbe(ctx context.Context) (Tuple, error) {
