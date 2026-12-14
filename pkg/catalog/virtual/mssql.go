@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
@@ -52,12 +53,10 @@ func ExtractMssqlSchemaNameEq(sql string) (string, bool) {
 }
 
 func cleanTargetTableName(raw string) string {
-	s := strings.TrimSpace(raw)
-	s = strings.Trim(s, "[]\"'`")
-	if idx := strings.LastIndex(s, "."); idx != -1 {
-		s = s[idx+1:]
+	if _, leaf, ok := proc.ParseQualifiedIdent(raw); ok && leaf != "" {
+		return strings.Trim(strings.TrimSpace(leaf), "[]\"'`")
 	}
-	return strings.Trim(strings.TrimSpace(s), "[]\"'`")
+	return strings.Trim(strings.TrimSpace(raw), "[]\"'`")
 }
 
 func parseTargetObjectIDs(sql string, src Source) map[int]bool {

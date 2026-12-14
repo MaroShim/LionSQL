@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
@@ -464,8 +465,8 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 			projs := sqlutil.SplitTopLevel(selBody, ',')
 			if len(projs) == 1 {
 				col := strings.TrimSpace(projs[0])
-				if dot := strings.LastIndexByte(col, '.'); dot != -1 {
-					col = col[dot+1:]
+				if _, leaf, ok := proc.ParseQualifiedIdent(col); ok && leaf != "" {
+					col = leaf
 				}
 				attnameOnly = strings.EqualFold(strings.Trim(strings.TrimSpace(col), `"`), "attname")
 			}

@@ -275,11 +275,10 @@ func IsBuiltinFunction(name string) bool {
 }
 
 func cleanBuiltinName(name string) string {
-	n := strings.TrimSpace(name)
-	if dot := strings.LastIndex(n, "."); dot != -1 {
-		n = n[dot+1:]
+	if _, leaf, ok := ParseQualifiedIdent(name); ok && leaf != "" {
+		return leaf
 	}
-	return strings.Trim(n, "[]\"`")
+	return strings.Trim(strings.TrimSpace(name), "[]\"`")
 }
 
 func valToString(v storage.Value) string {

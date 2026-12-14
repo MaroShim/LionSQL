@@ -168,8 +168,10 @@ func FormatResult(columns []string, allRows []map[string]any, projStr, whereClau
 				colExpr = expr
 			}
 			rawCol := strings.ToLower(cleanIdentifier(colExpr))
-			if !strings.Contains(colExpr, " ") && !strings.Contains(colExpr, "(") && strings.Contains(rawCol, ".") {
-				rawCol = rawCol[strings.LastIndex(rawCol, ".")+1:]
+			if !strings.Contains(colExpr, " ") && !strings.Contains(colExpr, "(") {
+				if _, leaf, ok := proc.ParseQualifiedIdent(colExpr); ok && leaf != "" {
+					rawCol = strings.ToLower(cleanIdentifier(leaf))
+				}
 			}
 			outName := alias
 			if outName == "" {
@@ -226,8 +228,8 @@ func FormatResult(columns []string, allRows []map[string]any, projStr, whereClau
 				} else if v, ok := fr[strings.ToLower(cleanedSrc)]; ok {
 					val = v
 					found = true
-				} else if dotIdx := strings.LastIndex(cleanedSrc, "."); dotIdx != -1 {
-					colOnly := strings.ToLower(cleanedSrc[dotIdx+1:])
+				} else if _, leaf, ok := proc.ParseQualifiedIdent(src); ok && leaf != "" {
+					colOnly := strings.ToLower(cleanIdentifier(leaf))
 					if v, ok := fr[colOnly]; ok {
 						val = v
 						found = true
@@ -454,9 +456,10 @@ func extractOidTargetTable(whereStr string) (string, bool) {
 	}
 	left := strings.TrimSpace(whereStr[:eqIdx])
 	right := strings.TrimSpace(whereStr[eqIdx+1:])
-	cleanLeft := strings.ToLower(strings.Trim(left, "() \t\r\n"))
-	if dot := strings.LastIndex(cleanLeft, "."); dot != -1 {
-		cleanLeft = cleanLeft[dot+1:]
+	trimmedLeft := strings.Trim(left, "() \t\r\n")
+	cleanLeft := strings.ToLower(trimmedLeft)
+	if _, leaf, ok := proc.ParseQualifiedIdent(trimmedLeft); ok && leaf != "" {
+		cleanLeft = strings.ToLower(cleanIdentifier(leaf))
 	}
 	if cleanLeft != "oid" {
 		return "", false
@@ -471,11 +474,12 @@ func extractOidTargetTable(whereStr string) (string, bool) {
 	} else if colonIdx := strings.Index(valPart, "::"); colonIdx != -1 {
 		valPart = valPart[:colonIdx]
 	}
-	cleaned := strings.Trim(valPart, "'\"()[] \t\r\n")
-	if dot := strings.LastIndex(cleaned, "."); dot != -1 {
-		cleaned = cleaned[dot+1:]
+	var cleaned string
+	if _, leaf, ok := proc.ParseQualifiedIdent(strings.Trim(valPart, "'() \t\r\n")); ok && leaf != "" {
+		cleaned = strings.Trim(leaf, "'\"()[] \t\r\n")
+	} else {
+		cleaned = strings.Trim(valPart, "'\"()[] \t\r\n")
 	}
-	cleaned = strings.Trim(cleaned, "'\"()[] \t\r\n")
 	if _, err := strconv.ParseInt(cleaned, 10, 64); err == nil {
 		return "", false
 	}
@@ -820,8 +824,9 @@ func getMapValueCaseInsensitive(rec map[string]any, col string) any {
 	if val, ok := rec[col]; ok {
 		return val
 	}
-	if idx := strings.LastIndex(col, "."); idx != -1 {
-		if val, ok := rec[col[idx+1:]]; ok {
+	_, leaf, hasLeaf := proc.ParseQualifiedIdent(col)
+	if hasLeaf && leaf != "" && leaf != col {
+		if val, ok := rec[leaf]; ok {
 			return val
 		}
 	}
@@ -829,10 +834,8 @@ func getMapValueCaseInsensitive(rec map[string]any, col string) any {
 		if strings.EqualFold(k, col) {
 			return v
 		}
-		if idx := strings.LastIndex(col, "."); idx != -1 {
-			if strings.EqualFold(k, col[idx+1:]) {
-				return v
-			}
+		if hasLeaf && leaf != "" && strings.EqualFold(k, leaf) {
+			return v
 		}
 	}
 	return nil

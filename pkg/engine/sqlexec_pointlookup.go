@@ -171,15 +171,17 @@ func ParsePointLookupCandidate(query string) *PointLookupCandidate {
 		valPart = rightPart
 	}
 
-	cleanCol := cleanSimpleIdent(colPart)
 	cleanTbl := cleanSimpleIdent(tblName)
-	// Strip optional table/alias qualifier: e.g. u.id -> id
-	if dotIdx := strings.LastIndexByte(cleanCol, '.'); dotIdx != -1 {
-		qual := cleanCol[:dotIdx]
-		if !strings.EqualFold(qual, cleanTbl) && (tblAlias == "" || !strings.EqualFold(qual, cleanIdentifier(tblAlias))) {
-			return nil
+	cleanCol := cleanSimpleIdent(colPart)
+	// Strip optional table/alias qualifier: e.g. u.id -> id, preserving quoted identifiers containing dots.
+	if qual, leaf, ok := proc.ParseQualifiedIdent(colPart); ok && leaf != "" {
+		if qual != "" {
+			cleanQual := cleanSimpleIdent(qual)
+			if !strings.EqualFold(cleanQual, cleanTbl) && (tblAlias == "" || !strings.EqualFold(cleanQual, cleanIdentifier(tblAlias))) {
+				return nil
+			}
 		}
-		cleanCol = cleanCol[dotIdx+1:]
+		cleanCol = cleanSimpleIdent(leaf)
 	}
 
 	projections, ok := parsePointLookupProjections(projStr)

@@ -133,3 +133,19 @@ func TestInspectCatalogSQL_RuleRoutingImmunity(t *testing.T) {
 		t.Fatalf("expected commented IS_PRIMARY_KEY = 1 not to match HasEq")
 	}
 }
+
+func TestQuotedIdentWithDotPreserved(t *testing.T) {
+	if got := cleanTargetTableName(`"dbo"."my.table"`); got != "my.table" {
+		t.Fatalf("cleanTargetTableName(`\"dbo\".\"my.table\"`) = %q; want %q", got, "my.table")
+	}
+	if got := cleanTargetTableName(`"my.table"`); got != "my.table" {
+		t.Fatalf("cleanTargetTableName(`\"my.table\"`) = %q; want %q", got, "my.table")
+	}
+	rec := map[string]any{"my.col": 42}
+	if got := getMapValueCaseInsensitive(rec, `"t"."my.col"`); got != 42 {
+		t.Fatalf("getMapValueCaseInsensitive quoted dot col = %v; want 42", got)
+	}
+	if got := getMapValueCaseInsensitive(rec, `"my.col"`); got != 42 {
+		t.Fatalf("getMapValueCaseInsensitive quoted col = %v; want 42", got)
+	}
+}

@@ -2874,13 +2874,10 @@ func (p *Parser) ParseDropStatistics() (*DropStatisticsStmt, error) {
 		}, nil
 	}
 
-	cleaned := strings.Trim(strings.TrimSpace(rawFirst), "[]\"'`")
-	if idx := strings.LastIndex(cleaned, "."); idx != -1 {
-		tbl := cleanSchemaPrefix(cleaned[:idx])
-		stat := cleanSchemaPrefix(cleaned[idx+1:])
+	if tbl, stat, ok := ParseQualifiedIdent(rawFirst); ok && tbl != "" {
 		return &DropStatisticsStmt{
-			Name:  stat,
-			Table: tbl,
+			Name:  cleanSchemaPrefix(stat),
+			Table: cleanSchemaPrefix(tbl),
 		}, nil
 	}
 
