@@ -211,4 +211,39 @@ func TestPG_EdgeAndMismatchSuite(t *testing.T) {
 			t.Fatalf("pg_get_expr(NULL, 0) failed: res=%v err=%v", exprRes, err)
 		}
 	})
+
+	t.Run("JSONBOperatorsAndBuilders", func(t *testing.T) {
+		if _, err := coord.ExecuteSQL("CREATE TABLE jsonb_ops_t (id INT PRIMARY KEY, doc JSONB);"); err != nil {
+			t.Fatalf("CREATE TABLE jsonb_ops_t failed: %v", err)
+		}
+		if _, err := coord.ExecuteSQL(`INSERT INTO jsonb_ops_t VALUES (1, '{"user":{"name":"alice","roles":["admin","dev"]},"active":true}'), (2, NULL);`); err != nil {
+			t.Fatalf("INSERT jsonb_ops_t failed: %v", err)
+		}
+
+		res, err := coord.ExecuteSQL(`SELECT id,
+			doc->'user'->>'name' AS uname,
+			doc#>'{user,roles,1}' AS role1_json,
+			doc#>>'{user,roles,0}' AS role0_txt,
+			doc ? 'active' AS has_active,
+			doc ?| ARRAY['missing','active'] AS has_any,
+			doc ?& ARRAY['user','active'] AS has_all,
+			doc @> '{"active":true}' AS contains_active,
+			jsonb_typeof(doc->'user') AS jtype,
+			jsonb_array_length(doc#>'{user,roles}') AS rlen,
+			jsonb_build_object('k', 1) AS built_obj,
+			jsonb_build_array('a', 2) AS built_arr
+			FROM jsonb_ops_t ORDER BY id;`)
+		if err != nil || len(res.Rows) != 2 {
+			t.Fatalf("JSONB operators query failed: res=%v err=%v", res, err)
+		}
+		r1 := res.Rows[0]
+		if r1["uname"] != "alice" || r1["role0_txt"] != "admin" || r1["has_active"] != true || r1["has_any"] != true || r1["has_all"] != true || r1["contains_active"] != true || r1["jtype"] != "object" || r1["rlen"] != int64(2) {
+			t.Fatalf("unexpected JSONB row 1: %+v", r1)
+		}
+		// NULL propagation on row 2
+		r2 := res.Rows[1]
+		if r2["has_active"] != nil || r2["contains_active"] != nil || r2["role0_txt"] != nil {
+			t.Fatalf("expected NULL propagation on row 2 JSONB ops, got %+v", r2)
+		}
+	})
 }

@@ -2393,7 +2393,7 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 			}
 		}
 		stArgs[i] = anyToStorageVal(v)
-		if (uName == "JSON_BUILD_OBJECT" || uName == "JSONB_BUILD_OBJECT" || uName == "JSON_OBJECT" || uName == "JSON_ARRAY") &&
+		if (uName == "JSON_BUILD_OBJECT" || uName == "JSONB_BUILD_OBJECT" || uName == "JSON_OBJECT" || uName == "JSON_ARRAY" || uName == "JSON_BUILD_ARRAY" || uName == "JSONB_BUILD_ARRAY") &&
 			stArgs[i].Type == storage.TypeVarChar && !stArgs[i].IsNull &&
 			isJSONProducingExpr(args[i]) && json.Valid([]byte(stArgs[i].SVal)) {
 			stArgs[i].Type = storage.TypeJSON
@@ -3197,7 +3197,7 @@ func isJSONProducingExpr(expr Expr) bool {
 	case *FunctionCallExpr:
 		switch strings.ToUpper(strings.TrimSpace(e.Name)) {
 		case "JSON_OBJECT", "JSON_BUILD_OBJECT", "JSONB_BUILD_OBJECT",
-			"JSON_ARRAY", "TO_JSON", "TO_JSONB", "ROW_TO_JSON",
+			"JSON_ARRAY", "JSON_BUILD_ARRAY", "JSONB_BUILD_ARRAY", "TO_JSON", "TO_JSONB", "ROW_TO_JSON",
 			"JSON_AGG", "JSONB_AGG", "JSON_ARRAYAGG", "JSON_OBJECTAGG",
 			"JSON_SET", "JSONB_SET", "JSON_QUERY":
 			return true

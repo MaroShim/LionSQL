@@ -668,7 +668,7 @@ func (l *Lexer) readIdentifier() string {
 }
 
 func (l *Lexer) readBareIdentSegment() {
-	for isLetter(l.ch) || isDigit(l.ch) || l.ch == '_' {
+	for (isLetter(l.ch) && !(l.ch == '#' && l.peekChar() == '>')) || isDigit(l.ch) || l.ch == '_' {
 		l.readChar()
 	}
 }

@@ -239,7 +239,7 @@ func encodeJSONElement(sb *strings.Builder, v storage.Value) {
 
 func isJSONBuiltin(name string) bool {
 	switch strings.ToUpper(name) {
-	case "ISJSON", "JSON_VALUE", "JSON_EXTRACT", "JSON_QUERY", "JSON_MODIFY", "JSON_OBJECT", "JSON_ARRAY", "JSON_PATH_EXISTS", "JSON_OBJECTAGG", "JSON_ARRAYAGG",
+	case "ISJSON", "JSON_VALUE", "JSON_EXTRACT", "JSON_QUERY", "JSON_MODIFY", "JSON_OBJECT", "JSON_ARRAY", "JSON_BUILD_ARRAY", "JSONB_BUILD_ARRAY", "JSON_PATH_EXISTS", "JSON_OBJECTAGG", "JSON_ARRAYAGG",
 		"JSON_BUILD_OBJECT", "JSONB_BUILD_OBJECT", "JSON_ARRAY_LENGTH", "JSONB_ARRAY_LENGTH", "JSON_TYPEOF", "JSONB_TYPEOF", "JSON_SET", "JSONB_SET",
 		"TO_JSON", "TO_JSONB", "ROW_TO_JSON", "ARRAY_ELEMENT_AT":
 		return true
@@ -393,7 +393,7 @@ func evalJSONBuiltin(upper string, args []storage.Value) storage.Value {
 		sb.WriteString("}")
 		return storage.JSONValue(sb.String())
 
-	case "JSON_ARRAY":
+	case "JSON_ARRAY", "JSON_BUILD_ARRAY", "JSONB_BUILD_ARRAY":
 		nullOption := "ABSENT" // default ABSENT ON NULL
 		effectiveArgs := args
 		if len(args) > 0 {

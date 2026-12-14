@@ -1409,10 +1409,19 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		}
 
 	case proc.TokenJSONPath, proc.TokenJSONPathText:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
 		res, ok := storage.ExtractJSONPath(fmt.Sprintf("%v", left), fmt.Sprintf("%v", right), e.Op == proc.TokenJSONPathText)
-		return res, ok
+		if !ok {
+			return nil, true
+		}
+		return res, true
 
 	case proc.TokenJSONContains:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
 		docStr := fmt.Sprintf("%v", left)
 		subStr := fmt.Sprintf("%v", right)
 		return storage.JSONContains(docStr, subStr), true
@@ -1421,21 +1430,33 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		return sqlutil.TSMatch(fmt.Sprintf("%v", left), fmt.Sprintf("%v", right)), true
 
 	case proc.TokenJSONContained:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
 		docStr := fmt.Sprintf("%v", left)
 		subStr := fmt.Sprintf("%v", right)
 		return storage.JSONContains(subStr, docStr), true
 
 	case proc.TokenJSONKeyExists:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
 		docStr := fmt.Sprintf("%v", left)
 		keyStr := fmt.Sprintf("%v", right)
 		return storage.JSONKeyExists(docStr, keyStr), true
 
 	case proc.TokenJSONKeyExistsAny:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
 		docStr := fmt.Sprintf("%v", left)
 		keys := storage.ParseStringArray(fmt.Sprintf("%v", right))
 		return storage.JSONKeyExistsAny(docStr, keys), true
 
 	case proc.TokenJSONKeyExistsAll:
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
 		docStr := fmt.Sprintf("%v", left)
 		keys := storage.ParseStringArray(fmt.Sprintf("%v", right))
 		return storage.JSONKeyExistsAll(docStr, keys), true
