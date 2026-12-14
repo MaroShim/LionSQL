@@ -217,7 +217,15 @@ func (s *Server) handleBulkLoad(conn net.Conn, pkt *Packet, sess *ConnectionSess
 		if token == TokenDone || token == TokenDoneProc || token == TokenDoneInProc {
 			// Done token: 2B status, 2B curCmd, 8B rowCount
 			var doneBuf [12]byte
-			_, _ = io.ReadFull(r, doneBuf[:])
+			if _, err := io.ReadFull(r, doneBuf[:]); err != nil {
+				if inTx && cs != nil {
+					cs.MarkTxFailed()
+				} else if !inTx {
+					rollbackOnce()
+				}
+				s.sendBulkError(conn, sess, fmt.Sprintf("truncated bulk done token: %v", err))
+				return
+			}
 			break
 		}
 
@@ -474,7 +482,9 @@ func readBCPColumnValue(r *bytes.Reader, col storage.Column) (storage.Value, err
 			// Only LOB types (VARCHAR(MAX), NVARCHAR(MAX)) use PLP chunking.
 			if strings.Contains(strings.ToUpper(col.RawType), "MAX") && r.Len() >= 8 {
 				var plpLen uint64
-				_ = binary.Read(r, binary.LittleEndian, &plpLen)
+				if err := binary.Read(r, binary.LittleEndian, &plpLen); err != nil {
+					return storage.Value{}, err
+				}
 				if plpLen == 0xFFFFFFFFFFFFFFFF {
 					return storage.NullValue(storage.TypeVarChar), nil
 				}
@@ -520,21 +530,31 @@ func readBCPColumnValue(r *bytes.Reader, col storage.Column) (storage.Value, err
 		if actualLen == 8 {
 			var days int32
 			var ticks uint32
-			_ = binary.Read(r, binary.LittleEndian, &days)
-			_ = binary.Read(r, binary.LittleEndian, &ticks)
+			if err := binary.Read(r, binary.LittleEndian, &days); err != nil {
+				return storage.Value{}, err
+			}
+			if err := binary.Read(r, binary.LittleEndian, &ticks); err != nil {
+				return storage.Value{}, err
+			}
 			t := decodeDateTime(days, ticks)
 			return storage.DateTimeValue(t), nil
 		}
 		if actualLen == 4 {
 			var days uint16
 			var minutes uint16
-			_ = binary.Read(r, binary.LittleEndian, &days)
-			_ = binary.Read(r, binary.LittleEndian, &minutes)
+			if err := binary.Read(r, binary.LittleEndian, &days); err != nil {
+				return storage.Value{}, err
+			}
+			if err := binary.Read(r, binary.LittleEndian, &minutes); err != nil {
+				return storage.Value{}, err
+			}
 			t := decodeSmallDateTime(days, minutes)
 			return storage.DateTimeValue(t), nil
 		}
 		buf := make([]byte, actualLen)
-		_, _ = io.ReadFull(r, buf)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return storage.Value{}, err
+		}
 		return storage.DateTimeValue(time.Now()), nil
 
 	default:
@@ -547,7 +567,9 @@ func readBCPColumnValue(r *bytes.Reader, col storage.Column) (storage.Value, err
 			return storage.NullValue(col.Type), nil
 		}
 		buf := make([]byte, lenPref)
-		_, _ = io.ReadFull(r, buf)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return storage.Value{}, err
+		}
 		return storage.StringValue(string(buf)), nil
 	}
 }
@@ -577,9 +599,13 @@ func skipColMetaDataToken(r *bytes.Reader) error {
 	}
 	for i := uint16(0); i < colCount; i++ {
 		var userType uint32
-		_ = binary.Read(r, binary.LittleEndian, &userType)
+		if err := binary.Read(r, binary.LittleEndian, &userType); err != nil {
+			return err
+		}
 		var flags uint16
-		_ = binary.Read(r, binary.LittleEndian, &flags)
+		if err := binary.Read(r, binary.LittleEndian, &flags); err != nil {
+			return err
+		}
 
 		typeByte, err := r.ReadByte()
 		if err != nil {
@@ -590,18 +616,28 @@ func skipColMetaDataToken(r *bytes.Reader) error {
 		case TypeInt1, TypeInt2, TypeInt4, TypeInt8, TypeBit, TypeFlt4, TypeFlt8:
 			// Fixed size, no extra info
 		case TypeIntN, TypeBitN, TypeFltN:
-			_, _ = r.ReadByte() // maxLen
+			if _, err := r.ReadByte(); err != nil { // maxLen
+				return err
+			}
 		case TypeVarChar, TypeNVarChar:
 			var maxLen uint16
-			_ = binary.Read(r, binary.LittleEndian, &maxLen)
+			if err := binary.Read(r, binary.LittleEndian, &maxLen); err != nil {
+				return err
+			}
 			var collation [5]byte
-			_, _ = io.ReadFull(r, collation[:])
+			if _, err := io.ReadFull(r, collation[:]); err != nil {
+				return err
+			}
 		case TypeDecimalN, TypeNumericN:
-			_, _ = r.ReadByte() // maxLen
-			_, _ = r.ReadByte() // precision
-			_, _ = r.ReadByte() // scale
+			for j := 0; j < 3; j++ { // maxLen, precision, scale
+				if _, err := r.ReadByte(); err != nil {
+					return err
+				}
+			}
 		default:
-			_, _ = r.ReadByte()
+			if _, err := r.ReadByte(); err != nil {
+				return err
+			}
 		}
 
 		// ColName: B_VARCHAR

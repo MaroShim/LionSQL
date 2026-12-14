@@ -2352,7 +2352,9 @@ func parseRPCRequest(payload []byte) (*parsedRPC, error) {
 		res.ProcName = DecodeUTF16LE(nameBytes)
 	}
 
-	_ = binary.Read(r, binary.LittleEndian, &res.OptionFlags)
+	if err := binary.Read(r, binary.LittleEndian, &res.OptionFlags); err != nil {
+		return nil, err
+	}
 
 	for r.Len() > 0 {
 		param, err := readRPCParam(r)
@@ -2503,9 +2505,13 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 
 	case TypeVarChar: // 0xA7 (also TypeBigVarChar)
 		var maxLen uint16
-		_ = binary.Read(r, binary.LittleEndian, &maxLen)
+		if err := binary.Read(r, binary.LittleEndian, &maxLen); err != nil {
+			return nil, err
+		}
 		var collation [5]byte
-		_, _ = io.ReadFull(r, collation[:])
+		if _, err := io.ReadFull(r, collation[:]); err != nil {
+			return nil, err
+		}
 		if maxLen == 0xFFFF {
 			var plpLen uint64
 			if err := binary.Read(r, binary.LittleEndian, &plpLen); err != nil {
@@ -2552,9 +2558,13 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 
 	case TypeNVarChar: // 0xE7
 		var maxLen uint16
-		_ = binary.Read(r, binary.LittleEndian, &maxLen)
+		if err := binary.Read(r, binary.LittleEndian, &maxLen); err != nil {
+			return nil, err
+		}
 		var collation [5]byte
-		_, _ = io.ReadFull(r, collation[:])
+		if _, err := io.ReadFull(r, collation[:]); err != nil {
+			return nil, err
+		}
 		if maxLen == 0xFFFF {
 			var plpLen uint64
 			if err := binary.Read(r, binary.LittleEndian, &plpLen); err != nil {
@@ -2601,7 +2611,9 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 
 	case TypeBigBinary, TypeBigVarBin: // 0xAD, 0xA5
 		var maxLen uint16
-		_ = binary.Read(r, binary.LittleEndian, &maxLen)
+		if err := binary.Read(r, binary.LittleEndian, &maxLen); err != nil {
+			return nil, err
+		}
 		if maxLen == 0xFFFF {
 			var plpLen uint64
 			if err := binary.Read(r, binary.LittleEndian, &plpLen); err != nil {
@@ -2860,18 +2872,26 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 	case TypeMoney: // 0x3C
 		var high int32
 		var low uint32
-		_ = binary.Read(r, binary.LittleEndian, &high)
-		_ = binary.Read(r, binary.LittleEndian, &low)
+		if err := binary.Read(r, binary.LittleEndian, &high); err != nil {
+			return nil, err
+		}
+		if err := binary.Read(r, binary.LittleEndian, &low); err != nil {
+			return nil, err
+		}
 		val := (int64(high) << 32) | int64(low)
 		return float64(val) / 10000.0, nil
 
 	case TypeMoney4: // 0x7A
 		var v int32
-		_ = binary.Read(r, binary.LittleEndian, &v)
+		if err := binary.Read(r, binary.LittleEndian, &v); err != nil {
+			return nil, err
+		}
 		return float64(v) / 10000.0, nil
 
 	case TypeMoneyN: // 0x6E
-		_, _ = r.ReadByte() // maxLen
+		if _, err := r.ReadByte(); err != nil { // maxLen
+			return nil, err
+		}
 		actualLen, err := r.ReadByte()
 		if err != nil {
 			return nil, err
@@ -2881,13 +2901,19 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 		}
 		if actualLen == 4 {
 			var v int32
-			_ = binary.Read(r, binary.LittleEndian, &v)
+			if err := binary.Read(r, binary.LittleEndian, &v); err != nil {
+				return nil, err
+			}
 			return float64(v) / 10000.0, nil
 		}
 		var high int32
 		var low uint32
-		_ = binary.Read(r, binary.LittleEndian, &high)
-		_ = binary.Read(r, binary.LittleEndian, &low)
+		if err := binary.Read(r, binary.LittleEndian, &high); err != nil {
+			return nil, err
+		}
+		if err := binary.Read(r, binary.LittleEndian, &low); err != nil {
+			return nil, err
+		}
 		val := (int64(high) << 32) | int64(low)
 		return float64(val) / 10000.0, nil
 

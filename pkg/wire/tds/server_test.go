@@ -1888,6 +1888,28 @@ func TestTDS_ExecuteSQL_VDBEFastPath_And_MetadataCache(t *testing.T) {
 	}
 }
 
+func TestTDS_TruncatedRPCAndBCPFrames(t *testing.T) {
+	// 1. parseRPCRequest missing OptionFlags (procID=10, 0 bytes left for 2-byte OptionFlags)
+	if _, err := parseRPCRequest([]byte{0xFF, 0xFF, 0x0A, 0x00}); err == nil {
+		t.Fatalf("expected error on truncated OptionFlags in parseRPCRequest")
+	}
+
+	// 2. readRPCValue truncated TypeVarChar collation
+	if _, err := readRPCValue(bytes.NewReader([]byte{0x10, 0x00, 0x01}), TypeVarChar); err == nil {
+		t.Fatalf("expected error on truncated TypeVarChar collation in readRPCValue")
+	}
+
+	// 3. readRPCValue truncated TypeMoney
+	if _, err := readRPCValue(bytes.NewReader([]byte{0x01, 0x02, 0x03}), TypeMoney); err == nil {
+		t.Fatalf("expected error on truncated TypeMoney in readRPCValue")
+	}
+
+	// 4. skipColMetaDataToken truncated column metadata (colCount=1, only 2 bytes of userType)
+	if err := skipColMetaDataToken(bytes.NewReader([]byte{0x01, 0x00, 0x01, 0x02})); err == nil {
+		t.Fatalf("expected error on truncated skipColMetaDataToken")
+	}
+}
+
 
 
 
