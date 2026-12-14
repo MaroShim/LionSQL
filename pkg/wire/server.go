@@ -1081,22 +1081,36 @@ func (s *Server) compileQueryToProgramFromTokens(query string, tokens []proc.Tok
 
 func (s *Server) handleParse(conn net.Conn, payload []byte, statements *PreparedStatementCache, sessID string) {
 	r := bytes.NewReader(payload)
-	stmtName, _ := readCString(r)
-	queryStr, _ := readCString(r)
+	stmtName, err := readCString(r)
+	if err != nil {
+		_ = WriteErrorWithCode(conn, "invalid Parse message: unterminated statement name", "08P01")
+		return
+	}
+	queryStr, err := readCString(r)
+	if err != nil {
+		_ = WriteErrorWithCode(conn, "invalid Parse message: unterminated query string", "08P01")
+		return
+	}
 	if s.DevMode() {
 		log.Printf("[DEV][PGWire][Parse] stmt=%q query=%s", stmtName, queryStr)
 	}
 
 	var numParamTypes int16
-	_ = binary.Read(r, binary.BigEndian, &numParamTypes)
+	if err := binary.Read(r, binary.BigEndian, &numParamTypes); err != nil {
+		_ = WriteErrorWithCode(conn, "invalid Parse message: missing parameter type count", "08P01")
+		return
+	}
 	if numParamTypes < 0 || numParamTypes > 10000 {
-		_ = WriteError(conn, "invalid number of parameter types")
+		_ = WriteErrorWithCode(conn, "invalid number of parameter types", "08P01")
 		return
 	}
 
 	paramTypes := make([]int32, numParamTypes)
 	for i := 0; i < int(numParamTypes); i++ {
-		_ = binary.Read(r, binary.BigEndian, &paramTypes[i])
+		if err := binary.Read(r, binary.BigEndian, &paramTypes[i]); err != nil {
+			_ = WriteErrorWithCode(conn, "invalid Parse message: truncated parameter types", "08P01")
+			return
+		}
 	}
 
 	// Infer parameter count if client passed 0 or fewer types than placeholders in queryStr
@@ -1155,8 +1169,16 @@ func (s *Server) handleParse(conn net.Conn, payload []byte, statements *Prepared
 
 func (s *Server) handleBind(conn net.Conn, payload []byte, statements *PreparedStatementCache, portals map[string]*Portal) {
 	r := bytes.NewReader(payload)
-	portalName, _ := readCString(r)
-	stmtName, _ := readCString(r)
+	portalName, err := readCString(r)
+	if err != nil {
+		_ = WriteErrorWithCode(conn, "invalid Bind message: unterminated portal name", "08P01")
+		return
+	}
+	stmtName, err := readCString(r)
+	if err != nil {
+		_ = WriteErrorWithCode(conn, "invalid Bind message: unterminated statement name", "08P01")
+		return
+	}
 	if s.DevMode() {
 		log.Printf("[DEV][PGWire][Bind] portal=%q stmt=%q", portalName, stmtName)
 	}
@@ -1168,20 +1190,29 @@ func (s *Server) handleBind(conn net.Conn, payload []byte, statements *PreparedS
 	}
 
 	var numFormats int16
-	_ = binary.Read(r, binary.BigEndian, &numFormats)
+	if err := binary.Read(r, binary.BigEndian, &numFormats); err != nil {
+		_ = WriteErrorWithCode(conn, "invalid Bind message: missing parameter format count", "08P01")
+		return
+	}
 	if numFormats < 0 || numFormats > 10000 {
-		_ = WriteError(conn, "invalid number of parameter formats")
+		_ = WriteErrorWithCode(conn, "invalid number of parameter formats", "08P01")
 		return
 	}
 	formats := make([]int16, numFormats)
 	for i := 0; i < int(numFormats); i++ {
-		_ = binary.Read(r, binary.BigEndian, &formats[i])
+		if err := binary.Read(r, binary.BigEndian, &formats[i]); err != nil {
+			_ = WriteErrorWithCode(conn, "invalid Bind message: truncated parameter formats", "08P01")
+			return
+		}
 	}
 
 	var numParams int16
-	_ = binary.Read(r, binary.BigEndian, &numParams)
+	if err := binary.Read(r, binary.BigEndian, &numParams); err != nil {
+		_ = WriteErrorWithCode(conn, "invalid Bind message: missing parameter count", "08P01")
+		return
+	}
 	if numParams < 0 || numParams > 10000 {
-		_ = WriteError(conn, "invalid number of parameters")
+		_ = WriteErrorWithCode(conn, "invalid number of parameters", "08P01")
 		return
 	}
 	paramVals := make([]string, numParams)
@@ -1189,9 +1220,12 @@ func (s *Server) handleBind(conn net.Conn, payload []byte, statements *PreparedS
 
 	for i := 0; i < int(numParams); i++ {
 		var paramLen int32
-		_ = binary.Read(r, binary.BigEndian, &paramLen)
+		if err := binary.Read(r, binary.BigEndian, &paramLen); err != nil {
+			_ = WriteErrorWithCode(conn, "invalid Bind message: truncated parameter length", "08P01")
+			return
+		}
 		if paramLen < -1 || paramLen > 64*1024*1024 || (paramLen != -1 && int(paramLen) > r.Len()) {
-			_ = WriteError(conn, "invalid parameter length")
+			_ = WriteErrorWithCode(conn, "invalid parameter length", "08P01")
 			return
 		}
 		if paramLen == -1 {
@@ -1199,7 +1233,10 @@ func (s *Server) handleBind(conn net.Conn, payload []byte, statements *PreparedS
 			paramStorageVals[i] = storage.NullValue(storage.TypeUnknown)
 		} else {
 			valBytes := make([]byte, paramLen)
-			_, _ = io.ReadFull(r, valBytes)
+			if _, err := io.ReadFull(r, valBytes); err != nil {
+				_ = WriteErrorWithCode(conn, "invalid Bind message: truncated parameter value", "08P01")
+				return
+			}
 			isBinary := false
 			if len(formats) == 1 && formats[0] == 1 {
 				isBinary = true
@@ -1224,12 +1261,22 @@ func (s *Server) handleBind(conn net.Conn, payload []byte, statements *PreparedS
 
 	var numResultFormats int16
 	var resultFormats []int16
-	if r.Len() >= 2 {
-		_ = binary.Read(r, binary.BigEndian, &numResultFormats)
-		if numResultFormats > 0 && numResultFormats <= 10000 {
+	if r.Len() > 0 {
+		if err := binary.Read(r, binary.BigEndian, &numResultFormats); err != nil {
+			_ = WriteErrorWithCode(conn, "invalid Bind message: truncated result format count", "08P01")
+			return
+		}
+		if numResultFormats < 0 || numResultFormats > 10000 {
+			_ = WriteErrorWithCode(conn, "invalid number of result formats", "08P01")
+			return
+		}
+		if numResultFormats > 0 {
 			resultFormats = make([]int16, numResultFormats)
 			for i := 0; i < int(numResultFormats); i++ {
-				_ = binary.Read(r, binary.BigEndian, &resultFormats[i])
+				if err := binary.Read(r, binary.BigEndian, &resultFormats[i]); err != nil {
+					_ = WriteErrorWithCode(conn, "invalid Bind message: truncated result formats", "08P01")
+					return
+				}
 			}
 		}
 	}
@@ -2020,9 +2067,16 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 
 func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string]*Portal, sessID string) {
 	r := bytes.NewReader(payload)
-	portalName, _ := readCString(r)
+	portalName, err := readCString(r)
+	if err != nil {
+		_ = WriteErrorWithCode(conn, "invalid Execute message: unterminated portal name", "08P01")
+		return
+	}
 	var maxRows int32
-	_ = binary.Read(r, binary.BigEndian, &maxRows)
+	if err := binary.Read(r, binary.BigEndian, &maxRows); err != nil {
+		_ = WriteErrorWithCode(conn, "invalid Execute message: missing maxRows", "08P01")
+		return
+	}
 
 	if s.DevMode() {
 		log.Printf("[DEV][PGWire][Execute] portal=%q maxRows=%d", portalName, maxRows)
@@ -3121,9 +3175,15 @@ func decodeBinaryArray(b []byte, arrayOID int32) string {
 	}
 	r := bytes.NewReader(b)
 	var ndims, hasNull, elemType int32
-	_ = binary.Read(r, binary.BigEndian, &ndims)
-	_ = binary.Read(r, binary.BigEndian, &hasNull)
-	_ = binary.Read(r, binary.BigEndian, &elemType)
+	if err := binary.Read(r, binary.BigEndian, &ndims); err != nil {
+		return "{}"
+	}
+	if err := binary.Read(r, binary.BigEndian, &hasNull); err != nil {
+		return "{}"
+	}
+	if err := binary.Read(r, binary.BigEndian, &elemType); err != nil {
+		return "{}"
+	}
 	if ndims <= 0 || ndims > 6 {
 		return "{}"
 	}

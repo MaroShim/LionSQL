@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"net"
 	"strings"
 	"testing"
 
@@ -54,4 +56,48 @@ func TestWriteError_SQLStateMapping(t *testing.T) {
 			t.Fatalf("WriteError(%q) missing SQLSTATE %s in payload %q", tc.msg, tc.want, strings.ReplaceAll(buf.String(), "\x00", "\\0"))
 		}
 	}
+}
+
+func TestWire_TruncatedPackets_ProtocolViolation(t *testing.T) {
+	srv := &Server{}
+	stmts := NewPreparedStatementCache(16)
+	portals := make(map[string]*Portal)
+
+	runTruncated := func(name string, fn func(net.Conn)) {
+		t.Helper()
+		client, server := net.Pipe()
+		done := make(chan []byte, 1)
+		go func() {
+			var buf [512]byte
+			n, _ := client.Read(buf[:])
+			_ = client.Close()
+			done <- buf[:n]
+		}()
+		fn(server)
+		_ = server.Close()
+		resp := <-done
+		if !bytes.Contains(resp, []byte("C08P01\x00")) {
+			t.Fatalf("%s: expected SQLSTATE 08P01 in response %q", name, strings.ReplaceAll(string(resp), "\x00", "\\0"))
+		}
+	}
+
+	// Parse missing numParamTypes
+	runTruncated("Parse_missing_count", func(c net.Conn) {
+		srv.handleParse(c, []byte("s1\x00SELECT 1\x00"), stmts, "sess1")
+	})
+	// Parse truncated paramTypes array (claims 1 param type, 0 bytes follow)
+	runTruncated("Parse_truncated_types", func(c net.Conn) {
+		srv.handleParse(c, []byte("s1\x00SELECT $1\x00\x00\x01"), stmts, "sess1")
+	})
+
+	stmts.Put("s1", &PreparedStatement{Name: "s1", Query: "SELECT 1"})
+	// Bind missing numParams
+	runTruncated("Bind_missing_numParams", func(c net.Conn) {
+		srv.handleBind(c, []byte("p1\x00s1\x00\x00\x00"), stmts, portals)
+	})
+	// Execute missing maxRows
+	runTruncated("Execute_missing_maxRows", func(c net.Conn) {
+		srv.handleExecute(c, []byte("p1\x00\x00"), portals, "sess1")
+	})
+	_ = io.EOF
 }
