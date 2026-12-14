@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - extend `GatherIterator` worker-local partial aggregation to simple `GROUP BY` queries with `MaxWorkerLocalGroupByKeys = 8192` high-cardinality spill fallback, CS/CI collation parity, and VDBE-to-Volcano large-`GROUP BY` routing (`PERF-GATHER-LOCAL-PARTIAL-AGG-1`, Phase 3 Step 1-B)
 
 ### Changed
+- enforce fail-closed error handling on `archive_manifest.json` read/unmarshal in `WALArchiver.updateManifestLocked` (`pkg/backup/wal_archive.go`) to prevent overwriting existing segment history on corruption or read errors
 - enforce explicit `binary.Read`, `io.ReadFull`, and `ReadByte` error checks on TDS RPC and BCP packet parsers (`pkg/wire/tds/server.go`, `pkg/wire/tds/bcp.go`) with truncated-frame unit tests (`TestTDS_TruncatedRPCAndBCPFrames`)
 - enforce explicit `binary.Read`, `io.ReadFull`, and `readCString` error checks in PGWire `handleParse`, `handleBind`, `handleExecute`, and `decodeBinaryArray` (`pkg/wire/server.go`), emitting SQLSTATE `08P01` on truncated frames (`TestWire_TruncatedPackets_ProtocolViolation`)
 - deduplicate TDS parameter substitution (`substituteParamsSinglePass`, `substituteParamOutsideQuotes`) and `cleanIdentifier` in `pkg/wire/copy.go` and `pkg/wire/tds/bcp.go` by delegating to `pkg/sqlutil` (`SubstituteParamsSinglePass`, `SubstituteParamOutsideQuotes`, `CleanIdentifier`)

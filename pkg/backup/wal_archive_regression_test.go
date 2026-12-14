@@ -259,3 +259,53 @@ func TestRegression_WALArchivePermissions(t *testing.T) {
 		t.Fatalf("expected archived segment permission 0600, got %04o", stat.Mode().Perm())
 	}
 }
+
+func TestWALArchiver_CorruptManifestFailClosed(t *testing.T) {
+	tmpDir := t.TempDir()
+	archiveDir := filepath.Join(tmpDir, "wal_archive")
+	walPath := filepath.Join(tmpDir, "active.wal")
+
+	archiver, err := backup.NewWALArchiver(archiveDir)
+	if err != nil {
+		t.Fatalf("NewWALArchiver failed: %v", err)
+	}
+
+	manifestPath := filepath.Join(archiveDir, "archive_manifest.json")
+	corruptPayload := []byte("{corrupt-json-preserve-me")
+	if err := os.WriteFile(manifestPath, corruptPayload, 0644); err != nil {
+		t.Fatalf("WriteFile failed: %v", err)
+	}
+
+	writer, err := memengine.NewWALWriter(walPath, memengine.FsyncAlways)
+	if err != nil {
+		t.Fatalf("NewWALWriter failed: %v", err)
+	}
+	defer writer.Close()
+
+	if err := writer.Append(memengine.WALRecord{
+		LSN:       1,
+		Timestamp: time.Now().UnixNano(),
+		Ops: []memengine.WALOp{
+			{
+				Type:   memengine.OpInsert,
+				Table:  "test",
+				Key:    "1",
+				Record: storage.Record{"id": storage.IntValue(1)},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("Append failed: %v", err)
+	}
+
+	if _, err := archiver.RotateAndArchive(writer, walPath); err == nil {
+		t.Fatalf("expected error on corrupt archive_manifest.json, got nil")
+	}
+
+	after, readErr := os.ReadFile(manifestPath)
+	if readErr != nil {
+		t.Fatalf("ReadFile after failed update failed: %v", readErr)
+	}
+	if string(after) != string(corruptPayload) {
+		t.Fatalf("expected corrupt manifest to remain untouched, got %q", string(after))
+	}
+}

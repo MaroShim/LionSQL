@@ -281,8 +281,14 @@ func (a *WALArchiver) updateManifestLocked(newSeg ArchivedSegment) error {
 	var manifest ArchiveManifest
 
 	data, err := os.ReadFile(manifestPath)
-	if err == nil {
-		_ = json.Unmarshal(data, &manifest)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return fmt.Errorf("read archive manifest %s: %w", manifestPath, err)
+		}
+	} else if strings.TrimSpace(string(data)) != "" {
+		if err := json.Unmarshal(data, &manifest); err != nil {
+			return fmt.Errorf("corrupt archive manifest %s: %w", manifestPath, err)
+		}
 	}
 
 	manifest.Version = config.Version
