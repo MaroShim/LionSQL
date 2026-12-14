@@ -48,7 +48,7 @@ func parseInsertBulkStmt(query string) (string, []string, bool) {
 		}
 		parts := strings.Fields(colDef)
 		if len(parts) > 0 {
-			cols = append(cols, cleanIdentifier(parts[0]))
+			cols = append(cols, sqlutil.CleanIdentifier(parts[0]))
 		}
 	}
 	return tableName, cols, true
@@ -59,13 +59,7 @@ func cleanTableName(s string) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return cleanIdentifier(parts[len(parts)-1])
-}
-
-func cleanIdentifier(s string) string {
-	s = strings.TrimSpace(s)
-	s = strings.Trim(s, "[]\"'`")
-	return strings.TrimSpace(s)
+	return sqlutil.CleanIdentifier(parts[len(parts)-1])
 }
 
 // handleBulkLoad handles incoming TDS 0x07 (PacketBulkLoad) row streams.

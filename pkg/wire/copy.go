@@ -110,7 +110,7 @@ func ParseCopyStmt(query string) (*CopyStmt, error) {
 			stmt.TableName = cleanTableName(tableName)
 			for _, col := range sqlutil.SplitTopLevel(colsStr, ',') {
 				c := strings.TrimSpace(col)
-				c = cleanIdentifier(c)
+				c = sqlutil.CleanIdentifier(c)
 				if c != "" {
 					stmt.Columns = append(stmt.Columns, c)
 				}
@@ -202,13 +202,7 @@ func cleanTableName(s string) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return cleanIdentifier(parts[len(parts)-1])
-}
-
-func cleanIdentifier(s string) string {
-	s = strings.TrimSpace(s)
-	s = strings.Trim(s, "[]\"'`")
-	return strings.TrimSpace(s)
+	return sqlutil.CleanIdentifier(parts[len(parts)-1])
 }
 
 func (s *Server) writeReady(conn net.Conn, sessID string) error {

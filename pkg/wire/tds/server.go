@@ -2078,10 +2078,6 @@ func (s *Server) respondRPCQueryResult(conn net.Conn, res *engine.QueryResult, s
 	_ = stream.Close()
 }
 
-func isIdentByte(ch byte) bool {
-	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '#' || ch == '$'
-}
-
 func (s *Server) buildBoundSQL(query string, paramsDecl string, params []RPCParam) string {
 	query = strings.TrimSpace(query)
 	query = replaceQuestionPlaceholders(query)
@@ -2145,108 +2141,11 @@ func (s *Server) buildBoundSQL(query string, paramsDecl string, params []RPCPara
 }
 
 func substituteParamsSinglePass(query string, bindings map[string]string) string {
-	n := len(query)
-	if n == 0 {
-		return ""
-	}
-
-	var b strings.Builder
-	b.Grow(n + len(bindings)*16)
-
-	inString := false
-	var quoteChar byte
-
-	for i := 0; i < n; {
-		ch := query[i]
-
-		if inString {
-			b.WriteByte(ch)
-			if ch == quoteChar {
-				// Handle escaped quote: '' or ""
-				if i+1 < n && query[i+1] == quoteChar {
-					b.WriteByte(query[i+1])
-					i += 2
-					continue
-				}
-				inString = false
-			}
-			i++
-			continue
-		}
-
-		// String literal start
-		if ch == '\'' || ch == '"' {
-			inString = true
-			quoteChar = ch
-			b.WriteByte(ch)
-			i++
-			continue
-		}
-
-		// Line comment (-- ...)
-		if ch == '-' && i+1 < n && query[i+1] == '-' {
-			b.WriteByte(ch)
-			b.WriteByte(query[i+1])
-			i += 2
-			for i < n && query[i] != '\n' {
-				b.WriteByte(query[i])
-				i++
-			}
-			continue
-		}
-
-		// Block comment (/* ... */)
-		if ch == '/' && i+1 < n && query[i+1] == '*' {
-			b.WriteByte(ch)
-			b.WriteByte(query[i+1])
-			i += 2
-			for i < n {
-				if query[i] == '*' && i+1 < n && query[i+1] == '/' {
-					b.WriteByte('*')
-					b.WriteByte('/')
-					i += 2
-					break
-				}
-				b.WriteByte(query[i])
-				i++
-			}
-			continue
-		}
-
-		// Parameter substitution: @ident or @@ident
-		if ch == '@' {
-			isDoubleAt := i+1 < n && query[i+1] == '@'
-			paramStart := i
-			i++
-			if isDoubleAt {
-				i++
-			}
-			for i < n && isIdentByte(query[i]) {
-				i++
-			}
-			ident := query[paramStart:i]
-			lowerIdent := strings.ToLower(ident)
-
-			if val, ok := bindings[lowerIdent]; ok {
-				b.WriteString(val)
-			} else {
-				b.WriteString(ident)
-			}
-			continue
-		}
-
-		b.WriteByte(ch)
-		i++
-	}
-
-	return b.String()
+	return sqlutil.SubstituteParamsSinglePass(query, bindings)
 }
 
 func substituteParamOutsideQuotes(query string, paramName string, formattedVal string) string {
-	if !strings.HasPrefix(paramName, "@") {
-		paramName = "@" + paramName
-	}
-	return substituteParamsSinglePass(query, map[string]string{strings.ToLower(paramName): formattedVal})
+	return sqlutil.SubstituteParamOutsideQuotes(query, paramName, formattedVal)
 }
 
 func parseParamDeclarations(decl string) []struct{ Name, Type string } {
