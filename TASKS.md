@@ -376,7 +376,7 @@
 | `DONE` | **`FEAT-TRANSACTIONAL-OUTBOX-INPROCESS-1`** | `v0.97.0` | Engine | P2 | Transactional Outbox Go 채널 기반 인-프로세스 이벤트 버스 | [`notes/STANDALONE_WORKER_PROCESS_ARCHITECTURE_PLAN.ko.md`](notes/STANDALONE_WORKER_PROCESS_ARCHITECTURE_PLAN.ko.md) |  |
 | `COMPLETED` | **`FEAT-TRI-STATE-COLUMN-RESOLUTION-1`** |  | Planner | P1 | Validator 삼가 상태 컬럼 결정(존재 확정, 부존재 확정, 판단 불가) 및 파생 테이블 Closed/Open 스키마 구축 |  |  |
 | `PENDING` | **`FEAT-TSQL-CREATE-SYNONYM-1`** | `v1.2.0` | Engine | P3 | T-SQL CREATE SYNONYM 동의어 객체 지원 |  |  |
-| `PENDING` | **`FEAT-TSQL-GOTO-LABEL-1`** | `v1.10.0` | Engine | P3 | T-SQL LABEL 및 GOTO 흐름 제어 구문 지원 |  |  |
+| `DONE` | **`FEAT-TSQL-GOTO-LABEL-1`** | `v1.10.0` | Engine | P3 | T-SQL LABEL 및 GOTO 흐름 제어 구문 지원 |  |  |
 | `DONE` | **`FEAT-TYPE-ROWVERSION-MONOTONIC-COUNTER-1`** | `1.0-GA` | Storage | P2 | ROWVERSION 데이터 타입 DDL 파싱 및 INSERT/UPDATE 시 @@DBTS 단조 증가 바이너리 자동 스탬핑 | [`doc/REFERENCE_MANUAL.ko.md`](doc/REFERENCE_MANUAL.ko.md) |  |
 | `DONE` | **`FEAT-TYPE-VALIDATOR-AND-NORMALIZER-1`** | `-` | Engine | P1 | 컬럼 타입별 데이터 검증기 및 정규화 엔진 (VARCHAR/CHAR/DECIMAL/TINYINT) | [`notes/20261118_BUG_REMEDIATION_PLAN.ko.md`](notes/20261118_BUG_REMEDIATION_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-VALIDATOR-GATEKEEPER-HARDENING-1`** | `v0.95.0` | 1 | P2 | Planner | [`--milestone`](--milestone) |  |
@@ -4135,8 +4135,8 @@ WiredTiger C MVCC(WT_ROLLBACK)와의 물리적 불일치 및 In-Memory OCC 락�
 
 ---
 
-### [PENDING] T-SQL LABEL 및 GOTO 흐름 제어 구문 지원 `FEAT-TSQL-GOTO-LABEL-1`
-- **Domain**: Engine | **Priority**: P3 | **Updated**: 2026-12-14 04:07:28
+### [DONE] T-SQL LABEL 및 GOTO 흐름 제어 구문 지원 `FEAT-TSQL-GOTO-LABEL-1`
+- **Domain**: Engine | **Priority**: P3 | **Updated**: 2026-12-14 06:20:12
 - **Milestone**: `v1.10.0`
 
 ---
