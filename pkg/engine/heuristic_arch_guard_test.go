@@ -274,24 +274,30 @@ func TestArchGuard_NoBlankIgnoredEvalErrors(t *testing.T) {
 		"propagate the evaluation error instead of discarding it with _")
 }
 
-// TestArchGuard_NoNewSplitComma prevents new context-blind strings.Split(s, ",") calls in SQL
-// routing/planner/execution packages; SQL comma lists must use sqlutil.SplitTopLevel(s, ',')
-// (Invariant 12, HEUR-DOT-COMMA-SPLIT-1). Remaining entries split internal composite-key tags.
+// TestArchGuard_NoNewSplitComma prevents new context-blind strings.Split / SplitN / SplitAfter(..., ",")
+// calls in SQL routing/planner/execution/proc/virtual packages; SQL comma lists must use
+// sqlutil.SplitTopLevel(s, ',') (Invariant 12, HEUR-DOT-COMMA-SPLIT-1).
 func TestArchGuard_NoNewSplitComma(t *testing.T) {
-	dirs := []string{"pkg/engine", "pkg/planner", "pkg/execution", "pkg/wire", "pkg/wire/tds"}
+	dirs := []string{
+		"pkg/engine", "pkg/planner", "pkg/execution", "pkg/wire", "pkg/wire/tds",
+		"pkg/proc", "pkg/catalog/virtual",
+	}
 	hits := scanHeuristicCalls(t, dirs, func(call *ast.CallExpr) (string, bool) {
 		pkg, fn, ok := pkgCall(call)
-		if !ok || pkg != "strings" || fn != "Split" || len(call.Args) != 2 {
+		if !ok || pkg != "strings" {
 			return "", false
 		}
-		if lit, ok := call.Args[1].(*ast.BasicLit); ok && lit.Value == `","` {
-			return `strings.Split(..., ",")`, true
+		if (fn == "Split" || fn == "SplitN" || fn == "SplitAfter") && len(call.Args) >= 2 {
+			if lit, ok := call.Args[1].(*ast.BasicLit); ok && lit.Value == `","` {
+				return "strings." + fn + `(..., ",")`, true
+			}
 		}
 		return "", false
 	})
 	allow := map[string]int{
 		"pkg/planner/planner.go":      1, // internal composite chosenCol key
 		"pkg/execution/merge_join.go": 3, // internal composite join key
+		"pkg/proc/builtins_json.go":   2, // JSON array literal fallback
 	}
 	assertHeuristicCeiling(t, "HEUR-DOT-COMMA-SPLIT-1", hits, allow,
 		"use sqlutil.SplitTopLevel(s, ',') for SQL comma lists")
