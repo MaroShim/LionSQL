@@ -30,26 +30,11 @@ func TestArchGuard_Invariant12_NoNewContainsAnyOrLastIndexDot(t *testing.T) {
 	// Per-file ceiling of existing allowlisted calls (line-number independent).
 	// Ratchet down as remaining legacy sites are refactored; never increase without review.
 	allowlistMax := map[string]int{
-		"pkg/engine/dml_validator.go":        1,
-		"pkg/engine/evaluator.go":            1, // "eE" float exponent check
-		"pkg/engine/sqlexec.go":              3,
-		"pkg/engine/sqlexec_derived.go":      1, // ".eE" float literal check
-		"pkg/engine/sqlexec_eval.go":         1,
-		"pkg/engine/sqlexec_explain.go":      1,
-		"pkg/engine/sqlexec_merge.go":        1,
-		"pkg/engine/sqlexec_openjson.go":     1,
-		"pkg/engine/sqlexec_procs.go":        3,
-		"pkg/engine/sqlexec_select.go":       3,
-		"pkg/engine/sqlexec_string_split.go": 1,
-		"pkg/engine/wire_routing.go":         1,
-		"pkg/planner/bounds.go":              3,
-		"pkg/planner/planner.go":             1,
-		"pkg/planner/validator.go":           1,
-		"pkg/execution/iterator.go":          3,
-		"pkg/execution/project.go":           1,
-		"pkg/execution/scan.go":              1,
-		"pkg/execution/sort.go":              2,
-		"pkg/wire/tds/token.go":              1,
+		"pkg/engine/dml_validator.go":   1,
+		"pkg/engine/evaluator.go":       1, // "eE" float exponent check
+		"pkg/engine/sqlexec.go":         3,
+		"pkg/engine/sqlexec_derived.go": 1, // ".eE" float literal check
+		"pkg/engine/sqlexec_procs.go":   2,
 	}
 
 	fset := token.NewFileSet()

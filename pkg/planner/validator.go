@@ -1530,8 +1530,8 @@ func (s *TableScope) isNumericExpr(expr proc.Expr) bool {
 	}
 	if col, ok := expr.(*proc.ColumnRefExpr); ok {
 		cleanCol := sqlutil.CleanIdentifier(col.Name)
-		if idx := strings.LastIndex(cleanCol, "."); idx != -1 {
-			cleanCol = cleanCol[idx+1:]
+		if _, bare, ok := proc.ParseQualifiedIdent(col.Name); ok {
+			cleanCol = sqlutil.CleanIdentifier(bare)
 		}
 		for cur := s; cur != nil; cur = cur.parent {
 			for _, inst := range cur.instances {

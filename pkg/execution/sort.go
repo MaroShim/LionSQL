@@ -1120,8 +1120,8 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 			}
 			if _, ok := childIndexMap.Index(cleanKey); !ok {
 				bare := cleanKey
-				if dot := strings.LastIndex(bare, "."); dot != -1 {
-					bare = bare[dot+1:]
+				if _, b, okP := proc.ParseQualifiedIdent(cleanKey); okP {
+					bare = b
 				}
 				if _, ok2 := childIndexMap.Index(bare); !ok2 {
 					return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist", item.key)
@@ -1139,8 +1139,7 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 			cleanKey := strings.TrimSpace(cleanIdentifierParts(item.key))
 			if idx, ok := childIndexMap.Index(cleanKey); ok && idx >= 0 {
 				item.colIdx = idx
-			} else if dot := strings.LastIndex(cleanKey, "."); dot != -1 {
-				bare := cleanKey[dot+1:]
+			} else if q, bare, okP := proc.ParseQualifiedIdent(cleanKey); okP && q != "" {
 				if idx, ok2 := childIndexMap.Index(bare); ok2 && idx >= 0 {
 					item.colIdx = idx
 				}

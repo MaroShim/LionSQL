@@ -827,10 +827,7 @@ func ValidateSetClauseWithScope(setStr string, targetSchema *storage.TableSchema
 		}
 
 		if targetSchema != nil {
-			cleanCol := cleanIdentifier(col)
-			if dotIdx := strings.LastIndex(cleanCol, "."); dotIdx != -1 {
-				cleanCol = cleanCol[dotIdx+1:]
-			}
+			cleanCol := stripQualifier(col)
 			if _, _, ok := targetSchema.FindColumn(cleanCol); !ok {
 				return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q of relation %q does not exist", cleanCol, targetSchema.Name)
 			}
@@ -1326,7 +1323,7 @@ func parseOrderByClause(orderByClause string) []orderColInfo {
 	if strings.TrimSpace(orderByClause) == "" {
 		return nil
 	}
-	items := strings.Split(orderByClause, ",")
+	items := sqlutil.SplitTopLevel(orderByClause, ',')
 	var result []orderColInfo
 	for _, item := range items {
 		item = strings.TrimSpace(item)

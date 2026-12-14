@@ -261,7 +261,7 @@ func parsePivotQuery(query string) (*pivotParsedQuery, error) {
 	}
 
 	var pivotValues []string
-	for _, val := range strings.Split(rawPivotVals, ",") {
+	for _, val := range sqlutil.SplitTopLevel(rawPivotVals, ',') {
 		cleanVal := cleanIdentifier(strings.Trim(strings.TrimSpace(val), "'\""))
 		if cleanVal != "" {
 			pivotValues = append(pivotValues, cleanVal)
@@ -872,7 +872,7 @@ func parseUnpivotQuery(query string) (*unpivotParsedQuery, error) {
 	}
 
 	var unpivotCols []string
-	for _, col := range strings.Split(rawCols, ",") {
+	for _, col := range sqlutil.SplitTopLevel(rawCols, ',') {
 		cleanCol := cleanIdentifier(strings.Trim(strings.TrimSpace(col), "'\""))
 		if cleanCol != "" {
 			unpivotCols = append(unpivotCols, cleanCol)
@@ -1143,7 +1143,7 @@ func parseForJSONQuery(query string) (*forJSONOptions, error) {
 				return nil, fmt.Errorf("syntax error: expected comma before options in FOR JSON, got %q", cleanedOpt)
 			}
 			// Split options by comma
-			optParts := strings.Split(cleanedOpt, ",")
+			optParts := sqlutil.SplitTopLevel(cleanedOpt, ',')
 			for _, part := range optParts {
 				p := strings.TrimSpace(part)
 				if p == "" {

@@ -136,7 +136,7 @@ func (s *Coordinator) execExplain(query string, start time.Time) (*QueryResult, 
 			if err == nil && fnMeta != nil && fnMeta.IsTableValued {
 				var argVals []string
 				if strings.TrimSpace(argsRaw) != "" {
-					for _, arg := range strings.Split(argsRaw, ",") {
+					for _, arg := range sqlutil.SplitTopLevel(argsRaw, ',') {
 						argVals = append(argVals, strings.TrimSpace(arg))
 					}
 				}
@@ -1532,10 +1532,7 @@ func inferCTEColumnTypeFromStmt(eng storage.Engine, stmtSQL string, colName stri
 		return ""
 	}
 	qc := proc.ExtractQueryCharacteristics(stmtSQL)
-	cleanCol := cleanIdentifier(colName)
-	if idx := strings.LastIndex(cleanCol, "."); idx != -1 {
-		cleanCol = cleanCol[idx+1:]
-	}
+	cleanCol := stripQualifier(colName)
 	for _, tbl := range qc.TargetTables {
 		if schema, err := eng.GetTable(cleanIdentifier(tbl)); err == nil && schema != nil {
 			if c, _, found := schema.FindColumn(cleanCol); found && c != nil {

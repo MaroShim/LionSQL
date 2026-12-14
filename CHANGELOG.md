@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Changed
+- eliminate all 23 SQL `strings.LastIndex(..., ".")` calls and 9 SQL `strings.Split(..., ",")` calls across `pkg/engine`, `pkg/planner`, `pkg/execution`, and `pkg/wire/tds` using `proc.ParseQualifiedIdent` and `sqlutil.SplitTopLevel` (`HEUR-DOT-COMMA-SPLIT-1`), ratcheting `TestArchGuard_Invariant12_NoNewContainsAnyOrLastIndexDot` down to 8 `ContainsAny` sites (0 `LastIndex(".")`) and adding `TestArchGuard_NoNewSplitComma`
+
 ## [0.97.0] - 2026-12-14
 
 ### Added

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"lionsql/pkg/proc"
 	"lionsql/pkg/storage"
 )
 
@@ -832,11 +833,10 @@ func CleanTDSColumnName(name string) string {
 	if strings.Contains(name, "(") || strings.Contains(name, ")") {
 		return name
 	}
-	name = strings.Trim(name, "[]\"'`")
-	if dot := strings.LastIndex(name, "."); dot != -1 {
-		name = strings.Trim(name[dot+1:], "[]\"'`")
+	if _, bare, ok := proc.ParseQualifiedIdent(name); ok {
+		return strings.Trim(bare, "[]\"'`")
 	}
-	return name
+	return strings.Trim(name, "[]\"'`")
 }
 
 func getRowValueCaseInsensitive(row map[string]any, colName string) any {

@@ -1085,10 +1085,11 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		clean = strings.TrimPrefix(clean, "N")
 		clean = strings.TrimPrefix(clean, "n")
 		clean = strings.Trim(clean, "'\"")
-		clean = strings.ReplaceAll(clean, "[", "")
-		clean = strings.ReplaceAll(clean, "]", "")
-		if dotIdx := strings.LastIndex(clean, "."); dotIdx != -1 {
-			clean = clean[dotIdx+1:]
+		if _, bare, ok := proc.ParseQualifiedIdent(clean); ok {
+			clean = bare
+		} else {
+			clean = strings.ReplaceAll(clean, "[", "")
+			clean = strings.ReplaceAll(clean, "]", "")
 		}
 		tables := s.getSortedTables()
 		for tIdx, t := range tables {
@@ -2880,8 +2881,10 @@ func getRowMapVal(r map[string]any, col string) any {
 	if v, ok := r[col]; ok {
 		return v
 	}
-	if idx := strings.LastIndex(col, "."); idx != -1 {
-		if v, ok := r[col[idx+1:]]; ok {
+	bareCol := ""
+	if q, bare, ok := proc.ParseQualifiedIdent(col); ok && q != "" {
+		bareCol = bare
+		if v, ok := r[bareCol]; ok {
 			return v
 		}
 	}
@@ -2889,10 +2892,8 @@ func getRowMapVal(r map[string]any, col string) any {
 		if strings.EqualFold(k, col) {
 			return v
 		}
-		if idx := strings.LastIndex(col, "."); idx != -1 {
-			if strings.EqualFold(k, col[idx+1:]) {
-				return v
-			}
+		if bareCol != "" && strings.EqualFold(k, bareCol) {
+			return v
 		}
 	}
 	return nil

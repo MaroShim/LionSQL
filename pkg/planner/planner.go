@@ -270,9 +270,8 @@ func cleanColumnKey(key string) string {
 }
 
 func bareCol(s string) string {
-	s = strings.Trim(strings.TrimSpace(s), "\"`[]")
-	if dot := strings.LastIndex(s, "."); dot != -1 {
-		s = s[dot+1:]
+	if _, bare, ok := proc.ParseQualifiedIdent(s); ok {
+		return strings.Trim(strings.TrimSpace(bare), "\"`[]")
 	}
 	return strings.Trim(strings.TrimSpace(s), "\"`[]")
 }
@@ -685,7 +684,7 @@ func ParseCTEs(query string) ([]CTEInfo, string) {
 			cteName = strings.TrimSpace(cteHeader[:pIdx])
 			if closeIdx := strings.LastIndex(cteHeader, ")"); closeIdx != -1 && closeIdx > pIdx {
 				colsStr := cteHeader[pIdx+1 : closeIdx]
-				for _, c := range strings.Split(colsStr, ",") {
+				for _, c := range sqlutil.SplitTopLevel(colsStr, ',') {
 					cteCols = append(cteCols, strings.Trim(strings.TrimSpace(c), "\"`[]"))
 				}
 			}

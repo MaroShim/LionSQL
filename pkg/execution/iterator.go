@@ -50,11 +50,10 @@ func (m *ColumnIndexMap) IsTablePKCovered(table string, groupKeySet map[string]s
 		return false
 	}
 	clean := strings.ToLower(cleanIdentifierParts(table))
+	_, bareTbl, hasBare := proc.ParseQualifiedIdent(clean)
 	pks, ok := m.pkCols[clean]
-	if !ok || len(pks) == 0 {
-		if dot := strings.LastIndex(clean, "."); dot != -1 {
-			pks, ok = m.pkCols[clean[dot+1:]]
-		}
+	if (!ok || len(pks) == 0) && hasBare && bareTbl != clean {
+		pks, ok = m.pkCols[bareTbl]
 	}
 	if !ok || len(pks) == 0 {
 		return false
@@ -67,8 +66,7 @@ func (m *ColumnIndexMap) IsTablePKCovered(table string, groupKeySet map[string]s
 		if _, ok := groupKeySet[lowerPK]; ok {
 			continue
 		}
-		if dot := strings.LastIndex(clean, "."); dot != -1 {
-			bareTbl := clean[dot+1:]
+		if hasBare && bareTbl != clean {
 			if _, ok := groupKeySet[bareTbl+"."+lowerPK]; ok {
 				continue
 			}
@@ -195,8 +193,7 @@ func NewColumnIndexMap(schema *storage.TableSchema, alias string) *ColumnIndexMa
 			if len(pks) > 0 {
 				m.pkCols[tblLower] = pks
 			}
-			if dot := strings.LastIndex(tblLower, "."); dot != -1 {
-				bare := tblLower[dot+1:]
+			if q, bare, ok := proc.ParseQualifiedIdent(tblLower); ok && q != "" {
 				m.tableCols[bare] = colNames
 				if len(pks) > 0 {
 					m.pkCols[bare] = pks

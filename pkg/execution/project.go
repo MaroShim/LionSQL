@@ -194,10 +194,8 @@ func NewProjectionIterator(child Iterator, projections []string) *ProjectionIter
 		} else {
 			// Bare expression / column name
 			alias := item
-			if !strings.Contains(alias, "(") {
-				if dotIdx := strings.LastIndex(alias, "."); dotIdx != -1 {
-					alias = alias[dotIdx+1:]
-				}
+			if _, bare, ok := proc.ParseQualifiedIdent(alias); ok {
+				alias = bare
 			}
 			alias = sqlutil.CleanIdentifier(alias)
 			addField(item, alias)

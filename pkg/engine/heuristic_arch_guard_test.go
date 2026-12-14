@@ -273,3 +273,26 @@ func TestArchGuard_NoBlankIgnoredEvalErrors(t *testing.T) {
 	assertHeuristicCeiling(t, "EXPLICIT-ERROR-EVAL", hits, allowlist,
 		"propagate the evaluation error instead of discarding it with _")
 }
+
+// TestArchGuard_NoNewSplitComma prevents new context-blind strings.Split(s, ",") calls in SQL
+// routing/planner/execution packages; SQL comma lists must use sqlutil.SplitTopLevel(s, ',')
+// (Invariant 12, HEUR-DOT-COMMA-SPLIT-1). Remaining entries split internal composite-key tags.
+func TestArchGuard_NoNewSplitComma(t *testing.T) {
+	dirs := []string{"pkg/engine", "pkg/planner", "pkg/execution", "pkg/wire", "pkg/wire/tds"}
+	hits := scanHeuristicCalls(t, dirs, func(call *ast.CallExpr) (string, bool) {
+		pkg, fn, ok := pkgCall(call)
+		if !ok || pkg != "strings" || fn != "Split" || len(call.Args) != 2 {
+			return "", false
+		}
+		if lit, ok := call.Args[1].(*ast.BasicLit); ok && lit.Value == `","` {
+			return `strings.Split(..., ",")`, true
+		}
+		return "", false
+	})
+	allow := map[string]int{
+		"pkg/planner/planner.go":      1, // internal composite chosenCol key
+		"pkg/execution/merge_join.go": 3, // internal composite join key
+	}
+	assertHeuristicCeiling(t, "HEUR-DOT-COMMA-SPLIT-1", hits, allow,
+		"use sqlutil.SplitTopLevel(s, ',') for SQL comma lists")
+}

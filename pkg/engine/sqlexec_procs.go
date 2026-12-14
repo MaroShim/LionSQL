@@ -956,8 +956,8 @@ func (s *Coordinator) execProcedureCall(query string, start time.Time, cs *Clien
 
 	procLower := strings.ToLower(procName)
 	cleanProc := procLower
-	if idx := strings.LastIndex(cleanProc, "."); idx != -1 {
-		cleanProc = cleanProc[idx+1:]
+	if _, bare, ok := proc.ParseQualifiedIdent(procLower); ok {
+		cleanProc = bare
 	}
 	switch cleanProc {
 	case "sp_reset_connection":

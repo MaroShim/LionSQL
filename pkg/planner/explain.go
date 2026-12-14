@@ -54,7 +54,7 @@ func ParseExplainOptions(query string) (opts ExplainOptions, innerSQL string, er
 		optBlock := rest[1:closeIdx]
 		innerSQL = strings.TrimSpace(rest[closeIdx+1:])
 
-		optParts := strings.Split(optBlock, ",")
+		optParts := sqlutil.SplitTopLevel(optBlock, ',')
 		for _, part := range optParts {
 			partTrimmed := strings.TrimSpace(part)
 			partUpper := strings.ToUpper(partTrimmed)

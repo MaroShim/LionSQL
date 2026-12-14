@@ -145,11 +145,10 @@ type IndexRangeCond struct {
 
 // CleanIdentifier strips database/schema qualification, brackets, and quotes from identifiers, returning lower-cased base column name.
 func CleanIdentifier(s string) string {
-	raw := strings.TrimSpace(s)
-	if dot := strings.LastIndex(raw, "."); dot != -1 {
-		raw = raw[dot+1:]
+	if _, bare, ok := proc.ParseQualifiedIdent(s); ok {
+		return strings.ToLower(sqlutil.CleanIdentifier(bare))
 	}
-	return strings.ToLower(sqlutil.CleanIdentifier(raw))
+	return strings.ToLower(sqlutil.CleanIdentifier(strings.TrimSpace(s)))
 }
 
 // SplitOnAnd splits a WHERE clause on top-level AND keywords,
@@ -264,8 +263,8 @@ func ExtractIndexLeadingColumn(cond string) string {
 	if idx != -1 {
 		first = cond[:idx]
 	}
-	if dot := strings.LastIndex(first, "."); dot != -1 {
-		first = first[dot+1:]
+	if _, bare, ok := proc.ParseQualifiedIdent(first); ok {
+		first = bare
 	}
 	return strings.ToLower(strings.Trim(first, "\"`[]"))
 }
@@ -552,8 +551,8 @@ func ParseIndexInListWithVars(indexCond string, schema *storage.TableSchema, var
 		return nil, false
 	}
 	colName := colRef.Name
-	if dotIdx := strings.LastIndex(colName, "."); dotIdx != -1 {
-		colName = colName[dotIdx+1:]
+	if _, bare, ok := proc.ParseQualifiedIdent(colName); ok {
+		colName = bare
 	}
 	colName = cleanIdent(colName)
 	colMeta, _, found := schema.FindColumn(colName)

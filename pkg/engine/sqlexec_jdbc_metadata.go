@@ -14,7 +14,7 @@ func isJdbcMetadataBatch(query string) bool {
 }
 
 func parseJdbcSpArgs(raw string) []string {
-	parts := strings.Split(raw, ",")
+	parts := sqlutil.SplitTopLevel(raw, ',')
 	res := make([]string, len(parts))
 	for i, p := range parts {
 		p = strings.TrimSpace(p)

@@ -977,8 +977,8 @@ func lookupColumnRawType(schema *storage.TableSchema, colName string) string {
 		return ""
 	}
 	clean := strings.TrimSpace(colName)
-	if dot := strings.LastIndex(clean, "."); dot != -1 {
-		clean = clean[dot+1:]
+	if _, bare, ok := proc.ParseQualifiedIdent(clean); ok {
+		clean = bare
 	}
 	clean = strings.Trim(clean, "[]\"`")
 	if col, _, ok := schema.FindColumn(clean); ok && col != nil {

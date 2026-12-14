@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"strings"
 
 	"lionsql/pkg/catalog"
 	"lionsql/pkg/catalog/virtual"
@@ -20,8 +19,8 @@ func IsVirtualCatalogQuery(query string, qc proc.QueryCharacteristics, cat *cata
 			if v, err := cat.GetView(tbl); err == nil && v != nil {
 				return true
 			}
-			if idx := strings.LastIndex(tbl, "."); idx != -1 {
-				if v, err := cat.GetView(tbl[idx+1:]); err == nil && v != nil {
+			if q, bare, ok := proc.ParseQualifiedIdent(tbl); ok && q != "" {
+				if v, err := cat.GetView(bare); err == nil && v != nil {
 					return true
 				}
 			}

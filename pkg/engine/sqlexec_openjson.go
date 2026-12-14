@@ -465,8 +465,8 @@ func (s *Coordinator) execOpenJsonSelect(query string, start time.Time, cs *Clie
 			aliasName := pc
 			if asIdx := sqlutil.FindTopLevelKeyword(pc, "AS"); asIdx != -1 {
 				aliasName = strings.TrimSpace(pc[asIdx+len("AS"):])
-			} else if strings.Contains(aliasName, ".") {
-				aliasName = aliasName[strings.LastIndex(aliasName, ".")+1:]
+			} else if _, bare, ok := proc.ParseQualifiedIdent(aliasName); ok {
+				aliasName = bare
 			}
 			projNames = append(projNames, cleanIdentifier(aliasName))
 		}

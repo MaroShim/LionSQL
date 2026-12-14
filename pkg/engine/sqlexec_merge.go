@@ -1220,7 +1220,7 @@ func parseSingleWhenClause(s string) (mergeClause, error) {
 		}
 		insPart := strings.TrimSpace(actionPart[len("INSERT"):valIdx])
 		if inner, ok := sqlutil.StripParentheses(insPart); ok {
-			for _, c := range strings.Split(inner, ",") {
+			for _, c := range sqlutil.SplitTopLevel(inner, ',') {
 				cl.insertCols = append(cl.insertCols, cleanIdentifier(c))
 			}
 		}
@@ -1253,11 +1253,10 @@ func parseSetPairs(s string) []mergeSetPair {
 }
 
 func stripQualifier(col string) string {
-	col = cleanIdentifier(col)
-	if idx := strings.LastIndex(col, "."); idx >= 0 {
-		return col[idx+1:]
+	if _, bare, ok := proc.ParseQualifiedIdent(col); ok {
+		return cleanIdentifier(bare)
 	}
-	return col
+	return cleanIdentifier(col)
 }
 
 func extractMergePKEquality(onCondition, targetTable, targetAlias, pkColName string) (sourceExpr string, ok bool) {
