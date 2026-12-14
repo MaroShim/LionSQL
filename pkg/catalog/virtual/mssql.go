@@ -604,9 +604,9 @@ func execXORMIndexes(src Source, sql string) (*Result, error) {
 	}
 	targetTable = sqlutil.CleanLeafIdentifier(targetTable)
 
-	upper := strings.ToUpper(sql)
-	wantPK := containsEq(upper, "IS_PRIMARY_KEY", "1")
-	wantSecondary := containsEq(upper, "IS_PRIMARY_KEY", "0")
+	info := inspectCatalogSQL(sql)
+	wantPK := info.HasEq("IS_PRIMARY_KEY", "1")
+	wantSecondary := info.HasEq("IS_PRIMARY_KEY", "0")
 	if !wantPK && !wantSecondary {
 		wantPK = true
 		wantSecondary = true
@@ -844,8 +844,8 @@ func execReferentialConstraintsForeignKey(src Source, sql string) (*Result, erro
 }
 
 func execSysTablesRowCount(src Source, sql string) (*Result, error) {
-	upper := strings.ToUpper(sql)
-	hasStorageSizeCols := strings.Contains(upper, "TOTALSIZE") || strings.Contains(upper, "USEDSIZE")
+	info := inspectCatalogSQL(sql)
+	hasStorageSizeCols := info.HasIdent("TOTALSIZE", "USEDSIZE")
 	var columns []string
 	if hasStorageSizeCols {
 		columns = []string{"name", "rows", "totalSize", "usedSize"}

@@ -217,13 +217,13 @@ func execTypeORMConstraintSelect(src Source, sql string) (*Result, error) {
 }
 
 func execPgConstraintPrimaryKeySelect(src Source, sql string) (*Result, error) {
-	upper := strings.ToUpper(sql)
+	info := inspectCatalogSQL(sql)
 	targetSchema := "public"
 	if sch, ok := sqlutil.ExtractEqualityFilter(sql, "n.nspname", "s.table_schema", "nspname", "table_schema"); ok {
 		targetSchema = sch
 	}
 
-	if strings.Contains(upper, "KEY_SEQ") && strings.Contains(upper, "PK_NAME") {
+	if info.HasAllIdents("KEY_SEQ", "PK_NAME") {
 		targetRel, hasRelFilter := sqlutil.ExtractEqualityFilterDeep(sql, "ct.relname", "c.relname", "t.relname", "relname", "table_name")
 		columns := []string{
 			"TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME",
@@ -291,7 +291,7 @@ func execPgConstraintPrimaryKeySelect(src Source, sql string) (*Result, error) {
 }
 
 func execPgIndexSelect(src Source, sql string) (*Result, error) {
-	upper := strings.ToUpper(sql)
+	info := inspectCatalogSQL(sql)
 	targetSchema := "public"
 
 	if sqlutil.ContainsIdentifier(sql, "PG_GET_INDEXDEF") && (sqlutil.ContainsIdentifier(sql, "COLUMN_NAMES") || sqlutil.ContainsIdentifier(sql, "DEFINITION")) {
@@ -413,7 +413,7 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 		}, nil
 	}
 
-	if strings.Contains(upper, "CONSTRAINT_NAME") && strings.Contains(upper, "IS_UNIQUE") && strings.Contains(upper, "INDEX_TYPE") {
+	if info.HasAllIdents("CONSTRAINT_NAME", "IS_UNIQUE", "INDEX_TYPE") {
 		targetRel, hasTargetRel := sqlutil.ExtractEqualityFilterDeep(sql, "t.relname", "relname")
 		columns := []string{"table_schema", "table_name", "constraint_name", "column_name", "is_unique", "condition", "type_name", "index_type"}
 		var rows []map[string]any
@@ -455,7 +455,7 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 		}, nil
 	}
 
-	if strings.Contains(upper, "ATTNAME") && strings.Contains(upper, "ATTNUM") {
+	if info.HasAllIdents("ATTNAME", "ATTNUM") {
 		primaryOnly := sqlutil.ContainsIdentifier(sql, "INDISPRIMARY")
 		targetRel, hasTargetRel := sqlutil.ExtractRegclassCall(sql)
 		attnameOnly := false
@@ -571,8 +571,8 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 		}, nil
 	}
 
-	if !strings.Contains(upper, "INDEX_NAME") && !strings.Contains(upper, "IS_PRIMARY") && !strings.Contains(upper, "INDOPTION") &&
-		(strings.Contains(upper, "INDEXRELID") || strings.Contains(upper, "INDRELID")) {
+	if !info.HasIdent("INDEX_NAME", "IS_PRIMARY", "INDOPTION") &&
+		info.HasIdent("INDEXRELID", "INDRELID") {
 		idxCols, idxRows := generatePgIndex(src, "")
 		tables, _ := src.ListTables()
 		oidToName := make(map[int]string, len(tables))
@@ -610,7 +610,7 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 	}
 	targetRel, hasRelFilter := sqlutil.ExtractEqualityFilterDeep(sql, "ct.relname", "tab.relname", "c.relname", "t.relname", "relname", "table_name")
 
-	if strings.Contains(upper, "NON_UNIQUE") && strings.Contains(upper, "ORDINAL_POSITION") && strings.Contains(upper, "COLUMN_NAME") {
+	if info.HasAllIdents("NON_UNIQUE", "ORDINAL_POSITION", "COLUMN_NAME") {
 		columns := []string{
 			"TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "NON_UNIQUE",
 			"INDEX_QUALIFIER", "INDEX_NAME", "TYPE", "ORDINAL_POSITION",
@@ -805,10 +805,10 @@ func execProcSelect(src Source, sql string) (*Result, error) {
 }
 
 func execClassSelect(src Source, sql string) (*Result, error) {
-	upper := strings.ToUpper(sql)
+	info := inspectCatalogSQL(sql)
 
 	// Django DatabaseIntrospection.get_table_list(cursor)
-	if strings.Contains(upper, "PG_TABLE_IS_VISIBLE") && strings.Contains(upper, "OBJ_DESCRIPTION") {
+	if info.HasAllIdents("PG_TABLE_IS_VISIBLE", "OBJ_DESCRIPTION") {
 		columns := []string{"relname", "type", "obj_description"}
 		var rows []map[string]any
 		for _, t := range src.GetSortedTables() {
@@ -864,7 +864,7 @@ func execClassSelect(src Source, sql string) (*Result, error) {
 	views := src.GetSortedViews()
 
 	// If query targets views specifically (DbGate views.js, relkind = 'v', matviews)
-	if strings.Contains(upper, "RELKIND = 'V'") || strings.Contains(upper, "VIEW_DEFS") || strings.Contains(upper, "MATVIEW") {
+	if info.HasEq("RELKIND", "V") || info.HasIdent("VIEW_DEFS", "MATVIEW", "PG_MATVIEWS") {
 		for _, sch := range schemas {
 			for vIdx, v := range views {
 				allRows = append(allRows, map[string]any{
@@ -1181,8 +1181,8 @@ func pgFKActionName(action storage.ForeignKeyAction) string {
 }
 
 func execPgConstraintTableDetailFKSelect(src Source, sql string) (*Result, error) {
-	upper := strings.ToUpper(sql)
-	if strings.Contains(upper, "REFERENCED_TABLE_NAME") && strings.Contains(upper, "REFERENCED_COLUMN_NAME") {
+	info := inspectCatalogSQL(sql)
+	if info.HasAllIdents("REFERENCED_TABLE_NAME", "REFERENCED_COLUMN_NAME") {
 		targetChild, hasTargetChild := sqlutil.ExtractEqualityFilterDeep(sql, "cl.relname", "relname")
 		columns := []string{
 			"constraint_name", "table_schema", "table_name", "column_name",
@@ -1404,8 +1404,8 @@ func execInformationSchemaTablesWithPersistenceSelect(src Source, sql string) (*
 }
 
 func execPgShdescriptionSelect(sql string) (*Result, error) {
-	upper := strings.ToUpper(sql)
-	if strings.Contains(upper, "PG_ROLES") {
+	info := inspectCatalogSQL(sql)
+	if info.HasTable("PG_ROLES") || info.HasIdent("PG_ROLES") {
 		columns := []string{
 			"oid", "rolname", "rolsuper", "rolinherit", "rolcreaterole",
 			"rolcreatedb", "rolcanlogin", "rolreplication", "rolconnlimit",

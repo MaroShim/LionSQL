@@ -445,8 +445,7 @@ func evaluateWhereConditionMap(rec map[string]any, whereStr string) bool {
 }
 
 func extractOidTargetTable(whereStr string) (string, bool) {
-	upper := strings.ToUpper(whereStr)
-	if !strings.Contains(upper, "OID") {
+	if !sqlutil.ContainsIdentifier(whereStr, "OID") {
 		return "", false
 	}
 	eqIdx := strings.Index(whereStr, "=")

@@ -540,7 +540,7 @@
 | `DONE` | **`GATE-PROTOCOL-SYMMETRY-1`** | `1.0-GA` | Wire | P1 | Dual-Path Protocol Symmetry Universal Gate Test Suite (TDS Batch/RPC & PGWire Simple/Extended) | [`notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md`](notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md) |  |
 | `DONE` | **`GATE5-TSQL-1000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 1,000개 스위트 확장 (7,312 쿼리, 21,248 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`GATE5-TSQL-3000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 3,000개 스위트 확장 (13,418 쿼리, 47,660 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
-| `IN_PROGRESS` | **`HEUR-CATALOG-LEXER-1`** | `v0.98.0` | Catalog | P2 | [Post-0.98] 카탈로그 인터셉터 판별을 Lexer 기반 FROM/JOIN 대상 추출로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
+| `DONE` | **`HEUR-CATALOG-LEXER-1`** | `v0.98.0` | Catalog | P2 | [Post-0.98] 카탈로그 인터셉터 판별을 Lexer 기반 FROM/JOIN 대상 추출로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-DOT-COMMA-SPLIT-1`** | `v0.98.0` | Engine | P2 | [v0.98.0] 잔여 LastIndex(.)/Split(,)/ContainsAny SQL 휴리스틱을 ParseQualifiedIdent/SplitTopLevel로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-ERR-SENTINEL-1`** | `v0.98.0` | Engine | P2 | [v0.98.0] 에러 문자열 매칭 분기를 sentinel 에러 + errors.Is로 교체 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-ERR-SENTINEL-2`** | `v0.98.0` | Engine | P2 | [v0.98.0] errorStringMatchCeiling 잔여 19건(isRuntimeDMLError 등) sentinel + errors.Is 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
@@ -5238,8 +5238,8 @@ v1.0.0 정식 릴리즈 직전 필수 관문. 근거: doc/RELEASE_AUDIT_PROTOCOL
 
 ---
 
-### [IN_PROGRESS] [Post-0.98] 카탈로그 인터셉터 판별을 Lexer 기반 FROM/JOIN 대상 추출로 전환 `HEUR-CATALOG-LEXER-1`
-- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-12-14 04:19:56
+### [DONE] [Post-0.98] 카탈로그 인터셉터 판별을 Lexer 기반 FROM/JOIN 대상 추출로 전환 `HEUR-CATALOG-LEXER-1`
+- **Domain**: Catalog | **Priority**: P2 | **Updated**: 2026-12-14 04:29:45
 - **Milestone**: `v0.98.0`
 - **Plan Doc**: [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md)
 

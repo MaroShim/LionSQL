@@ -47,7 +47,7 @@ func generateInfoSchemaTables(src Source, whereClause string) ([]string, []map[s
 	}
 	defCatalog := defaultCatalog(src)
 	defSchema := "public"
-	if strings.Contains(strings.ToLower(whereClause), "'dbo'") {
+	if inspectCatalogSQL(whereClause).HasStringLiteral("DBO") {
 		defSchema = "dbo"
 	}
 	tables, _ := src.ListTables()
@@ -116,7 +116,7 @@ func generateInfoSchemaColumns(src Source, whereClause string) ([]string, []map[
 	}
 	defCatalog := defaultCatalog(src)
 	defSchema := "public"
-	if strings.Contains(strings.ToLower(whereClause), "'dbo'") {
+	if inspectCatalogSQL(whereClause).HasStringLiteral("DBO") {
 		defSchema = "dbo"
 	}
 	tables, _ := src.ListTables()
@@ -251,7 +251,7 @@ func generateInfoSchemaRoutines(src Source, whereClause string) ([]string, []map
 		"as_locator", "created", "last_altered",
 	}
 	defSchema := "public"
-	if strings.Contains(strings.ToLower(whereClause), "'dbo'") {
+	if inspectCatalogSQL(whereClause).HasStringLiteral("DBO") {
 		defSchema = "dbo"
 	}
 	var allRows []map[string]any
@@ -289,7 +289,7 @@ func generateInfoSchemaParameters(src Source, whereClause string) ([]string, []m
 		"datetime_precision", "interval_type", "interval_precision",
 	}
 	defSchema := "public"
-	if strings.Contains(strings.ToLower(whereClause), "'dbo'") {
+	if inspectCatalogSQL(whereClause).HasStringLiteral("DBO") {
 		defSchema = "dbo"
 	}
 	var allRows []map[string]any
