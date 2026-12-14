@@ -2222,3 +2222,101 @@ func TestWiredTiger_PgbenchTruncateHistory(t *testing.T) {
 
 
 
+
+func TestWTCursor_NextRawBatch_ParityAndPending(t *testing.T) {
+	tmpDir, err := os.MkdirTemp("", "wt_raw_batch_*")
+	if err != nil {
+		t.Fatalf("MkdirTemp failed: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	eng := New()
+	if err := eng.Open(tmpDir); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer eng.Close()
+
+	schema := &storage.TableSchema{
+		Name: "test_raw_batch",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "payload", Type: storage.TypeVarChar},
+		},
+	}
+	if err := eng.CreateTable(schema); err != nil {
+		t.Fatalf("CreateTable failed: %v", err)
+	}
+
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession failed: %v", err)
+	}
+	defer sess.Close()
+
+	tx, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx failed: %v", err)
+	}
+	// Mix normal rows and an oversized row (> 64KB initial slab) to exercise hasPending growth.
+	bigStr := strings.Repeat("X", 80*1024)
+	for i := 1; i <= 600; i++ {
+		p := fmt.Sprintf("row_%04d", i)
+		if i == 250 {
+			p = bigStr
+		}
+		if err := tx.Insert("test_raw_batch", storage.Record{
+			"id":      storage.IntValue(int64(i)),
+			"payload": storage.StringValue(p),
+		}); err != nil {
+			t.Fatalf("Insert %d failed: %v", i, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("Commit failed: %v", err)
+	}
+
+	rtx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatalf("BeginTx RO failed: %v", err)
+	}
+	defer func() { _ = rtx.Rollback() }()
+
+	cur, err := rtx.Scan("test_raw_batch")
+	if err != nil {
+		t.Fatalf("Scan failed: %v", err)
+	}
+	defer cur.Close()
+
+	batchCur, ok := cur.(storage.RawBatchCursor)
+	if !ok {
+		t.Fatalf("WTCursor must implement storage.RawBatchCursor")
+	}
+
+	slab := make([]byte, 0, 64*1024)
+	offsets := make([]uint32, 0, 129)
+	seen := make(map[int64]int)
+	for {
+		n := batchCur.NextRawBatch(&slab, &offsets, 128)
+		if n == 0 {
+			break
+		}
+		for i := 0; i < n; i++ {
+			raw := slab[offsets[i]:offsets[i+1]]
+			rec, dErr := storage.DecodeTuple(schema, raw)
+			if dErr != nil {
+				t.Fatalf("DecodeTuple failed: %v", dErr)
+			}
+			id := rec["id"].IVal
+			seen[id] = len(rec["payload"].SVal)
+		}
+	}
+	if err := cur.Err(); err != nil {
+		t.Fatalf("cursor Err: %v", err)
+	}
+	if len(seen) != 600 {
+		t.Fatalf("expected 600 unique rows, got %d", len(seen))
+	}
+	if seen[250] != 80*1024 {
+		t.Fatalf("expected oversized row 250 len=%d, got %d", 80*1024, seen[250])
+	}
+}

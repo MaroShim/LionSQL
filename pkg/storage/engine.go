@@ -1646,6 +1646,13 @@ type RawTupleCursor interface {
 	RawTupleBuffer(dest *[]byte) bool
 }
 
+// RawBatchCursor is an optional interface implemented by cursors that can advance and pack
+// multiple raw binary tuples into a caller-managed slab buffer in one batch call.
+type RawBatchCursor interface {
+	Cursor
+	NextRawBatch(slab *[]byte, offsets *[]uint32, maxRows int) int
+}
+
 // ArenaRowCursor is an optional interface implemented by cursors that can decode
 // rows into a caller-managed Arena without altering Cursor.Row() ownership semantics.
 type ArenaRowCursor interface {

@@ -14,16 +14,20 @@ import (
 )
 
 type scanJob struct {
-	rawBytes [][]byte
-	rows     []storage.Row
-	hasRaw   bool
+	slab    []byte
+	offsets []uint32 // len = numRows + 1; row i is slab[offsets[i]:offsets[i+1]]
+	rows    []storage.Row
+	hasRaw  bool
 }
 
 func (j *scanJob) Reset() {
-	if cap(j.rawBytes) > 0 {
-		clear(j.rawBytes[:cap(j.rawBytes)])
-		j.rawBytes = j.rawBytes[:0]
+	if cap(j.slab) > 256*1024 {
+		// Drop oversized LOB slabs rather than pinning large buffers in sync.Pool ([RULE:BoundedBuffers]).
+		j.slab = nil
+	} else {
+		j.slab = j.slab[:0]
 	}
+	j.offsets = j.offsets[:0]
 	if cap(j.rows) > 0 {
 		clear(j.rows[:cap(j.rows)])
 		j.rows = j.rows[:0]
@@ -34,8 +38,9 @@ func (j *scanJob) Reset() {
 var scanJobPool = sync.Pool{
 	New: func() any {
 		return &scanJob{
-			rawBytes: make([][]byte, 0, 1024),
-			rows:     make([]storage.Row, 0, 1024),
+			slab:    make([]byte, 0, 64*1024),
+			offsets: make([]uint32, 0, 257),
+			rows:    make([]storage.Row, 0, 1024),
 		}
 	},
 }
@@ -217,11 +222,13 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 		defer close(jobCh)
 		defer cursor.Close()
 
+		batchCur, hasBatchRaw := cursor.(storage.RawBatchCursor)
 		rawCur, hasRaw := cursor.(storage.RawTupleCursor)
 		bufPtr := storage.GetTupleBuffer()
 		defer storage.PutTupleBuffer(bufPtr)
 
 		const batchSize = 1024
+		const rawBatchSize = 256
 
 		for {
 			select {
@@ -232,13 +239,14 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 
 			job := scanJobPool.Get().(*scanJob)
 			job.Reset()
-			job.hasRaw = hasRaw
+			job.hasRaw = hasBatchRaw || hasRaw
 
 			var batchCount int
 			var eof bool
 
-			for batchCount < batchSize {
-				if !cursor.Next() {
+			if hasBatchRaw {
+				batchCount = batchCur.NextRawBatch(&job.slab, &job.offsets, rawBatchSize)
+				if batchCount == 0 {
 					eof = true
 					if cErr := cursor.Err(); cErr != nil && cErr != io.EOF {
 						select {
@@ -246,25 +254,38 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 						default:
 						}
 					}
-					break
 				}
-
+			} else {
 				if hasRaw {
-					if rawCur.RawTupleBuffer(bufPtr) {
-						b := make([]byte, len(*bufPtr))
-						copy(b, *bufPtr)
-						job.rawBytes = append(job.rawBytes, b)
-						batchCount++
-					} else if rawData, ok := rawCur.RawTuple(); ok {
-						b := make([]byte, len(rawData))
-						copy(b, rawData)
-						job.rawBytes = append(job.rawBytes, b)
-						batchCount++
+					job.offsets = append(job.offsets, 0)
+				}
+				for batchCount < batchSize {
+					if !cursor.Next() {
+						eof = true
+						if cErr := cursor.Err(); cErr != nil && cErr != io.EOF {
+							select {
+							case g.errCh <- cErr:
+							default:
+							}
+						}
+						break
 					}
-				} else {
-					if row, rErr := cursor.Row(); rErr == nil {
-						job.rows = append(job.rows, row)
-						batchCount++
+
+					if hasRaw {
+						if rawCur.RawTupleBuffer(bufPtr) {
+							job.slab = append(job.slab, *bufPtr...)
+							job.offsets = append(job.offsets, uint32(len(job.slab)))
+							batchCount++
+						} else if rawData, ok := rawCur.RawTuple(); ok {
+							job.slab = append(job.slab, rawData...)
+							job.offsets = append(job.offsets, uint32(len(job.slab)))
+							batchCount++
+						}
+					} else {
+						if row, rErr := cursor.Row(); rErr == nil {
+							job.rows = append(job.rows, row)
+							batchCount++
+						}
 					}
 				}
 			}
@@ -328,7 +349,9 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 				}
 
 				if job.hasRaw {
-					for _, rawData := range job.rawBytes {
+					numRaw := len(job.offsets) - 1
+					for ri := 0; ri < numRaw; ri++ {
+						rawData := job.slab[job.offsets[ri]:job.offsets[ri+1]]
 						if g.filterExpr != nil {
 							rawTuple := Tuple{
 								Raw:    rawData,
@@ -352,7 +375,14 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 							}
 						}
 						if t.IsNil() {
-							if lazy, lErr := storage.NewLazyTuple(g.schema, rawData); lErr == nil {
+							// LazyTuple retains raw bytes beyond scanJobPool.Put(job), except in
+							// non-spilled global aggregation where accumulateTuple never retains t.
+							lazyBytes := rawData
+							if !useLocalAgg || localSpilled || len(g.parallelAgg.TemplateAgg.groupKeys) > 0 {
+								lazyBytes = make([]byte, len(rawData))
+								copy(lazyBytes, rawData)
+							}
+							if lazy, lErr := storage.NewLazyTuple(g.schema, lazyBytes); lErr == nil {
 								var vals []any
 								if wArena != nil {
 									vals = wArena.AllocAnySlice(len(g.schema.Columns))

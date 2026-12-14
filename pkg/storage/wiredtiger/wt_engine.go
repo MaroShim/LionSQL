@@ -333,6 +333,56 @@ static int go_wt_cursor_get(WT_CURSOR *cursor, const char *key, const void **dat
     return go_wt_cursor_get_val_raw(cursor, datap, sizep);
 }
 
+static int go_wt_cursor_next_raw_batch(
+    WT_CURSOR *cursor,
+    uint8_t *buf,
+    size_t cap,
+    uint32_t *offsets,
+    int max_rows,
+    int *out_count,
+    int *out_eof,
+    int *out_has_pending
+) {
+    int count = 0;
+    size_t written = 0;
+    *out_count = 0;
+    *out_eof = 0;
+    *out_has_pending = 0;
+    offsets[0] = 0;
+
+    while (count < max_rows) {
+        int ret = cursor->next(cursor);
+        if (ret != 0) {
+            if (ret == WT_NOTFOUND) {
+                *out_eof = 1;
+                *out_count = count;
+                return 0;
+            }
+            *out_count = count;
+            return ret;
+        }
+        const void *pData = NULL;
+        size_t sz = 0;
+        ret = go_wt_cursor_get_val_raw(cursor, &pData, &sz);
+        if (ret != 0) {
+            *out_count = count;
+            return ret;
+        }
+        if (written + sz > cap) {
+            *out_has_pending = 1;
+            break;
+        }
+        if (sz > 0 && pData != NULL) {
+            memcpy(buf + written, pData, sz);
+        }
+        written += sz;
+        count++;
+        offsets[count] = (uint32_t)written;
+    }
+    *out_count = count;
+    return 0;
+}
+
 static int go_wt_cursor_insert_raw(WT_CURSOR *cursor, const char *key, const void *data, size_t size) {
     cursor->set_key(cursor, key);
     go_wt_cursor_set_val_raw(cursor, data, size);
@@ -6797,14 +6847,15 @@ func (tx *WTTx) removeRawLocked(tableName string, pk storage.Value) error {
 
 // WTCursor iterates over WiredTiger table records.
 type WTCursor struct {
-	tx     *WTTx
-	sess   *WTSession
-	uri    string
-	cur    *C.WT_CURSOR
-	schema *storage.TableSchema
-	closed bool
-	eof    bool
-	err    error
+	tx         *WTTx
+	sess       *WTSession
+	uri        string
+	cur        *C.WT_CURSOR
+	schema     *storage.TableSchema
+	closed     bool
+	eof        bool
+	hasPending bool
+	err        error
 }
 
 func (c *WTCursor) Next() bool {
@@ -6816,6 +6867,10 @@ func (c *WTCursor) Next() bool {
 	if c.closed || c.cur == nil || c.eof || c.err != nil || c.sess.closed || c.sess.sess == nil {
 		return false
 	}
+	if c.hasPending {
+		c.hasPending = false
+		return true
+	}
 	ret := C.go_wt_cursor_next(c.cur)
 	if ret == 0 {
 		return true
@@ -6825,6 +6880,93 @@ func (c *WTCursor) Next() bool {
 		c.err = fmt.Errorf("wiredtiger cursor next error: %d (%s)", ret, C.GoString(C.go_wt_strerror(ret)))
 	}
 	return false
+}
+
+// NextRawBatch advances up to maxRows and packs raw binary tuples into *slab and *offsets.
+func (c *WTCursor) NextRawBatch(slab *[]byte, offsets *[]uint32, maxRows int) int {
+	if c.sess == nil || maxRows <= 0 {
+		return 0
+	}
+	c.sess.mu.Lock()
+	defer c.sess.mu.Unlock()
+	if c.closed || c.cur == nil || c.err != nil || c.sess.closed || c.sess.sess == nil {
+		return 0
+	}
+	if c.eof && !c.hasPending {
+		return 0
+	}
+
+	if c.hasPending {
+		c.hasPending = false
+		var pData unsafe.Pointer
+		var sz C.size_t
+		if ret := C.go_wt_cursor_get_val_raw(c.cur, &pData, &sz); ret != 0 {
+			c.eof = true
+			c.err = fmt.Errorf("wiredtiger cursor get_val_raw error: %d (%s)", ret, C.GoString(C.go_wt_strerror(ret)))
+			return 0
+		}
+		*slab = append((*slab)[:0], unsafe.Slice((*byte)(pData), int(sz))...)
+		*offsets = append((*offsets)[:0], 0, uint32(len(*slab)))
+		return 1
+	}
+
+	if cap(*slab) < 64*1024 {
+		*slab = make([]byte, 64*1024)
+	} else {
+		*slab = (*slab)[:cap(*slab)]
+	}
+	if cap(*offsets) < maxRows+1 {
+		*offsets = make([]uint32, maxRows+1)
+	} else {
+		*offsets = (*offsets)[:maxRows+1]
+	}
+
+	var outCount, outEOF, outHasPending C.int
+	ret := C.go_wt_cursor_next_raw_batch(
+		c.cur,
+		(*C.uint8_t)(unsafe.Pointer(&(*slab)[0])),
+		C.size_t(len(*slab)),
+		(*C.uint32_t)(unsafe.Pointer(&(*offsets)[0])),
+		C.int(maxRows),
+		&outCount,
+		&outEOF,
+		&outHasPending,
+	)
+
+	n := int(outCount)
+	if n > 0 {
+		*slab = (*slab)[:(*offsets)[n]]
+		*offsets = (*offsets)[:n+1]
+	} else {
+		*slab = (*slab)[:0]
+		*offsets = (*offsets)[:0]
+	}
+
+	if outHasPending != 0 {
+		c.hasPending = true
+		if n == 0 {
+			// Oversized first row (> cap(*slab)): fetch it immediately via the pending branch.
+			c.hasPending = false
+			var pData unsafe.Pointer
+			var sz C.size_t
+			if r2 := C.go_wt_cursor_get_val_raw(c.cur, &pData, &sz); r2 != 0 {
+				c.eof = true
+				c.err = fmt.Errorf("wiredtiger cursor get_val_raw error: %d (%s)", r2, C.GoString(C.go_wt_strerror(r2)))
+				return 0
+			}
+			*slab = append((*slab)[:0], unsafe.Slice((*byte)(pData), int(sz))...)
+			*offsets = append((*offsets)[:0], 0, uint32(len(*slab)))
+			return 1
+		}
+	}
+	if outEOF != 0 {
+		c.eof = true
+	}
+	if ret != 0 {
+		c.eof = true
+		c.err = fmt.Errorf("wiredtiger cursor next_raw_batch error: %d (%s)", ret, C.GoString(C.go_wt_strerror(ret)))
+	}
+	return n
 }
 
 func (c *WTCursor) Record() (storage.Record, error) {
