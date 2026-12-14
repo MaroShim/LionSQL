@@ -1403,12 +1403,45 @@ func (a *AggregateIterator) canFuseWithHashJoin(h *HashJoinIterator) bool {
 	return true
 }
 
-func (a *AggregateIterator) canPushDownGlobalPartialAgg(g *GatherIterator) bool {
-	if g == nil || len(a.groupKeys) > 0 || a.groupByMod != proc.GroupByNormal || len(a.groupingSets) > 0 || g.parallelJoin != nil {
+func (a *AggregateIterator) initGroupKeys(schema []string) {
+	a.groupKeyIdx = make([]int, len(a.groupKeys))
+	a.groupKeyIsCS = make([]bool, len(a.groupKeys))
+	for i, gk := range a.groupKeys {
+		cleanGk := strings.ToLower(sqlutil.CleanIdentifier(gk))
+		if colIdx := sqlutil.FindTopLevelKeyword(cleanGk, "collate"); colIdx != -1 {
+			cleanGk = strings.TrimSpace(cleanGk[:colIdx])
+		}
+		idx := -1
+		for ci, col := range schema {
+			if strings.ToLower(sqlutil.CleanIdentifier(col)) == cleanGk {
+				idx = ci
+				break
+			}
+		}
+		a.groupKeyIdx[i] = idx
+		if colIdx := sqlutil.FindTopLevelKeyword(gk, "COLLATE"); colIdx != -1 {
+			collName := strings.TrimSpace(gk[colIdx+7:])
+			a.groupKeyIsCS[i] = sqlutil.IsCaseSensitiveCollation(collName)
+		} else if isPostgresCompat(a.sessionVars) {
+			a.groupKeyIsCS[i] = true
+		}
+	}
+}
+
+func (a *AggregateIterator) canPushDownPartialAgg(g *GatherIterator) bool {
+	if g == nil || a.groupByMod != proc.GroupByNormal || len(a.groupingSets) > 0 || g.parallelJoin != nil || len(a.groupKeys) >= 64 {
 		return false
 	}
 	if len(a.fields) == 0 {
 		return false
+	}
+	if len(a.groupKeys) > 0 {
+		a.initGroupKeys(g.Schema())
+		for _, idx := range a.groupKeyIdx {
+			if idx < 0 {
+				return false
+			}
+		}
 	}
 	colMap := g.ColIndexMap()
 	for i := range a.fields {
@@ -1552,7 +1585,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 		h.fusedWithParentAgg = true
 	}
 	var parallelGather *GatherIterator
-	if g := findGatherIterator(a.child); g != nil && a.canPushDownGlobalPartialAgg(g) {
+	if g := findGatherIterator(a.child); g != nil && a.canPushDownPartialAgg(g) {
 		a.initAccumulatorNeeds()
 		g.SetParallelAgg(&ParallelAggConfig{TemplateAgg: a})
 		parallelGather = g
@@ -1669,30 +1702,8 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				}
 			}
 		}
-		if len(a.groupKeys) > 0 {
-			schema := a.child.Schema()
-			a.groupKeyIdx = make([]int, len(a.groupKeys))
-			a.groupKeyIsCS = make([]bool, len(a.groupKeys))
-			for i, gk := range a.groupKeys {
-				cleanGk := strings.ToLower(sqlutil.CleanIdentifier(gk))
-				if colIdx := sqlutil.FindTopLevelKeyword(cleanGk, "collate"); colIdx != -1 {
-					cleanGk = strings.TrimSpace(cleanGk[:colIdx])
-				}
-				idx := -1
-				for ci, col := range schema {
-					if strings.ToLower(sqlutil.CleanIdentifier(col)) == cleanGk {
-						idx = ci
-						break
-					}
-				}
-				a.groupKeyIdx[i] = idx
-				if colIdx := sqlutil.FindTopLevelKeyword(gk, "COLLATE"); colIdx != -1 {
-					collName := strings.TrimSpace(gk[colIdx+7:])
-					a.groupKeyIsCS[i] = sqlutil.IsCaseSensitiveCollation(collName)
-				} else if isPostgresCompat(a.sessionVars) {
-					a.groupKeyIsCS[i] = true
-				}
-			}
+		if parallelGather == nil && len(a.groupKeys) > 0 {
+			a.initGroupKeys(a.child.Schema())
 		}
 	}
 
@@ -1770,38 +1781,87 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 			return sErr
 		}
 	} else if parallelGather != nil {
-		// Fast-path: Parallel Worker-Local Partial Aggregation + Gather Merge (no GROUP BY).
-		globalAcc := a.newGroupAccumulator(Tuple{}, 0)
-		orderedAccs = append(orderedAccs, globalAcc)
+		// Fast-path: Parallel Worker-Local Partial Aggregation + Gather Merge (global or simple GROUP BY).
+		if len(a.groupKeys) == 0 {
+			globalAcc := a.newGroupAccumulator(Tuple{}, 0)
+			orderedAccs = append(orderedAccs, globalAcc)
 
-		for {
-			select {
-			case <-ctx.Done():
-				_ = a.child.Close()
-				a.tuples = nil
-				return ctx.Err()
-			default:
-			}
+			for {
+				select {
+				case <-ctx.Done():
+					_ = a.child.Close()
+					a.tuples = nil
+					return ctx.Err()
+				default:
+				}
 
-			err := PullChunk(ctx, a.child, inChunk, DefaultChunkSize)
-			if err != nil && err != io.EOF {
-				_ = a.child.Close()
-				a.tuples = nil
-				return err
-			}
-			if err == io.EOF {
-				break
-			}
-		}
-
-		partials := parallelGather.PartialAggResults()
-		if len(partials) > 0 {
-			hasRows = true
-			for _, src := range partials {
-				if err := a.mergeGroupAccumulator(globalAcc, src); err != nil {
+				err := PullChunk(ctx, a.child, inChunk, DefaultChunkSize)
+				if err != nil && err != io.EOF {
 					_ = a.child.Close()
 					a.tuples = nil
 					return err
+				}
+				if err == io.EOF {
+					break
+				}
+			}
+
+			partials := parallelGather.PartialAggResults()
+			if len(partials) > 0 {
+				hasRows = true
+				for _, src := range partials {
+					if err := a.mergeGroupAccumulator(globalAcc, src); err != nil {
+						_ = a.child.Close()
+						a.tuples = nil
+						return err
+					}
+				}
+			}
+		} else {
+			mask := masks[0]
+			slotMap := make(map[uint64]*groupSlot)
+
+			// Drain any spilled chunks if a worker exceeded MaxWorkerLocalGroupByKeys.
+			for {
+				select {
+				case <-ctx.Done():
+					_ = a.child.Close()
+					a.tuples = nil
+					return ctx.Err()
+				default:
+				}
+
+				err := PullChunk(ctx, a.child, inChunk, DefaultChunkSize)
+				if err != nil && err != io.EOF {
+					_ = a.child.Close()
+					a.tuples = nil
+					return err
+				}
+				if inChunk.Len() == 0 && err == io.EOF {
+					break
+				}
+				hasRows = true
+				for _, tuple := range inChunk.Tuples {
+					if _, accErr := a.accumulateTupleSlotHash(tuple, mask, slotMap, &orderedAccs); accErr != nil {
+						_ = a.child.Close()
+						a.tuples = nil
+						return accErr
+					}
+				}
+				if err == io.EOF {
+					break
+				}
+			}
+
+			partials := parallelGather.PartialAggResults()
+			if len(partials) > 0 {
+				hasRows = true
+				for _, src := range partials {
+					if mErr := a.mergePartialAccumulatorSlotHash(src, mask, slotMap, &orderedAccs); mErr != nil {
+						_ = a.child.Close()
+						a.tuples = nil
+						return mErr
+					}
 				}
 			}
 		}
@@ -2765,6 +2825,38 @@ func equalGroupVal(v1, v2 any, isCS bool) bool {
 		}
 	}
 	return CompareValues(v1, v2) == 0
+}
+
+func (a *AggregateIterator) mergePartialAccumulatorSlotHash(src *groupAccumulator, mask uint64, slotMap map[uint64]*groupSlot, orderedAccs *[]*groupAccumulator) error {
+	h := a.computeTupleGroupHash(src.groupTuple, mask)
+	head, exists := slotMap[h]
+	if exists {
+		slot := head
+		for slot != nil {
+			if slot.acc.groupMask == mask && a.matchTupleKeys(slot.acc.groupTuple, src.groupTuple, mask) {
+				return a.mergeGroupAccumulator(slot.acc, src)
+			}
+			if slot.next == nil {
+				break
+			}
+			slot = slot.next
+		}
+		dst := a.newGroupAccumulator(src.groupTuple, mask)
+		if err := a.mergeGroupAccumulator(dst, src); err != nil {
+			return err
+		}
+		slot.next = &groupSlot{acc: dst, hash: h}
+		*orderedAccs = append(*orderedAccs, dst)
+		return nil
+	}
+
+	dst := a.newGroupAccumulator(src.groupTuple, mask)
+	if err := a.mergeGroupAccumulator(dst, src); err != nil {
+		return err
+	}
+	slotMap[h] = &groupSlot{acc: dst, hash: h}
+	*orderedAccs = append(*orderedAccs, dst)
+	return nil
 }
 
 func (a *AggregateIterator) accumulateTupleSlotHash(tuple Tuple, mask uint64, slotMap map[uint64]*groupSlot, orderedAccs *[]*groupAccumulator) (*groupAccumulator, error) {

@@ -1,7 +1,7 @@
 # 1.0 이후 대량 스캔 및 집계 성능 고도화 통합 플랜 (`POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`)
 
-> **작성 일자**: 2026-12-02  
-> **대상 마일스톤**: `v0.98.0` (Phase 3 -> Phase 2) / `Post-1.0` (Phase 1)  
+> **작성 일자**: 2026-12-02 (갱신: 2026-12-14)  
+> **대상 마일스톤**: `v0.98.0` (Phase 3 Step 1-B 마무리) / `Post-1.0` (Phase 2, Phase 1)  
 > **관련 규칙**: `[RULE:PlanPersistence]`, `[RULE:ZeroAllocation]`, `[RULE:ZeroOrphan]`, `[RULE:NonBlockingSink]`, `[RULE:RadicalKISS]`  
 > **선행 관련 문서**:
 > - [PARALLEL_SCAN_AND_GATHER_MERGE_PLAN.ko.md](archive/PARALLEL_SCAN_AND_GATHER_MERGE_PLAN.ko.md) (`ARCH-PARALLEL-SCAN-1`, `GatherIterator` 기본 구현 완료)
@@ -48,7 +48,7 @@ OLTP 포인트 쿼리(1~3번: 49k~61k TPS)는 `0.26~0.32 ms` 수준으로 이미
   2. **논리 키 반열린 구간 `[startKey, endKey)`**: 물리 페이지 번호가 아닌 논리 키 값으로 경계를 고정하므로, 스캔 도중 쓰기 트랜잭션의 페이지 분할(Split)/삽입이 발생해도 행 중복이나 누락이 생기지 않는다.
   3. **SMO 및 MVCC GC 보호**: CoW 페이지/Epoch 기반 회수(EBR)로 동시 페이지 분할 중 읽기 커서를 보호하고, 모든 워커가 종료될 때까지 부모 `readTS`를 활성 스냅샷에 유지해 MVCC 구버전 조기 회수를 차단한다(`[RULE:HandleHygiene]`, `[RULE:ZeroOrphan]`).
 
-### Phase 2: `Scan-Aggregate` 제로-할당 융합 적용 (`v0.98.0`, `PERF-SCAN-AGG-ZEROALLOC-DECODE-1`)
+### Phase 2: `Scan-Aggregate` 제로-할당 융합 적용 (`Post-1.0`, `PERF-SCAN-AGG-ZEROALLOC-DECODE-1`)
 - **목표**: [SCAN_AGGREGATE_FUSION_PLAN.ko.md](archive/SCAN_AGGREGATE_FUSION_PLAN.ko.md)의 `DecodeTupleSelectedInto` + 원시 누산기를 병렬 스캔 워커 내부에 직접 결합.
 - **구현 방향**:
   1. `GROUP BY` 키가 단순 컬럼이고 집계 함수가 `COUNT(*)`, `COUNT(col)`, `SUM(col)`, `AVG(col)`, `MIN(col)`, `MAX(col)`인 경우 `FormatRowWithSelectedCols` / `[]any` 박싱 생략.
@@ -56,12 +56,16 @@ OLTP 포인트 쿼리(1~3번: 49k~61k TPS)는 `0.26~0.32 ms` 수준으로 이미
 
 ### Phase 3: 워커 로컬 부분 집계(Partial Aggregate) + Gather 머지 (`v0.98.0`, `PERF-GATHER-LOCAL-PARTIAL-AGG-1`)
 - **권장 실행 순서**: `v0.98.0`에서는 **Phase 3(워커 로컬 부분 집계 + Gather 머지)**를 먼저 구현해 정합성과 분산 머지 구조를 확립한 뒤, **Phase 2(`RawTuple` 제로-할당 선택 디코딩)**를 워커 내부 핫패스에 결합한다. (미지원 패턴: `DISTINCT` 집계, 표현식 `GROUP BY`, `ROLLUP`/`CUBE`, 서브쿼리 포함 집계의 경우 기존 `AggregateIterator`로 폴백)
-- **Step 1-A (최초 착수 단위 — 전역 집계 + 라우팅)**:
-  1. `GatherIterator.SetParallelAgg(*ParallelAggConfig)` 추가 (`COUNT(*)`, `COUNT(col)`, `SUM`, `AVG(sum, count)`, `MIN`, `MAX` 단일 슬롯 부분 누산 -> EOF 시 워커당 1행만 `chunkCh`로 방출).
+- **Step 1-A (완료 — 전역 집계 + 라우팅, `f3306324` / `76645d52`)**:
+  1. `GatherIterator.SetParallelAgg(*ParallelAggConfig)` 추가 (`COUNT(*)`, `COUNT(col)`, `SUM`, `AVG(sum, count)`, `MIN`, `MAX` 단일 슬롯 부분 누산 -> EOF 시 워커당 1행만 `partialAggs`로 방출).
   2. `AggregateIterator`가 `GatherIterator`의 워커별 부분 상태를 머지해 최종 결과 산출.
-  3. **라우팅 조건 정비 (`pkg/engine/sqlexec_select.go`)**: 기본 DB 단일 테이블 쿼리라도 `qInfo.HasAggregates`이면서 추정 행 수가 대량 스캔 기준(예: `estimatedTotal >= 1000` 또는 통계 기반 임계치) 이상이면 단일 스레드 `execVDBESelect`를 건너뛰고 `execVolcanoSelect` (`Gather + PartialAgg`) 경로로 라우팅(소규모 OLTP 테이블은 기존 VDBE 유지).
-- **Step 1-B (후속 확장 — 단순 컬럼 `GROUP BY`)**:
-  - 워커 로컬 그룹 해시 맵 누산 및 `Gather` 그룹별 머지 + `HAVING` / `ORDER BY` 연동.
+  3. **라우팅 조건 정비 (`pkg/engine/sqlexec_select.go`)**: 기본 DB 단일 테이블 쿼리라도 `qInfo.HasAggregates`이면서 추정 행 수가 대량 스캔 기준(`>= 1000`) 이상이면 단일 스레드 `execVDBESelect`를 건너뛰고 `execVolcanoSelect` (`Gather + PartialAgg`) 경로로 라우팅.
+- **Step 1-B (진행 중 — 단순 `GROUP BY` 워커별 로컬 부분 집계 + Gather 머지)**:
+  1. **워커 기동 전 읽기 전용 초기화 (`-race`)**: `AggregateIterator.Open`이 `a.child.Open(ctx)` 호출 전에 `groupKeyIdx`, `groupKeyIsCS`, `initAccumulatorNeeds()`, `f.argColIdx`를 선행 확정하고, 워커 스폰 이후에는 덮어쓰지 않음.
+  2. **Collation(CS vs CI) / `PAD SPACE` / `NULL` 그룹키 정합성**: 워커 로컬 맵이 `AggregateIterator`의 `groupKeyIsCS` 규칙(`hashStringVal`, `groupKeysEqual` — CI 모드 후행 공백 `TrimRight` + 대소문자 무시, CS 모드 정확 일치, `NULL` 별도 슬롯)을 그대로 재사용해 `DOP=1`과 `DOP=N` 결과 100% 일치 보장.
+  3. **고카디널리티 `GROUP BY` 역효과 방지 (상한·폴백 가드)**: 워커당 로컬 그룹 수 상한(`MaxWorkerLocalGroupByKeys = 8192`) 초과 시 해당 워커는 로컬 맵 확장을 중단하고, 이미 누적된 부분 그룹은 `partialAggs`로 보존한 채 이후 튜플만 일반 `chunkCh` 스트리밍으로 폴백(코디네이터가 `partialAggs`와 잔여 `chunkCh` 튜플을 통합 머지).
+  4. **`AVG` / 오버플로우 `Decimal` 병합 & `SubArena` 수명**: `mergeGroupAccumulator`로 워커별 부분 누산기(`counts`, `intSums`, `decSums`, `mins`, `maxs`)를 키별로 병합하고, 워커의 `SubArena`는 `GatherIterator.Close()`까지 유지.
+  5. **Pushdown 제외 조건**: `DISTINCT` 집계, `FILTER (WHERE ...)`, `ROLLUP`/`CUBE`/`GROUPING SETS`, 복합 표현식 `GROUP BY`(단순 컬럼 Ref가 아닌 경우), `parallelJoin != nil`은 기존 경로로 유지.
 - **목표**: [PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md](archive/PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md)의 `PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1`을 단일 테이블 `GROUP BY`/전역 집계까지 통합 지원.
 - **구현 방향**:
   1. 각 워커가 자신의 키 구간을 스캔하면서 **워커 로컬 해시 테이블(또는 전역 단일 슬롯)**에 부분 상태(`count`, `sum`, `min`, `max`)를 누적.

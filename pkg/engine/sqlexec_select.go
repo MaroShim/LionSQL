@@ -2838,7 +2838,7 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 			hasComplexInProj = true
 		}
 		preferVolcanoParallelAgg := false
-		if qInfo.HasAggregates && len(qInfo.GroupByCols) == 0 && s.catalog != nil {
+		if qInfo.HasAggregates && len(qInfo.GroupByCols) <= execution.MaxGroupByColumns && s.catalog != nil {
 			if st, ok := s.catalog.GetTableStats(tableName); ok && st != nil && st.RowCount >= 1000 {
 				preferVolcanoParallelAgg = true
 			}

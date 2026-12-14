@@ -43,6 +43,10 @@ var scanJobPool = sync.Pool{
 // GatherIterator is a parallel execution operator (Intra-Query Multi-Core Parallelism)
 // that coordinates multiple worker goroutines scanning, filtering, and decoding table chunks
 // in parallel and gathers the resulting tuple chunks for parent Volcano operators.
+// MaxWorkerLocalGroupByKeys caps per-worker local GROUP BY hash table growth in GatherIterator;
+// high-cardinality queries exceeding this bound spill remaining rows to chunkCh ([RULE:BoundedBuffers]).
+const MaxWorkerLocalGroupByKeys = 8192
+
 type GatherIterator struct {
 	tx           storage.Transaction
 	tableName    string
@@ -292,15 +296,24 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 			defer g.wg.Done()
 
 			var localAcc *groupAccumulator
+			var localSlotMap map[uint64]*groupSlot
+			var localOrderedAccs []*groupAccumulator
+			var localMask uint64
+			var localSpilled bool
 			var localHasRows bool
 			useLocalAgg := g.parallelAgg != nil && g.parallelAgg.TemplateAgg != nil && g.parallelJoin == nil
 			if useLocalAgg {
-				localAcc = g.parallelAgg.TemplateAgg.newGroupAccumulator(Tuple{}, 0)
+				if len(g.parallelAgg.TemplateAgg.groupKeys) == 0 {
+					localAcc = g.parallelAgg.TemplateAgg.newGroupAccumulator(Tuple{}, 0)
+				} else {
+					localSlotMap = make(map[uint64]*groupSlot)
+					localMask = (uint64(1) << len(g.parallelAgg.TemplateAgg.groupKeys)) - 1
+				}
 			}
 
 			for job := range jobCh {
 				var chunk *Chunk
-				if !useLocalAgg {
+				if !useLocalAgg || localSpilled {
 					chunk = GetChunk()
 				}
 				abortWorker := func(err error) {
@@ -355,13 +368,26 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 						}
 
 						if !t.IsNil() {
-							if useLocalAgg {
+							if useLocalAgg && !localSpilled {
 								localHasRows = true
-								if accErr := g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, t); accErr != nil {
-									abortWorker(accErr)
-									return
+								if len(g.parallelAgg.TemplateAgg.groupKeys) == 0 {
+									if accErr := g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, t); accErr != nil {
+										abortWorker(accErr)
+										return
+									}
+								} else {
+									if _, accErr := g.parallelAgg.TemplateAgg.accumulateTupleSlotHash(t, localMask, localSlotMap, &localOrderedAccs); accErr != nil {
+										abortWorker(accErr)
+										return
+									}
+									if len(localOrderedAccs) >= MaxWorkerLocalGroupByKeys {
+										localSpilled = true
+									}
 								}
 								continue
+							}
+							if chunk == nil {
+								chunk = GetChunk()
 							}
 							if g.parallelJoin != nil {
 								if jErr := g.probeAndAppendJoinTuple(chunk, t, wArena); jErr != nil {
@@ -400,13 +426,26 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 								continue
 							}
 						}
-						if useLocalAgg {
+						if useLocalAgg && !localSpilled {
 							localHasRows = true
-							if accErr := g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, t); accErr != nil {
-								abortWorker(accErr)
-								return
+							if len(g.parallelAgg.TemplateAgg.groupKeys) == 0 {
+								if accErr := g.parallelAgg.TemplateAgg.accumulateTuple(localAcc, t); accErr != nil {
+									abortWorker(accErr)
+									return
+								}
+							} else {
+								if _, accErr := g.parallelAgg.TemplateAgg.accumulateTupleSlotHash(t, localMask, localSlotMap, &localOrderedAccs); accErr != nil {
+									abortWorker(accErr)
+									return
+								}
+								if len(localOrderedAccs) >= MaxWorkerLocalGroupByKeys {
+									localSpilled = true
+								}
 							}
 							continue
+						}
+						if chunk == nil {
+							chunk = GetChunk()
 						}
 						if g.parallelJoin != nil {
 							if jErr := g.probeAndAppendJoinTuple(chunk, t, wArena); jErr != nil {
@@ -430,7 +469,7 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 
 				scanJobPool.Put(job)
 
-				if !useLocalAgg {
+				if chunk != nil {
 					if chunk.Len() > 0 {
 						select {
 						case g.chunkCh <- chunk:
@@ -446,7 +485,11 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 
 			if useLocalAgg && localHasRows {
 				g.partialAggMu.Lock()
-				g.partialAggResults = append(g.partialAggResults, localAcc)
+				if len(g.parallelAgg.TemplateAgg.groupKeys) == 0 {
+					g.partialAggResults = append(g.partialAggResults, localAcc)
+				} else {
+					g.partialAggResults = append(g.partialAggResults, localOrderedAccs...)
+				}
 				g.partialAggMu.Unlock()
 			}
 		}(workerArena)

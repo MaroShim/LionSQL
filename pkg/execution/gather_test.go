@@ -638,3 +638,217 @@ func TestGather_FilterEvalErrorPropagated(t *testing.T) {
 		t.Fatalf("expected ErrDivisionByZero, got: %v", gotErr)
 	}
 }
+
+func TestGather_ParallelPartialAgg_GroupBy(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("eng.Open: %v", err)
+	}
+	defer eng.Close()
+
+	schema := &storage.TableSchema{
+		Name: "t_gb_partial",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "grp", Type: storage.TypeVarChar, Nullable: true},
+			{Name: "val", Type: storage.TypeInt, Nullable: true},
+		},
+	}
+	if err := eng.CreateTable(schema); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+
+	tx, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{"alpha", "ALPHA", "alpha ", "beta", ""}
+	for i := 1; i <= 2500; i++ {
+		var grp storage.Value
+		if i%7 == 0 {
+			grp = storage.NullValue(storage.TypeVarChar)
+		} else {
+			grp = storage.StringValue(keys[i%len(keys)])
+		}
+		var val storage.Value
+		if i%5 == 0 {
+			val = storage.NullValue(storage.TypeInt)
+		} else if i%2 == 0 {
+			val = storage.IntValue(int64(i))
+		} else {
+			val = storage.IntValue(int64(-i))
+		}
+		if err := tx.Insert("t_gb_partial", storage.Record{
+			"id":  storage.IntValue(int64(i)),
+			"grp": grp,
+			"val": val,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	runGB := func(dop int, pgDialect bool) map[string]map[string]any {
+		rtx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rtx.Rollback() }()
+
+		g := execution.NewGatherIterator(rtx, "t_gb_partial", "", schema)
+		g.SetDOP(dop)
+		var sv map[string]any
+		if pgDialect {
+			sv = map[string]any{"__dialect__": "postgres"}
+			g.SetSessionVars(sv)
+		}
+		agg := execution.NewAggregateIterator(
+			g,
+			[]string{"grp"},
+			[]string{"grp", "COUNT(*) AS c_all", "COUNT(val) AS c_val", "SUM(val) AS s_val", "AVG(val) AS a_val", "MIN(val) AS min_val", "MAX(val) AS max_val"},
+			"",
+		)
+		if pgDialect {
+			agg.SetSessionVars(sv)
+		}
+		ctx := context.Background()
+		if err := agg.Open(ctx); err != nil {
+			t.Fatalf("Open(dop=%d, pg=%v): %v", dop, pgDialect, err)
+		}
+		defer func() { _ = agg.Close() }()
+
+		out := make(map[string]map[string]any)
+		for {
+			tup, err := agg.Next(ctx)
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatalf("Next: %v", err)
+			}
+			k := "<NULL>"
+			if v := tup.Get("grp"); v != nil {
+				k = fmt.Sprintf("STR:%q", v)
+			}
+			out[k] = map[string]any{
+				"c_all":   tup.Get("c_all"),
+				"c_val":   tup.Get("c_val"),
+				"s_val":   tup.Get("s_val"),
+				"a_val":   tup.Get("a_val"),
+				"min_val": tup.Get("min_val"),
+				"max_val": tup.Get("max_val"),
+			}
+		}
+		return out
+	}
+
+	for _, pg := range []bool{false, true} {
+		seq := runGB(1, pg)
+		par := runGB(4, pg)
+		if len(seq) != len(par) {
+			t.Fatalf("pg=%v group count mismatch: seq=%d par=%d", pg, len(seq), len(par))
+		}
+		for k, wantRow := range seq {
+			gotRow, ok := par[k]
+			if !ok {
+				t.Fatalf("pg=%v missing group %s in parallel output", pg, k)
+			}
+			for col, want := range wantRow {
+				if gotRow[col] != want {
+					t.Fatalf("pg=%v group=%s col=%s mismatch: seq=%v par=%v", pg, k, col, want, gotRow[col])
+				}
+			}
+		}
+	}
+}
+
+func TestGather_ParallelPartialAgg_GroupByHighCardinalityFallback(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("eng.Open: %v", err)
+	}
+	defer eng.Close()
+
+	schema := &storage.TableSchema{
+		Name: "t_gb_hicard",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "grp", Type: storage.TypeInt},
+			{Name: "val", Type: storage.TypeInt},
+		},
+	}
+	if err := eng.CreateTable(schema); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+
+	// Insert 20,000 rows with 10,000 distinct groups (exceeds MaxWorkerLocalGroupByKeys = 8192)
+	tx, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 20000; i++ {
+		if err := tx.Insert("t_gb_hicard", storage.Record{
+			"id":  storage.IntValue(int64(i)),
+			"grp": storage.IntValue(int64(i % 10000)),
+			"val": storage.IntValue(int64(i)),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	rtx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rtx.Rollback() }()
+
+	g := execution.NewGatherIterator(rtx, "t_gb_hicard", "", schema)
+	g.SetDOP(4)
+	agg := execution.NewAggregateIterator(
+		g,
+		[]string{"grp"},
+		[]string{"grp", "COUNT(*) AS cnt", "SUM(val) AS total"},
+		"",
+	)
+	ctx := context.Background()
+	if err := agg.Open(ctx); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = agg.Close() }()
+
+	groups := 0
+	var grandSum int64
+	for {
+		tup, err := agg.Next(ctx)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("Next: %v", err)
+		}
+		groups++
+		grandSum += tup.Get("total").(int64)
+	}
+	if groups != 10000 {
+		t.Fatalf("expected 10000 distinct groups, got %d", groups)
+	}
+	wantGrandSum := int64(20000 * 20001 / 2)
+	if grandSum != wantGrandSum {
+		t.Fatalf("expected grandSum=%d, got %d", wantGrandSum, grandSum)
+	}
+}
