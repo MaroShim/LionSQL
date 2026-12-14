@@ -448,3 +448,13 @@ In production environments, always configure a shared cluster token (`-cluster-t
    - Operator CLI and health monitors can authenticate via either `X-Cluster-Token: <token>` or `Authorization: Bearer <token>` (or valid JWT superuser token).
    - Any unauthenticated request targeting `/api/replication/*` is rejected with `401 Unauthorized`.
 
+---
+
+## 8. Server Log Rotation & Disk Quota Management
+
+To prevent unbounded disk growth while preserving long-term diagnostics, LionSQL's foreground server log (`data/lionsql.log`) rotates automatically at **100 MB** and retains up to **10 `gzip`-compressed backups** (`.1.gz` .. `.10.gz`) with strict `0600` permissions.
+
+- **CLI Flags**: `-log-max-size-mb <MB>` (default `100`), `-log-max-backups <count>` (default `10`)
+- **Config File**: `logging.max_size_mb`, `logging.max_backups`, `logging.no_compress`
+- **Production Noise Isolation**: Client SQL failures (`[QUERY-ERROR]`) and verbose wire traces are gated behind `-dev` (`logging.dev_mode: true`) so production server logs remain clean and compact.
+

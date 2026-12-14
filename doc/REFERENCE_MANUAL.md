@@ -646,6 +646,9 @@ The following is the canonical schema for `lionsql.json` containing all configur
   },
   "logging": {
     "dev_mode": false,
+    "max_size_mb": 100,
+    "max_backups": 10,
+    "no_compress": false,
     "slow_query": {
       "enabled": true,
       "threshold_ms": 100.0,
@@ -717,7 +720,10 @@ The following is the canonical schema for `lionsql.json` containing all configur
 * **`memory_pressure_threshold_pct`** (int): Memory pressure threshold percentage (default: `85`). Exceeding this threshold triggers aggressive cache eviction and throttles buffer expansion for incoming large queries.
 
 #### 5. `logging` Section
-* **`dev_mode`** (bool): When set to `true`, prints comprehensive terminal traces of SQL AST parsing trees, VDBE bytecode disassembly, and CBO Volcano execution plans.
+* **`dev_mode`** (bool): When set to `true`, prints comprehensive terminal traces of SQL AST parsing trees, VDBE bytecode disassembly, CBO Volcano execution plans, and per-query `[QUERY-ERROR]` diagnostics (CLI: `-dev`).
+* **`max_size_mb`** (int): Maximum size in MB for `lionsql.log` before automatic log rotation (default: `100`, CLI: `-log-max-size-mb`).
+* **`max_backups`** (int): Maximum number of rotated `lionsql.log` backup files to retain (default: `10`, CLI: `-log-max-backups`).
+* **`no_compress`** (bool): When `false` (default), rotated backup files are atomically `gzip`-compressed as `.1.gz`..`.N.gz` with `0600` permissions.
 * **`slow_query.enabled`** (bool): Enables logging queries that exceed the duration threshold to a dedicated file (default: `true`).
 * **`slow_query.threshold_ms`** (float): Latency threshold in milliseconds to classify a query as slow (default: `100.0` ms).
 * **`slow_query.file`** (string): File path where slow query diagnostics are written (default: `"data/slow_queries.log"`).

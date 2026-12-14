@@ -364,3 +364,13 @@ curl -fsS -X POST \
     http://replica-host.internal:8090/api/replication/promote
 ```
 승격된 복제본은 즉시 읽기 전용 제약을 해제하고 프라이머리로 전환되어 신규 쓰기 트래픽을 처리합니다.
+
+---
+
+## 8. 서버 로그 로테이션 및 디스크 용량 관리
+
+LionSQL 포그라운드 서버 로그(`data/lionsql.log`)는 무제한 파일 증가를 방지하기 위해 기본적으로 **100MB 단위 자동 롤링 + 최대 10개 백업(`.1.gz` ~ `.10.gz`) `gzip` 압축**을 적용합니다(`0600` 권한 유지).
+
+- **CLI 플래그 조정**: `-log-max-size-mb <MB>`(기본 `100`), `-log-max-backups <개수>`(기본 `10`)
+- **설정 파일 조정**: `logging.max_size_mb`, `logging.max_backups`, `logging.no_compress`
+- **프로덕션 로그 노이즈 제어**: 클라이언트 SQL 오류(`[QUERY-ERROR]`) 및 와이어 상세 로그는 `-dev`(`logging.dev_mode: true`)에서만 출력되어 일반 운영 시 서버 로그 용량이 안정적으로 유지됩니다.

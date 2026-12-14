@@ -547,6 +547,9 @@ lionsql init-config -out=lionsql.json
   },
   "logging": {
     "dev_mode": false,
+    "max_size_mb": 100,
+    "max_backups": 10,
+    "no_compress": false,
     "slow_query": {
       "enabled": true,
       "threshold_ms": 100.0,

@@ -643,6 +643,9 @@ $$\text{CLI Flags} > \text{Environment Variables} > \text{Config File (lionsql.j
   },
   "logging": {
     "dev_mode": false,
+    "max_size_mb": 100,
+    "max_backups": 10,
+    "no_compress": false,
     "slow_query": {
       "enabled": true,
       "threshold_ms": 100.0,
@@ -714,7 +717,10 @@ $$\text{CLI Flags} > \text{Environment Variables} > \text{Config File (lionsql.j
 * **`memory_pressure_threshold_pct`** (int): 메모리 압박 경고 임계치 백분율 (기본값: `85`). 이 임계치를 초과하면 저우선순위 캐시가 강제 제거(Eviction)되며 신규 대규모 쿼리의 버퍼 할당이 제한됩니다.
 
 #### 5. `logging` 섹션
-* **`dev_mode`** (bool): `true` 설정 시 SQL 파싱 트리, VDBE 바이트코드 디스어셈블리, CBO 실행 계획이 터미널에 상세 출력됩니다.
+* **`dev_mode`** (bool): `true` 설정 시 SQL 파싱 트리, VDBE 바이트코드 디스어셈블리, CBO 실행 계획 및 실패한 쿼리의 `[QUERY-ERROR]` 상세 로그가 출력됩니다 (CLI: `-dev`).
+* **`max_size_mb`** (int): 서버 시스템 로그(`lionsql.log`)의 단일 파일 최대 크기(MB)입니다 (기본값: `100`, CLI: `-log-max-size-mb`). 임계치 초과 시 자동으로 롤링됩니다.
+* **`max_backups`** (int): 롤링 시 보관할 이전 로그 백업 파일의 최대 개수입니다 (기본값: `10`, CLI: `-log-max-backups`).
+* **`no_compress`** (bool): `false`(기본값)일 때 롤링된 백업 파일을 `0600` 권한의 `.1.gz`~`.N.gz`로 자동 `gzip` 압축합니다.
 * **`slow_query.enabled`** (bool): 임계치를 초과하는 슬로우 쿼리의 파일 로깅 활성화 여부 (기본값: `true`).
 * **`slow_query.threshold_ms`** (float): 지연 쿼리 기록 판정 시간 (기본값: `100.0` ms).
 * **`slow_query.file`** (string): 슬로우 쿼리가 기록될 파일 경로 (기본값: `"data/slow_queries.log"`).
