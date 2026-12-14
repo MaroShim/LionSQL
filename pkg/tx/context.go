@@ -130,6 +130,16 @@ func (c *Context) GetError() error {
 	return c.Err
 }
 
+// ClearError atomically transitions a StateInError transaction back to StateActive and clears Err.
+func (c *Context) ClearError() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.State == StateInError {
+		c.State = StateActive
+		c.Err = nil
+	}
+}
+
 // IsXactAbort reports whether XACT_ABORT is enabled for this transaction.
 func (c *Context) IsXactAbort() bool {
 	if c == nil {

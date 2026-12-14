@@ -810,3 +810,35 @@ func TestTxManager_Commit_DeferredActionFailureStillCommitsAndReturnsNil(t *test
 		t.Fatalf("expected StateIdle after commit, got %v", mgr.State())
 	}
 }
+
+func TestManager_ClearInError_ConcurrentRace(t *testing.T) {
+	mgr, _, cleanup := setupTestTxManager(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	txCtx, err := mgr.Begin(ctx, tx.Options{Isolation: tx.ReadCommitted})
+	if err != nil {
+		t.Fatalf("Begin failed: %v", err)
+	}
+	defer func() { _ = mgr.Rollback(ctx) }()
+
+	errSample := errors.New("boom")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			_ = txCtx.GetState()
+			_ = txCtx.GetError()
+		}
+	}()
+
+	for i := 0; i < 200; i++ {
+		mgr.SetInError(errSample)
+		mgr.ClearInError()
+	}
+	<-done
+
+	if txCtx.GetState() != tx.StateActive || txCtx.GetError() != nil {
+		t.Fatalf("expected StateActive with nil error after ClearInError, got state=%v err=%v", txCtx.GetState(), txCtx.GetError())
+	}
+}

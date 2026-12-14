@@ -364,9 +364,8 @@ func (m *Manager) SetInError(err error) {
 
 // ClearInError recovers the current transaction from StateInError back to StateActive.
 func (m *Manager) ClearInError() {
-	if m.current != nil && m.current.GetState() == StateInError {
-		m.current.SetState(StateActive)
-		m.current.Err = nil
+	if m.current != nil {
+		m.current.ClearError()
 	}
 }
 
@@ -451,10 +450,7 @@ func (m *Manager) RollbackTo(name string) error {
 	}
 
 	// If transaction was in StateInError, rolling back to a valid savepoint recovers it to StateActive
-	if m.current.GetState() == StateInError {
-		m.current.SetState(StateActive)
-		m.current.Err = nil
-	}
+	m.current.ClearError()
 	return nil
 }
 
