@@ -40,3 +40,28 @@
 3. **대량 스캔 집계 및 벌크 조인 (#3, #4, #6, #7)**
    - 50,000행 전체 스캔이 수반되는 `GROUP BY` 및 2-Way / 3-Way 벌크 조인에서는 PG 16 대비 약 **3배 ~ 9배** 격차가 관측됨.
    - 특히 `Index Filter + Agg`(#3)는 500행 추출 집계임에도 Compact `863µs` / WiredTiger `1.13ms` vs PG 16 `223µs`로, 대량 행 디코딩 및 집계 루프 할당 최적화가 주요 Post-1.0 가속 대상임.
+
+---
+
+## 3. `pgbench -s 10` (100만 행) 7종 패턴 비교 (2026-12-14)
+
+- **측정 일시**: 2026-12-14
+- **대상 빌드**: LionSQL `main` (`30e677d5`, `RawBatchCursor` + `GatherIterator` 슬랩 패킹 + 로컬 부분 집계 반영) vs PostgreSQL `16.16` (Homebrew)
+- **워크로드 및 조건**: `pgbench -i -s 10` (`pgbench_accounts` 1,000,000행, `pgbench_tellers` 100행, `pgbench_branches` 10행), 양측 모두 `ANALYZE` 수행, `pgbench -n -c 4 -j 4 -M prepared -T 5`
+  - PostgreSQL `16.16`: 로컬 기본 설정 (`127.0.0.1:5432`)
+  - LionSQL WiredTiger: `-auth=false -engine=wiredtiger` (`127.0.0.1:15433`)
+
+| 패턴 | 워크로드 | PostgreSQL 16.16<br>TPS (평균 지연) | LionSQL WiredTiger<br>TPS (평균 지연) | PG 16 대비 |
+| :--- | :--- | :---: | :---: | :---: |
+| **1** | **PK 단건 SELECT**<br>`WHERE aid = :aid` | 71,688.41 (`0.056 ms`) | 52,760.68 (`0.076 ms`) | **73.6%** |
+| **2** | **범위 SELECT 100행**<br>`WHERE aid BETWEEN :aid AND :aid + 99 ORDER BY aid` | 33,003.47 (`0.121 ms`) | 8,212.84 (`0.487 ms`) | **24.9%** |
+| **3** | **PK 단건 UPDATE**<br>`SET abalance = abalance + 1 WHERE aid = :aid` | 22,010.51 (`0.182 ms`) | **38,036.60 (`0.105 ms`)** | **172.8% (우위)** |
+| **4a** | **소규모 JOIN + ORDER BY LIMIT 50**<br>`pgbench_tellers JOIN pgbench_branches ORDER BY t.tid LIMIT 50` | 44,440.33 (`0.090 ms`) | 12,651.96 (`0.316 ms`) | **28.5%** |
+| **4b** | **대용량 JOIN + GROUP BY (100만 행)**<br>`pgbench_accounts JOIN pgbench_branches GROUP BY b.bid` | 22.47 (`177.996 ms`) | 2.24 (`1,783.277 ms`) | **10.0%** |
+| **5** | **대용량 전체 집계 (100만 행)**<br>`SELECT COUNT(*), SUM(abalance), AVG(abalance) FROM pgbench_accounts` | 34.10 (`117.316 ms`) | 12.04 (`332.136 ms`) | **35.3%** |
+| **6** | **대용량 GROUP BY (100만 행)**<br>`SELECT bid, COUNT(*), SUM(abalance) FROM pgbench_accounts GROUP BY bid ORDER BY bid` | 23.14 (`172.853 ms`) | 11.51 (`347.672 ms`) | **49.7%** |
+
+### 핵심 요약
+1. **단건 OLTP**: PK 단건 `UPDATE`(패턴 3)는 LionSQL WiredTiger(`38,036.60 TPS`)가 PG 16(`22,010.51 TPS`) 대비 **1.73배(172.8%)** 우위를 기록했고, PK 단건 `SELECT`(패턴 1)는 PG 16의 **73.6%** 수준을 유지함.
+2. **대용량 단일 테이블 스캔 집계**: `RawBatchCursor` 및 `GatherIterator` 로컬 부분 집계 적용 이후 100만 행 `GROUP BY`(패턴 6)는 PG 16의 **49.7%**, 전체 집계(패턴 5)는 **35.3%** 수준까지 도달함.
+3. **대용량 조인 병목**: 100만 행 `JOIN + GROUP BY`(패턴 4b)는 `2.24 TPS` (`1,783.277 ms`)로 PG 16 대비 **10.0%** 수준이며, 향후 대용량 해시/배치 조인 경로가 주요 최적화 대상임.
