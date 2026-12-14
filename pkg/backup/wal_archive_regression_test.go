@@ -1,6 +1,7 @@
 package backup_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -307,5 +308,64 @@ func TestWALArchiver_CorruptManifestFailClosed(t *testing.T) {
 	}
 	if string(after) != string(corruptPayload) {
 		t.Fatalf("expected corrupt manifest to remain untouched, got %q", string(after))
+	}
+}
+
+func TestWALArchiver_MultiSegmentManifestAccumulation(t *testing.T) {
+	tmpDir := t.TempDir()
+	archiveDir := filepath.Join(tmpDir, "wal_archive")
+	walPath := filepath.Join(tmpDir, "active.wal")
+
+	archiver, err := backup.NewWALArchiver(archiveDir)
+	if err != nil {
+		t.Fatalf("NewWALArchiver failed: %v", err)
+	}
+
+	writer, err := memengine.NewWALWriter(walPath, memengine.FsyncAlways)
+	if err != nil {
+		t.Fatalf("NewWALWriter failed: %v", err)
+	}
+	defer writer.Close()
+
+	// Segment 1: LSN 1
+	if err := writer.Append(memengine.WALRecord{
+		LSN:       1,
+		Timestamp: time.Now().UnixNano(),
+		Ops:       []memengine.WALOp{{Type: memengine.OpInsert, Table: "t", Key: "1", Record: storage.Record{"id": storage.IntValue(1)}}},
+	}); err != nil {
+		t.Fatalf("Append 1 failed: %v", err)
+	}
+	seg1, err := archiver.RotateAndArchive(writer, walPath)
+	if err != nil {
+		t.Fatalf("RotateAndArchive 1 failed: %v", err)
+	}
+
+	// Segment 2: LSN 2
+	if err := writer.Append(memengine.WALRecord{
+		LSN:       2,
+		Timestamp: time.Now().UnixNano(),
+		Ops:       []memengine.WALOp{{Type: memengine.OpInsert, Table: "t", Key: "2", Record: storage.Record{"id": storage.IntValue(2)}}},
+	}); err != nil {
+		t.Fatalf("Append 2 failed: %v", err)
+	}
+	seg2, err := archiver.RotateAndArchive(writer, walPath)
+	if err != nil {
+		t.Fatalf("RotateAndArchive 2 failed: %v", err)
+	}
+
+	manifestBytes, err := os.ReadFile(filepath.Join(archiveDir, "archive_manifest.json"))
+	if err != nil {
+		t.Fatalf("ReadFile manifest failed: %v", err)
+	}
+	var manifest backup.ArchiveManifest
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
+		t.Fatalf("Unmarshal manifest failed: %v", err)
+	}
+	if len(manifest.Segments) != 2 {
+		t.Fatalf("expected 2 segments in manifest, got %d (%+v)", len(manifest.Segments), manifest.Segments)
+	}
+	if manifest.Segments[0].Filename != seg1.Filename || manifest.Segments[1].Filename != seg2.Filename {
+		t.Fatalf("unexpected segment order/filenames: got [%s, %s], want [%s, %s]",
+			manifest.Segments[0].Filename, manifest.Segments[1].Filename, seg1.Filename, seg2.Filename)
 	}
 }

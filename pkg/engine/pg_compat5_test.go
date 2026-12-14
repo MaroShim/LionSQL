@@ -176,4 +176,30 @@ func TestPGCompat5(t *testing.T) {
 			t.Fatalf("unexpected IN (SELECT DISTINCT ...) rows: %+v", res.Rows)
 		}
 	})
+
+	t.Run("PSQL_Dt_Visibility_And_PgAttribute_Regclass", func(t *testing.T) {
+		res, err := coord.ExecuteSessionSQL(sessID, `SELECT pg_table_is_visible(16385) AS vis, pg_table_is_visible(NULL) AS vis_null, pg_get_userbyid(10) AS owner, pg_get_userbyid(NULL) AS owner_null;`)
+		if err != nil || len(res.Rows) != 1 {
+			t.Fatalf("pg_table_is_visible/pg_get_userbyid failed: err=%v rows=%+v", err, res)
+		}
+		if res.Rows[0]["vis"] != true || res.Rows[0]["vis_null"] != false || res.Rows[0]["owner"] != "postgres" || res.Rows[0]["owner_null"] != nil {
+			t.Fatalf("unexpected visibility/owner result: %+v", res.Rows[0])
+		}
+
+		dtRes, err := coord.ExecuteSessionSQL(sessID, `SELECT c.relname, pg_catalog.pg_get_userbyid(c.relowner) AS owner FROM pg_catalog.pg_class c LEFT JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','p','') AND n.nspname <> 'pg_catalog' AND pg_catalog.pg_table_is_visible(c.oid) AND c.relname = 't_p';`)
+		if err != nil || len(dtRes.Rows) == 0 {
+			t.Fatalf("psql \\dt query failed: err=%v res=%+v", err, dtRes)
+		}
+		if dtRes.Rows[0]["relname"] != "t_p" || dtRes.Rows[0]["owner"] != "postgres" {
+			t.Fatalf("unexpected psql \\dt row: %+v", dtRes.Rows[0])
+		}
+
+		attrRes, err := coord.ExecuteSessionSQL(sessID, `SELECT a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod) AS typ FROM pg_attribute a WHERE a.attrelid = 't_p'::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum;`)
+		if err != nil || len(attrRes.Rows) < 2 {
+			t.Fatalf("pg_attribute ::regclass query failed: err=%v res=%+v", err, attrRes)
+		}
+		if attrRes.Rows[0]["attname"] != "id" || attrRes.Rows[1]["attname"] != "name" {
+			t.Fatalf("unexpected pg_attribute ::regclass rows: %+v", attrRes.Rows)
+		}
+	})
 }

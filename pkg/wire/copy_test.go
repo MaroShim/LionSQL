@@ -763,6 +763,77 @@ func TestWire_CopyFromStdin_DuplicatePK_SQLState23505(t *testing.T) {
 	}
 }
 
+func TestWire_CopyFromStdin_NotNull_SQLState23502(t *testing.T) {
+	srv, eng, _ := setupTestWireServer(t)
+
+	schema := &storage.TableSchema{
+		Name: "t_copy_nn",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "val", Type: storage.TypeInt, Nullable: false},
+		},
+	}
+	if err := eng.CreateTable(schema); err != nil {
+		t.Fatalf("failed to create t_copy_nn: %v", err)
+	}
+
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+
+	go srv.handleConnection(serverConn)
+
+	doHandshake(t, clientConn)
+
+	sendSimpleQuery(t, clientConn, "COPY t_copy_nn FROM STDIN;")
+
+	hdr := make([]byte, 5)
+	if _, err := io.ReadFull(clientConn, hdr); err != nil {
+		t.Fatalf("failed to read CopyInResponse header: %v", err)
+	}
+	respLen := binary.BigEndian.Uint32(hdr[1:5])
+	payload := make([]byte, respLen-4)
+	if _, err := io.ReadFull(clientConn, payload); err != nil {
+		t.Fatalf("failed to read CopyInResponse payload: %v", err)
+	}
+
+	// Send \N for NOT NULL column val to trigger wrapped ErrNotNullViolation on flushBatch
+	tsvData := []byte("1\t\\N\n\\.\n")
+	copyDataMsg := make([]byte, 1+4+len(tsvData))
+	copyDataMsg[0] = MsgCopyData
+	binary.BigEndian.PutUint32(copyDataMsg[1:5], uint32(4+len(tsvData)))
+	copy(copyDataMsg[5:], tsvData)
+	if _, err := clientConn.Write(copyDataMsg); err != nil {
+		t.Fatalf("failed to write CopyData: %v", err)
+	}
+
+	copyDoneMsg := []byte{MsgCopyDone, 0, 0, 0, 4}
+	if _, err := clientConn.Write(copyDoneMsg); err != nil {
+		t.Fatalf("failed to write CopyDone: %v", err)
+	}
+
+	var errPayload []byte
+	for {
+		msgHdr := make([]byte, 5)
+		if _, err := io.ReadFull(clientConn, msgHdr); err != nil {
+			t.Fatalf("failed to read response header: %v", err)
+		}
+		mLen := binary.BigEndian.Uint32(msgHdr[1:5])
+		mPayload := make([]byte, mLen-4)
+		if _, err := io.ReadFull(clientConn, mPayload); err != nil {
+			t.Fatalf("failed to read response payload: %v", err)
+		}
+		if msgHdr[0] == MsgErrorResponse {
+			errPayload = mPayload
+		} else if msgHdr[0] == MsgReadyForQuery {
+			break
+		}
+	}
+	if !bytes.Contains(errPayload, []byte("C23502\x00")) {
+		t.Fatalf("expected SQLSTATE 23502 in COPY IN error payload, got %q", strings.ReplaceAll(string(errPayload), "\x00", "\\0"))
+	}
+}
+
 
 
 

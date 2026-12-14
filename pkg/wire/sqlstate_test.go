@@ -95,6 +95,10 @@ func TestWire_TruncatedPackets_ProtocolViolation(t *testing.T) {
 	runTruncated("Bind_missing_numParams", func(c net.Conn) {
 		srv.handleBind(c, []byte("p1\x00s1\x00\x00\x00"), stmts, portals)
 	})
+	// Bind truncated parameter value (numFormats=0, numParams=1, paramLen=10, 2 bytes follow)
+	runTruncated("Bind_truncated_param_val", func(c net.Conn) {
+		srv.handleBind(c, []byte("p1\x00s1\x00\x00\x00\x00\x01\x00\x00\x00\x0Aab"), stmts, portals)
+	})
 	// Execute missing maxRows
 	runTruncated("Execute_missing_maxRows", func(c net.Conn) {
 		srv.handleExecute(c, []byte("p1\x00\x00"), portals, "sess1")
