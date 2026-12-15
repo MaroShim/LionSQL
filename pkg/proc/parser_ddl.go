@@ -2638,6 +2638,20 @@ func (p *Parser) parseDropTable() (*DropTableStmt, error) {
 }
 
 // ParseDropIndex parses DROP INDEX [IF EXISTS] <name> [ON <table>] [CASCADE | RESTRICT].
+func (p *Parser) parseDotQualifiedIdent() string {
+	name := p.curToken.IdentLiteral()
+	p.nextToken()
+	for p.curToken.Literal == "." {
+		p.nextToken() // eat '.'
+		if p.curTokenIs(TokenEOF) || p.curTokenIs(TokenSemicolon) || p.curTokenIs(TokenLParen) || p.curTokenIs(TokenComma) || p.curTokenIs(TokenRParen) {
+			break
+		}
+		name += "." + p.curToken.IdentLiteral()
+		p.nextToken()
+	}
+	return name
+}
+
 func (p *Parser) ParseDropIndex() (*DropIndexStmt, error) {
 	if p.curTokenIs(TokenDrop) {
 		p.nextToken() // eat DROP
@@ -2666,8 +2680,11 @@ func (p *Parser) parseDropIndex() (*DropIndexStmt, error) {
 	if p.curToken.Literal == "" || p.curTokenIs(TokenEOF) || p.curTokenIs(TokenSemicolon) {
 		return nil, fmt.Errorf("invalid DROP INDEX syntax: expected DROP INDEX [IF EXISTS] <name> [ON <table>] [CASCADE]")
 	}
-	idxName := cleanSchemaPrefix(p.curToken.Literal)
-	p.nextToken()
+	rawIdx := p.parseDotQualifiedIdent()
+	idxName := cleanSchemaPrefix(rawIdx)
+	if _, leaf, ok := ParseQualifiedIdent(rawIdx); ok && leaf != "" {
+		idxName = leaf
+	}
 
 	tblName := ""
 	cascade := false
@@ -2675,8 +2692,7 @@ func (p *Parser) parseDropIndex() (*DropIndexStmt, error) {
 		if p.curTokenIs(TokenOn) || strings.EqualFold(p.curToken.Literal, "ON") {
 			p.nextToken()
 			if p.curToken.Literal != "" && !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEOF) {
-				tblName = cleanSchemaPrefix(p.curToken.Literal)
-				p.nextToken()
+				tblName = cleanSchemaPrefix(p.parseDotQualifiedIdent())
 			}
 			continue
 		}
