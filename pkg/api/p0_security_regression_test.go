@@ -1,0 +1,134 @@
+package api
+
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"lionsql/pkg/auth"
+	"lionsql/pkg/catalog"
+	"lionsql/pkg/storage"
+	"lionsql/pkg/storage/memengine"
+)
+
+func setupSecurityAPIServer(t *testing.T) (*Server, *auth.AuthService, string, string) {
+	t.Helper()
+	eng := memengine.New()
+	t.Cleanup(func() { _ = eng.Close() })
+	cat := catalog.New(eng)
+	authSvc := auth.NewAuthService(auth.Config{})
+	su, err := authSvc.EnsureDefaultSuperuser("admin@test.local", "AdminPass!123")
+	if err != nil {
+		t.Fatalf("EnsureDefaultSuperuser failed: %v", err)
+	}
+	jwtTok, err := authSvc.GenerateToken(su)
+	if err != nil {
+		t.Fatalf("GenerateToken failed: %v", err)
+	}
+	roKey, err := authSvc.CreateAPIKey("ro-key", auth.RoleReadOnly, []string{"public_items"})
+	if err != nil {
+		t.Fatalf("CreateAPIKey failed: %v", err)
+	}
+
+	srv := NewServer(cat, eng)
+	srv.auth = authSvc
+	srv.SetEnableAuth(true)
+	return srv, authSvc, jwtTok, roKey.Key
+}
+
+func TestAPI_ReadOnlyKey_BlockedFromSQLSeedAndProcExec(t *testing.T) {
+	srv, _, _, roKey := setupSecurityAPIServer(t)
+
+	cases := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{"POST", "/api/sql", `{"sql":"DROP TABLE users"}`},
+		{"POST", "/api/seed", `{}`},
+		{"POST", "/api/procs/sp_test/exec", `{}`},
+	}
+
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-API-Key", roKey)
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s %s with read_only API key: expected 403 Forbidden, got %d (%s)", tc.method, tc.path, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestAPI_RLS_CannotSpoofAdminHeader_AndExportEnforcesRLS(t *testing.T) {
+	srv, _, _, roKey := setupSecurityAPIServer(t)
+
+	if err := srv.engine.CreateTable(&storage.TableSchema{
+		Name: "public_items",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "owner_id", Type: storage.TypeVarChar},
+		},
+	}); err != nil {
+		t.Fatalf("CreateTable failed: %v", err)
+	}
+	sess, _ := srv.engine.NewSession()
+	tx, _ := sess.BeginTx(storage.TxOptions{})
+	_ = tx.Insert("public_items", storage.Record{"id": storage.IntValue(1), "owner_id": storage.StringValue("alice")})
+	_ = tx.Commit()
+	sess.Close()
+
+	// Lock table to owner_id = @auth.id (so roKey cannot see alice's row)
+	rule := "owner_id = @auth.id"
+	_ = srv.rls.SetRules(&TableRules{
+		TableName: "public_items",
+		ListRule:  &rule,
+		ViewRule:  &rule,
+	})
+
+	// 1. Spoofing X-User-Role: admin must NOT grant admin RLS bypass
+	req := httptest.NewRequest("GET", "/api/tables/public_items/records", nil)
+	req.Header.Set("X-API-Key", roKey)
+	req.Header.Set("X-User-Role", "admin")
+	req.Header.Set("X-User-ID", "alice")
+	authCtx := srv.extractAuthContext(req)
+	if authCtx.Role == "admin" || authCtx.IsSuperuser || authCtx.ID == "alice" {
+		t.Fatalf("RLS header spoofing succeeded for non-admin key: %+v", authCtx)
+	}
+
+	// 2. Export endpoint must enforce RLS and NOT leak alice's row
+	expReq := httptest.NewRequest("GET", "/api/tables/public_items/export?format=json", nil)
+	expReq.Header.Set("X-API-Key", roKey)
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, expReq)
+	if w.Code == http.StatusOK && bytes.Contains(w.Body.Bytes(), []byte("alice")) {
+		t.Fatalf("GET /api/tables/public_items/export bypassed RLS and leaked row: %s", w.Body.String())
+	}
+}
+
+func TestAPI_BackupRestoreLogFile_RejectsPathTraversal(t *testing.T) {
+	srv, _, jwtTok, _ := setupSecurityAPIServer(t)
+
+	cases := []struct {
+		path string
+		body string
+	}{
+		{"/api/backup", `{"target":"../../../tmp/evil_backup.tar.gz"}`},
+		{"/api/restore", `{"source":"../../../etc/passwd"}`},
+		{"/api/slow-queries/logfile", `{"file_path":"../../../tmp/evil_slow.log"}`},
+		{"/api/general-queries/logfile", `{"file_path":"../../../tmp/evil_gen.log"}`},
+	}
+
+	for _, tc := range cases {
+		req := httptest.NewRequest("POST", tc.path, bytes.NewBufferString(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+jwtTok)
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("POST %s with path traversal: expected 400 Bad Request, got %d (%s)", tc.path, w.Code, w.Body.String())
+		}
+	}
+}

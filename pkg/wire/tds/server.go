@@ -41,6 +41,7 @@ type Server struct {
 	byteCache   *runtime.PlanCache
 	executor    *runtime.Executor
 	spidCounter uint32
+	connSeq     uint64
 	txCounter   uint64
 	tlsConfig   *tls.Config
 	requireSSL  bool
@@ -723,10 +724,11 @@ func (s *Server) handleConnection(conn net.Conn) {
 		conn = tlsConn
 	}
 
+	connID := atomic.AddUint64(&s.connSeq, 1)
 	spid := uint16(atomic.AddUint32(&s.spidCounter, 1))
 	sess := &ConnectionSession{
-		SPID:       spid,
-		SessionID:     fmt.Sprintf("tds-%d", spid),
+		SPID:          spid,
+		SessionID:     fmt.Sprintf("tds-%d", connID),
 		Database:      "master",
 		LoginDatabase: "master",
 		PacketSize:    DefaultPacketSize,
@@ -811,11 +813,8 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 		switch p.Type {
 		case PacketPrelogin:
-			var err error
-			conn, err = s.handlePrelogin(conn, p, sess)
-			if err != nil {
-				return
-			}
+			// Prelogin is only valid as the initial handshake packet before the reader goroutine starts.
+			return
 
 		case PacketLogin7:
 			if !s.handleLogin7(conn, p, sess) {
@@ -1051,6 +1050,17 @@ func (s *Server) rejectUnauthenticated(conn net.Conn, sess *ConnectionSession) {
 }
 
 func (s *Server) handleLogin7(conn net.Conn, pkt *Packet, sess *ConnectionSession) bool {
+	if s.requireSSL {
+		if _, isTLS := conn.(*tls.Conn); !isTLS {
+			errToken := BuildError(18456, 1, 14, "SSL/TLS connection is required.", "LionSQL", "", 1)
+			doneToken := BuildDone(TokenDone, DoneError, 0, 0)
+			var errResp bytes.Buffer
+			errResp.Write(errToken)
+			errResp.Write(doneToken)
+			_ = sess.writePacket(conn, PacketTabular, errResp.Bytes())
+			return false
+		}
+	}
 	s.parseLogin7(pkt.Payload, sess)
 	if sess.UserName == "" {
 		sess.UserName = "sa"

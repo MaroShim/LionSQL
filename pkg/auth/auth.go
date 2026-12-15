@@ -32,8 +32,9 @@ var (
 type APIKeyRole string
 
 const (
-	RoleAdmin    APIKeyRole = "admin"     // Full read/write/DDL access
-	RoleReadOnly APIKeyRole = "read_only" // Only SELECT queries allowed
+	RoleAdmin     APIKeyRole = "admin"      // Full read/write/DDL access
+	RoleReadWrite APIKeyRole = "read_write" // Table-scoped read/write CRUD access
+	RoleReadOnly  APIKeyRole = "read_only"  // Only SELECT queries allowed
 )
 
 // APIKey represents a machine-to-machine access key.
@@ -261,9 +262,13 @@ func (s *AuthService) Authenticate(email, password string) (*Superuser, string, 
 	normEmail := strings.ToLower(strings.TrimSpace(email))
 	s.mu.RLock()
 	u, exists := s.users[normEmail]
+	var pwHash string
+	if exists && u != nil {
+		pwHash = u.PasswordHash
+	}
 	s.mu.RUnlock()
 
-	if !exists || !VerifyPassword(password, u.PasswordHash) {
+	if !exists || !VerifyPassword(password, pwHash) {
 		return nil, "", ErrInvalidCredentials
 	}
 
@@ -410,6 +415,11 @@ func (s *AuthService) CreateAPIKey(name string, role APIKeyRole, allowedTables [
 	if role == "" {
 		role = RoleReadOnly
 	}
+	switch role {
+	case RoleAdmin, RoleReadWrite, RoleReadOnly:
+	default:
+		return nil, fmt.Errorf("invalid api key role %q", role)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -497,8 +507,8 @@ func (k *APIKey) CheckTableAccess(table string, isWrite bool) error {
 	if k == nil {
 		return nil
 	}
-	if isWrite && k.Role == RoleReadOnly {
-		return fmt.Errorf("%w: read-only API key cannot perform write operations", ErrPermissionDenied)
+	if isWrite && k.Role != RoleAdmin && k.Role != RoleReadWrite {
+		return fmt.Errorf("%w: API key with role %q cannot perform write operations", ErrPermissionDenied, k.Role)
 	}
 	if len(k.AllowedTables) == 0 {
 		return nil // Access to all tables permitted

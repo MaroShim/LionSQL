@@ -422,11 +422,60 @@ func (s *AuthService) HasTablePermission(user, table string, priv Privilege) (bo
 
 	u, exists := s.dbUsers[normUser]
 	if exists {
-		// Check db_owner role
+		// db_owner bypasses object-level checks
 		for _, r := range u.Roles {
 			if strings.EqualFold(r, "db_owner") {
 				return true, nil
 			}
+		}
+	}
+
+	// Helper to inspect grants map for a subject across BOTH exact table and wildcard "*".
+	// Explicit DENY on either exact table or "*" strictly takes precedence over any GRANT.
+	checkSubject := func(subj string) (hasGrant bool, isDenied bool) {
+		subjGrants := s.grants[subj]
+		if subjGrants == nil {
+			return false, false
+		}
+		for _, tblKey := range []string{normTable, "*"} {
+			if tg := subjGrants[tblKey]; tg != nil {
+				if tg[priv] == GrantDeny || tg[PrivAll] == GrantDeny {
+					return false, true
+				}
+				if tg[priv] == GrantAllow || tg[PrivAll] == GrantAllow {
+					hasGrant = true
+				}
+			}
+		}
+		return hasGrant, false
+	}
+
+	// Phase 1: Check ALL explicit DENYs first (user, assigned roles, public)
+	userGranted, userDenied := checkSubject(normUser)
+	if userDenied {
+		return false, nil
+	}
+	anyRoleGranted := false
+	if u != nil && len(u.Roles) > 0 {
+		for _, r := range u.Roles {
+			normRole := strings.ToLower(strings.TrimSpace(r))
+			roleGranted, roleDenied := checkSubject(normRole)
+			if roleDenied {
+				return false, nil
+			}
+			if roleGranted {
+				anyRoleGranted = true
+			}
+		}
+	}
+	pubGranted, pubDenied := checkSubject("public")
+	if pubDenied {
+		return false, nil
+	}
+
+	// Phase 2: Built-in fixed database roles (evaluated after explicit DENYs)
+	if exists {
+		for _, r := range u.Roles {
 			if strings.EqualFold(r, "db_datareader") && priv == PrivSelect {
 				return true, nil
 			}
@@ -436,65 +485,8 @@ func (s *AuthService) HasTablePermission(user, table string, priv Privilege) (bo
 		}
 	}
 
-	// Helper to inspect grants map for a subject (user, public)
-	checkSubject := func(subj string) (hasGrant bool, isDenied bool) {
-		if s.grants[subj] == nil {
-			return false, false
-		}
-		tableGrants := s.grants[subj][normTable]
-		if tableGrants == nil {
-			// Check wildcard table grant "*"
-			tableGrants = s.grants[subj]["*"]
-		}
-		if tableGrants == nil {
-			return false, false
-		}
-
-		// Check explicit DENY first (Deny takes precedence)
-		if tableGrants[priv] == GrantDeny || tableGrants[PrivAll] == GrantDeny {
-			return false, true
-		}
-
-		// Check GRANT
-		if tableGrants[priv] == GrantAllow || tableGrants[PrivAll] == GrantAllow {
-			return true, false
-		}
-		return false, false
-	}
-
-	// 1. Check user-specific grants
-	userGranted, userDenied := checkSubject(normUser)
-	if userDenied {
-		return false, nil
-	}
-	if userGranted {
-		return true, nil
-	}
-
-	// 2. Check user's assigned custom roles (u.Roles)
-	if u != nil && len(u.Roles) > 0 {
-		anyRoleGranted := false
-		for _, r := range u.Roles {
-			normRole := strings.ToLower(strings.TrimSpace(r))
-			roleGranted, roleDenied := checkSubject(normRole)
-			if roleDenied {
-				return false, nil // Explicit DENY in any assigned role strictly overrides all grants
-			}
-			if roleGranted {
-				anyRoleGranted = true
-			}
-		}
-		if anyRoleGranted {
-			return true, nil
-		}
-	}
-
-	// 3. Check public grants
-	pubGranted, pubDenied := checkSubject("public")
-	if pubDenied {
-		return false, nil
-	}
-	if pubGranted {
+	// Phase 3: Explicit GRANTs (user, roles, public)
+	if userGranted || anyRoleGranted || pubGranted {
 		return true, nil
 	}
 

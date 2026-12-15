@@ -38,6 +38,8 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
+	authCtx := s.extractAuthContext(r)
+
 	cursor, err := tx.Scan(tableName)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err)
@@ -74,6 +76,11 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+			if s.rls != nil {
+				if ok, err := s.rls.CanView(tableName, row, authCtx); err != nil || !ok {
+					continue
+				}
+			}
 			rows = append(rows, row)
 		}
 		if err := cursor.Err(); err != nil {
@@ -105,6 +112,17 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 		rec, err := cursor.Record()
 		if err != nil {
 			continue
+		}
+		if s.rls != nil {
+			rowMap := make(map[string]any, len(schema.Columns))
+			for _, col := range schema.Columns {
+				if v, exists := rec[col.Name]; exists && !v.IsNull {
+					rowMap[col.Name] = v.String()
+				}
+			}
+			if ok, err := s.rls.CanView(tableName, rowMap, authCtx); err != nil || !ok {
+				continue
+			}
 		}
 		row := make([]string, len(schema.Columns))
 		for i, col := range schema.Columns {
@@ -226,6 +244,15 @@ func (s *Server) handleImportTable(w http.ResponseWriter, r *http.Request) {
 						if convertedPK, ok := rec[col.Name]; ok && !convertedPK.IsNull && convertedPK.Type == storage.TypeInt {
 							s.coordinator.SetTableLastIdentity(tableName, convertedPK.IVal)
 						}
+					}
+				}
+				if s.rls != nil {
+					if ok, err := s.rls.CanCreate(tableName, row, s.extractAuthContext(r)); err != nil || !ok {
+						if err == nil {
+							err = fmt.Errorf("row-level security policy denied insert into %q", tableName)
+						}
+						writeError(w, http.StatusForbidden, err)
+						return
 					}
 				}
 				if err := tx.Insert(tableName, rec); err != nil {

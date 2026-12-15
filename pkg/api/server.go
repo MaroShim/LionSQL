@@ -759,10 +759,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/config", s.wrapSuperuser(s.handleSetConfig))
 
 	// Seed Sample Data
-	s.mux.HandleFunc("POST /api/seed", s.wrapAuth(s.handleSeed, false, ""))
+	s.mux.HandleFunc("POST /api/seed", s.wrapAuth(s.handleSeed, true, ""))
 
 	// SQL Query Execution API
-	s.mux.HandleFunc("POST /api/sql", s.wrapAuth(s.handleExecuteSQL, false, ""))
+	s.mux.HandleFunc("POST /api/sql", s.wrapAuth(s.handleExecuteSQL, true, ""))
 	s.mux.HandleFunc("POST /api/query/cancel", s.wrapSuperuser(s.handleQueryCancel))
 	s.mux.HandleFunc("POST /api/session/reset", s.wrapSuperuser(s.handleSessionReset))
 	s.mux.HandleFunc("GET /api/queries/active", s.wrapSuperuser(s.handleListActiveQueries))
@@ -810,7 +810,7 @@ func (s *Server) routes() {
 	// Stored Procedures API
 	s.mux.HandleFunc("GET /api/procs", s.wrapAuth(s.handleListProcs, false, ""))
 	s.mux.HandleFunc("POST /api/procs", s.wrapAuth(s.handleRegisterProc, true, ""))
-	s.mux.HandleFunc("POST /api/procs/{name}/exec", s.wrapAuth(s.handleExecProc, false, ""))
+	s.mux.HandleFunc("POST /api/procs/{name}/exec", s.wrapAuth(s.handleExecProc, true, ""))
 
 	// Online Snapshot Hot Backup & Restore API
 	s.mux.HandleFunc("GET /api/schema", s.wrapSuperuser(s.handleDumpSchema))
@@ -928,9 +928,11 @@ func (s *Server) wrapAuth(next http.HandlerFunc, isWrite bool, tableName string)
 					writeError(w, http.StatusForbidden, err)
 					return
 				}
-			} else if isWrite && keyObj.Role == auth.RoleReadOnly {
-				writeError(w, http.StatusForbidden, fmt.Errorf("read-only API key cannot perform write operations"))
-				return
+			} else if isWrite {
+				if keyObj.Role != auth.RoleAdmin || len(keyObj.AllowedTables) > 0 {
+					writeError(w, http.StatusForbidden, fmt.Errorf("admin unrestricted API key required for this operation"))
+					return
+				}
 			}
 			next(w, r)
 			return

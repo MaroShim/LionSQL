@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"lionsql/pkg/auth"
 	"lionsql/pkg/engine"
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
@@ -93,6 +94,26 @@ func (s *Server) handleBulkLoad(conn net.Conn, pkt *Packet, sess *ConnectionSess
 	if err != nil || tbl == nil {
 		s.sendBulkError(conn, sess, fmt.Sprintf("cannot find table %q for bulk load", sess.bulkTable))
 		return
+	}
+
+	if s.coordinator != nil && !storage.IsTemporaryTable(tbl.Name) {
+		if authSvc := s.coordinator.AuthService(); authSvc != nil && s.coordinator.IsAuthEnabled() {
+			user := sess.UserName
+			if cs != nil {
+				cs.Mu.Lock()
+				if cs.User != "" {
+					user = cs.User
+				}
+				cs.Mu.Unlock()
+			}
+			if user != "" {
+				allowed, permErr := authSvc.HasTablePermission(user, tbl.Name, auth.PrivInsert)
+				if permErr != nil || !allowed {
+					s.sendBulkError(conn, sess, fmt.Sprintf("The INSERT permission was denied on the object '%s'", tbl.Name))
+					return
+				}
+			}
+		}
 	}
 
 	// 2. Resolve target columns
@@ -497,6 +518,9 @@ func readBCPColumnValue(r *bytes.Reader, col storage.Column) (storage.Value, err
 						}
 						if chunkLen == 0 {
 							break
+						}
+						if int64(chunkLen) > int64(r.Len()) || int(chunkLen) > MaxTDSMessageSize || plpBuf.Len()+int(chunkLen) > MaxTDSMessageSize {
+							return storage.Value{}, fmt.Errorf("BCP PLP chunk length %d exceeds remaining/max bounds", chunkLen)
 						}
 						chunk := make([]byte, chunkLen)
 						if _, err := io.ReadFull(r, chunk); err != nil {

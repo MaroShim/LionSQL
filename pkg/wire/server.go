@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"container/list"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
@@ -767,7 +768,12 @@ func (s *Server) handleConnection(conn net.Conn) {
 	}
 
 	pid := uint32(connID)
-	secretKey := uint32(connID*10007 + 42)
+	var secretBytes [4]byte
+	_, _ = rand.Read(secretBytes[:])
+	secretKey := binary.BigEndian.Uint32(secretBytes[:])
+	if secretKey == 0 {
+		secretKey = 1
+	}
 	s.mu.Lock()
 	s.activeConns[pid] = &pgActiveConn{sessID: sessID, secretKey: secretKey}
 	s.mu.Unlock()

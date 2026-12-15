@@ -38,9 +38,12 @@ func (s *Server) handleExecuteSQL(w http.ResponseWriter, r *http.Request) {
 		sqlStr = req.SQL
 	}
 
-	sessID := req.SessionID
+	sessID := strings.TrimSpace(req.SessionID)
 	if sessID == "" {
 		sessID = "default"
+	} else if sessID != "default" && !strings.HasPrefix(sessID, "api-") {
+		// Isolate REST API session IDs so HTTP callers cannot hijack active PGWire/TDS wire sessions.
+		sessID = "api-" + sessID
 	}
 
 	reqCtx := r.Context()
@@ -386,11 +389,31 @@ func (s *Server) handleSetSlowQueryThreshold(w http.ResponseWriter, r *http.Requ
 	})
 }
 
+func validateAdminFilePath(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	if strings.ContainsRune(trimmed, '\x00') {
+		return fmt.Errorf("invalid file path: contains NUL byte")
+	}
+	for _, seg := range strings.FieldsFunc(trimmed, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if seg == ".." {
+			return fmt.Errorf("invalid file path %q: directory traversal ('..') is prohibited", raw)
+		}
+	}
+	return nil
+}
+
 func (s *Server) handleSetSlowQueryLogFile(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		FilePath string `json:"file_path"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := validateAdminFilePath(req.FilePath); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -462,6 +485,10 @@ func (s *Server) handleSetGeneralLogFile(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if err := validateAdminFilePath(req.FilePath); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 	if err := s.SetGeneralLogFile(req.FilePath); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -508,6 +535,10 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := validateAdminFilePath(req.Target); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 	manifest, err := backup.CreateBackupFile(req.Target, s.engine, s.catalog)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("backup failed: %w", err))
@@ -577,6 +608,10 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		opts.DropExisting = *req.DropExisting
 	}
 
+	if err := validateAdminFilePath(req.Source); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 	res, err := backup.RestoreBackupFile(req.Source, s.engine, s.catalog, opts)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("restore failed: %w", err))

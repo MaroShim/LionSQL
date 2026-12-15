@@ -44,21 +44,23 @@ func (s *Server) extractAuthContext(r *http.Request) *AuthContext {
 		}
 	}
 
-	// 3. Forwarded identity headers from frontend / API Gateway
-	if uid := r.Header.Get("X-User-ID"); uid != "" {
-		authCtx.ID = uid
-	} else if aid := r.Header.Get("X-Auth-ID"); aid != "" {
-		authCtx.ID = aid
-	}
-
-	if email := r.Header.Get("X-User-Email"); email != "" {
-		authCtx.Email = email
-	}
-	if role := r.Header.Get("X-User-Role"); role != "" {
-		authCtx.Role = role
-	}
-	if tid := r.Header.Get("X-Tenant-ID"); tid != "" {
-		authCtx.TenantID = tid
+	// 3. Forwarded identity headers from trusted API Gateway / Superuser only.
+	// When auth is enabled, non-superuser callers cannot spoof X-User-Role / X-User-ID to bypass RLS.
+	if !s.enableAuth || authCtx.IsSuperuser {
+		if uid := r.Header.Get("X-User-ID"); uid != "" {
+			authCtx.ID = uid
+		} else if aid := r.Header.Get("X-Auth-ID"); aid != "" {
+			authCtx.ID = aid
+		}
+		if email := r.Header.Get("X-User-Email"); email != "" {
+			authCtx.Email = email
+		}
+		if role := r.Header.Get("X-User-Role"); role != "" {
+			authCtx.Role = role
+		}
+		if tid := r.Header.Get("X-Tenant-ID"); tid != "" {
+			authCtx.TenantID = tid
+		}
 	}
 
 	return authCtx
