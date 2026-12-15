@@ -274,8 +274,8 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 			return lastVal, nil
 
 		case "CURRVAL":
-			cleanName := sqlutil.NormalizeSequenceName(seqName)
-			if _, err := coord.catalog.GetSequence(cleanName); err != nil {
+			cleanName, _, err := coord.resolveSequence(cs, seqName)
+			if err != nil {
 				return 0, storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", cleanName)
 			}
 			if cs == nil {
@@ -288,8 +288,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 			return currVal, nil
 
 		case "SETVAL":
-			cleanName := sqlutil.NormalizeSequenceName(seqName)
-			seq, err := coord.catalog.GetSequence(cleanName)
+			cleanName, seq, err := coord.resolveSequence(cs, seqName)
 			if err != nil {
 				return 0, storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", cleanName)
 			}
@@ -305,8 +304,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 			return retVal, nil
 
 		case "NEXTVAL":
-			cleanName := sqlutil.NormalizeSequenceName(seqName)
-			seq, err := coord.catalog.GetSequence(cleanName)
+			cleanName, seq, err := coord.resolveSequence(cs, seqName)
 			if err != nil {
 				return 0, storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", cleanName)
 			}

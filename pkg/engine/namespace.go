@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"lionsql/pkg/catalog"
 	"lionsql/pkg/planner"
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
@@ -231,6 +232,24 @@ func ResolveTableInActiveDB(activeDB, rawIdent string) string {
 func (s *Coordinator) resolveStorageTableName(cs *ClientSession, rawIdent string) string {
 	_, _, _, storageName := s.resolveLogicalTable(cs, rawIdent)
 	return storageName
+}
+
+// resolveSequence resolves a sequence name against cs's active logical database
+// (e.g. "__db_<db>_dbo_<seq>"), falling back to the normalized name for default/global sequences.
+func (s *Coordinator) resolveSequence(cs *ClientSession, rawSeq string) (string, *catalog.SequenceDef, error) {
+	cleanName := sqlutil.NormalizeSequenceName(rawSeq)
+	if s == nil || s.catalog == nil {
+		return cleanName, nil, fmt.Errorf("catalog not initialized")
+	}
+	if cs != nil {
+		if resolved := s.resolveStorageTableName(cs, cleanName); resolved != "" && resolved != cleanName {
+			if seq, err := s.catalog.GetSequence(resolved); err == nil {
+				return resolved, seq, nil
+			}
+		}
+	}
+	seq, err := s.catalog.GetSequence(cleanName)
+	return cleanName, seq, err
 }
 
 // rewriteQueryInfoTableNames maps table references in qInfo to their logical database storage names

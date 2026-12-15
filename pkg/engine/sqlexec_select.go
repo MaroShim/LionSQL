@@ -622,7 +622,7 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		if s.catalog == nil {
 			return fmt.Errorf("catalog not initialized"), "nextval"
 		}
-		seq, err := s.catalog.GetSequence(cleanSeq)
+		cleanSeq, seq, err := s.resolveSequence(cs, cleanSeq)
 		if err != nil {
 			return storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", cleanSeq), "nextval"
 		}
@@ -647,7 +647,8 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		if s.catalog == nil {
 			return fmt.Errorf("catalog not initialized"), "currval"
 		}
-		if _, err := s.catalog.GetSequence(cleanSeq); err != nil {
+		cleanSeq, _, err := s.resolveSequence(cs, cleanSeq)
+		if err != nil {
 			return storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", cleanSeq), "currval"
 		}
 		if cs == nil {
@@ -684,7 +685,7 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		if s.catalog == nil {
 			return fmt.Errorf("catalog not initialized"), "setval"
 		}
-		seq, err := s.catalog.GetSequence(cleanSeq)
+		cleanSeq, seq, err := s.resolveSequence(cs, cleanSeq)
 		if err != nil {
 			return storage.ClassErrorf(storage.ErrObjectNotFound, "ERROR 42P01: relation %q does not exist", cleanSeq), "setval"
 		}
