@@ -40,7 +40,18 @@ func TestQueryErrorLogging_FailClosedVisibility(t *testing.T) {
 		t.Errorf("fast query must not produce [SLOW-QUERY], got: %s", buf.String())
 	}
 
-	// 2. Failing query -> Must output [QUERY-ERROR] with error text and query
+	// 2a. Failing query in production mode (DevMode=false) -> Silent (prevents log flood)
+	buf.Reset()
+	_, err = coord.ExecuteSQL("SELECT * FROM non_existent_table_xyz_123;")
+	if err == nil {
+		t.Fatalf("expected error querying non-existent table, got nil")
+	}
+	if strings.Contains(buf.String(), "[QUERY-ERROR]") {
+		t.Errorf("production mode must not emit [QUERY-ERROR], got:\n%s", buf.String())
+	}
+
+	// 2b. Failing query in DevMode=true -> Must output [QUERY-ERROR] with error text and query
+	coord.SetDevMode(true)
 	buf.Reset()
 	_, err = coord.ExecuteSQL("SELECT * FROM non_existent_table_xyz_123;")
 	if err == nil {
