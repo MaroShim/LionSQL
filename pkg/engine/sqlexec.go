@@ -2530,13 +2530,13 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 		if err := s.checkDDLAllowed(cs); err != nil {
 			return nil, err
 		}
-		return s.execCreateTrigger(trimmed, start)
+		return s.execCreateTrigger(trimmed, start, cs)
 	}
 	if sqlutil.HasPrefixKeyword(trimmed, "DROP TRIGGER") {
 		if err := s.checkDDLAllowed(cs); err != nil {
 			return nil, err
 		}
-		return s.execDropTrigger(trimmed, start)
+		return s.execDropTrigger(trimmed, start, cs)
 	}
 
 	// 1.5 DDL: CREATE VIEW / CREATE OR REPLACE VIEW / CREATE OR ALTER VIEW / ALTER VIEW / CREATE TEMP VIEW / DROP VIEW

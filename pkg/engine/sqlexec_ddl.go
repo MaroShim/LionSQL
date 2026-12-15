@@ -240,6 +240,20 @@ func (s *Coordinator) recordDDLRestoreDroppedView(cs *ClientSession, view *catal
 	}
 }
 
+func (s *Coordinator) recordDDLDropCreatedTrigger(cs *ClientSession, triggerName string) {
+	if txCtx := s.getTxContext(cs); txCtx != nil && triggerName != "" {
+		txCtx.AddRollbackAction(func() error {
+			if s.catalog != nil {
+				_ = s.catalog.DropTrigger(triggerName)
+			}
+			if s.executor != nil {
+				s.executor.UnregisterTrigger(triggerName)
+			}
+			return nil
+		})
+	}
+}
+
 func (s *Coordinator) recordDDLRestoreDroppedTrigger(cs *ClientSession, trg *catalog.Trigger) {
 	if txCtx := s.getTxContext(cs); txCtx != nil && trg != nil {
 		trgCopy := *trg
@@ -1426,7 +1440,7 @@ func (s *Coordinator) execCreateFunction(query string, start time.Time) (*QueryR
 	}, nil
 }
 
-func (s *Coordinator) execCreateTrigger(query string, start time.Time) (*QueryResult, error) {
+func (s *Coordinator) execCreateTrigger(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	trgStmt, err := proc.ParseTrigger(query)
 	if err != nil {
 		return nil, storage.ClassErrorf(storage.ErrTriggerError, "parse trigger error: %w", err)
@@ -1447,6 +1461,11 @@ func (s *Coordinator) execCreateTrigger(query string, start time.Time) (*QueryRe
 		CreatedAt:      time.Now(),
 	}
 
+	var prevTrg *catalog.Trigger
+	if s.catalog != nil {
+		prevTrg, _ = s.catalog.GetTrigger(trgStmt.Name)
+	}
+
 	trimmed := strings.TrimSpace(query)
 	if sqlutil.HasPrefixKeyword(trimmed, "CREATE OR ALTER TRIGGER") || sqlutil.HasPrefixKeyword(trimmed, "CREATE OR REPLACE TRIGGER") || sqlutil.HasPrefixKeyword(trimmed, "ALTER TRIGGER") {
 		if err := s.catalog.RegisterTrigger(trgMeta); err != nil {
@@ -1456,6 +1475,12 @@ func (s *Coordinator) execCreateTrigger(query string, start time.Time) (*QueryRe
 		if err := s.catalog.CreateTrigger(trgMeta); err != nil {
 			return nil, storage.ClassErrorf(storage.ErrTriggerError, "catalog create trigger error: %w", err)
 		}
+	}
+
+	if prevTrg != nil {
+		s.recordDDLRestoreDroppedTrigger(cs, prevTrg)
+	} else {
+		s.recordDDLDropCreatedTrigger(cs, trgStmt.Name)
 	}
 
 	for _, ev := range trgStmt.Events {
@@ -1470,7 +1495,7 @@ func (s *Coordinator) execCreateTrigger(query string, start time.Time) (*QueryRe
 	}, nil
 }
 
-func (s *Coordinator) execDropTrigger(query string, start time.Time) (*QueryResult, error) {
+func (s *Coordinator) execDropTrigger(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	cleaned := strings.TrimRight(strings.TrimSpace(query), ";")
 	if !sqlutil.HasPrefixKeyword(cleaned, "DROP TRIGGER") {
 		return nil, fmt.Errorf("invalid DROP TRIGGER syntax")
@@ -1487,6 +1512,10 @@ func (s *Coordinator) execDropTrigger(query string, start time.Time) (*QueryResu
 	}
 
 	trgName := cleanIdentifier(tokens[0])
+	var prevTrg *catalog.Trigger
+	if s.catalog != nil {
+		prevTrg, _ = s.catalog.GetTrigger(trgName)
+	}
 	if err := s.catalog.DropTrigger(trgName); err != nil {
 		if ifExists && errors.Is(err, catalog.ErrTriggerNotFound) {
 			return &QueryResult{
@@ -1497,6 +1526,10 @@ func (s *Coordinator) execDropTrigger(query string, start time.Time) (*QueryResu
 			}, nil
 		}
 		return nil, err
+	}
+
+	if prevTrg != nil {
+		s.recordDDLRestoreDroppedTrigger(cs, prevTrg)
 	}
 
 	if s.executor != nil {

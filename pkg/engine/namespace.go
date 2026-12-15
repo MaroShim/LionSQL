@@ -97,10 +97,60 @@ func (s *Coordinator) DropLogicalDatabase(rawName string, ifExists bool) error {
 
 	if s.engine != nil {
 		if tables, err := s.engine.ListTables(); err == nil {
+			dbPrefix := "__db_" + dbName + "_"
+			var remaining []*storage.TableSchema
 			for _, t := range tables {
-				if strings.EqualFold(t.Database, dbName) {
-					_ = s.engine.DropTable(t.Name)
+				if t == nil {
+					continue
 				}
+				lowerName := strings.ToLower(t.Name)
+				if strings.EqualFold(t.Database, dbName) || strings.Contains(lowerName, dbPrefix) {
+					remaining = append(remaining, t)
+					if s.catalog != nil {
+						for _, tblKey := range []string{t.Name, t.DisplayName} {
+							if tblKey == "" {
+								continue
+							}
+							for _, trg := range s.catalog.GetTableTriggers(tblKey) {
+								_ = s.catalog.DropTrigger(trg.Name)
+								if s.executor != nil {
+									s.executor.UnregisterTrigger(trg.Name)
+								}
+							}
+						}
+						for _, col := range t.Columns {
+							seqName := fmt.Sprintf("%s_%s_seq", lowerName, strings.ToLower(col.Name))
+							_ = s.catalog.DropSequence(seqName, true)
+						}
+					}
+				}
+			}
+
+			// Drop child tables before parent tables across passes to respect FK dependencies.
+			for len(remaining) > 0 {
+				var next []*storage.TableSchema
+				progress := false
+				for _, t := range remaining {
+					if err := s.engine.DropTable(t.Name); err == nil {
+						progress = true
+					} else {
+						next = append(next, t)
+					}
+				}
+				if !progress {
+					break
+				}
+				remaining = next
+			}
+			// Break any cyclic or cross-referenced FKs within the dropped database and drop remaining tables.
+			for _, t := range remaining {
+				_ = s.engine.AlterTable(t.Name, func(sch *storage.TableSchema) error {
+					sch.ForeignKeys = nil
+					return nil
+				})
+			}
+			for _, t := range remaining {
+				_ = s.engine.DropTable(t.Name)
 			}
 		}
 	}
@@ -330,6 +380,9 @@ func (s *Coordinator) filterTablesForSession(tables []*storage.TableSchema, cs *
 	physToDisp := make(map[string]string, len(tables))
 	for _, t := range tables {
 		if t == nil {
+			continue
+		}
+		if strings.HasPrefix(t.Name, "__tombstone_") || strings.HasPrefix(t.Name, "__temp_tombstone_") {
 			continue
 		}
 		if cs != nil {
