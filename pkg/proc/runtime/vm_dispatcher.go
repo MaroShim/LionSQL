@@ -1742,7 +1742,7 @@ vmLoop:
 					nextID = f.executor.AllocIdentityWithStep(tableName, 1, seed, step, func() (int64, bool) {
 						var maxID int64 = 0
 						hasRows := false
-						if cur, err := f.tx.Scan(data.Table); err == nil {
+						if cur, err := f.tx.Scan(targetTable); err == nil {
 							for cur.Next() {
 								if r, err := cur.Record(); err == nil {
 									if v, ok := r.Get(identityCol.Name); ok && v.Type == storage.TypeInt && !v.IsNull {
@@ -1829,12 +1829,13 @@ vmLoop:
 		}
 		targetTable := f.resolveTable(data.Table)
 		if data.WhereCol != "" && !f.isPKCol(targetTable, data.WhereCol) {
-			data.WhereExpr = &proc.BinaryExpr{
+			localData := *data
+			localData.WhereExpr = &proc.BinaryExpr{
 				Left:  &proc.ColumnRefExpr{Name: data.WhereCol},
 				Op:    proc.TokenEq,
 				Right: data.WhereVal,
 			}
-			cnt, err := f.execUpdateWhere(data)
+			cnt, err := f.execUpdateWhere(&localData)
 			if err != nil {
 				if catchErr := f.handleCatch(err, &pc); catchErr != nil {
 					return nil, catchErr
@@ -2102,12 +2103,13 @@ vmLoop:
 		}
 		targetTable := f.resolveTable(data.Table)
 		if data.WhereCol != "" && !f.isPKCol(targetTable, data.WhereCol) {
-			data.WhereExpr = &proc.BinaryExpr{
+			localData := *data
+			localData.WhereExpr = &proc.BinaryExpr{
 				Left:  &proc.ColumnRefExpr{Name: data.WhereCol},
 				Op:    proc.TokenEq,
 				Right: data.WhereVal,
 			}
-			cnt, err := f.execDeleteWhere(data)
+			cnt, err := f.execDeleteWhere(&localData)
 			if err != nil {
 				if catchErr := f.handleCatch(err, &pc); catchErr != nil {
 					return nil, catchErr
@@ -2755,6 +2757,10 @@ vmLoop:
 			return nil, fmt.Errorf("OpRelQuery: empty query SQL")
 		}
 
+		intoVar := ""
+		if queryData != nil {
+			intoVar = queryData.IntoVar
+		}
 		if len(f.tableVars) > 0 || len(f.sessionTempTables) > 0 {
 			for varName, physTable := range f.tableVars {
 				if strings.HasPrefix(varName, "#") {
@@ -2795,7 +2801,7 @@ vmLoop:
 		f.values = vals
 		f.rowCount = int64(max(len(rows), len(vals)))
 
-		if queryData != nil && queryData.IntoVar != "" && len(rows) > 0 {
+		if intoVar != "" && len(rows) > 0 {
 			var val any
 			if len(cols) > 0 {
 				if v, ok := rows[0][cols[0]]; ok {
@@ -2815,7 +2821,7 @@ vmLoop:
 					break
 				}
 			}
-			f.setVar(queryData.IntoVar, toStorageValue(val))
+			f.setVar(intoVar, toStorageValue(val))
 			f.rows = nil
 			f.columns = nil
 			f.values = nil
@@ -2846,12 +2852,13 @@ vmLoop:
 			highVal = &sv
 		}
 
+		targetTable := f.resolveTable(data.Table)
 		var cursor storage.Cursor
 		var err error
 		if data.IndexOnly {
-			cursor, err = f.tx.IndexOnlyScan(data.Table, data.IndexName, lowVal, highVal)
+			cursor, err = f.tx.IndexOnlyScan(targetTable, data.IndexName, lowVal, highVal)
 		} else {
-			cursor, err = f.tx.IndexScan(data.Table, data.IndexName, lowVal, highVal)
+			cursor, err = f.tx.IndexScan(targetTable, data.IndexName, lowVal, highVal)
 		}
 		if err != nil {
 			if catchErr := f.handleCatch(fmt.Errorf("OpIndexScan on %s (%s) error: %w", data.Table, data.IndexName, err), &pc); catchErr != nil {

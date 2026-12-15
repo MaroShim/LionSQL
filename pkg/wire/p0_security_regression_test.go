@@ -60,3 +60,14 @@ func TestPGWire_CopyOut_EnforcesRBAC(t *testing.T) {
 		t.Fatalf("expected PGWire ErrorResponse with permission denied on COPY TO STDOUT, got %q", string(resp))
 	}
 }
+
+func TestPGWire_TextParamLiteralNullString_NotConvertedToSQLNull(t *testing.T) {
+	sv := decodeTextParamValue("null", 25) // TEXT OID
+	if sv.IsNull || sv.SVal != "null" {
+		t.Fatalf("expected non-NULL string 'null', got IsNull=%v SVal=%q", sv.IsNull, sv.SVal)
+	}
+	sqlLit := formatParamForSQL("null", 25, sv)
+	if sqlLit != "'null'" {
+		t.Fatalf("expected SQL literal `'null'`, got %q", sqlLit)
+	}
+}

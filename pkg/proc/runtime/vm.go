@@ -1195,7 +1195,12 @@ func (e *Executor) RunInTx(prog *proc.Program, params map[string]any, tx storage
 	frame.bindParams(params)
 
 	retVal, err := frame.Execute(0)
-	return retVal, frame.logs, err
+	var logsCopy []string
+	if len(frame.logs) > 0 {
+		logsCopy = make([]string, len(frame.logs))
+		copy(logsCopy, frame.logs)
+	}
+	return retVal, logsCopy, err
 }
 
 // ExecuteInTx executes a program within an existing transaction context and returns an ExecutionResult with Rows and Columns.
@@ -1286,9 +1291,15 @@ func (frame *VMFrame) buildExecutionResult(start time.Time, retVal any) (*Execut
 		activeTx = frame.tx
 	}
 
+	var logsCopy []string
+	if len(frame.logs) > 0 {
+		logsCopy = make([]string, len(frame.logs))
+		copy(logsCopy, frame.logs)
+	}
+
 	return &ExecutionResult{
 		ReturnValue:  retVal,
-		Logs:         frame.logs,
+		Logs:         logsCopy,
 		Duration:     time.Since(start),
 		Rows:         rows,
 		Columns:      columns,
@@ -1536,12 +1547,17 @@ func (f *VMFrame) bindWhereVariables(where string) string {
 	var bindings []varBinding
 
 	for k, v := range allVars {
-		valStr := v.String()
-		switch v.Type {
-		case storage.TypeVarChar, storage.TypeUUID, storage.TypeDateTime, storage.TypeDate, storage.TypeTime, storage.TypeJSON:
-			valStr = "'" + strings.ReplaceAll(v.String(), "'", "''") + "'"
-		case storage.TypeBinary:
-			valStr = "0x" + hex.EncodeToString([]byte(v.BinVal))
+		var valStr string
+		if v.IsNull {
+			valStr = "NULL"
+		} else {
+			valStr = v.String()
+			switch v.Type {
+			case storage.TypeVarChar, storage.TypeUUID, storage.TypeDateTime, storage.TypeDate, storage.TypeTime, storage.TypeJSON:
+				valStr = "'" + strings.ReplaceAll(v.String(), "'", "''") + "'"
+			case storage.TypeBinary:
+				valStr = "0x" + hex.EncodeToString([]byte(v.BinVal))
+			}
 		}
 
 		clean := cleanSymbol(k)

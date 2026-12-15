@@ -784,10 +784,10 @@ func (g *GatherIterator) probeJoinMatches(t Tuple, arena *storage.Arena, onMatch
 		slot := int(splitmix64(uint64(iKey)) & uint64(cfg.FlatIntMask))
 		for cfg.FlatIntTable[slot].used {
 			if cfg.FlatIntTable[slot].key == iKey {
-				found = true
 				buildTuple := cfg.FlatIntTable[slot].tuple
 				merged := mergeTuplesDirect(t, buildTuple, cfg.BuildRight, cfg.JoinColMap, arena)
 				if cfg.ParsedJoinFilter == nil {
+					found = true
 					if err := onMatch(merged); err != nil {
 						return err
 					}
@@ -797,6 +797,7 @@ func (g *GatherIterator) probeJoinMatches(t Tuple, arena *storage.Arena, onMatch
 						return evalErr
 					}
 					if matched {
+						found = true
 						if err := onMatch(merged); err != nil {
 							return err
 						}
@@ -808,9 +809,9 @@ func (g *GatherIterator) probeJoinMatches(t Tuple, arena *storage.Arena, onMatch
 	} else if len(cfg.IntHashTable) > 0 {
 		if matches, exists := cfg.IntHashTable[iKey]; exists {
 			for _, m := range matches {
-				found = true
 				merged := mergeTuplesDirect(t, m.tuple, cfg.BuildRight, cfg.JoinColMap, arena)
 				if cfg.ParsedJoinFilter == nil {
+					found = true
 					if err := onMatch(merged); err != nil {
 						return err
 					}
@@ -820,6 +821,7 @@ func (g *GatherIterator) probeJoinMatches(t Tuple, arena *storage.Arena, onMatch
 						return evalErr
 					}
 					if matched {
+						found = true
 						if err := onMatch(merged); err != nil {
 							return err
 						}

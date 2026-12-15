@@ -1370,9 +1370,6 @@ func decodeBinaryParamValue(b []byte, oid int32) storage.Value {
 }
 
 func decodeTextParamValue(s string, oid int32) storage.Value {
-	if strings.EqualFold(s, "null") {
-		return storage.NullValue(storage.TypeUnknown)
-	}
 	switch oid {
 	case 23, 20, 21: // INT4, INT8, INT2
 		if i, err := strconv.ParseInt(s, 10, 64); err == nil {
@@ -3665,7 +3662,7 @@ func isPureFloatString(s string) bool {
 }
 
 func formatParamForSQL(val string, pType int32, sv storage.Value) string {
-	if strings.EqualFold(val, "null") || sv.IsNull {
+	if sv.IsNull {
 		return "NULL"
 	}
 

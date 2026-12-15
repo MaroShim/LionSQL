@@ -123,3 +123,43 @@ func TestTDS_BulkLoad_EnforcesRBAC(t *testing.T) {
 		t.Fatalf("expected RBAC permission denied error on handleBulkLoad, got %q", string(stripped))
 	}
 }
+
+func TestTDS_DateTime2RPC_PreservesTimeOfDay_AndMixedUUIDColumnDemotesToNVarChar(t *testing.T) {
+	// 1. TypeDateTime2N with scale=7, date=2026-01-02 (days since 0001-01-01 = 739617), time=14:30:45 (52245 * 10^7 ticks)
+	// 5 bytes time (scale=7) + 3 bytes date = 8 bytes
+	var buf bytes.Buffer
+	buf.WriteByte(7) // scale
+	buf.WriteByte(8) // actualLen
+	ticks := uint64(14*3600+30*60+45) * 10000000
+	for i := 0; i < 5; i++ {
+		buf.WriteByte(byte(ticks >> (8 * i)))
+	}
+	days := uint32(739617)
+	buf.WriteByte(byte(days))
+	buf.WriteByte(byte(days >> 8))
+	buf.WriteByte(byte(days >> 16))
+
+	val, err := readRPCValue(bytes.NewReader(buf.Bytes()), TypeDateTime2N)
+	if err != nil {
+		t.Fatalf("readRPCValue(TypeDateTime2N) failed: %v", err)
+	}
+	if s, ok := val.(string); !ok || !bytes.Contains([]byte(s), []byte("14:30:45")) {
+		t.Fatalf("expected time-of-day 14:30:45 in decoded DATETIME2, got %#v", val)
+	}
+
+	// 2. Mixed VARCHAR column: row 0 is UUID string, row 1 is non-UUID string -> must demote to TypeNVarChar
+	eng := memengine.New()
+	defer eng.Close()
+	srv := NewServer(":0", catalog.New(eng), eng)
+	res := &engine.QueryResult{
+		Columns: []string{"mixed_col"},
+		Rows: []map[string]any{
+			{"mixed_col": "a92f7112-4b2c-47ca-b2bd-6180145f96a6"},
+			{"mixed_col": "legacy-id-42"},
+		},
+	}
+	infos := srv.inferColumnInfosWithQuery(res, "")
+	if len(infos) != 1 || infos[0].Type != TypeNVarChar {
+		t.Fatalf("expected mixed UUID/non-UUID column to demote to TypeNVarChar (0xE7), got %+v", infos)
+	}
+}

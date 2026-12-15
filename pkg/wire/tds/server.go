@@ -2726,7 +2726,10 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 		return string(buf), nil
 
 	case TypeDateTime2N: // 0x2A
-		_, _ = r.ReadByte() // scale
+		scale, err := r.ReadByte()
+		if err != nil {
+			return nil, err
+		}
 		actualLen, err := r.ReadByte()
 		if err != nil {
 			return nil, err
@@ -2742,9 +2745,21 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 			return nil, err
 		}
 		if actualLen >= 6 {
-			dateBytes := buf[actualLen-3:]
+			timeLen := int(actualLen) - 3
+			var ticks uint64
+			for i := 0; i < timeLen; i++ {
+				ticks |= uint64(buf[i]) << (8 * i)
+			}
+			var mult uint64 = 1
+			for i := int(scale); i < 9; i++ {
+				mult *= 10
+			}
+			dateBytes := buf[timeLen:]
 			days := int(dateBytes[0]) | int(dateBytes[1])<<8 | int(dateBytes[2])<<16
-			d := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, days)
+			d := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, days).Add(time.Duration(ticks * mult))
+			if d.Nanosecond() > 0 {
+				return d.Format("2006-01-02 15:04:05.9999999"), nil
+			}
 			return d.Format("2006-01-02 15:04:05"), nil
 		}
 		return string(buf), nil
@@ -3468,6 +3483,47 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 					}
 				}
 				break
+			}
+		}
+
+		// Prevent TypeGuid / Date / Time silent data corruption when a VARCHAR column has mixed string values
+		if colType == TypeGuid || colType == TypeDateN || colType == TypeTimeN || colType == TypeDateTimeN || colType == TypeDateTime2N {
+			for _, row := range res.Rows {
+				rawV, ok := row[colName]
+				if !ok || rawV == nil {
+					continue
+				}
+				if strVal, isStr := unwrapTdsOutputValue(rawV).(string); isStr {
+					s := strings.TrimSpace(strVal)
+					if s == "" {
+						continue
+					}
+					switch colType {
+					case TypeGuid:
+						if !isUUIDString(s) {
+							colType = TypeNVarChar
+							colSize = 4000
+						}
+					case TypeDateN:
+						if !isDateString(s) {
+							colType = TypeNVarChar
+							colSize = 4000
+						}
+					case TypeTimeN:
+						if !isTimeString(s) {
+							colType = TypeNVarChar
+							colSize = 4000
+						}
+					case TypeDateTimeN, TypeDateTime2N:
+						if !isDateString(s) && !isDateTimeString(s) {
+							colType = TypeNVarChar
+							colSize = 4000
+						}
+					}
+					if colType == TypeNVarChar {
+						break
+					}
+				}
 			}
 		}
 
