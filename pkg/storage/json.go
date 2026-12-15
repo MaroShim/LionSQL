@@ -30,7 +30,12 @@ func (c *jsonDOMCache) get(doc string) (any, bool) {
 	return val, ok
 }
 
+const maxCachedJSONDocBytes = 64 * 1024 // 64 KiB cap to prevent 16 MiB LOBs from pinning RAM ([RULE:BoundedBuffers])
+
 func (c *jsonDOMCache) put(doc string, root any) {
+	if len(doc) > maxCachedJSONDocBytes {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, ok := c.items[doc]; ok {
@@ -44,7 +49,9 @@ func (c *jsonDOMCache) put(doc string, root any) {
 		for i := 0; i < evictCount; i++ {
 			delete(c.items, c.keys[i])
 		}
-		c.keys = c.keys[evictCount:]
+		rem := copy(c.keys, c.keys[evictCount:])
+		clear(c.keys[rem:])
+		c.keys = c.keys[:rem]
 	}
 	c.items[doc] = root
 	c.keys = append(c.keys, doc)

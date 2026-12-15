@@ -98,3 +98,13 @@
    - `CreateBackup` / `RestoreBackup`: 테이블명 결합 경로가 임시 디렉터리 밖으로 벗어나지 않도록 `filepath.Rel` 경계 검증 추가.
 4. **복제 클라이언트 에러 응답 바디 상한 적용** (`pkg/replication/client.go`):
    - `streamOnce`의 비정상 HTTP 응답 바디 읽기에 `io.LimitReader(resp.Body, 4096)` 적용.
+
+## Phase 10: Pass-5 감사 — REST 필터 재귀 스택 오버플로, SPA 심볼릭 링크 탈출, RLS 괄호 탈출, JSON DOM 캐시 메모리 누수
+1. **REST API `?filter=` 파서 재귀 깊이 상한 적용** (`pkg/api/records_filter.go`):
+   - `filterParser`에 `depth` 추적 및 `maxFilterDepth = 128` 가드를 추가해 중첩 괄호에 의한 런타임 스택 오버플로 크래시 차단 (`[RULE:BoundedRecursion]`).
+2. **`SandboxSPAHandler` 심볼릭 링크 탈출 차단** (`pkg/api/spa.go`):
+   - 정적 애셋 서빙 전 `os.Lstat`으로 심볼릭 링크를 거부하고, `filepath.EvalSymlinks`로 중간 디렉터리 포함 루트 외부 탈출을 차단 (`[RULE:SymlinkSafety]`).
+3. **`RLSManager.ApplyListRule` 괄호 탈출 인젝션 차단** (`pkg/api/rls.go`):
+   - 결합 전 `ParseFilter(clientFilter)`로 독립 구문 검증을 강제해 `1=1) || (1=1` 같은 RLS 우회 페이로드 거부.
+4. **`globalDOMCache` 대형 JSON 문서 상한 및 슬라이스 참조 누수 제거** (`pkg/storage/json.go`):
+   - 64 KiB 초과 문서는 DOM 캐시 생략, eviction 시 `copy` 컴팩션 및 잔여 슬롯 제로화로 GC 회수 보장 (`[RULE:BoundedBuffers]`).

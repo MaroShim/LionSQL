@@ -380,9 +380,12 @@ func isWhitespace(ch rune) bool {
 	return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'
 }
 
+const maxFilterDepth = 128 // [RULE:BoundedRecursion]
+
 type filterParser struct {
 	tokens []filterToken
 	pos    int
+	depth  int
 }
 
 // ParseFilter parses a URL filter string into a FilterExpr.
@@ -479,8 +482,13 @@ func (p *filterParser) parseAnd() (FilterExpr, error) {
 func (p *filterParser) parsePrimary() (FilterExpr, error) {
 	tok := p.peek()
 	if tok.typ == tokLParen {
+		p.depth++
+		if p.depth > maxFilterDepth {
+			return nil, fmt.Errorf("filter expression exceeds maximum nesting depth (%d)", maxFilterDepth)
+		}
 		p.advance()
 		expr, err := p.parseOr()
+		p.depth--
 		if err != nil {
 			return nil, err
 		}

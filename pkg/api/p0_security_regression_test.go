@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/smtp"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"lionsql/pkg/auth"
@@ -192,5 +195,67 @@ func TestMailer_RejectsCRLFHeaderInjection(t *testing.T) {
 		if err := m.Send(tc); err == nil {
 			t.Errorf("expected CRLF header injection error for %+v", tc)
 		}
+	}
+}
+
+func TestParseFilter_RejectsDeepNesting(t *testing.T) {
+	deep := strings.Repeat("(", 200) + "id = 1" + strings.Repeat(")", 200)
+	if _, err := ParseFilter(deep); err == nil || !strings.Contains(err.Error(), "maximum nesting depth") {
+		t.Fatalf("expected maximum nesting depth error, got %v", err)
+	}
+}
+
+func TestSandboxSPAHandler_BlocksSymlinkEscape(t *testing.T) {
+	outsideDir := t.TempDir()
+	secretPath := filepath.Join(outsideDir, "secret.txt")
+	if err := os.WriteFile(secretPath, []byte("TOP_SECRET"), 0600); err != nil {
+		t.Fatalf("write secret: %v", err)
+	}
+
+	spaDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(spaDir, "index.html"), []byte("<html>ok</html>"), 0600); err != nil {
+		t.Fatalf("write index.html: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(spaDir, "assets"), 0755); err != nil {
+		t.Fatalf("mkdir assets: %v", err)
+	}
+	if err := os.Symlink(secretPath, filepath.Join(spaDir, "assets", "leak.txt")); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+
+	h, err := NewSandboxSPAHandler(spaDir)
+	if err != nil {
+		t.Fatalf("NewSandboxSPAHandler: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/assets/leak.txt", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for symlinked asset escaping SPA root, got %d (body=%q)", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRLS_ApplyListRule_RejectsParenBreakout(t *testing.T) {
+	mgr := NewRLSManager()
+	rule := "owner_id = @auth.id"
+	if err := mgr.SetRules(&TableRules{
+		TableName: "secrets",
+		ListRule:  &rule,
+	}); err != nil {
+		t.Fatalf("SetRules: %v", err)
+	}
+
+	authCtx := &AuthContext{ID: "user-1", Role: "user"}
+	if _, err := mgr.ApplyListRule("secrets", "1=1) || (1=1", authCtx); err == nil {
+		t.Fatalf("expected error for parenthesis breakout payload in ApplyListRule, got nil")
+	}
+
+	combined, err := mgr.ApplyListRule("secrets", "status = 'active'", authCtx)
+	if err != nil {
+		t.Fatalf("expected valid client filter to succeed, got %v", err)
+	}
+	if !strings.Contains(combined, "owner_id = 'user-1'") || !strings.Contains(combined, "status = 'active'") {
+		t.Fatalf("unexpected combined filter: %q", combined)
 	}
 }

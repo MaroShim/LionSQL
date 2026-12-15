@@ -99,6 +99,7 @@ func (h *singleFileHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type SandboxSPAHandler struct {
 	fsys      fs.FS
 	dirPath   string
+	realRoot  string
 	indexPath string
 }
 
@@ -113,11 +114,36 @@ func NewSandboxSPAHandler(dirPath string) (http.Handler, error) {
 		return nil, fmt.Errorf("index.html in %q must be a regular file", dirPath)
 	}
 
+	realRoot, err := filepath.EvalSymlinks(dirPath)
+	if err != nil {
+		realRoot, _ = filepath.Abs(dirPath)
+	}
+
 	return &SandboxSPAHandler{
 		fsys:      os.DirFS(dirPath),
 		dirPath:   dirPath,
+		realRoot:  filepath.Clean(realRoot),
 		indexPath: indexPath,
 	}, nil
+}
+
+// isContainedRegularFile verifies the target is a regular file (not a symlink)
+// and that no parent directory symlink escapes the SPA root ([RULE:SymlinkSafety]).
+func (h *SandboxSPAHandler) isContainedRegularFile(cleanRel string) bool {
+	fullPath := filepath.Join(h.dirPath, filepath.FromSlash(cleanRel))
+	lfi, err := os.Lstat(fullPath)
+	if err != nil || !lfi.Mode().IsRegular() {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(fullPath)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(h.realRoot, filepath.Clean(resolved))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return false
+	}
+	return true
 }
 
 // NewFlatDirectoryHandler is a legacy alias for NewSandboxSPAHandler.
@@ -143,6 +169,10 @@ func (h *SandboxSPAHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 3. For asset files (with an extension), attempt to serve from os.DirFS jail
 	if path.Ext(clean) != "" {
+		if !h.isContainedRegularFile(clean) {
+			http.NotFound(w, r)
+			return
+		}
 		f, err := h.fsys.Open(clean)
 		if err == nil {
 			defer f.Close()

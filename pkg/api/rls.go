@@ -133,6 +133,12 @@ func (m *RLSManager) ApplyListRule(table, clientFilter string, auth *AuthContext
 		return resolvedRule, nil
 	}
 
+	// Validate clientFilter as an independent expression to prevent parenthesis breakout
+	// (e.g. "1=1) || (1=1") from bypassing the RLS conjunction.
+	if _, err := ParseFilter(clientFilter); err != nil {
+		return "", fmt.Errorf("invalid client filter: %w", err)
+	}
+
 	// Enforce strict conjunction: ((rls_rule)) && (client_filter)
 	return fmt.Sprintf("(%s) && (%s)", resolvedRule, clientFilter), nil
 }
