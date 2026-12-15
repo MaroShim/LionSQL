@@ -625,7 +625,17 @@ func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt
 				if strings.EqualFold(otherTbl.Name, tableName) {
 					continue
 				}
-				_ = s.engine.AlterTable(otherTbl.Name, func(sch *storage.TableSchema) error {
+				hasFK := false
+				for _, fk := range otherTbl.ForeignKeys {
+					if strings.EqualFold(fk.ParentTable, tableName) {
+						hasFK = true
+						break
+					}
+				}
+				if !hasFK {
+					continue
+				}
+				_ = s.alterTable(cs, otherTbl.Name, func(sch *storage.TableSchema) error {
 					filtered := sch.ForeignKeys[:0]
 					for _, fk := range sch.ForeignKeys {
 						if !strings.EqualFold(fk.ParentTable, tableName) {

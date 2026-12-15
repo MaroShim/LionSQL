@@ -99,3 +99,39 @@ func TestWT_InTx_DML_CreateIndex_And_AlterColumn_DML(t *testing.T) {
 		t.Fatalf("expected 3 rows, got %+v", res.Rows)
 	}
 }
+
+func TestWT_InTx_DML_DropOtherTableCascade_DML(t *testing.T) {
+	eng := wiredtiger.New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("open wiredtiger: %v", err)
+	}
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	sessID := "tx_cascade_wt"
+	if _, err := coord.ExecuteSessionSQL(sessID, "CREATE TABLE tx_keep (id INT PRIMARY KEY, v VARCHAR(20))"); err != nil {
+		t.Fatalf("create tx_keep: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "CREATE TABLE tx_drop_target (id INT PRIMARY KEY)"); err != nil {
+		t.Fatalf("create tx_drop_target: %v", err)
+	}
+
+	if _, err := coord.ExecuteSessionSQL(sessID, "BEGIN"); err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "INSERT INTO tx_keep (id, v) VALUES (1, 'a')"); err != nil {
+		t.Fatalf("insert 1: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "DROP TABLE IF EXISTS tx_drop_target CASCADE"); err != nil {
+		t.Fatalf("drop table cascade: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "INSERT INTO tx_keep (id, v) VALUES (2, 'b')"); err != nil {
+		t.Fatalf("insert 2 after drop cascade failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "COMMIT"); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+}
