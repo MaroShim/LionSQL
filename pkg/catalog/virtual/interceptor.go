@@ -514,6 +514,15 @@ var catalogRouteTable = []RouteRule{
 		},
 	},
 	{
+		Name: "PG_TypeORMIndexes",
+		Match: func(info *catalogQueryInfo) bool {
+			return info.HasTable("PG_INDEX") && info.HasAllIdents("CONSTRAINT_NAME", "IS_UNIQUE", "INDEX_TYPE")
+		},
+		Handler: func(src Source, sql string) (*Result, error) {
+			return execPgIndexSelect(src, sql)
+		},
+	},
+	{
 		Name: "PG_Indexes",
 		Match: func(info *catalogQueryInfo) bool {
 			return info.HasTable("PG_INDEX") && !info.HasIdent("ATTTYPID")
