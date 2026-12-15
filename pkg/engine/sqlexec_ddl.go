@@ -982,7 +982,21 @@ func (s *Coordinator) dropTable(cs *ClientSession, tableName string) error {
 	return s.engine.DropTable(tableName)
 }
 
+func (s *Coordinator) syncShadowTable(cs *ClientSession, tableName string) {
+	if cs == nil {
+		return
+	}
+	shadow := cs.GetShadowCatalog()
+	if shadow == nil {
+		return
+	}
+	if updatedSch, err := s.engine.GetTable(tableName); err == nil && updatedSch != nil {
+		shadow.MarkTableAltered(updatedSch)
+	}
+}
+
 func (s *Coordinator) renameTable(cs *ClientSession, oldName, newName string) error {
+	var err error
 	if cs != nil && cs.Tx() != nil {
 		type renameTableInTxEngine interface {
 			RenameTableInTx(tx storage.Transaction, oldName, newName string) error
@@ -992,13 +1006,24 @@ func (s *Coordinator) renameTable(cs *ClientSession, oldName, newName string) er
 			activeTx = w.Transaction
 		}
 		if txEng, ok := s.engine.(renameTableInTxEngine); ok {
-			return txEng.RenameTableInTx(activeTx, oldName, newName)
+			err = txEng.RenameTableInTx(activeTx, oldName, newName)
+		} else {
+			err = s.engine.RenameTable(oldName, newName)
+		}
+	} else {
+		err = s.engine.RenameTable(oldName, newName)
+	}
+	if err == nil && cs != nil {
+		if shadow := cs.GetShadowCatalog(); shadow != nil {
+			shadow.MarkTableDropped(oldName)
+			s.syncShadowTable(cs, newName)
 		}
 	}
-	return s.engine.RenameTable(oldName, newName)
+	return err
 }
 
 func (s *Coordinator) createIndex(cs *ClientSession, idx *storage.IndexSchema) error {
+	var err error
 	if cs != nil && cs.Tx() != nil {
 		type createIndexInTxEngine interface {
 			CreateIndexInTx(tx storage.Transaction, idx *storage.IndexSchema) error
@@ -1008,13 +1033,21 @@ func (s *Coordinator) createIndex(cs *ClientSession, idx *storage.IndexSchema) e
 			activeTx = w.Transaction
 		}
 		if txEng, ok := s.engine.(createIndexInTxEngine); ok {
-			return txEng.CreateIndexInTx(activeTx, idx)
+			err = txEng.CreateIndexInTx(activeTx, idx)
+		} else {
+			err = s.engine.CreateIndex(idx)
 		}
+	} else {
+		err = s.engine.CreateIndex(idx)
 	}
-	return s.engine.CreateIndex(idx)
+	if err == nil && idx != nil {
+		s.syncShadowTable(cs, idx.TableName)
+	}
+	return err
 }
 
 func (s *Coordinator) dropIndex(cs *ClientSession, tableName, indexName string) error {
+	var err error
 	if cs != nil && cs.Tx() != nil {
 		type dropIndexInTxEngine interface {
 			DropIndexInTx(tx storage.Transaction, tableName, indexName string) error
@@ -1024,10 +1057,17 @@ func (s *Coordinator) dropIndex(cs *ClientSession, tableName, indexName string) 
 			activeTx = w.Transaction
 		}
 		if txEng, ok := s.engine.(dropIndexInTxEngine); ok {
-			return txEng.DropIndexInTx(activeTx, tableName, indexName)
+			err = txEng.DropIndexInTx(activeTx, tableName, indexName)
+		} else {
+			err = s.engine.DropIndex(tableName, indexName)
 		}
+	} else {
+		err = s.engine.DropIndex(tableName, indexName)
 	}
-	return s.engine.DropIndex(tableName, indexName)
+	if err == nil {
+		s.syncShadowTable(cs, tableName)
+	}
+	return err
 }
 
 func (s *Coordinator) execCreateIndex(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
@@ -1702,6 +1742,7 @@ func (s *Coordinator) addColumn(cs *ClientSession, tableName string, col *storag
 }
 
 func (s *Coordinator) alterTable(cs *ClientSession, tableName string, mutator func(*storage.TableSchema) error) error {
+	var err error
 	if cs != nil && cs.Tx() != nil {
 		type alterTableInTxEngine interface {
 			AlterTableInTx(tx storage.Transaction, tableName string, mutator func(*storage.TableSchema) error) error
@@ -1711,10 +1752,17 @@ func (s *Coordinator) alterTable(cs *ClientSession, tableName string, mutator fu
 			activeTx = w.Transaction
 		}
 		if txEng, ok := s.engine.(alterTableInTxEngine); ok {
-			return txEng.AlterTableInTx(activeTx, tableName, mutator)
+			err = txEng.AlterTableInTx(activeTx, tableName, mutator)
+		} else {
+			err = s.engine.AlterTable(tableName, mutator)
 		}
+	} else {
+		err = s.engine.AlterTable(tableName, mutator)
 	}
-	return s.engine.AlterTable(tableName, mutator)
+	if err == nil {
+		s.syncShadowTable(cs, tableName)
+	}
+	return err
 }
 
 func (s *Coordinator) execAlterTableAddColumns(tableName string, actions []proc.AlterTableAction, start time.Time, cs *ClientSession) (*QueryResult, error) {

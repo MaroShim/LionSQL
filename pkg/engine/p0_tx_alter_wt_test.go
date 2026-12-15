@@ -174,3 +174,76 @@ func TestWT_InTx_DML_DropAndRecreateTable_DML(t *testing.T) {
 		t.Fatalf("commit: %v", err)
 	}
 }
+
+func TestWT_InTx_ShadowCatalog_CreateTableAndIndex_PGTypeORMIndexes(t *testing.T) {
+	eng := wiredtiger.New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("open wiredtiger: %v", err)
+	}
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	sessID := "sess-shadow-idx"
+
+	if _, err := coord.ExecuteSessionSQL(sessID, "CREATE DATABASE shadow_idx_db"); err != nil {
+		t.Fatalf("create database: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "USE shadow_idx_db"); err != nil {
+		t.Fatalf("use database: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "BEGIN"); err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, `CREATE TABLE agent_background_job (id VARCHAR(36) PRIMARY KEY, status VARCHAR(16), "parentThreadId" VARCHAR(128), "settledAt" TIMESTAMP, "notifiedAt" TIMESTAMP)`); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, `CREATE INDEX "IDX_agent_background_job_parentThreadId" ON "agent_background_job" ("parentThreadId") WHERE "settledAt" IS NOT NULL AND "notifiedAt" IS NULL`); err != nil {
+		t.Fatalf("create index: %v", err)
+	}
+
+	indicesSQL := `SELECT "ns"."nspname" AS "table_schema", "t"."relname" AS "table_name", "i"."relname" AS "constraint_name", "a"."attname" AS "column_name", ` +
+		`CASE "ix"."indisunique" WHEN 't' THEN 'TRUE' ELSE 'FALSE' END AS "is_unique", pg_get_expr("ix"."indpred", "ix"."indrelid") AS "condition", ` +
+		`"types"."typname" AS "type_name", "am"."amname" AS "index_type" ` +
+		`FROM "pg_class" "t" ` +
+		`INNER JOIN "pg_index" "ix" ON "ix"."indrelid" = "t"."oid" ` +
+		`INNER JOIN "pg_attribute" "a" ON "a"."attrelid" = "t"."oid" AND "a"."attnum" = ANY ("ix"."indkey") ` +
+		`INNER JOIN "pg_namespace" "ns" ON "ns"."oid" = "t"."relnamespace" ` +
+		`INNER JOIN "pg_class" "i" ON "i"."oid" = "ix"."indexrelid" ` +
+		`INNER JOIN "pg_type" "types" ON "types"."oid" = "a"."atttypid" ` +
+		`INNER JOIN "pg_am" "am" ON "i"."relam" = "am"."oid" ` +
+		`LEFT JOIN "pg_constraint" "cnst" ON "cnst"."conname" = "i"."relname" ` +
+		`WHERE "t"."relkind" IN ('r', 'p') AND "cnst"."contype" IS NULL AND ("ns"."nspname" = 'public' AND "t"."relname" = 'agent_background_job')`
+
+	res, err := coord.ExecuteSessionSQL(sessID, indicesSQL)
+	if err != nil {
+		t.Fatalf("PG_TypeORMIndexes query failed: %v", err)
+	}
+	found := false
+	for _, row := range res.Rows {
+		if row["constraint_name"] == "IDX_agent_background_job_parentThreadId" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected IDX_agent_background_job_parentThreadId in PG_TypeORMIndexes, got rows=%v", res.Rows)
+	}
+
+	if _, err := coord.ExecuteSessionSQL(sessID, `DROP INDEX "IDX_agent_background_job_parentThreadId"`); err != nil {
+		t.Fatalf("drop index: %v", err)
+	}
+	res2, err := coord.ExecuteSessionSQL(sessID, indicesSQL)
+	if err != nil {
+		t.Fatalf("PG_TypeORMIndexes after drop failed: %v", err)
+	}
+	for _, row := range res2.Rows {
+		if row["constraint_name"] == "IDX_agent_background_job_parentThreadId" {
+			t.Fatalf("expected IDX_agent_background_job_parentThreadId to be removed after DROP INDEX, got rows=%v", res2.Rows)
+		}
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "COMMIT"); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+}
