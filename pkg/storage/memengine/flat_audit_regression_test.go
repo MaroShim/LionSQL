@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -744,7 +745,19 @@ func TestCompact_VarLenUpdateFragmentationAndSoak(t *testing.T) {
 
 	const numRows = 400
 	const numWorkers = 8
-	const rounds = 10
+	const defaultRounds = 10
+	var soakDuration time.Duration
+	if raw := strings.TrimSpace(os.Getenv("LIONSQL_SOAK_DURATION")); raw != "" {
+		parsed, parseErr := time.ParseDuration(raw)
+		if parseErr != nil {
+			t.Fatalf("invalid LIONSQL_SOAK_DURATION=%q: %v", raw, parseErr)
+		}
+		soakDuration = parsed
+	}
+	var deadlineSoak time.Time
+	if soakDuration > 0 {
+		deadlineSoak = time.Now().Add(soakDuration)
+	}
 	bigPayload := strings.Repeat("X", 8192)
 
 	// 1. Seed initial small rows
@@ -792,7 +805,14 @@ func TestCompact_VarLenUpdateFragmentationAndSoak(t *testing.T) {
 			}
 			defer ws.Close()
 
-			for r := 0; r < rounds; r++ {
+			for r := 0; ; r++ {
+				if soakDuration > 0 {
+					if time.Now().After(deadlineSoak) {
+						break
+					}
+				} else if r >= defaultRounds {
+					break
+				}
 				// Expand phase
 				wtx, err := ws.BeginTx(storage.TxOptions{})
 				if err != nil {
