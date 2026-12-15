@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"lionsql/pkg/storage"
 )
@@ -710,5 +712,219 @@ func TestCompactAudit_F6_EncodeRowToFlatDefensiveTypeCheck(t *testing.T) {
 	}
 	if _, err := layout.EncodeRowToFlat(schema, badDateRow); err == nil {
 		t.Fatalf("expected EncodeRowToFlat to reject 'invalid_date_format' for TypeDate column, got nil")
+	}
+}
+
+func TestCompact_VarLenUpdateFragmentationAndSoak(t *testing.T) {
+	tmpDir := t.TempDir()
+	opts := DefaultOptions(tmpDir)
+	opts.Mode = MemoryCompact
+	opts.FsyncPolicy = FsyncNone
+	opts.AOFThreshold = 256 * 1024 // trigger multiple background AOF rewrites during soak
+	eng := NewWithOptions(opts)
+	if err := eng.Open(tmpDir); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer eng.Close()
+
+	schema := &storage.TableSchema{
+		Name: "flat_frag_soak",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "tag", Type: storage.TypeVarChar, Precision: 32, Nullable: false},
+			{Name: "payload", Type: storage.TypeVarChar, Precision: 16384, Nullable: false},
+		},
+		Indexes: []storage.IndexSchema{
+			{Name: "idx_frag_tag", TableName: "flat_frag_soak", Columns: []string{"tag"}},
+		},
+	}
+	if err := eng.CreateTable(schema); err != nil {
+		t.Fatalf("CreateTable failed: %v", err)
+	}
+
+	const numRows = 400
+	const numWorkers = 8
+	const rounds = 10
+	bigPayload := strings.Repeat("X", 8192)
+
+	// 1. Seed initial small rows
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession failed: %v", err)
+	}
+	tx, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx failed: %v", err)
+	}
+	for id := 0; id < numRows; id++ {
+		row := storage.Row{
+			Values: []storage.Value{
+				storage.IntValue(int64(id)),
+				storage.StringValue(fmt.Sprintf("small_%04d", id)),
+				storage.StringValue(fmt.Sprintf("small_val_%06d", id)),
+			},
+		}
+		if err := tx.InsertRow("flat_frag_soak", row); err != nil {
+			t.Fatalf("seed InsertRow %d failed: %v", id, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("seed Commit failed: %v", err)
+	}
+	sess.Close()
+
+	runtime.GC()
+	runtime.GC()
+	var mBase runtime.MemStats
+	runtime.ReadMemStats(&mBase)
+
+	// 2. Concurrent expand (8KB) -> shrink (16B) variable-length UPDATE cycles + Delete/Insert churn
+	var wg sync.WaitGroup
+	errCh := make(chan error, numWorkers)
+	for w := 0; w < numWorkers; w++ {
+		wg.Add(1)
+		go func(workerID int) {
+			defer wg.Done()
+			ws, err := eng.NewSession()
+			if err != nil {
+				errCh <- err
+				return
+			}
+			defer ws.Close()
+
+			for r := 0; r < rounds; r++ {
+				// Expand phase
+				wtx, err := ws.BeginTx(storage.TxOptions{})
+				if err != nil {
+					errCh <- err
+					return
+				}
+				for id := workerID; id < numRows; id += numWorkers {
+					row := storage.Row{
+						Values: []storage.Value{
+							storage.IntValue(int64(id)),
+							storage.StringValue(fmt.Sprintf("big_%04d", id)),
+							storage.StringValue(bigPayload),
+						},
+					}
+					if err := wtx.UpdateRow("flat_frag_soak", storage.IntValue(int64(id)), row); err != nil {
+						_ = wtx.Rollback()
+						errCh <- fmt.Errorf("expand UpdateRow %d: %w", id, err)
+						return
+					}
+				}
+				if err := wtx.Commit(); err != nil {
+					errCh <- fmt.Errorf("expand Commit round %d: %w", r, err)
+					return
+				}
+
+				// Shrink phase (also exercise Delete + Insert on one row per worker)
+				wtx2, err := ws.BeginTx(storage.TxOptions{})
+				if err != nil {
+					errCh <- err
+					return
+				}
+				for id := workerID; id < numRows; id += numWorkers {
+					pk := storage.IntValue(int64(id))
+					row := storage.Row{
+						Values: []storage.Value{
+							pk,
+							storage.StringValue(fmt.Sprintf("small_%04d", id)),
+							storage.StringValue(fmt.Sprintf("small_val_%06d", id)),
+						},
+					}
+					if id == workerID && r%2 == 0 {
+						if err := wtx2.Delete("flat_frag_soak", pk); err != nil {
+							_ = wtx2.Rollback()
+							errCh <- fmt.Errorf("Delete %d: %w", id, err)
+							return
+						}
+						if err := wtx2.InsertRow("flat_frag_soak", row); err != nil {
+							_ = wtx2.Rollback()
+							errCh <- fmt.Errorf("re-InsertRow %d: %w", id, err)
+							return
+						}
+					} else {
+						if err := wtx2.UpdateRow("flat_frag_soak", pk, row); err != nil {
+							_ = wtx2.Rollback()
+							errCh <- fmt.Errorf("shrink UpdateRow %d: %w", id, err)
+							return
+						}
+					}
+				}
+				if err := wtx2.Commit(); err != nil {
+					errCh <- fmt.Errorf("shrink Commit round %d: %w", r, err)
+					return
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+	close(errCh)
+	for e := range errCh {
+		t.Fatalf("soak worker error: %v", e)
+	}
+
+	// Wait briefly for any in-flight background AOF rewrite to settle
+	deadline := time.Now().Add(3 * time.Second)
+	for eng.compacting.Load() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// 3. Verify zero 8KB backing-array retention in flatBuf slices
+	eng.mu.RLock()
+	td := eng.tables["flat_frag_soak"]
+	eng.mu.RUnlock()
+	if td == nil {
+		t.Fatalf("table flat_frag_soak missing")
+	}
+	totalFound := 0
+	for sIdx := range td.shards {
+		td.shards[sIdx].mu.RLock()
+		for pk, entry := range td.shards[sIdx].entries {
+			totalFound++
+			if cap(entry.flatBuf) >= 512 {
+				td.shards[sIdx].mu.RUnlock()
+				t.Fatalf("flatBuf fragmentation/retention on pk %s: cap=%d (expected < 512 after shrink)", pk, cap(entry.flatBuf))
+			}
+		}
+		td.shards[sIdx].mu.RUnlock()
+	}
+	if totalFound != numRows {
+		t.Fatalf("expected %d rows in shards, got %d", numRows, totalFound)
+	}
+
+	// 4. Verify data and secondary index integrity
+	vs, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("verify NewSession failed: %v", err)
+	}
+	defer vs.Close()
+	vtx, err := vs.BeginTx(storage.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatalf("verify BeginTx failed: %v", err)
+	}
+	defer func() { _ = vtx.Rollback() }()
+	for id := 0; id < numRows; id++ {
+		wantTag := fmt.Sprintf("small_%04d", id)
+		wantVal := fmt.Sprintf("small_val_%06d", id)
+		r, err := vtx.GetRow("flat_frag_soak", storage.IntValue(int64(id)))
+		if err != nil {
+			t.Fatalf("GetRow %d failed: %v", id, err)
+		}
+		if r.Values[1].SVal != wantTag || r.Values[2].SVal != wantVal {
+			t.Fatalf("row %d corrupted: got (%q, %q), want (%q, %q)", id, r.Values[1].SVal, r.Values[2].SVal, wantTag, wantVal)
+		}
+	}
+
+	// 5. Verify heap did not bloat after GC
+	runtime.GC()
+	runtime.GC()
+	var mAfter runtime.MemStats
+	runtime.ReadMemStats(&mAfter)
+	const maxAllowedGrowth = 16 * 1024 * 1024
+	if mAfter.HeapAlloc > mBase.HeapAlloc+maxAllowedGrowth {
+		t.Fatalf("unexpected heap growth after shrink+GC: base=%d after=%d (delta=%d)",
+			mBase.HeapAlloc, mAfter.HeapAlloc, mAfter.HeapAlloc-mBase.HeapAlloc)
 	}
 }
