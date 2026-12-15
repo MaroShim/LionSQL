@@ -550,7 +550,7 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 
 	// [PERF-RUNTIME-BLOOM-FILTER-JOIN-1] Push build-side Bloom Filter down to the probe scan
 	// for INNER/SEMI joins with single-column keys so non-matching rows are dropped before decoding.
-	if (h.joinType == "INNER" || h.joinType == "SEMI") && h.rightRowCount > 0 && h.leftKey != "" && !strings.ContainsAny(h.leftKey, ",;") {
+	if (h.joinType == "INNER" || h.joinType == "SEMI") && h.rightRowCount > 0 && h.leftKey != "" && sqlutil.FindTopLevelChar(h.leftKey, ',') == -1 && sqlutil.FindTopLevelChar(h.leftKey, ';') == -1 {
 		pushBF := h.bloomFilter
 		if pushBF == nil {
 			expected := h.rightRowCount

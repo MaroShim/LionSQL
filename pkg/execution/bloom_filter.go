@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"lionsql/pkg/proc"
 	"lionsql/pkg/storage"
 )
 
@@ -144,16 +145,14 @@ func resolveRuntimeFilterColIdx(schema *storage.TableSchema, alias, colName stri
 	if schema == nil || colName == "" {
 		return -1
 	}
-	bare := strings.TrimSpace(colName)
-	if dot := strings.LastIndex(bare, "."); dot != -1 {
-		prefix := strings.Trim(bare[:dot], "[]\"'` ")
-		if prefix != "" && !strings.EqualFold(prefix, alias) && !strings.EqualFold(prefix, schema.Name) {
-			return -1
-		}
-		bare = bare[dot+1:]
+	prefix, bare, ok := proc.ParseQualifiedIdent(strings.TrimSpace(colName))
+	if !ok {
+		bare = strings.Trim(strings.TrimSpace(colName), "[]\"'`")
 	}
-	bare = strings.Trim(bare, "[]\"'`")
-	if _, idx, ok := schema.FindColumn(bare); ok {
+	if prefix != "" && !strings.EqualFold(prefix, alias) && !strings.EqualFold(prefix, schema.Name) {
+		return -1
+	}
+	if _, idx, found := schema.FindColumn(bare); found {
 		return idx
 	}
 	return -1
