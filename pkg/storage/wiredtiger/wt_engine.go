@@ -1425,6 +1425,10 @@ func (e *Engine) Close() error {
 }
 
 func (e *Engine) CreateTable(schema *storage.TableSchema) error {
+	return e.CreateTableInTx(nil, schema)
+}
+
+func (e *Engine) CreateTableInTx(tx storage.Transaction, schema *storage.TableSchema) error {
 	if schema != nil && len(schema.Columns) > storage.MaxColumnsPerTable {
 		return fmt.Errorf("%w: table %q has %d columns (max %d)", storage.ErrTooManyColumns, schema.Name, len(schema.Columns), storage.MaxColumnsPerTable)
 	}
@@ -1501,10 +1505,15 @@ func (e *Engine) CreateTable(schema *storage.TableSchema) error {
 		Table:  schema.Name,
 		Schema: schema,
 	}})
+	clearWTTxTableTracking(tx, schema.Name)
 	return nil
 }
 
 func (e *Engine) DropTable(tableName string) error {
+	return e.DropTableInTx(nil, tableName)
+}
+
+func (e *Engine) DropTableInTx(tx storage.Transaction, tableName string) error {
 	if storage.IsTemporaryTable(tableName) {
 		return e.tempEng.DropTable(tableName)
 	}
@@ -1589,6 +1598,7 @@ func (e *Engine) DropTable(tableName string) error {
 		Type:  memengine.OpDropTable,
 		Table: tbl.Name,
 	}})
+	clearWTTxTableTracking(tx, tbl.Name)
 
 	// Release catalog locks before physical WiredTiger drop so EBUSY never stalls other queries.
 	locked = false
@@ -2153,6 +2163,23 @@ func syncWTTxGeneration(tx storage.Transaction, tableName string, newGen uint64)
 	wtTx.mu.Unlock()
 }
 
+// clearWTTxTableTracking removes stale schema generation and cached table metadata from tx
+// when tx itself creates, drops, or renames tableName in-transaction.
+func clearWTTxTableTracking(tx storage.Transaction, tableName string) {
+	wtTx, ok := tx.(*WTTx)
+	if !ok || wtTx == nil || wtTx.closed {
+		return
+	}
+	wtTx.mu.Lock()
+	if wtTx.writtenTables != nil {
+		sqlutil.MapDeleteFold(wtTx.writtenTables, tableName)
+	}
+	if wtTx.tableCache != nil {
+		sqlutil.MapDeleteFold(wtTx.tableCache, tableName)
+	}
+	wtTx.mu.Unlock()
+}
+
 // AddColumnInTx appends col to tableName and, when tx is an active *WTTx, refreshes
 // tx's schema generation tracking and table cache so subsequent DML in the same
 // transaction does not misclassify its own DDL as a concurrent schema change.
@@ -2215,6 +2242,10 @@ func (e *Engine) AddColumnInTx(tx storage.Transaction, tableName string, col *st
 }
 
 func (e *Engine) RenameTable(oldName, newName string) error {
+	return e.RenameTableInTx(nil, oldName, newName)
+}
+
+func (e *Engine) RenameTableInTx(tx storage.Transaction, oldName, newName string) error {
 	oldTemp := storage.IsTemporaryTable(oldName)
 	newTemp := storage.IsTemporaryTable(newName)
 	if oldTemp && newTemp {
@@ -2326,6 +2357,8 @@ func (e *Engine) RenameTable(oldName, newName string) error {
 			Key:   targetOld,
 		}})
 	}
+	clearWTTxTableTracking(tx, targetOld)
+	clearWTTxTableTracking(tx, targetNew)
 	return nil
 }
 

@@ -135,3 +135,42 @@ func TestWT_InTx_DML_DropOtherTableCascade_DML(t *testing.T) {
 		t.Fatalf("commit: %v", err)
 	}
 }
+
+func TestWT_InTx_DML_DropAndRecreateTable_DML(t *testing.T) {
+	eng := wiredtiger.New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("open wiredtiger: %v", err)
+	}
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	sessID := "tx_drop_recreate_wt"
+	if _, err := coord.ExecuteSessionSQL(sessID, "CREATE TABLE tx_role (id INT PRIMARY KEY, name VARCHAR(20))"); err != nil {
+		t.Fatalf("create tx_role: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "ALTER TABLE tx_role ADD COLUMN extra VARCHAR(20)"); err != nil {
+		t.Fatalf("alter tx_role: %v", err)
+	}
+
+	if _, err := coord.ExecuteSessionSQL(sessID, "BEGIN"); err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "INSERT INTO tx_role (id, name) VALUES (1, 'old')"); err != nil {
+		t.Fatalf("insert 1: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "DROP TABLE tx_role"); err != nil {
+		t.Fatalf("drop tx_role: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "CREATE TABLE tx_role (id INT PRIMARY KEY, slug VARCHAR(20))"); err != nil {
+		t.Fatalf("recreate tx_role: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "INSERT INTO tx_role (id, slug) VALUES (2, 'new')"); err != nil {
+		t.Fatalf("insert 2 after drop+recreate failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "COMMIT"); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+}

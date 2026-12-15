@@ -504,17 +504,17 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 		schema.TTLColumn = canonicalTTL
 	}
 
-	if err := s.engine.CreateTable(schema); err != nil {
+	if err := s.createTable(cs, schema); err != nil {
 		if strings.HasPrefix(tableName, "__temp_") && errors.Is(err, storage.ErrTableExists) {
-			_ = s.engine.DropTable(tableName)
-			if retryErr := s.engine.CreateTable(schema); retryErr == nil {
+			_ = s.dropTable(cs, tableName)
+			if retryErr := s.createTable(cs, schema); retryErr == nil {
 				err = nil
 			}
 		}
 		if errors.Is(err, storage.ErrTableExists) && cs != nil {
 			if shadow := cs.GetShadowCatalog(); shadow != nil && shadow.IsTableDropped(tableName) {
 				tombstone := fmt.Sprintf("__tombstone_%s_%d_%s", cs.ID, time.Now().UnixNano(), tableName)
-				if renameErr := s.engine.RenameTable(tableName, tombstone); renameErr == nil {
+				if renameErr := s.renameTable(cs, tableName, tombstone); renameErr == nil {
 					s.recordDDLRestoreDroppedTable(cs, tableName, tombstone)
 					shadow.UnmarkTableDropped(tableName)
 					if cs.TxMgr != nil && cs.TxMgr.Current() != nil {
@@ -527,7 +527,7 @@ func (s *Coordinator) execCreateTable(query string, start time.Time, cs *ClientS
 							return nil
 						})
 					}
-					if retryErr := s.engine.CreateTable(schema); retryErr == nil {
+					if retryErr := s.createTable(cs, schema); retryErr == nil {
 						err = nil
 					}
 				}
@@ -677,7 +677,7 @@ func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt
 				return "", fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
 			}
 			tombstone := fmt.Sprintf("__temp_tombstone_%s_%d_%s", cs.ID, time.Now().UnixNano(), strings.TrimPrefix(tableName, "#"))
-			if err := s.engine.RenameTable(phys, tombstone); err != nil {
+			if err := s.renameTable(cs, phys, tombstone); err != nil {
 				return "", err
 			}
 			cs.UnregisterTempTable(tableName)
@@ -726,7 +726,7 @@ func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt
 		} else {
 			// Fallback legacy tombstone rename if TxMgr is inactive
 			tombstone := fmt.Sprintf("__tombstone_%s_%d_%s", cs.ID, time.Now().UnixNano(), sch.Name)
-			if err := s.engine.RenameTable(tableName, tombstone); err != nil {
+			if err := s.renameTable(cs, tableName, tombstone); err != nil {
 				return "", err
 			}
 			s.recordDDLRestoreDroppedTable(cs, sch.Name, tombstone)
@@ -760,7 +760,7 @@ func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt
 		dropCols = curTbl.Columns
 	}
 
-	if err := s.engine.DropTable(tableName); err != nil {
+	if err := s.dropTable(cs, tableName); err != nil {
 		if (stmt.IfExists || s.TolerantDDL()) && errors.Is(err, storage.ErrTableNotFound) {
 			return fmt.Sprintf("Table %q does not exist (skipped)", tableName), nil
 		}
@@ -948,6 +948,54 @@ func (s *Coordinator) execTruncateTable(query string, start time.Time, cs *Clien
 		DurationUS: time.Since(start).Microseconds(),
 		Messages:   []string{fmt.Sprintf("Table(s) %s truncated successfully", strings.Join(resolvedTables, ", "))},
 	}, nil
+}
+
+func (s *Coordinator) createTable(cs *ClientSession, schema *storage.TableSchema) error {
+	if cs != nil && cs.Tx() != nil {
+		type createTableInTxEngine interface {
+			CreateTableInTx(tx storage.Transaction, schema *storage.TableSchema) error
+		}
+		activeTx := cs.Tx()
+		if w, ok := activeTx.(*sessionTxWrapper); ok {
+			activeTx = w.Transaction
+		}
+		if txEng, ok := s.engine.(createTableInTxEngine); ok {
+			return txEng.CreateTableInTx(activeTx, schema)
+		}
+	}
+	return s.engine.CreateTable(schema)
+}
+
+func (s *Coordinator) dropTable(cs *ClientSession, tableName string) error {
+	if cs != nil && cs.Tx() != nil {
+		type dropTableInTxEngine interface {
+			DropTableInTx(tx storage.Transaction, tableName string) error
+		}
+		activeTx := cs.Tx()
+		if w, ok := activeTx.(*sessionTxWrapper); ok {
+			activeTx = w.Transaction
+		}
+		if txEng, ok := s.engine.(dropTableInTxEngine); ok {
+			return txEng.DropTableInTx(activeTx, tableName)
+		}
+	}
+	return s.engine.DropTable(tableName)
+}
+
+func (s *Coordinator) renameTable(cs *ClientSession, oldName, newName string) error {
+	if cs != nil && cs.Tx() != nil {
+		type renameTableInTxEngine interface {
+			RenameTableInTx(tx storage.Transaction, oldName, newName string) error
+		}
+		activeTx := cs.Tx()
+		if w, ok := activeTx.(*sessionTxWrapper); ok {
+			activeTx = w.Transaction
+		}
+		if txEng, ok := s.engine.(renameTableInTxEngine); ok {
+			return txEng.RenameTableInTx(activeTx, oldName, newName)
+		}
+	}
+	return s.engine.RenameTable(oldName, newName)
 }
 
 func (s *Coordinator) createIndex(cs *ClientSession, idx *storage.IndexSchema) error {
@@ -2202,7 +2250,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		if cs != nil {
 			if shadow := cs.GetShadowCatalog(); shadow != nil && shadow.IsTableDropped(newName) {
 				tombstone := fmt.Sprintf("__tombstone_%s_%d_%s", cs.ID, time.Now().UnixNano(), newName)
-				if err := s.engine.RenameTable(newName, tombstone); err != nil {
+				if err := s.renameTable(cs, newName, tombstone); err != nil {
 					return nil, err
 				}
 				s.recordDDLRestoreDroppedTable(cs, newName, tombstone)
@@ -2219,7 +2267,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				}
 			}
 		}
-		if err := s.engine.RenameTable(tableName, newName); err != nil {
+		if err := s.renameTable(cs, tableName, newName); err != nil {
 			return nil, err
 		}
 		if newDisplay != "" && newDisplay != newName {
