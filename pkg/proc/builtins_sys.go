@@ -699,7 +699,7 @@ func evalSysBuiltin(upper string, args []storage.Value) storage.Value {
 			if idx := strings.Index(lookup, ".."); idx != -1 {
 				lookup = lookup[idx+2:]
 			}
-			if strings.HasPrefix(lookup, "#") || strings.Contains(strings.ToLower(objName), "tempdb..") {
+			if strings.HasPrefix(lookup, "##") {
 				if _, ok := fn("", lookup); !ok {
 					return storage.NullValue(storage.TypeInt)
 				}
