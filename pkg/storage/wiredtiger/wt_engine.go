@@ -2134,17 +2134,31 @@ func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
 	return e.AddColumnInTx(nil, tableName, col)
 }
 
+// syncWTTxGeneration updates tx's recorded schema generation and invalidates its table cache
+// when tx itself executes an in-transaction DDL statement on tableName.
+func syncWTTxGeneration(tx storage.Transaction, tableName string, newGen uint64) {
+	wtTx, ok := tx.(*WTTx)
+	if !ok || wtTx == nil || wtTx.closed {
+		return
+	}
+	wtTx.mu.Lock()
+	if wtTx.writtenTables != nil {
+		if _, exists := wtTx.writtenTables[tableName]; exists {
+			wtTx.writtenTables[tableName] = newGen
+		}
+	}
+	if wtTx.tableCache != nil {
+		delete(wtTx.tableCache, tableName)
+	}
+	wtTx.mu.Unlock()
+}
+
 // AddColumnInTx appends col to tableName and, when tx is an active *WTTx, refreshes
 // tx's schema generation tracking and table cache so subsequent DML in the same
 // transaction does not misclassify its own DDL as a concurrent schema change.
 func (e *Engine) AddColumnInTx(tx storage.Transaction, tableName string, col *storage.Column) error {
 	if storage.IsTemporaryTable(tableName) {
 		return e.tempEng.AddColumn(tableName, col)
-	}
-
-	var activeWTTx *WTTx
-	if wtTx, ok := tx.(*WTTx); ok && wtTx != nil && !wtTx.closed {
-		activeWTTx = wtTx
 	}
 
 	e.schemaEpochLock.Lock()
@@ -2182,18 +2196,7 @@ func (e *Engine) AddColumnInTx(tx storage.Transaction, tableName string, col *st
 
 	tbl.Columns = append(tbl.Columns, *col)
 	tbl.Generation++
-	if activeWTTx != nil {
-		activeWTTx.mu.Lock()
-		if activeWTTx.writtenTables != nil {
-			if _, ok := activeWTTx.writtenTables[tbl.Name]; ok {
-				activeWTTx.writtenTables[tbl.Name] = tbl.Generation
-			}
-		}
-		if activeWTTx.tableCache != nil {
-			delete(activeWTTx.tableCache, tbl.Name)
-		}
-		activeWTTx.mu.Unlock()
-	}
+	syncWTTxGeneration(tx, tbl.Name, tbl.Generation)
 	e.schemaEpoch.Add(1)
 	e.refreshTablesSnapLocked()
 
@@ -2990,6 +2993,12 @@ func removeIndexEntry(cur *C.WT_CURSOR, key string) error {
 }
 
 func (e *Engine) CreateIndex(index *storage.IndexSchema) error {
+	return e.CreateIndexInTx(nil, index)
+}
+
+// CreateIndexInTx creates index and updates tx's schema generation tracking so
+// subsequent DML in the same transaction does not fail with a concurrent schema error.
+func (e *Engine) CreateIndexInTx(tx storage.Transaction, index *storage.IndexSchema) error {
 	if index != nil && storage.IsTemporaryTable(index.TableName) {
 		return e.tempEng.CreateIndex(index)
 	}
@@ -3051,6 +3060,7 @@ func (e *Engine) CreateIndex(index *storage.IndexSchema) error {
 
 	t.Indexes = append(t.Indexes, *index)
 	t.Generation++
+	syncWTTxGeneration(tx, t.Name, t.Generation)
 	e.schemaEpoch.Add(1)
 	e.refreshTablesSnapLocked()
 	if err := e.saveCatalog(); err != nil {
@@ -3065,6 +3075,11 @@ func (e *Engine) CreateIndex(index *storage.IndexSchema) error {
 }
 
 func (e *Engine) DropIndex(tableName, indexName string) error {
+	return e.DropIndexInTx(nil, tableName, indexName)
+}
+
+// DropIndexInTx drops indexName and updates tx's schema generation tracking.
+func (e *Engine) DropIndexInTx(tx storage.Transaction, tableName, indexName string) error {
 	if storage.IsTemporaryTable(tableName) {
 		return e.tempEng.DropIndex(tableName, indexName)
 	}
@@ -3097,6 +3112,7 @@ func (e *Engine) DropIndex(tableName, indexName string) error {
 
 	t.Indexes = append(t.Indexes[:idxPos], t.Indexes[idxPos+1:]...)
 	t.Generation++
+	syncWTTxGeneration(tx, t.Name, t.Generation)
 	e.schemaEpoch.Add(1)
 	e.refreshTablesSnapLocked()
 	if err := e.saveCatalog(); err != nil {

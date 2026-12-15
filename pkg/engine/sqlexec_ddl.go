@@ -940,6 +940,38 @@ func (s *Coordinator) execTruncateTable(query string, start time.Time, cs *Clien
 	}, nil
 }
 
+func (s *Coordinator) createIndex(cs *ClientSession, idx *storage.IndexSchema) error {
+	if cs != nil && cs.Tx() != nil {
+		type createIndexInTxEngine interface {
+			CreateIndexInTx(tx storage.Transaction, idx *storage.IndexSchema) error
+		}
+		activeTx := cs.Tx()
+		if w, ok := activeTx.(*sessionTxWrapper); ok {
+			activeTx = w.Transaction
+		}
+		if txEng, ok := s.engine.(createIndexInTxEngine); ok {
+			return txEng.CreateIndexInTx(activeTx, idx)
+		}
+	}
+	return s.engine.CreateIndex(idx)
+}
+
+func (s *Coordinator) dropIndex(cs *ClientSession, tableName, indexName string) error {
+	if cs != nil && cs.Tx() != nil {
+		type dropIndexInTxEngine interface {
+			DropIndexInTx(tx storage.Transaction, tableName, indexName string) error
+		}
+		activeTx := cs.Tx()
+		if w, ok := activeTx.(*sessionTxWrapper); ok {
+			activeTx = w.Transaction
+		}
+		if txEng, ok := s.engine.(dropIndexInTxEngine); ok {
+			return txEng.DropIndexInTx(activeTx, tableName, indexName)
+		}
+	}
+	return s.engine.DropIndex(tableName, indexName)
+}
+
 func (s *Coordinator) execCreateIndex(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	cleaned := strings.TrimRight(strings.TrimSpace(query), ";")
 
@@ -956,7 +988,7 @@ func (s *Coordinator) execCreateIndex(query string, start time.Time, cs *ClientS
 			ExprColumn:  stmt.ExprColumn,
 			ExprPath:    stmt.ExprPath,
 		}
-		if err := s.engine.CreateIndex(idxSchema); err != nil {
+		if err := s.createIndex(cs, idxSchema); err != nil {
 			if stmt.IfNotExists || (s.TolerantDDL() && errors.Is(err, storage.ErrObjectAlreadyExists)) {
 				return &QueryResult{
 					Success:    true,
@@ -1041,7 +1073,7 @@ func (s *Coordinator) execDropIndex(query string, start time.Time, cs *ClientSes
 		}
 	}
 
-	if err := s.engine.DropIndex(tableName, indexName); err != nil {
+	if err := s.dropIndex(cs, tableName, indexName); err != nil {
 		if ifExists || s.TolerantDDL() {
 			return &QueryResult{
 				Success:    true,
@@ -1747,7 +1779,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			return nil, fmt.Errorf("missing PARTITION BY definition")
 		}
 		var exprDesc string
-		if err := s.engine.AlterTable(tableName, func(schema *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(schema *storage.TableSchema) error {
 			if schema.IsPartitioned() {
 				return fmt.Errorf("table %q is already partitioned (%s)", tableName, schema.Partition.Expr)
 			}
@@ -1788,7 +1820,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			Columns:   act.ConstraintCols,
 			Unique:    true,
 		}
-		if err := s.engine.CreateIndex(idxSchema); err != nil {
+		if err := s.createIndex(cs, idxSchema); err != nil {
 			return nil, err
 		}
 		s.InvalidatePKBypassCache()
@@ -1837,7 +1869,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			}
 		}
 
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 			if fk.Name != "" && sch.HasConstraint(fk.Name) {
 				return fmt.Errorf("Msg 2714, Level 16, State 5: There is already an object named %q in the database.", fk.Name)
 			}
@@ -1879,7 +1911,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				return nil, fmt.Errorf("Msg 2714, Level 16, State 5: There is already an object named %q in the database.", act.ConstraintName)
 			}
 		}
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 			if act.ConstraintName != "" && sch.HasConstraint(act.ConstraintName) {
 				return fmt.Errorf("Msg 2714, Level 16, State 5: There is already an object named %q in the database.", act.ConstraintName)
 			}
@@ -1897,7 +1929,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		}, nil
 
 	case proc.AlterAddPrimaryKey:
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 			cols := act.ConstraintCols
 			if len(cols) == 0 && act.UsingIndex != "" {
 				for _, idx := range sch.Indexes {
@@ -1970,7 +2002,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		cName := act.ConstraintName
 		clean := strings.ToLower(strings.TrimSpace(cName))
 		isPK := strings.HasSuffix(clean, "_pkey") || strings.HasPrefix(clean, "pk_") || sqlutil.ContainsKeyword(rawQuery, "PRIMARY KEY", false)
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 			if isPK {
 				for i := range sch.Columns {
 					sch.Columns[i].PrimaryKey = false
@@ -2008,7 +2040,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		}); err != nil {
 			return nil, err
 		}
-		_ = s.engine.DropIndex(tableName, cName)
+		_ = s.dropIndex(cs, tableName, cName)
 		s.InvalidatePKBypassCache()
 		return &QueryResult{
 			Success:    true,
@@ -2019,7 +2051,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 
 	case proc.AlterColumnDropDefault:
 		colName := act.ColumnName
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 			found := false
 			for i := range sch.Columns {
 				if strings.EqualFold(sch.Columns[i].Name, colName) {
@@ -2045,7 +2077,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 
 	case proc.AlterColumnDropIdentity:
 		colName := act.ColumnName
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 			found := false
 			for i := range sch.Columns {
 				if strings.EqualFold(sch.Columns[i].Name, colName) {
@@ -2076,7 +2108,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 
 	case proc.AlterColumnSetDefault:
 		colName := act.ColumnName
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 			found := false
 			for i := range sch.Columns {
 				if strings.EqualFold(sch.Columns[i].Name, colName) {
@@ -2118,7 +2150,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			}
 		}
 
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 			found := false
 			for i := range sch.Columns {
 				if strings.EqualFold(sch.Columns[i].Name, colName) {
@@ -2181,7 +2213,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			return nil, err
 		}
 		if newDisplay != "" && newDisplay != newName {
-			_ = s.engine.AlterTable(newName, func(sch *storage.TableSchema) error {
+			_ = s.alterTable(cs, newName, func(sch *storage.TableSchema) error {
 				sch.DisplayName = newDisplay
 				return nil
 			})
@@ -2198,7 +2230,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 	case proc.AlterRenameColumn:
 		oldName := act.ColumnName
 		newName := act.NewName
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 			found := false
 			for i := range sch.Columns {
 				if strings.EqualFold(sch.Columns[i].Name, oldName) {
@@ -2238,7 +2270,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 
 	case proc.AlterColumnAddIdentity:
 		colName := act.ColumnName
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 			found := false
 			for i := range sch.Columns {
 				if strings.EqualFold(sch.Columns[i].Name, colName) {
@@ -2269,7 +2301,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		if isDrop {
 			action = "DROP NOT NULL"
 		}
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 			found := false
 			for i := range sch.Columns {
 				if strings.EqualFold(sch.Columns[i].Name, colName) {
@@ -2488,7 +2520,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		if err := s.checkTableAccess(cs, tableName, auth.PrivUpdate); err != nil {
 			return nil, err
 		}
-		if err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		if err := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 			if act.SetDurability {
 				if sch.MemoryOptimized && !storage.IsMemoryOnlyDurability(act.Durability) && !sch.HasPrimaryKey() {
 					return fmt.Errorf("the memory optimized table %q with DURABILITY = SCHEMA_AND_DATA must have a primary key", tableName)
