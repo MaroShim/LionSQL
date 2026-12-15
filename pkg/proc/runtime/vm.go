@@ -2819,6 +2819,7 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 			pkAny, _ := proc.EvalRowExpr(pkValExpr, evalCtx, nil)
 			pkVal = toStorageValue(pkAny)
 		}
+		pkVal = f.normalizePKVal(targetTable, pkVal)
 		oldRec, err := f.tx.Get(targetTable, pkVal)
 		if err != nil {
 			if errors.Is(err, storage.ErrKeyNotFound) {
@@ -3109,7 +3110,7 @@ func (f *VMFrame) execDeleteWhere(data *proc.DMLData) (int64, error) {
 	if colName, valExpr, ok := extractSimpleEq(data.WhereExpr); ok && f.isPKCol(targetTable, colName) {
 		evalCtx := f.buildRowEvalMap(nil)
 		pkAny, _ := proc.EvalRowExpr(valExpr, evalCtx, nil)
-		pkVal := toStorageValue(pkAny)
+		pkVal := f.normalizePKVal(targetTable, toStorageValue(pkAny))
 		oldRec, err := f.tx.Get(targetTable, pkVal)
 		if err != nil {
 			if errors.Is(err, storage.ErrKeyNotFound) {
@@ -3359,6 +3360,7 @@ func (f *VMFrame) execSelectInto(data *proc.SelectIntoData) (storage.Value, erro
 			pkVal = toStorageValue(pkAny)
 		}
 		if f.isPKCol(targetTable, data.WhereCol) {
+			pkVal = f.normalizePKVal(targetTable, pkVal)
 			if rec, err := f.tx.Get(targetTable, pkVal); err == nil && rec != nil {
 				if data.Column == "1" || data.Column == "*" || data.Column == "" {
 					return storage.IntValue(1), nil
@@ -3546,6 +3548,20 @@ func (f *VMFrame) isPKCol(tableName, colName string) bool {
 		}
 	}
 	return strings.EqualFold(clean, "id")
+}
+
+func (f *VMFrame) normalizePKVal(tableName string, pkVal storage.Value) storage.Value {
+	if pkVal.IsNull || (pkVal.Type != storage.TypeVarChar && pkVal.Type != storage.TypeUUID) {
+		return pkVal
+	}
+	if tg := f.executor.getTableGetter(); tg != nil {
+		if schema, err := tg(tableName); err == nil && schema != nil && !schema.IsCompositePK() {
+			if pkCol, err := schema.PrimaryKeyColumn(); err == nil && pkCol != nil && pkCol.Type == storage.TypeUUID {
+				return storage.UUIDValue(pkVal.SVal)
+			}
+		}
+	}
+	return pkVal
 }
 
 func extractAllEqConditions(expr proc.Expr) map[string]proc.Expr {
@@ -4581,6 +4597,9 @@ func storageEqCS(a, b storage.Value, cs bool) bool {
 	s2 := strings.TrimRight(valToString(b), " ")
 	if (strings.HasPrefix(s1, "0x") || strings.HasPrefix(s1, "0X")) &&
 		(strings.HasPrefix(s2, "0x") || strings.HasPrefix(s2, "0X")) {
+		return strings.EqualFold(s1, s2)
+	}
+	if a.Type == storage.TypeUUID || b.Type == storage.TypeUUID {
 		return strings.EqualFold(s1, s2)
 	}
 	if cs {

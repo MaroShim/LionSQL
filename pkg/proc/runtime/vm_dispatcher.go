@@ -1985,6 +1985,7 @@ vmLoop:
 			}
 		}
 
+		pkVal = f.normalizePKVal(targetTable, pkVal)
 		var oldRec storage.Record
 		if !isTransientTable(targetTable) {
 			oldRec, _ = f.tx.Get(targetTable, pkVal)
@@ -2126,6 +2127,7 @@ vmLoop:
 			pkVal = toStorageValue(pkAny)
 		}
 
+		pkVal = f.normalizePKVal(targetTable, pkVal)
 		hasTriggersDelete := f.executor != nil && f.executor.HasTriggers(targetTable, "DELETE")
 		var oldRec storage.Record
 		if !isTransientTable(targetTable) && (len(data.OutputCols) > 0 || hasTriggersDelete) {
@@ -2336,6 +2338,7 @@ vmLoop:
 
 		var rowMap map[string]any
 		if data.Limit != 0 {
+			pkVal = f.normalizePKVal(tableName, pkVal)
 			rec, err := f.tx.Get(tableName, pkVal)
 			if err == nil && rec != nil {
 				rowMap = recordToMap(rec)

@@ -410,6 +410,150 @@ func TestORMMatrix_IntrospectionQueries(t *testing.T) {
 			t.Fatalf("T-SQL alias = col on virtual catalog failed: err=%v rows=%+v", err, tsqlAliasRes)
 		}
 	})
+
+	t.Run("directus_mssql_overview_sys_columns", func(t *testing.T) {
+		res, err := coord.ExecuteSessionSQL("orm_introspect", `
+			SELECT
+				t.name AS table_name,
+				c.name AS column_name,
+				ty.name AS data_type,
+				CASE WHEN c.is_nullable = 1 THEN 'YES' ELSE 'NO' END AS is_nullable,
+				c.is_identity,
+				c.is_computed AS is_generated,
+				dc.definition AS default_value,
+				CASE
+					WHEN c.max_length = -1 THEN -1
+					WHEN ty.name IN ('nvarchar', 'nchar', 'ntext') THEN c.max_length / 2
+					WHEN ty.name IN ('varchar', 'char', 'text', 'binary', 'varbinary', 'image', 'sysname') THEN c.max_length
+					ELSE NULL
+				END AS max_length,
+				CASE WHEN pk.column_id IS NOT NULL THEN 'PRIMARY' ELSE NULL END AS column_key
+			FROM sys.columns AS c
+			INNER JOIN sys.tables AS t ON t.object_id = c.object_id
+			INNER JOIN sys.types AS ty ON ty.user_type_id = c.user_type_id
+			LEFT JOIN sys.default_constraints AS dc ON dc.object_id = c.default_object_id
+			LEFT JOIN (
+				SELECT ic.object_id, MIN(ic.column_id) AS column_id
+				FROM sys.indexes AS i
+				INNER JOIN sys.index_columns AS ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+				WHERE i.is_primary_key = 1
+				GROUP BY ic.object_id
+				HAVING COUNT(*) = 1
+			) AS pk ON pk.object_id = c.object_id AND pk.column_id = c.column_id
+			ORDER BY t.name, c.column_id`)
+		if err != nil {
+			t.Fatalf("Directus MSSQL overview query failed: %v", err)
+		}
+		foundPK := false
+		for _, r := range res.Rows {
+			if r["table_name"] == "orm_parent" && r["column_name"] == "id" {
+				if r["column_key"] == "PRIMARY" {
+					foundPK = true
+				} else {
+					t.Fatalf("expected column_key='PRIMARY' for orm_parent.id, got %+v", r)
+				}
+			}
+		}
+		if !foundPK {
+			t.Fatalf("expected orm_parent.id row with column_key='PRIMARY', got %+v", res.Rows)
+		}
+
+		// Directus MSSQL columnInfo() WITH CTE + [o].[name] AS [table], [c].[name] AS [name]
+		colRes, err := coord.ExecuteSessionSQL("orm_introspect", `
+			with [FilteredIndexInfo] as (SELECT 1 AS object_id)
+			select
+				[o].[name] AS [table],
+				[c].[name] AS [name],
+				[t].[name] AS [data_type],
+				[c].[max_length] AS [max_length]
+			from [master].[sys].[columns] [c]
+			JOIN [sys].[types] [t] ON [c].[user_type_id] = [t].[user_type_id]
+			JOIN [sys].[tables] [o] ON [o].[object_id] = [c].[object_id]
+			JOIN [sys].[schemas] [s] ON [s].[schema_id] = [o].[schema_id]
+			where [s].[schema_id] = 1`)
+		if err != nil {
+			t.Fatalf("Directus MSSQL columnInfo CTE query failed: %v", err)
+		}
+		foundParentID := false
+		for _, r := range colRes.Rows {
+			if r["table"] == "orm_parent" && r["name"] == "id" {
+				foundParentID = true
+				if r["data_type"] != "varchar" {
+					t.Fatalf("expected data_type='varchar' for orm_parent.id, got %+v", r)
+				}
+			}
+		}
+		if !foundParentID {
+			t.Fatalf("expected {table: orm_parent, name: id} in MSSQL columnInfo, got sample: %+v", colRes.Rows[:min(3, len(colRes.Rows))])
+		}
+
+		// Directus MSSQL uppercase UUID lookup with IN (...)
+		if _, err := coord.ExecuteSessionSQL("orm_introspect",
+			`CREATE TABLE [orm_uuid_tbl] ([id] uniqueidentifier not null, [name] nvarchar(50), CONSTRAINT [orm_uuid_pkey] PRIMARY KEY ([id]))`); err != nil {
+			t.Fatalf("CREATE TABLE orm_uuid_tbl failed: %v", err)
+		}
+		if _, err := coord.ExecuteSessionSQL("orm_introspect",
+			`INSERT INTO [orm_uuid_tbl] ([id], [name]) VALUES ('a92f7112-4b2c-47ca-b2bd-6180145f96a6', 'Admin')`); err != nil {
+			t.Fatalf("INSERT orm_uuid_tbl failed: %v", err)
+		}
+		uuidInRes, err := coord.ExecuteSessionSQL("orm_introspect",
+			`SELECT TOP (9007199254740991) [orm_uuid_tbl].[id], [orm_uuid_tbl].[name] FROM [orm_uuid_tbl] WHERE [orm_uuid_tbl].[id] IN ('A92F7112-4B2C-47CA-B2BD-6180145F96A6', 'ABF8A154-5B1C-4A46-AC9C-7300570F4F17')`)
+		if err != nil {
+			t.Fatalf("UUID IN query failed: %v", err)
+		}
+		if len(uuidInRes.Rows) != 1 {
+			t.Fatalf("expected 1 row for uppercase UUID IN lookup, got %d: %+v", len(uuidInRes.Rows), uuidInRes.Rows)
+		}
+
+		// Canonical lowercase UUID storage + case-insensitive = / JOIN + projection casing preservation
+		if _, err := coord.ExecuteSessionSQL("orm_introspect",
+			`INSERT INTO [orm_uuid_tbl] ([id], [name]) VALUES ('BFE6E398-E9AE-4F47-B9E5-D46362768D45', 'UpperInserted')`); err != nil {
+			t.Fatalf("INSERT uppercase UUID failed: %v", err)
+		}
+		eqRes, err := coord.ExecuteSessionSQL("orm_introspect",
+			`SELECT [id] FROM [orm_uuid_tbl] WHERE [id] = 'bfe6e398-e9ae-4f47-b9e5-d46362768d45'`)
+		if err != nil || len(eqRes.Rows) != 1 || eqRes.Rows[0]["id"] != "bfe6e398-e9ae-4f47-b9e5-d46362768d45" {
+			t.Fatalf("expected canonical lowercase UUID on = lookup, got err=%v rows=%+v", err, eqRes)
+		}
+		topUpperRes, err := coord.ExecuteSessionSQL("orm_introspect",
+			`SELECT TOP (1) [id], [name] FROM [orm_uuid_tbl] WHERE [id] = 'A92F7112-4B2C-47CA-B2BD-6180145F96A6'`)
+		if err != nil || len(topUpperRes.Rows) != 1 || topUpperRes.Rows[0]["name"] != "Admin" {
+			t.Fatalf("expected 1 row for SELECT TOP (1) with uppercase UUID, got err=%v res=%+v", err, topUpperRes)
+		}
+
+		infoUpperRes, err := coord.ExecuteSessionSQL("orm_introspect",
+			`SELECT [TABLE_NAME], [TABLE_SCHEMA] FROM [INFORMATION_SCHEMA].[TABLES] WHERE [TABLE_NAME] = 'orm_uuid_tbl'`)
+		if err != nil || len(infoUpperRes.Rows) != 1 {
+			t.Fatalf("uppercase INFORMATION_SCHEMA projection failed: err=%v res=%+v", err, infoUpperRes)
+		}
+		if len(infoUpperRes.Columns) != 2 || infoUpperRes.Columns[0] != "TABLE_NAME" || infoUpperRes.Columns[1] != "TABLE_SCHEMA" {
+			t.Fatalf("expected preserved uppercase columns [TABLE_NAME TABLE_SCHEMA], got %v", infoUpperRes.Columns)
+		}
+		if infoUpperRes.Rows[0]["TABLE_NAME"] != "orm_uuid_tbl" {
+			t.Fatalf("expected TABLE_NAME='orm_uuid_tbl', got %+v", infoUpperRes.Rows[0])
+		}
+
+		// Knex/MSSQL returning pattern: SELECT TOP(0) ... INTO #out; INSERT #out (id=1); DROP TABLE #out; repeated in same Tx
+		if _, err := coord.ExecuteSessionSQL("orm_introspect", `BEGIN TRANSACTION`); err != nil {
+			t.Fatalf("BEGIN TRANSACTION failed: %v", err)
+		}
+		for i := 0; i < 2; i++ {
+			if _, err := coord.ExecuteSessionSQL("orm_introspect",
+				`SELECT TOP (0) [t].[id] INTO #out FROM [orm_uuid_tbl] AS t WHERE 0 = 1`); err != nil {
+				t.Fatalf("SELECT INTO #out iteration %d failed: %v", i, err)
+			}
+			if _, err := coord.ExecuteSessionSQL("orm_introspect",
+				`INSERT INTO #out ([id]) VALUES ('a92f7112-4b2c-47ca-b2bd-6180145f96a6')`); err != nil {
+				t.Fatalf("INSERT INTO #out iteration %d failed: %v", i, err)
+			}
+			if _, err := coord.ExecuteSessionSQL("orm_introspect", `DROP TABLE #out`); err != nil {
+				t.Fatalf("DROP TABLE #out iteration %d failed: %v", i, err)
+			}
+		}
+		if _, err := coord.ExecuteSessionSQL("orm_introspect", `COMMIT`); err != nil {
+			t.Fatalf("COMMIT failed: %v", err)
+		}
+	})
 }
 
 // TestORMMatrix_InTxMixedDDLandDML verifies Axis 2 (In-Transaction DDL + DML).

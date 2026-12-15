@@ -4,11 +4,12 @@
 > - **Initial Created**: 2026-12-15
 > - **Last Updated**: 2026-12-15
 > - **Target Release**: LionSQL `main`
-> - **Target Application**: Directus (`directus/directus:latest` 12.6.0, Knex + `@directus/schema` + `pg` driver — zero source modifications)
-> - **Supported Wire Protocol**:
+> - **Target Application**: Directus (`directus/directus:latest` 12.6.0, Knex + `@directus/schema` + `pg` / `tedious` MSSQL driver — zero source modifications)
+> - **Supported Wire Protocols**:
 >   - **PostgreSQL Wire Protocol v3** (TCP `:5433` or custom port e.g. `:15433`)
+>   - **Microsoft SQL Server TDS 7.x/8.0** (TCP `:1433` or custom port e.g. `:11433`, `DB_CLIENT=mssql`)
 > - **Verified Storage Engine**:
->   - **Compact (`compact`)** (Verified end-to-end via live Docker `bootstrap` with 111 migrations + Data Studio login, collection creation, field creation, and item CRUD; `WiredTiger` shares the same PGWire, virtual catalog, and SQL layers)
+>   - **Compact (`compact`)** (Verified end-to-end on both PGWire and MSSQL TDS via live Docker `bootstrap` with 111+ migrations + Data Studio login, collection creation, field creation, and item CRUD; `WiredTiger` shares the same wire, virtual catalog, and SQL layers)
 > - **한국어 가이드**: [`guide/DIRECTUS_INTEGRATION_GUIDE.ko.md`](DIRECTUS_INTEGRATION_GUIDE.ko.md)
 
 ---
@@ -30,6 +31,10 @@ With LionSQL as the backend RDBMS, the official `directus/directus:latest` Docke
    - Bidirectional `::regnamespace` (`'public'::regnamespace`, `rel.relnamespace::regnamespace::text`) and `::regtype` (`att.atttypid::regtype::text`) casts across both row and VDBE evaluators.
 3. **Quoted Reserved-Keyword Aliases & PG System Functions**:
    - Supports quoted keyword aliases on derived tables such as `FROM (SELECT ...) AS "inner"` as well as `pg_database_size` and relation size functions.
+4. **MSSQL TDS (`DB_CLIENT=mssql` / `tedious`) Full Compatibility**:
+   - Supports `sys.columns` + `sys.types` + `sys.default_constraints` + `sys.index_columns` introspection and `OBJECT_ID('tempdb..##...')` checks.
+   - Supports `SELECT ... INTO ##IndexInfo FROM sys.index_columns ...` global temp table materialization and repeated in-transaction Knex `returning` batches (`SELECT TOP(0) ... INTO #out; INSERT ... OUTPUT INSERTED.[id] INTO #out; DROP TABLE #out;`).
+   - Enforces uniform `TypeGuid` (`0x24`) TDS encoding for `uniqueidentifier` (`TypeUUID`) columns and case-insensitive canonical lowercase UUID lookups/comparisons.
 
 ---
 
@@ -60,6 +65,19 @@ mkdir -p ./directus_data
 > - Bind PGWire to `0.0.0.0:15433` so the Docker container (`lionsql-directus`) can reach the host LionSQL process via `host.docker.internal`. External bindings require `-admin-pass`.
 > - Use `-engine wiredtiger` when built with `-tags wiredtiger`. Add `-dev` only when troubleshooting wire queries.
 
+### 2.3 (Optional) Start LionSQL Server (MSSQL TDS Wire)
+To run Directus with `DB_CLIENT=mssql`, bind the TDS listener:
+```bash
+mkdir -p ./directus_tds_data
+./bin/lionsql \
+  -admin-pass=DirectusStrongPass!2026 \
+  -tds 0.0.0.0:11433 \
+  -pg "" \
+  -http 127.0.0.1:18090 \
+  -dir ./directus_tds_data \
+  -engine compact
+```
+
 ---
 
 ## 3. Bootstrap & Start Directus Container
@@ -85,6 +103,25 @@ docker run --rm --name lionsql-directus \
 
 > [!TIP]
 > On subsequent restarts against an already bootstrapped data directory, run `-c "node cli.js start"` (or use the image's default entrypoint).
+
+### 3.1 (Optional) Start Directus in MSSQL TDS Mode
+```bash
+docker run --rm --name lionsql-directus-tds \
+  -p 8055:8055 \
+  -e DB_CLIENT=mssql \
+  -e DB_HOST=host.docker.internal \
+  -e DB_PORT=11433 \
+  -e DB_DATABASE=lionsql \
+  -e DB_USER=sa \
+  -e DB_PASSWORD="DirectusStrongPass!2026" \
+  -e DB_OPTIONS__ENCRYPT=false \
+  -e DB_OPTIONS__TRUST_SERVER_CERTIFICATE=true \
+  -e KEY=replace-with-random-key \
+  -e SECRET="replace-with-a-long-random-secret-key-at-least-32-chars" \
+  -e ADMIN_EMAIL=admin@example.com \
+  -e ADMIN_PASSWORD=admin \
+  directus/directus:latest
+```
 
 ---
 

@@ -561,7 +561,9 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 
 	var messages []string
 	for _, tableName := range tablesToDrop {
-		tableName = s.resolveStorageTableName(cs, tableName)
+		if !(strings.HasPrefix(tableName, "#") && !strings.HasPrefix(tableName, "##")) {
+			tableName = s.resolveStorageTableName(cs, tableName)
+		}
 		msg, err := s.dropSingleTable(tableName, stmt, cs)
 		if err != nil {
 			return nil, err
@@ -608,8 +610,19 @@ func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt
 	}
 
 	if inTx {
-		if strings.HasPrefix(tableName, "#") && !strings.HasPrefix(tableName, "##") {
-			phys, exists := cs.GetTempTablePhysical(tableName)
+		isLocalTemp := strings.HasPrefix(tableName, "#") && !strings.HasPrefix(tableName, "##")
+		isMangledTemp := cs != nil && strings.HasPrefix(strings.ToLower(tableName), "__temp_"+strings.ToLower(MangleSessionIDForIdent(cs.ID))+"_")
+		if isLocalTemp || isMangledTemp {
+			var phys string
+			var exists bool
+			if isLocalTemp {
+				phys, exists = cs.GetTempTablePhysical(tableName)
+			} else {
+				phys = tableName
+				if _, err := s.engine.GetTable(phys); err == nil {
+					exists = true
+				}
+			}
 			if !exists {
 				if stmt.IfExists || s.TolerantDDL() {
 					return fmt.Sprintf("Table %q does not exist (skipped)", tableName), nil
@@ -692,6 +705,8 @@ func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt
 
 		return fmt.Sprintf("Table %q dropped successfully", tableName), nil
 	}
+
+	tableName = s.resolveStorageTableName(cs, tableName)
 
 	var dropCols []storage.Column
 	if curTbl, err := s.engine.GetTable(tableName); err == nil && curTbl != nil {

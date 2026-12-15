@@ -457,6 +457,31 @@ func TestInferColumnInfos_DateDateTime2Guid(t *testing.T) {
 	}
 }
 
+func TestInferColumnInfos_UUIDParityAcrossIDAndFK(t *testing.T) {
+	srv := &Server{}
+	qr := &engine.QueryResult{
+		Success: true,
+		Columns: []string{"id", "policy", "role"},
+		Rows: []map[string]any{
+			{
+				"id":     "abf8a154-5b1c-4a46-ac9c-7300570f4f17",
+				"policy": "abf8a154-5b1c-4a46-ac9c-7300570f4f17",
+				"role":   "BFE6E398-E9AE-4F47-B9E5-D46362768D45",
+			},
+		},
+	}
+	cols := srv.inferColumnInfos(qr)
+	if len(cols) != 3 {
+		t.Fatalf("expected 3 columns, got %d", len(cols))
+	}
+	for i, c := range cols {
+		if c.Type != TypeGuid || c.Size != 16 {
+			t.Errorf("col %d (%s): expected TypeGuid (0x24) size 16 so PK/FK UUID casing matches on wire, got 0x%02X size %d",
+				i, c.Name, c.Type, c.Size)
+		}
+	}
+}
+
 func TestTypePLP_LOBEncoding(t *testing.T) {
 	cols := []ColumnInfo{
 		{Name: "doc", Type: TypeVarChar, Size: -1, IsPLP: true, Nullable: true},

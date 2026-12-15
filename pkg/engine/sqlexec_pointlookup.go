@@ -641,6 +641,12 @@ func (s *Coordinator) executePointLookupResolved(
 		return nil, fmt.Errorf("composite primary key point lookup is not supported on direct fast-path")
 	}
 
+	if pkCol, _ := schema.PrimaryKeyColumn(); pkCol != nil && pkCol.Type == storage.TypeUUID {
+		if pkVal.Type == storage.TypeVarChar || pkVal.Type == storage.TypeUUID {
+			pkVal = storage.UUIDValue(pkVal.SVal)
+		}
+	}
+
 	// Determine transaction context:
 	// If session has an active transaction (explicit BEGIN), reuse it.
 	// Otherwise, run within an ephemeral autocommit read-only transaction on the client session's storage session.

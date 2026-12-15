@@ -1085,6 +1085,9 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		clean = strings.TrimPrefix(clean, "N")
 		clean = strings.TrimPrefix(clean, "n")
 		clean = strings.Trim(clean, "'\"")
+		if idx := strings.Index(clean, ".."); idx != -1 {
+			clean = clean[idx+2:]
+		}
 		if _, bare, ok := proc.ParseQualifiedIdent(clean); ok {
 			clean = bare
 		} else {
@@ -2558,6 +2561,20 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		}
 	}
 
+	// 0. SELECT ... INTO <target_table> FROM ... (must precede virtual catalog intercept so SELECT ... INTO #tmp FROM sys.* materializes #tmp)
+	if qc.HasInto && sqlutil.HasPrefixKeyword(cleaned, "SELECT") {
+		intoIdx := sqlutil.FindTopLevelKeyword(cleaned, "INTO")
+		fromIdx := sqlutil.FindTopLevelKeyword(cleaned, "FROM")
+		if intoIdx != -1 && fromIdx != -1 && intoIdx < fromIdx {
+			projections := strings.TrimSpace(cleaned[6:intoIdx])
+			targetTable := cleanIdentifier(strings.TrimSpace(cleaned[intoIdx+4 : fromIdx]))
+			fromClause := strings.TrimSpace(cleaned[fromIdx+4:])
+			if projections != "" && targetTable != "" && fromClause != "" {
+				return s.execSelectInto(targetTable, projections, fromClause, start, cs)
+			}
+		}
+	}
+
 	// 0. Virtual catalog multi-table JOIN intercept (e.g. pg_class JOIN pg_namespace, sys.columns JOIN sys.types)
 	if virtual.IsVirtualCatalogJoinQuery(cleaned) {
 		return s.execVirtualCatalogJoinSelect(cleaned, start, cs)
@@ -2571,20 +2588,6 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 	// 0. UNPIVOT: SELECT ... FROM ... UNPIVOT (...) ...
 	if qc.HasUnpivot && hasUnpivot(cleaned) {
 		return s.execUnpivotSelect(cleaned, start, cs)
-	}
-
-	// 0. SELECT ... INTO <target_table> FROM ...
-	if qc.HasInto && sqlutil.HasPrefixKeyword(cleaned, "SELECT") {
-		intoIdx := sqlutil.FindTopLevelKeyword(cleaned, "INTO")
-		fromIdx := sqlutil.FindTopLevelKeyword(cleaned, "FROM")
-		if intoIdx != -1 && fromIdx != -1 && intoIdx < fromIdx {
-			projections := strings.TrimSpace(cleaned[6:intoIdx])
-			targetTable := cleanIdentifier(strings.TrimSpace(cleaned[intoIdx+4 : fromIdx]))
-			fromClause := strings.TrimSpace(cleaned[fromIdx+4:])
-			if projections != "" && targetTable != "" && fromClause != "" {
-				return s.execSelectInto(targetTable, projections, fromClause, start, cs)
-			}
-		}
 	}
 
 	// 0. Table-less scalar SELECT: e.g. SELECT 1, SELECT current_database(), SELECT @@VERSION

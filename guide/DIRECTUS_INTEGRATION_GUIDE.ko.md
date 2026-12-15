@@ -4,11 +4,12 @@
 > - **최초 작성일**: 2026-12-15
 > - **최종 업데이트**: 2026-12-15
 > - **대상 릴리즈**: LionSQL `main`
-> - **연동 대상**: Directus (`directus/directus:latest` 12.6.0, Knex + `@directus/schema` + `pg` 드라이버 — 공식 이미지 무수정 연동)
+> - **연동 대상**: Directus (`directus/directus:latest` 12.6.0, Knex + `@directus/schema` + `pg` / `tedious` MSSQL 드라이버 — 공식 이미지 무수정 연동)
 > - **지원 유선 프로토콜**:
 >   - **PostgreSQL Wire Protocol v3** (TCP `:5433` 또는 사용자 지정 포트 예: `:15433`)
+>   - **Microsoft SQL Server TDS 7.x/8.0** (TCP `:1433` 또는 사용자 지정 포트 예: `:11433`, `DB_CLIENT=mssql`)
 > - **검증 스토리지 엔진**:
->   - **Compact (`compact`)** (라이브 Docker `bootstrap` 111개 마이그레이션 + Data Studio 로그인/컬렉션 생성/필드 추가/아이템 CRUD E2E 검증 완료; `WiredTiger` 엔진도 동일 PGWire·가상 카탈로그·SQL 계층 공유)
+>   - **Compact (`compact`)** (PGWire 및 MSSQL TDS 양쪽 프로토콜 모두 라이브 Docker `bootstrap` 111+ 마이그레이션 + Data Studio 로그인/컬렉션 생성/필드 추가/아이템 CRUD E2E 검증 완료; `WiredTiger` 엔진도 동일 와이어·가상 카탈로그·SQL 계층 공유)
 > - **English Guide**: [`guide/DIRECTUS_INTEGRATION_GUIDE.md`](DIRECTUS_INTEGRATION_GUIDE.md)
 
 ---
@@ -30,6 +31,10 @@ LionSQL을 백엔드 RDBMS로 사용하면 공식 `directus/directus:latest` Doc
    - `::regnamespace` (`'public'::regnamespace`, `rel.relnamespace::regnamespace::text`) 및 `::regtype` (`att.atttypid::regtype::text`) 양방향 캐스팅 지원
 3. **파생 테이블 예약어 별칭 및 PG 시스템 함수**:
    - `FROM (SELECT ... ) AS "inner"` 형태의 따옴표 인용 예약어 별칭 및 `pg_database_size` 등 PostgreSQL 크기 조회 함수를 지원합니다.
+4. **MSSQL TDS (`DB_CLIENT=mssql` / `tedious`) 완전 호환**:
+   - `sys.columns` + `sys.types` + `sys.default_constraints` + `sys.index_columns` 조인 인트로스펙션 및 `OBJECT_ID('tempdb..##...')` 검사 지원
+   - `SELECT ... INTO ##IndexInfo FROM sys.index_columns ...` 글로벌 임시 테이블 구체화 및 Knex `returning` 패턴(`SELECT TOP(0) ... INTO #out; INSERT ... OUTPUT INSERTED.[id] INTO #out; DROP TABLE #out;`) 트랜잭션 내 반복 실행 지원
+   - `uniqueidentifier`(`TypeUUID`) 컬럼의 `TypeGuid`(`0x24`) 일관 인코딩 및 대소문자 무관 canonical lowercase 비교/조회 지원
 
 ---
 
@@ -60,6 +65,19 @@ mkdir -p ./directus_data
 > - Docker 컨테이너(`lionsql-directus`)에서 호스트의 LionSQL에 접속할 수 있도록 `-pg 0.0.0.0:15433`으로 바인딩합니다. 외부 바인딩 시 `-admin-pass` 지정이 필수입니다.
 > - WiredTiger 빌드를 사용하는 경우 `-engine wiredtiger`로 실행할 수 있습니다. 디버깅이 필요할 때만 `-dev` 플래그를 추가하십시오.
 
+### 2.3 (선택) LionSQL 서버 기동 (MSSQL TDS Wire)
+MSSQL 클라이언트(`DB_CLIENT=mssql`)로 연동하려면 `-tds` 리스너를 바인딩합니다:
+```bash
+mkdir -p ./directus_tds_data
+./bin/lionsql \
+  -admin-pass=DirectusStrongPass!2026 \
+  -tds 0.0.0.0:11433 \
+  -pg "" \
+  -http 127.0.0.1:18090 \
+  -dir ./directus_tds_data \
+  -engine compact
+```
+
 ---
 
 ## 3. Directus 부트스트랩 및 컨테이너 기동
@@ -85,6 +103,25 @@ docker run --rm --name lionsql-directus \
 
 > [!TIP]
 > 이미 부트스트랩을 마친 데이터 디렉터리를 재사용해 재기동할 때는 `-c "node cli.js start"`(또는 이미지 기본 엔트리포인트)만 실행하면 됩니다.
+
+### 3.1 (선택) MSSQL TDS 모드로 Directus 기동
+```bash
+docker run --rm --name lionsql-directus-tds \
+  -p 8055:8055 \
+  -e DB_CLIENT=mssql \
+  -e DB_HOST=host.docker.internal \
+  -e DB_PORT=11433 \
+  -e DB_DATABASE=lionsql \
+  -e DB_USER=sa \
+  -e DB_PASSWORD="DirectusStrongPass!2026" \
+  -e DB_OPTIONS__ENCRYPT=false \
+  -e DB_OPTIONS__TRUST_SERVER_CERTIFICATE=true \
+  -e KEY=replace-with-random-key \
+  -e SECRET="replace-with-a-long-random-secret-key-at-least-32-chars" \
+  -e ADMIN_EMAIL=admin@example.com \
+  -e ADMIN_PASSWORD=admin \
+  directus/directus:latest
+```
 
 ---
 

@@ -42,7 +42,7 @@ This directory contains official step-by-step deployment, migration, and operati
 | **Plane** | Project & Issue Management | Python / Django ORM | PGWire (`:5433`) | Compact & WiredTiger | [`PLANE_INTEGRATION_GUIDE.md`](PLANE_INTEGRATION_GUIDE.md) | [`PLANE_INTEGRATION_GUIDE.ko.md`](PLANE_INTEGRATION_GUIDE.ko.md) |
 | **Docmost** | Collaborative Wiki & Documentation | Node.js / TypeScript + Kysely | PGWire (`:5433`) | Compact & WiredTiger | [`DOCMOST_INTEGRATION_GUIDE.md`](DOCMOST_INTEGRATION_GUIDE.md) | [`DOCMOST_INTEGRATION_GUIDE.ko.md`](DOCMOST_INTEGRATION_GUIDE.ko.md) |
 | **n8n** | Workflow Automation | Node.js + TypeORM | PGWire (`:5433`) | Compact & WiredTiger | [`N8N_INTEGRATION_GUIDE.md`](N8N_INTEGRATION_GUIDE.md) | [`N8N_INTEGRATION_GUIDE.ko.md`](N8N_INTEGRATION_GUIDE.ko.md) |
-| **Directus** | Headless CMS & Data Platform | Node.js + Knex / `@directus/schema` | PGWire (`:5433`) | Compact (Live E2E) & WiredTiger | [`DIRECTUS_INTEGRATION_GUIDE.md`](DIRECTUS_INTEGRATION_GUIDE.md) | [`DIRECTUS_INTEGRATION_GUIDE.ko.md`](DIRECTUS_INTEGRATION_GUIDE.ko.md) |
+| **Directus** | Headless CMS & Data Platform | Node.js + Knex / `@directus/schema` | PGWire (`:5433`) & TDS (`:1433`) | Compact (Live E2E) & WiredTiger | [`DIRECTUS_INTEGRATION_GUIDE.md`](DIRECTUS_INTEGRATION_GUIDE.md) | [`DIRECTUS_INTEGRATION_GUIDE.ko.md`](DIRECTUS_INTEGRATION_GUIDE.ko.md) |
 | **SSMS** | Official Database Management GUI | Microsoft Windows Desktop | TDS (`:1433`) | Compact & WiredTiger | [`SSMS_INTEGRATION_GUIDE.md`](SSMS_INTEGRATION_GUIDE.md) | [`SSMS_INTEGRATION_GUIDE.ko.md`](SSMS_INTEGRATION_GUIDE.ko.md) |
 
 ---

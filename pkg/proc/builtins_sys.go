@@ -694,6 +694,17 @@ func evalSysBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeInt)
 		}
 		clean := strings.ToLower(cleanBuiltinName(objName))
+		if fn := getGlobalRegclassHandler(); fn != nil {
+			lookup := clean
+			if idx := strings.Index(lookup, ".."); idx != -1 {
+				lookup = lookup[idx+2:]
+			}
+			if strings.HasPrefix(lookup, "#") || strings.Contains(strings.ToLower(objName), "tempdb..") {
+				if _, ok := fn("", lookup); !ok {
+					return storage.NullValue(storage.TypeInt)
+				}
+			}
+		}
 		id := int64(crc32.ChecksumIEEE([]byte(clean)))
 		if id <= 0 {
 			id = 1

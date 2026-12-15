@@ -918,7 +918,13 @@ func CompareValuesCS(a, b any, cs bool) int {
 	sa, isStrA := toRawString(a)
 	sb, isStrB := toRawString(b)
 	if isStrA && isStrB {
-		if cs {
+		isUUID := false
+		if sv, ok := a.(storage.Value); ok && sv.Type == storage.TypeUUID {
+			isUUID = true
+		} else if sv, ok := b.(storage.Value); ok && sv.Type == storage.TypeUUID {
+			isUUID = true
+		}
+		if cs && !isUUID {
 			return strings.Compare(sa, sb)
 		}
 		cA := strings.TrimRight(strings.ToLower(sa), " ")

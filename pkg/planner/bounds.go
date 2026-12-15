@@ -586,7 +586,7 @@ func ParseIndexInListWithVars(indexCond string, schema *storage.TableSchema, var
 			} else {
 				continue
 			}
-		} else if s, ok := val.(string); ok && colMeta.Type != storage.TypeVarChar && colMeta.Type != storage.TypeJSON && colMeta.Type != storage.TypeUUID && colMeta.Type != storage.TypeBinary {
+		} else if s, ok := val.(string); ok && colMeta.Type != storage.TypeVarChar && colMeta.Type != storage.TypeJSON && colMeta.Type != storage.TypeBinary {
 			typed = ParseValueToType(s, colMeta.Type)
 		} else {
 			typed = storage.ValueFromAny(val, colMeta.Type)

@@ -202,11 +202,19 @@ func execSysColumnsJoinedWithTypes(src Source, sql string) (*Result, error) {
 	tables := src.GetSortedTables()
 	var allRows []map[string]any
 	currDb := resolveCurrentDB(src)
+	upperSQL := strings.ToUpper(sql)
+	tAliasIsType := strings.Contains(upperSQL, "SYS].[TYPES] [T]") || strings.Contains(upperSQL, "SYS.TYPES AS T") || strings.Contains(upperSQL, "SYS.TYPES T")
 
 	for tIdx, t := range tables {
 		objID := tableObjectID(tIdx)
 		if targetIDs != nil && !targetIDs[objID] {
 			continue
+		}
+		pkCount := 0
+		for _, col := range t.Columns {
+			if col.PrimaryKey && col.Name != "_row_id" {
+				pkCount++
+			}
 		}
 		for cIdx, c := range t.Columns {
 			dataType := "varchar"
@@ -283,6 +291,23 @@ func execSysColumnsJoinedWithTypes(src Source, sql string) (*Result, error) {
 			if c.PrimaryKey {
 				icColID = int64(cIdx + 1)
 			}
+			var singlePKColID any = nil
+			if c.PrimaryKey && c.Name != "_row_id" && pkCount == 1 {
+				singlePKColID = int64(cIdx + 1)
+			}
+			isIdent := c.Identity || strings.HasPrefix(strings.ToLower(strings.TrimSpace(c.Default)), "nextval(")
+			isNullableInt := int64(0)
+			if c.Nullable && !c.PrimaryKey {
+				isNullableInt = int64(1)
+			}
+			var defVal any = nil
+			if c.Default != "" {
+				defVal = c.Default
+			}
+			tAliasName := t.Name
+			if tAliasIsType {
+				tAliasName = dataType
+			}
 			var collName any = nil
 			if c.Type == storage.TypeVarChar {
 				collName = "SQL_Latin1_General_CP1_CI_AS"
@@ -332,6 +357,8 @@ func execSysColumnsJoinedWithTypes(src Source, sql string) (*Result, error) {
 				"a.name":               c.Name,
 				"b.name":               dataType,
 				"c.name":               c.Name,
+				"t.name":               tAliasName,
+				"ty.name":              dataType,
 				"collation_name":       collName,
 				"a.collation_name":     collName,
 				"dataType":             dataType,
@@ -342,11 +369,16 @@ func execSysColumnsJoinedWithTypes(src Source, sql string) (*Result, error) {
 				"object_id":            objID,
 				"a.object_id":          objID,
 				"c.object_id":          objID,
-				"isIdentity":           false,
-				"is_identity":          false,
+				"isIdentity":           isIdent,
+				"is_identity":          isIdent,
+				"c.is_identity":        isIdent,
+				"is_computed":          false,
+				"c.is_computed":        false,
+				"is_generated":         false,
 				"maxLength":            int64(maxLen),
 				"max_length":           int64(maxLen),
 				"a.max_length":         int64(maxLen),
+				"c.max_length":         int64(maxLen),
 				"precision":            int64(prec),
 				"a.precision":          int64(prec),
 				"scale":                int64(scale),
@@ -354,16 +386,22 @@ func execSysColumnsJoinedWithTypes(src Source, sql string) (*Result, error) {
 				"isNullable":           c.Nullable,
 				"is_nullable":          c.Nullable,
 				"a.is_nullable":        c.Nullable,
+				"c.is_nullable":        isNullableInt,
 				"nullable":             c.Nullable,
 				"charMaxLength":        charMaxLen,
-				"defaultValue":         nil,
+				"defaultValue":         defVal,
+				"default_value":        defVal,
+				"dc.definition":        defVal,
+				"definition":           defVal,
 				"defaultConstraint":    nil,
 				"vdefault":             "",
 				"computedExpression":   nil,
 				"columnId":             int64(cIdx + 1),
 				"column_id":            int64(cIdx + 1),
 				"a.column_id":          int64(cIdx + 1),
+				"c.column_id":          int64(cIdx + 1),
 				"ic.column_id":         icColID,
+				"pk.column_id":         singlePKColID,
 				"numericPrecision":     numPrec,
 				"numericScale":         numScale,
 				"isSparse":             false,

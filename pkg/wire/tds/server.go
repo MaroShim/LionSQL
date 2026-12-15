@@ -3390,7 +3390,7 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 						} else {
 							colSize = 4000
 						}
-					} else if isUUIDString(val) && lowerCol != "id" {
+					} else if isUUIDString(val) {
 						colType = TypeGuid
 						colSize = 16
 					} else if lowerCol == "create_date" || lowerCol == "modify_date" || lowerCol == "createdate" || lowerCol == "modifydate" {

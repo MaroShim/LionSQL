@@ -167,10 +167,10 @@ func FormatResult(columns []string, allRows []map[string]any, projStr, whereClau
 				alias = a
 				colExpr = expr
 			}
-			rawCol := strings.ToLower(cleanIdentifier(colExpr))
+			rawCol := cleanIdentifier(colExpr)
 			if !strings.Contains(colExpr, " ") && !strings.Contains(colExpr, "(") {
 				if _, leaf, ok := proc.ParseQualifiedIdent(colExpr); ok && leaf != "" {
-					rawCol = strings.ToLower(cleanIdentifier(leaf))
+					rawCol = cleanIdentifier(leaf)
 				}
 			}
 			outName := alias
@@ -225,17 +225,29 @@ func FormatResult(columns []string, allRows []map[string]any, projStr, whereClau
 				} else if v, ok := fr[strings.ToLower(src)]; ok {
 					val = v
 					found = true
-				} else if v, ok := fr[cleanedSrc]; ok {
-					val = v
-					found = true
-				} else if v, ok := fr[strings.ToLower(cleanedSrc)]; ok {
-					val = v
-					found = true
-				} else if _, leaf, ok := proc.ParseQualifiedIdent(src); ok && leaf != "" {
-					colOnly := strings.ToLower(cleanIdentifier(leaf))
-					if v, ok := fr[colOnly]; ok {
+				}
+				if !found {
+					if qual, leaf, ok := proc.ParseQualifiedIdent(src); ok && qual != "" && leaf != "" {
+						qualKey := strings.ToLower(cleanIdentifier(qual)) + "." + strings.ToLower(cleanIdentifier(leaf))
+						if v, ok := fr[qualKey]; ok {
+							val = v
+							found = true
+						}
+					}
+				}
+				if !found {
+					if v, ok := fr[cleanedSrc]; ok {
 						val = v
 						found = true
+					} else if v, ok := fr[strings.ToLower(cleanedSrc)]; ok {
+						val = v
+						found = true
+					} else if _, leaf, ok := proc.ParseQualifiedIdent(src); ok && leaf != "" {
+						colOnly := strings.ToLower(cleanIdentifier(leaf))
+						if v, ok := fr[colOnly]; ok {
+							val = v
+							found = true
+						}
 					}
 				}
 			}
@@ -283,7 +295,7 @@ func FormatResult(columns []string, allRows []map[string]any, projStr, whereClau
 					}
 					val = isPK
 					found = true
-				} else if (strings.Contains(upperSrc, "CASE WHEN") && (strings.Contains(upperSrc, "IC.COLUMN_ID") || strings.Contains(upperSrc, "PRIMARY"))) ||
+				} else if (strings.Contains(upperSrc, "CASE WHEN") && (strings.Contains(upperSrc, "IC.COLUMN_ID") || (strings.Contains(upperSrc, "PRIMARY") && !strings.Contains(upperSrc, "'PRIMARY'")))) ||
 					strings.Contains(upperSrc, "ISNULL(P.IS_PRIMARY_KEY") ||
 					strings.Contains(upperCol, "PRIMARY_KEY") || strings.Contains(upperCol, "IS_PK") {
 					isPK := false

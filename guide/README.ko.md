@@ -42,7 +42,7 @@
 | **Plane** | 프로젝트 및 이슈 관리 | Python / Django ORM | PGWire (`:5433`) | Compact & WiredTiger | [`PLANE_INTEGRATION_GUIDE.ko.md`](PLANE_INTEGRATION_GUIDE.ko.md) | [`PLANE_INTEGRATION_GUIDE.md`](PLANE_INTEGRATION_GUIDE.md) |
 | **Docmost** | 협업 위키 및 문서화 | Node.js / TypeScript + Kysely | PGWire (`:5433`) | Compact & WiredTiger | [`DOCMOST_INTEGRATION_GUIDE.ko.md`](DOCMOST_INTEGRATION_GUIDE.ko.md) | [`DOCMOST_INTEGRATION_GUIDE.md`](DOCMOST_INTEGRATION_GUIDE.md) |
 | **n8n** | 워크플로우 자동화 | Node.js + TypeORM | PGWire (`:5433`) | Compact & WiredTiger | [`N8N_INTEGRATION_GUIDE.ko.md`](N8N_INTEGRATION_GUIDE.ko.md) | [`N8N_INTEGRATION_GUIDE.md`](N8N_INTEGRATION_GUIDE.md) |
-| **Directus** | Headless CMS 및 데이터 플랫폼 | Node.js + Knex / `@directus/schema` | PGWire (`:5433`) | Compact (라이브 E2E) & WiredTiger | [`DIRECTUS_INTEGRATION_GUIDE.ko.md`](DIRECTUS_INTEGRATION_GUIDE.ko.md) | [`DIRECTUS_INTEGRATION_GUIDE.md`](DIRECTUS_INTEGRATION_GUIDE.md) |
+| **Directus** | Headless CMS 및 데이터 플랫폼 | Node.js + Knex / `@directus/schema` | PGWire (`:5433`) & TDS (`:1433`) | Compact (라이브 E2E) & WiredTiger | [`DIRECTUS_INTEGRATION_GUIDE.ko.md`](DIRECTUS_INTEGRATION_GUIDE.ko.md) | [`DIRECTUS_INTEGRATION_GUIDE.md`](DIRECTUS_INTEGRATION_GUIDE.md) |
 | **SSMS** | 공식 데이터베이스 관리 도구 | Microsoft Windows GUI | TDS (`:1433`) | Compact & WiredTiger | [`SSMS_INTEGRATION_GUIDE.ko.md`](SSMS_INTEGRATION_GUIDE.ko.md) | [`SSMS_INTEGRATION_GUIDE.md`](SSMS_INTEGRATION_GUIDE.md) |
 
 ---

@@ -107,14 +107,10 @@ func (s *Coordinator) tryExecConditionalDDL(query string, start time.Time, cs *C
 				if matched && isDDLStatement(body) {
 					thenClause, elseClause := splitTopLevelElse(body)
 
-					objRes, err := s.runInternalQuery(cs, "SELECT "+objCall+" AS id")
-					if err != nil {
-						return nil, true, fmt.Errorf("conditional DDL OBJECT_ID error: %w", err)
-					}
-
+					val, _ := s.evalScalarExprCore(objCall, cs)
 					var idVal int64
-					if objRes != nil && len(objRes.Rows) > 0 && objRes.Rows[0]["id"] != nil {
-						switch v := objRes.Rows[0]["id"].(type) {
+					if val != nil {
+						switch v := val.(type) {
 						case int64:
 							idVal = v
 						case int:

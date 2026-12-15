@@ -93,6 +93,7 @@ type ClientSession struct {
 	VarLengths      map[string]int              // @var -> max length constraint (e.g. VARCHAR(1))
 	TableVars       map[string]string           // @table_var -> physical table name
 	TempTableMap    map[string]string // user #temp_table name -> physical __temp_<sessionID>_tableName (SSOT)
+	TempTableGen    map[string]uint64 // per-temp-table drop generation to avoid in-tx write-set collisions on recreate
 	EphemeralTables map[string]*EphemeralTable // session-local in-memory ephemeral tables (e.g. materialized CTEs)
 	PreparedStmts   map[string]*PreparedStatement
 	Cursors         map[string]*SessionCursor // server-side cursor state
@@ -629,7 +630,24 @@ func (cs *ClientSession) ResolveTempTableName(tbl string) string {
 	// Deterministically compute mangled physical name without phantom registration
 	clean := strings.TrimPrefix(lower, "#")
 	sessID := MangleSessionIDForIdent(cs.ID)
+	if gen := cs.TempTableGen[clean]; gen > 0 {
+		return fmt.Sprintf("__temp_%s_g%d_%s", sessID, gen, clean)
+	}
 	return fmt.Sprintf("__temp_%s_%s", sessID, clean)
+}
+
+func stripTempGenPrefix(s string) string {
+	if len(s) < 3 || s[0] != 'g' {
+		return s
+	}
+	i := 1
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i > 1 && i < len(s) && s[i] == '_' {
+		return s[i+1:]
+	}
+	return s
 }
 
 // RegisterTempTable registers a newly created local temporary table (either #name, __temp_<sessID>_<name>, or bare temp table name).
@@ -647,17 +665,25 @@ func (cs *ClientSession) RegisterTempTable(tbl string) string {
 	lower := strings.ToLower(tbl)
 	var userKey, phys string
 	if strings.HasPrefix(lower, prefix) {
-		clean := strings.TrimPrefix(lower, prefix)
+		clean := stripTempGenPrefix(strings.TrimPrefix(lower, prefix))
 		userKey = "#" + clean
 		phys = lower
 	} else if strings.HasPrefix(lower, "#") && !strings.HasPrefix(lower, "##") && !strings.HasPrefix(lower, "#__") {
 		userKey = lower
 		clean := strings.TrimPrefix(lower, "#")
-		phys = fmt.Sprintf("__temp_%s_%s", sessID, clean)
+		if gen := cs.TempTableGen[clean]; gen > 0 {
+			phys = fmt.Sprintf("__temp_%s_g%d_%s", sessID, gen, clean)
+		} else {
+			phys = fmt.Sprintf("__temp_%s_%s", sessID, clean)
+		}
 	} else {
 		// Bare temporary table name (e.g. Postgres CREATE TEMP TABLE tbl)
 		userKey = lower
-		phys = fmt.Sprintf("__temp_%s_%s", sessID, lower)
+		if gen := cs.TempTableGen[lower]; gen > 0 {
+			phys = fmt.Sprintf("__temp_%s_g%d_%s", sessID, gen, lower)
+		} else {
+			phys = fmt.Sprintf("__temp_%s_%s", sessID, lower)
+		}
 	}
 	cs.TempTableMap[userKey] = phys
 	return phys
@@ -702,15 +728,21 @@ func (cs *ClientSession) UnregisterTempTable(tbl string) {
 	lower := strings.ToLower(tbl)
 	sessID := MangleSessionIDForIdent(cs.ID)
 	prefix := fmt.Sprintf("__temp_%s_", strings.ToLower(sessID))
+	if cs.TempTableGen == nil {
+		cs.TempTableGen = make(map[string]uint64)
+	}
 	if strings.HasPrefix(lower, prefix) {
-		clean := strings.TrimPrefix(lower, prefix)
+		clean := stripTempGenPrefix(strings.TrimPrefix(lower, prefix))
 		delete(cs.TempTableMap, "#"+clean)
 		delete(cs.TempTableMap, clean)
+		cs.TempTableGen[clean]++
 		return
 	}
+	clean := strings.TrimPrefix(lower, "#")
 	delete(cs.TempTableMap, lower)
-	delete(cs.TempTableMap, "#"+strings.TrimPrefix(lower, "#"))
-	delete(cs.TempTableMap, strings.TrimPrefix(lower, "#"))
+	delete(cs.TempTableMap, "#"+clean)
+	delete(cs.TempTableMap, clean)
+	cs.TempTableGen[clean]++
 }
 
 // RegisterTableVar associates a table variable name (e.g. "@tbl") with its physical storage table name.

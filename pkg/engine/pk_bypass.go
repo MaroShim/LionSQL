@@ -307,7 +307,7 @@ func parsePKValue(lit string, dt storage.DataType) (storage.Value, error) {
 	case storage.TypeVarChar, storage.TypeJSON:
 		return storage.StringValue(lit), nil
 	case storage.TypeUUID:
-		return storage.Value{Type: storage.TypeUUID, SVal: lit}, nil
+		return storage.UUIDValue(lit), nil
 	case storage.TypeFloat:
 		f, err := strconv.ParseFloat(lit, 64)
 		if err != nil {
