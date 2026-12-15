@@ -2,7 +2,16 @@ package execution
 
 import (
 	"hash/fnv"
+	"strings"
+
+	"lionsql/pkg/storage"
 )
+
+// RuntimeBloomFilter binds a FastBloomFilter to a specific column ordinal on a scan iterator.
+type RuntimeBloomFilter struct {
+	ColIdx int
+	Filter *FastBloomFilter
+}
 
 // FastBloomFilter is an L1/L2 cache-friendly bitset filter optimized for Hash Join
 // runtime key pruning and scan pushdown. It uses two 64-bit hash values to mark bits.
@@ -99,4 +108,65 @@ func (bf *FastBloomFilter) MayContainString(key string) bool {
 	h2 := splitmix64(h1 ^ 0x9e3779b97f4a7c15)
 	bit2 := h2 & bf.mask
 	return (bf.bits[bit2/64] & (1 << (bit2 % 64))) != 0
+}
+
+// MayContainStorageValue tests whether a storage.Value might be present in the filter.
+// NULL values always return false because equi-joins never match NULL.
+func (bf *FastBloomFilter) MayContainStorageValue(v storage.Value) bool {
+	if bf == nil || len(bf.bits) == 0 {
+		return true
+	}
+	if v.IsNull {
+		return false
+	}
+	if v.Type == storage.TypeInt {
+		return bf.MayContainInt(v.IVal)
+	}
+	return bf.MayContainString(v.String())
+}
+
+func resolveRuntimeFilterColIdx(schema *storage.TableSchema, colName string) int {
+	if schema == nil || colName == "" {
+		return -1
+	}
+	bare := strings.TrimSpace(colName)
+	if dot := strings.LastIndex(bare, "."); dot != -1 {
+		bare = bare[dot+1:]
+	}
+	bare = strings.Trim(bare, "[]\"'`")
+	if _, idx, ok := schema.FindColumn(bare); ok {
+		return idx
+	}
+	return -1
+}
+
+func matchRuntimeFiltersRaw(schema *storage.TableSchema, raw []byte, filters []RuntimeBloomFilter) bool {
+	for _, rf := range filters {
+		if rf.Filter == nil || rf.ColIdx < 0 {
+			continue
+		}
+		v, err := storage.ExtractColumnFromTuple(schema, raw, rf.ColIdx)
+		if err != nil {
+			continue // Fail-open on decode mismatch
+		}
+		if !rf.Filter.MayContainStorageValue(v) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchRuntimeFiltersRow(row storage.Row, filters []RuntimeBloomFilter) bool {
+	for _, rf := range filters {
+		if rf.Filter == nil || rf.ColIdx < 0 {
+			continue
+		}
+		if rf.ColIdx >= len(row.Values) {
+			return false
+		}
+		if !rf.Filter.MayContainStorageValue(row.Values[rf.ColIdx]) {
+			return false
+		}
+	}
+	return true
 }

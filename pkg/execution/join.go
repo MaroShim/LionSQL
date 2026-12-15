@@ -548,6 +548,39 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 		h.bloomFilter = bf
 	}
 
+	// [PERF-RUNTIME-BLOOM-FILTER-JOIN-1] Push build-side Bloom Filter down to the probe scan
+	// for INNER/SEMI joins with single-column keys so non-matching rows are dropped before decoding.
+	if (h.joinType == "INNER" || h.joinType == "SEMI") && h.rightRowCount > 0 && h.leftKey != "" && !strings.ContainsAny(h.leftKey, ",;") {
+		pushBF := h.bloomFilter
+		if pushBF == nil {
+			expected := h.rightRowCount
+			if expected < 64 {
+				expected = 64
+			}
+			pushBF = NewFastBloomFilter(expected)
+			if h.isFlatIntTable {
+				for _, slot := range h.flatIntTable {
+					if slot.used {
+						pushBF.AddInt(slot.key)
+						pushBF.AddString(strconv.FormatInt(slot.key, 10))
+					}
+				}
+			} else {
+				for k := range h.intHashTable {
+					pushBF.AddInt(k)
+					pushBF.AddString(strconv.FormatInt(k, 10))
+				}
+				for kStr := range h.hashTable {
+					pushBF.AddString(kStr)
+					if pInt, pErr := strconv.ParseInt(kStr, 10, 64); pErr == nil {
+						pushBF.AddInt(pInt)
+					}
+				}
+			}
+		}
+		pushBloomFilterToProbeScan(probeIter, h.leftKey, pushBF)
+	}
+
 	if isSemiOrAntiJoin(h.joinType) {
 		h.colIndexMap = h.left.ColIndexMap()
 	} else {
@@ -637,6 +670,36 @@ func findGatherIterator(it Iterator) *GatherIterator {
 		break
 	}
 	return nil
+}
+
+func pushBloomFilterToProbeScan(it Iterator, keyCol string, bf *FastBloomFilter) bool {
+	if bf == nil || keyCol == "" {
+		return false
+	}
+	curr := it
+	for curr != nil {
+		switch node := curr.(type) {
+		case *SeqScanIterator:
+			node.SetRuntimeBloomFilter(keyCol, bf)
+			return true
+		case *IndexScanIterator:
+			node.SetRuntimeBloomFilter(keyCol, bf)
+			return true
+		case *FilterIterator:
+			curr = node.child
+		case *ProjectionIterator:
+			curr = node.child
+		case *LimitIterator:
+			curr = node.child
+		case *SortIterator:
+			curr = node.child
+		case *InstrumentedIterator:
+			curr = node.child
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // probeFlatInt performs direct L1/L2 cache-resident linear probing on the flat hash table.

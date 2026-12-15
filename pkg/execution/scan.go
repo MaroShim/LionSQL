@@ -38,8 +38,19 @@ type SeqScanIterator struct {
 	seekBuf      []storage.Value
 	rawSlab      []byte
 	rawOffsets   []uint32
-	pkColIdxs    []int
-	seenPKs      map[string]struct{}
+	pkColIdxs      []int
+	seenPKs        map[string]struct{}
+	runtimeFilters []RuntimeBloomFilter
+}
+
+// SetRuntimeBloomFilter attaches a join build-side bloom filter to reject non-matching rows during scan.
+func (s *SeqScanIterator) SetRuntimeBloomFilter(colName string, bf *FastBloomFilter) {
+	if bf == nil {
+		return
+	}
+	if idx := resolveRuntimeFilterColIdx(s.schema, colName); idx >= 0 {
+		s.runtimeFilters = append(s.runtimeFilters, RuntimeBloomFilter{ColIdx: idx, Filter: bf})
+	}
 }
 
 // SetArena configures an optional memory arena for zero-GC tuple allocation.
@@ -156,6 +167,10 @@ func (s *SeqScanIterator) ForEachRawTuple(ctx context.Context, fn func(raw []byt
 			return false, nil
 		}
 
+		if len(s.runtimeFilters) > 0 && !matchRuntimeFiltersRaw(s.schema, raw, s.runtimeFilters) {
+			continue
+		}
+
 		if s.filterExpr != nil {
 			rawTuple := Tuple{
 				Raw:    raw,
@@ -224,7 +239,7 @@ func isDuplicatePKRaw(schema *storage.TableSchema, pkColIdxs []int, raw []byte, 
 	return isDuplicatePKRow(pkColIdxs, row, seenPKs)
 }
 
-func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.TableSchema, alias string, colMap *ColumnIndexMap, arena *storage.Arena, requiredCols []int, filterExpr proc.Expr, sessionVars map[string]any, pkColIdxs []int, seenPKs map[string]struct{}, eof *bool, dest *Chunk) error {
+func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.TableSchema, alias string, colMap *ColumnIndexMap, arena *storage.Arena, requiredCols []int, filterExpr proc.Expr, sessionVars map[string]any, pkColIdxs []int, seenPKs map[string]struct{}, runtimeFilters []RuntimeBloomFilter, eof *bool, dest *Chunk) error {
 	if cursor == nil || *eof {
 		return io.EOF
 	}
@@ -257,6 +272,9 @@ func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.T
 		if hasRaw {
 			if rawCur.RawTupleBuffer(bufPtr) {
 				if isDuplicatePKRaw(schema, pkColIdxs, *bufPtr, arena, seenPKs) {
+					continue
+				}
+				if len(runtimeFilters) > 0 && !matchRuntimeFiltersRaw(schema, *bufPtr, runtimeFilters) {
 					continue
 				}
 				// Scan-Filter Fusion: early predicate evaluation before heap allocations
@@ -306,6 +324,9 @@ func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.T
 				if isDuplicatePKRaw(schema, pkColIdxs, rawData, arena, seenPKs) {
 					continue
 				}
+				if len(runtimeFilters) > 0 && !matchRuntimeFiltersRaw(schema, rawData, runtimeFilters) {
+					continue
+				}
 				if filterExpr != nil {
 					rawTuple := Tuple{
 						Raw:    rawData,
@@ -348,6 +369,9 @@ func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.T
 				if isDuplicatePKRow(pkColIdxs, row, seenPKs) {
 					continue
 				}
+				if len(runtimeFilters) > 0 && !matchRuntimeFiltersRow(row, runtimeFilters) {
+					continue
+				}
 				var t Tuple
 				if hasSelection {
 					t = FormatRowWithSelectedCols(row, schema, alias, colMap, requiredCols, arena)
@@ -370,6 +394,9 @@ func fillScanChunk(ctx context.Context, cursor storage.Cursor, schema *storage.T
 
 		if row, err := cursor.Row(); err == nil {
 			if isDuplicatePKRow(pkColIdxs, row, seenPKs) {
+				continue
+			}
+			if len(runtimeFilters) > 0 && !matchRuntimeFiltersRow(row, runtimeFilters) {
 				continue
 			}
 			var t Tuple
@@ -477,7 +504,7 @@ func FormatRowWithSelectedCols(row storage.Row, schema *storage.TableSchema, ali
 }
 
 func (s *SeqScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
-	return fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, nil, nil, &s.eof, dest)
+	return fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, nil, nil, s.runtimeFilters, &s.eof, dest)
 }
 
 func (s *SeqScanIterator) Next(ctx context.Context) (Tuple, error) {
@@ -500,6 +527,7 @@ func (s *SeqScanIterator) Next(ctx context.Context) (Tuple, error) {
 }
 
 func (s *SeqScanIterator) Close() error {
+	s.runtimeFilters = nil
 	if s.cursor != nil {
 		err := s.cursor.Close()
 		s.cursor = nil
@@ -568,8 +596,19 @@ type IndexScanIterator struct {
 	seekBuf      []storage.Value
 	rawSlab      []byte
 	rawOffsets   []uint32
-	pkColIdxs    []int
-	seenPKs      map[string]struct{}
+	pkColIdxs      []int
+	seenPKs        map[string]struct{}
+	runtimeFilters []RuntimeBloomFilter
+}
+
+// SetRuntimeBloomFilter attaches a join build-side bloom filter to reject non-matching rows during index scan.
+func (s *IndexScanIterator) SetRuntimeBloomFilter(colName string, bf *FastBloomFilter) {
+	if bf == nil {
+		return
+	}
+	if idx := resolveRuntimeFilterColIdx(s.schema, colName); idx >= 0 {
+		s.runtimeFilters = append(s.runtimeFilters, RuntimeBloomFilter{ColIdx: idx, Filter: bf})
+	}
 }
 
 // SetArena configures an optional memory arena for zero-GC tuple allocation.
@@ -969,7 +1008,7 @@ func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
 				}
 			}
 			var subEOF bool
-			err := fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, s.pkColIdxs, s.seenPKs, &subEOF, dest)
+			err := fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, s.pkColIdxs, s.seenPKs, s.runtimeFilters, &subEOF, dest)
 			if err != nil && !errors.Is(err, io.EOF) {
 				return err
 			}
@@ -1002,7 +1041,7 @@ func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
 		dest.Tuples = append(dest.Tuples, tuple)
 		return nil
 	}
-	return fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, nil, nil, &s.eof, dest)
+	return fillScanChunk(ctx, s.cursor, s.schema, s.alias, s.colIndexMap, s.arena, s.requiredCols, s.filterExpr, s.sessionVars, nil, nil, s.runtimeFilters, &s.eof, dest)
 }
 
 func (s *IndexScanIterator) Next(ctx context.Context) (Tuple, error) {
@@ -1025,6 +1064,7 @@ func (s *IndexScanIterator) Next(ctx context.Context) (Tuple, error) {
 }
 
 func (s *IndexScanIterator) Close() error {
+	s.runtimeFilters = nil
 	if s.cursor != nil {
 		err := s.cursor.Close()
 		s.cursor = nil
