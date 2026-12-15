@@ -1,6 +1,6 @@
 # LionSQL
 
-Single-binary, high-concurrency OLTP database server supporting T-SQL and stored procedures
+LionSQL delivers native Microsoft SQL Server T-SQL (including stored procedures), PostgreSQL compatibility, dual storage engines, and sub-microsecond query execution — all in a single static binary with zero sidecars.
 
 [![Version](https://img.shields.io/badge/version-v0.97.0-blue.svg)](CHANGELOG.md)
 [![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8.svg?logo=go&logoColor=white)](go.mod)
