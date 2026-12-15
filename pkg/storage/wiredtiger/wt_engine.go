@@ -2131,8 +2131,20 @@ func (e *Engine) tableHasRowsLocked(tbl *storage.TableSchema) bool {
 }
 
 func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
+	return e.AddColumnInTx(nil, tableName, col)
+}
+
+// AddColumnInTx appends col to tableName and, when tx is an active *WTTx, refreshes
+// tx's schema generation tracking and table cache so subsequent DML in the same
+// transaction does not misclassify its own DDL as a concurrent schema change.
+func (e *Engine) AddColumnInTx(tx storage.Transaction, tableName string, col *storage.Column) error {
 	if storage.IsTemporaryTable(tableName) {
 		return e.tempEng.AddColumn(tableName, col)
+	}
+
+	var activeWTTx *WTTx
+	if wtTx, ok := tx.(*WTTx); ok && wtTx != nil && !wtTx.closed {
+		activeWTTx = wtTx
 	}
 
 	e.schemaEpochLock.Lock()
@@ -2170,6 +2182,18 @@ func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
 
 	tbl.Columns = append(tbl.Columns, *col)
 	tbl.Generation++
+	if activeWTTx != nil {
+		activeWTTx.mu.Lock()
+		if activeWTTx.writtenTables != nil {
+			if _, ok := activeWTTx.writtenTables[tbl.Name]; ok {
+				activeWTTx.writtenTables[tbl.Name] = tbl.Generation
+			}
+		}
+		if activeWTTx.tableCache != nil {
+			delete(activeWTTx.tableCache, tbl.Name)
+		}
+		activeWTTx.mu.Unlock()
+	}
 	e.schemaEpoch.Add(1)
 	e.refreshTablesSnapLocked()
 

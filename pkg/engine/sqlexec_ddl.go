@@ -1595,6 +1595,38 @@ func (s *Coordinator) execAlterTable(query string, start time.Time, cs *ClientSe
 	return lastRes, nil
 }
 
+func (s *Coordinator) addColumn(cs *ClientSession, tableName string, col *storage.Column) error {
+	if cs != nil && cs.Tx() != nil {
+		type addColumnInTxEngine interface {
+			AddColumnInTx(tx storage.Transaction, tableName string, col *storage.Column) error
+		}
+		activeTx := cs.Tx()
+		if w, ok := activeTx.(*sessionTxWrapper); ok {
+			activeTx = w.Transaction
+		}
+		if txEng, ok := s.engine.(addColumnInTxEngine); ok {
+			return txEng.AddColumnInTx(activeTx, tableName, col)
+		}
+	}
+	return s.engine.AddColumn(tableName, col)
+}
+
+func (s *Coordinator) alterTable(cs *ClientSession, tableName string, mutator func(*storage.TableSchema) error) error {
+	if cs != nil && cs.Tx() != nil {
+		type alterTableInTxEngine interface {
+			AlterTableInTx(tx storage.Transaction, tableName string, mutator func(*storage.TableSchema) error) error
+		}
+		activeTx := cs.Tx()
+		if w, ok := activeTx.(*sessionTxWrapper); ok {
+			activeTx = w.Transaction
+		}
+		if txEng, ok := s.engine.(alterTableInTxEngine); ok {
+			return txEng.AlterTableInTx(activeTx, tableName, mutator)
+		}
+	}
+	return s.engine.AlterTable(tableName, mutator)
+}
+
 func (s *Coordinator) execAlterTableAddColumns(tableName string, actions []proc.AlterTableAction, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	if err := s.checkTableAccess(cs, tableName, auth.PrivUpdate); err != nil {
 		return nil, err
@@ -1638,7 +1670,7 @@ func (s *Coordinator) execAlterTableAddColumns(tableName string, actions []proc.
 			}
 		}
 
-		if err := s.engine.AddColumn(tableName, col); err != nil {
+		if err := s.addColumn(cs, tableName, col); err != nil {
 			if (act.IfNotExists || s.TolerantDDL()) && errors.Is(err, storage.ErrObjectAlreadyExists) {
 				continue
 			}
@@ -1656,7 +1688,7 @@ func (s *Coordinator) execAlterTableAddColumns(tableName string, actions []proc.
 				return nil, fkErr
 			}
 			fk.ParentTable = resolvedParent
-			_ = s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+			_ = s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 				sch.ForeignKeys = append(sch.ForeignKeys, fk)
 				return nil
 			})
