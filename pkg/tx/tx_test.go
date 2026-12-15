@@ -845,3 +845,43 @@ func TestManager_ClearInError_ConcurrentRace(t *testing.T) {
 		t.Fatalf("expected StateActive with nil error after ClearInError, got state=%v err=%v", txCtx.GetState(), txCtx.GetError())
 	}
 }
+
+func TestManager_SetReadOnly_EnforcedAtStorageLayer(t *testing.T) {
+	mgr, eng, cleanup := setupTestTxManager(t)
+	defer cleanup()
+
+	if err := eng.CreateTable(&storage.TableSchema{
+		Name: "ro_tbl",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+		},
+	}); err != nil {
+		t.Fatalf("CreateTable failed: %v", err)
+	}
+
+	mgr.SetReadOnly(true)
+	ctx := context.Background()
+
+	txCtx, err := mgr.Begin(ctx, tx.Options{})
+	if err != nil {
+		t.Fatalf("Begin failed: %v", err)
+	}
+	defer func() { _ = mgr.Rollback(ctx) }()
+
+	err = txCtx.StorageTx.Insert("ro_tbl", storage.Record{"id": storage.IntValue(1)})
+	if !errors.Is(err, storage.ErrReadOnlyTransaction) {
+		t.Fatalf("expected ErrReadOnlyTransaction on Begin with SetReadOnly(true), got %v", err)
+	}
+	_ = mgr.Rollback(ctx)
+
+	ephCtx, err := mgr.BeginEphemeral(ctx, tx.Options{})
+	if err != nil {
+		t.Fatalf("BeginEphemeral failed: %v", err)
+	}
+	defer func() { _ = mgr.Rollback(ctx) }()
+
+	err = ephCtx.StorageTx.Insert("ro_tbl", storage.Record{"id": storage.IntValue(2)})
+	if !errors.Is(err, storage.ErrReadOnlyTransaction) {
+		t.Fatalf("expected ErrReadOnlyTransaction on BeginEphemeral with SetReadOnly(true), got %v", err)
+	}
+}

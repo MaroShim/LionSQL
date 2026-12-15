@@ -1940,7 +1940,10 @@ func (tx *Transaction) getRecordAndVerUnderLock(tableName, pkKey string, clone b
 func (tx *Transaction) Scan(tableName string) (storage.Cursor, error) {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
+	return tx.scanLocked(tableName)
+}
 
+func (tx *Transaction) scanLocked(tableName string) (storage.Cursor, error) {
 	if tx.closed {
 		return nil, storage.ErrTxClosed
 	}
@@ -2046,7 +2049,7 @@ func (tx *Transaction) ScanPartitions(tableName string, partitions []string) (st
 	tableName = snapSchema.Name
 
 	if !snapSchema.IsPartitioned() {
-		return tx.Scan(tableName)
+		return tx.scanLocked(tableName)
 	}
 
 	tx.engine.mu.RLock()

@@ -889,21 +889,35 @@ func (c *Coordinator) ReapIdleClientSessions(idleTTL time.Duration) int {
 			threshold = cs.idleInTxTimeout
 		}
 		if threshold > 0 && idleDur >= threshold {
+			txMgr := cs.TxMgr
+			rawTx := cs.Tx()
+			cs.sessInUse = true
+			cs.Mu.Unlock()
+
+			// [RULE:LockHierarchy] Execute TxMgr rollback outside cs.Mu so DDL rollback
+			// actions (e.g. UnregisterTempTable) cannot self-deadlock on cs.Mu.
 			if hasTx {
-				if cs.TxMgr != nil {
+				if txMgr != nil {
 					ctx, cancel := context.WithTimeout(context.Background(), SessionRollbackTimeout)
-					_ = cs.TxMgr.Rollback(ctx)
+					_ = txMgr.Rollback(ctx)
 					cancel()
-				} else {
-					_ = cs.Tx().Rollback()
+				} else if rawTx != nil {
+					_ = rawTx.Rollback()
 				}
 				log.Printf("[TX-IDLE-TIMEOUT] session=%s forcibly rolled back uncommitted transaction after %v idle (threshold=%v)", cs.ID, idleDur.Round(time.Millisecond), threshold)
 			}
-			detached = append(detached, cs.Session)
-			cs.Session = nil
+
+			cs.Mu.Lock()
+			cs.sessInUse = false
+			if cs.Session != nil {
+				detached = append(detached, cs.Session)
+				cs.Session = nil
+			}
 			if cs.TxMgr != nil {
 				cs.TxMgr.SetSession(nil)
 			}
+			cs.Mu.Unlock()
+			continue
 		}
 		cs.Mu.Unlock()
 	}
@@ -1379,27 +1393,37 @@ func (c *Coordinator) Close() error {
 
 	// Ensure default session is completely closed and released
 	c.sessMu.Lock()
-	if defCs, ok := c.sessions["default"]; ok && defCs != nil {
-		defCs.Mu.Lock()
-		if defCs.Tx() != nil {
-			if defCs.TxMgr != nil {
-				_ = defCs.TxMgr.Rollback(context.Background())
-			} else {
-				_ = defCs.Tx().Rollback()
-			}
-		}
-		if defCs.Session != nil {
-			if c.pool != nil {
-				c.pool.ReleaseSession(defCs.Session)
-			} else {
-				_ = defCs.Session.Close()
-			}
-			defCs.Session = nil
-		}
-		defCs.Mu.Unlock()
+	defCs, ok := c.sessions["default"]
+	if ok {
 		delete(c.sessions, "default")
 	}
 	c.sessMu.Unlock()
+	if ok && defCs != nil {
+		defCs.Mu.Lock()
+		txMgr := defCs.TxMgr
+		rawTx := defCs.Tx()
+		defCs.Mu.Unlock()
+
+		if rawTx != nil {
+			if txMgr != nil {
+				_ = txMgr.Rollback(context.Background())
+			} else {
+				_ = rawTx.Rollback()
+			}
+		}
+
+		defCs.Mu.Lock()
+		sess := defCs.Session
+		defCs.Session = nil
+		defCs.Mu.Unlock()
+		if sess != nil {
+			if c.pool != nil {
+				c.pool.ReleaseSession(sess)
+			} else {
+				_ = sess.Close()
+			}
+		}
+	}
 
 	var errs []error
 	if c.autoAnalyzer != nil {

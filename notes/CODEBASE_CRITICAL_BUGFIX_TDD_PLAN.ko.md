@@ -1,0 +1,68 @@
+# LionSQL 전체 코드베이스 심각 버그 TDD 수정 계획 (`notes/CODEBASE_CRITICAL_BUGFIX_TDD_PLAN.ko.md`)
+
+> - **작성일**: 2026-12-15
+> - **목표**: 전체 코드베이스 감사에서 확인된 P0/P1 심각 버그(데이터 손실, WAL 부팅 불가, 확정 데드락, CGo 메모리 안전성, 보안/권한 우회, 조용한 데이터 오염, 운영 장애)를 6개 Phase로 나누어 TDD(재현 테스트 -> 수정 -> `-race` 검증 -> 커밋)로 순차 해결한다.
+> - **검증 원칙**: `[RULE:PipelineVerification]` (`go build` -> `go test -race` -> Conventional Commit, 이모지 금지 `[RULE:StyleIntegrity]`), `[RULE:ZeroOracleTampering]` 준수.
+
+---
+
+## Phase 1: P0 확정 데드락 · `tx.Manager` · WiredTiger CGo/Pool 안전성
+1. **`memengine.Transaction.ScanPartitions` 자가 데드락** (`pkg/storage/memengine/tx.go:2029-2050`): `tx.mu.Lock()` 보유 중 비파티션 테이블에서 `tx.Scan()` 재호출로 인한 영구 데드락 제거 (`scanLocked` 분리).
+2. **`#temp` DDL 롤백 시 `cs.Mu` 자가 데드락** (`pkg/engine/coordinator_impl.go:880-896`, `session.go:155-160`, `1475-1485`, `sqlexec_ddl.go:38-49`): `cs.Mu` 보유 상태에서 `cs.TxMgr.Rollback()` 호출하지 않도록 락 해제 후 롤백 실행(또는 lock-order 통일).
+3. **WiredTiger CGo 댕글링 포인터 안전성** (`pkg/storage/wiredtiger/wt_engine.go`): `set_key_raw` / `set_val_raw` 이후 별도 CGo 호출(`insert`, `search`, `search_near`, `remove`)을 단일 CGo 헬퍼 호출로 통합하고 `runtime.KeepAlive` 보장.
+4. **WiredTiger `WTTx.RollbackTo` 풀 Use-After-Free & `pendingPartitions` 롤백 오염** (`pkg/storage/wiredtiger/wt_engine.go:3682-3733`, `6726-6800`): `RollbackTo` 에러 경로에서도 `tx.undoLog` 정리/슬라이스 절단 보장, `tryAcquireWriteLockLocked`/`releaseAcquiredLocksLocked`에서 미커밋 `pendingPartitions` 전역 반영 제거(커밋 시에만 반영, 롤백 시 폐기).
+5. **`tx.Manager` 읽기 전용 플래그 스토리지 전달** (`pkg/tx/manager.go:233-270`): `acquireStorageTx(opts)` 호출 전에 `if !opts.ReadOnly && m.readOnly { opts.ReadOnly = true }` 적용.
+
+## Phase 2: P0 `memengine` 데이터 안전성 · WAL-메모리 정합성 · `RewriteAOF` / `Commit` / `DDL`
+1. **`RewriteAOF` / `SaveSnapshot` 동시 DDL 정합성** (`pkg/storage/memengine/persistence.go:533-641`): 스냅샷 대상 테이블 목록과 `snapLSN`/WAL 로테이션을 `e.mu.RLock()` 하에서 일관되게 캡처하고 `td.dropped` 테이블 제외.
+2. **`Transaction.Commit` WAL 선fsync 후 실패 방지 및 `ALTER TABLE` WAL 인코딩 순서** (`pkg/storage/memengine/tx.go:2835-3230`):
+   - `remapRowToSchema`를 WAL 인코딩(`EncodeRow`) 전에 수행해 메모리-WAL 스키마 일치 보장.
+   - `EncodeRowToFlat`, `ComputePartitionKeyFromRow`, 파티션 1024개 상한 검사, 유니크 인덱스 충돌 검증을 WAL fsync 이전에 완료(동시 유니크 인덱스 삽입 직렬화 포함).
+3. **`RenameTable` 동시 커밋 WAL 테이블명 & `DropTable` WAL 실패 복구** (`pkg/storage/memengine/tx.go:2918-2924`, `ddl.go:452-463`):
+   - WALOp의 `Table`에 구 `ch.table` 대신 현재 `td.Schema.Name` 사용.
+   - `DropTable` WAL 기록 실패 시 `td.dropped = false` 복원.
+4. **`tx.localUnique` 오염 및 `InsertRow` 삭제 후 재삽입 수정** (`pkg/storage/memengine/tx.go`):
+   - `savepointState`에 `localUnique` 스냅샷 포함, 실패 시 롤백, 업데이트 시 구 키 제거.
+   - `InsertRow`에서 `isLocallyDeleted`인 경우 `changeUpdate` + `origBaseVer` 유지.
+
+## Phase 3: P0 보안 · 인증/권한 우회 · 원격 OOM DoS
+1. **TDS 보안/DoS/레이스** (`pkg/wire/tds/bcp.go`, `server.go`):
+   - PLP `chunkLen`에 `r.Len()` 및 `MaxTDSMessageSize` 상한 검사 추가.
+   - `handleLogin7` 진입 시 `s.requireSSL`이면 `*tls.Conn` 여부 검증(Prelogin 생략 우회 차단).
+   - 인루프 `PacketPrelogin` 동시 읽기 레이스 차단(Prelogin은 핸드셰이크 단계 전용).
+   - `SessionID`에 64-bit 단조 카운터 사용해 16-bit SPID 랩어라운드 세션 충돌 방지.
+2. **PGWire `COPY` & TDS `BulkLoad` RBAC 적용 + `CancelRequest` 비밀키 강화** (`pkg/wire/copy.go`, `server.go`, `pkg/wire/tds/bcp.go`):
+   - `COPY FROM`/`TO` 및 `BulkLoad` 진입 시 `HasTablePermission` (`PrivInsert`/`PrivSelect`) 검사.
+   - `CancelRequest` `secretKey`를 `crypto/rand` 기반 32-bit 난수로 생성.
+3. **`pkg/auth/` RBAC `DENY` 최우선 및 데이터 레이스/역할 검증** (`pkg/auth/rbac.go`, `auth.go`):
+   - `DENY`(사용자/역할/`public`, 명시적 테이블 및 `*` 와일드카드)를 모든 `GRANT`·`db_datareader`/`db_datawriter`보다 우선 평가.
+   - `Authenticate`에서 `s.mu.RLock()` 내부에 `passwordHash` 복사 후 검증.
+   - `CreateAPIKey` / `CheckTableAccess` 역할 화이트리스트(`RoleAdmin`, `RoleReadWrite`, `RoleReadOnly`) fail-closed 적용.
+4. **REST API 권한 강화 · RLS 스푸핑 차단 · 경로 격리** (`pkg/api/`):
+   - `POST /api/sql`, `POST /api/procs/{name}/exec`, `POST /api/seed`를 `wrapSuperuser` 또는 쓰기/역할 검증으로 보호하고, 임의 `SessionID`로 타 와이어 세션 접근 차단.
+   - `X-User-Role`/`X-User-ID` 헤더로 `admin` RLS 우회 불가하도록 인증 컨텍스트 기반 제한, `export`/`import` 핸들러에 RLS 적용.
+   - `/api/backup`, `/api/restore`, 로그 파일 경로 API에 `DataDir`(또는 지정 백업 디렉터리) 기준 경로 격리 검증 추가.
+
+## Phase 4: P1 조용한 데이터 오염 · 쿼리 정확성 · VDBE 데이터 레이스
+1. **병렬 `LEFT JOIN` 행 누락 수정** (`pkg/execution/gather.go:782-835`): `cfg.ParsedJoinFilter` 통과 후에만 `found = true` 설정.
+2. **와이어 파라미터/타입 오염 수정**:
+   - PGWire `decodeTextParamValue` / `formatParamForSQL`에서 비-NULL 텍스트 `"null"`이 SQL `NULL`로 변환되는 버그 제거 (`pkg/wire/server.go`).
+   - TDS `TypeDateTime2N` RPC 디코더 시간 바이트 복원 및 `inferColumnInfosWithQuery` 혼합 문자열 컬럼(`TypeGuid`/날짜) 전 행 검증 후 fallback (`pkg/wire/tds/server.go`).
+3. **VDBE 정확성 & 레이스 수정** (`pkg/proc/runtime/vm.go`, `vm_dispatcher.go`):
+   - `bindWhereVariables`에서 `v.IsNull`이면 `NULL` 리터럴로 바인딩.
+   - `buildExecutionResult` / `RunInTx`에서 `frame.logs` 복사 반환.
+   - `OpUpdate` / `OpDelete`에서 공유 `data.WhereExpr` 직접 변이 제거(로컬 사본 사용).
+   - `OpRelQuery`에서 임시 테이블 치환 후에도 `IntoVar` 유지.
+   - `OpInsert` identity 부트스트랩 스캔 및 `OpIndexScan`에 `targetTable`(`f.resolveTable`) 적용.
+
+## Phase 5: P1 트랜잭션 DDL 정합성
+1. **SP/블록 내부 `COMMIT` 시 역롤백 수정** (`pkg/engine/session.go:1478-1488`): VM이 정상 커밋한 경우 `TxMgr.Rollback` 대신 `TxMgr.Commit`(또는 `DeferredActions` 실행 및 상태 정리) 수행.
+2. **트랜잭션 DDL 롤백 정합성** (`pkg/engine/sqlexec_ddl.go`, `session.go`):
+   - `ALTER TABLE DROP COLUMN` 롤백 시 원래 컬럼 오디널 위치로 복원(또는 스키마 백업 복원).
+   - `CREATE INDEX` 롤백에 `resolveStorageTableName`된 물리 테이블명 전달.
+   - `#temp` 테이블 `CREATE` + `DROP` 동일 트랜잭션 롤백 시 생성 시점 물리명(`phys`) 기준으로 정확히 정리되도록 수정.
+
+## Phase 6: P1 백업/PITR · 복제 · 데몬/로깅 운영 안정성
+1. **WiredTiger PITR/복제 `OpAlterTable` 지원 및 손상 WAL 세그먼트 Fail-Closed** (`pkg/backup/pitr.go`, `wal_archive.go`).
+2. **복제 하트비트/페일오버/레이스 수정** (`pkg/replication/handlers.go`, `manager.go`, `failover.go`, `client.go`): 하트비트 1s, `oldClient.Stop()` 선행 및 `WaitGroup` 추적, `clusterToken` 뮤텍스 보호, `handleStream` 마샬 에러 시 스트림 종료.
+3. **데몬 모드 로그 로테이션 & 비동기 gzip 압축** (`cmd/lionsql/server.go`, `daemon.go`, `pkg/engine/rotating_logger.go`): `-is-child-worker`에서도 `RotatingLogWriter` 사용, 압축을 `w.mu` 밖 비동기 워커로 분리하고 압축 실패 시 현재 로그 레코드 유실 방지.

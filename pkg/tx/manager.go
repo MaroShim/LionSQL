@@ -230,11 +230,6 @@ func (m *Manager) Begin(ctx context.Context, opts Options) (*Context, error) {
 		}
 	}
 
-	stx, sess, err := m.acquireStorageTx(opts)
-	if err != nil {
-		return nil, fmt.Errorf("failed to start storage transaction: %w", err)
-	}
-
 	if !opts.ReadOnly && m.readOnly {
 		opts.ReadOnly = true
 	}
@@ -243,6 +238,11 @@ func (m *Manager) Begin(ctx context.Context, opts Options) (*Context, error) {
 	}
 	if !opts.XactAbort && m.xactAbort {
 		opts.XactAbort = true
+	}
+
+	stx, sess, err := m.acquireStorageTx(opts)
+	if err != nil {
+		return nil, fmt.Errorf("failed to start storage transaction: %w", err)
 	}
 
 	xid := m.nextXID.Add(1)
@@ -260,11 +260,6 @@ func (m *Manager) BeginEphemeral(ctx context.Context, opts Options) (*Context, e
 		return m.current, nil
 	}
 
-	stx, sess, err := m.acquireStorageTx(opts)
-	if err != nil {
-		return nil, fmt.Errorf("failed to start ephemeral storage transaction: %w", err)
-	}
-
 	if !opts.ReadOnly && m.readOnly {
 		opts.ReadOnly = true
 	}
@@ -273,6 +268,11 @@ func (m *Manager) BeginEphemeral(ctx context.Context, opts Options) (*Context, e
 	}
 	if !opts.XactAbort && m.xactAbort {
 		opts.XactAbort = true
+	}
+
+	stx, sess, err := m.acquireStorageTx(opts)
+	if err != nil {
+		return nil, fmt.Errorf("failed to start ephemeral storage transaction: %w", err)
 	}
 
 	xid := m.nextXID.Add(1)

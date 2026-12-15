@@ -464,6 +464,22 @@ static int go_wt_cursor_remove_key(WT_CURSOR *cursor, const char *key) {
     cursor->set_key(cursor, key);
     return cursor->remove(cursor);
 }
+
+static int go_wt_cursor_insert_raw_kv(WT_CURSOR *cursor, const void *kdata, size_t ksize, const void *vdata, size_t vsize) {
+    go_wt_cursor_set_key_raw(cursor, kdata, ksize);
+    go_wt_cursor_set_val_raw(cursor, vdata, vsize);
+    return cursor->insert(cursor);
+}
+
+static int go_wt_cursor_search_raw(WT_CURSOR *cursor, const void *kdata, size_t ksize) {
+    go_wt_cursor_set_key_raw(cursor, kdata, ksize);
+    return cursor->search(cursor);
+}
+
+static int go_wt_cursor_search_near_raw(WT_CURSOR *cursor, const void *kdata, size_t ksize, int *exact) {
+    go_wt_cursor_set_key_raw(cursor, kdata, ksize);
+    return cursor->search_near(cursor, exact);
+}
 */
 import "C"
 import (
@@ -2633,9 +2649,9 @@ func removeIndexRange(sess *C.WT_SESSION, idxFileURI, prefix string) error {
 	}
 	defer C.go_wt_cursor_close(cur)
 
-	C.go_wt_cursor_set_key_raw(cur, unsafe.Pointer(unsafe.StringData(prefix)), C.size_t(len(prefix)))
 	var exact C.int
-	ret := C.go_wt_cursor_search_near(cur, &exact)
+	ret := C.go_wt_cursor_search_near_raw(cur, unsafe.Pointer(unsafe.StringData(prefix)), C.size_t(len(prefix)), &exact)
+	runtime.KeepAlive(prefix)
 	done := false
 	switch {
 	case ret == C.WT_NOTFOUND:
@@ -2740,8 +2756,8 @@ func buildIndexEntries(sess *C.WT_SESSION, t *storage.TableSchema, index *storag
 			if len(k) > 0 {
 				kData = unsafe.Pointer(unsafe.StringData(k))
 			}
-			C.go_wt_cursor_set_key_raw(idxCur, kData, C.size_t(len(k)))
-			found := C.go_wt_cursor_search(idxCur) == 0
+			found := C.go_wt_cursor_search_raw(idxCur, kData, C.size_t(len(k))) == 0
+			runtime.KeepAlive(k)
 			C.go_wt_cursor_reset(idxCur)
 			if found {
 				return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, k[len(index.KeyPrefix()):], index.Name)
@@ -2921,9 +2937,10 @@ func insertIndexEntry(cur *C.WT_CURSOR, key, val string) error {
 	if len(val) > 0 {
 		vData = unsafe.Pointer(unsafe.StringData(val))
 	}
-	C.go_wt_cursor_set_key_raw(cur, kData, C.size_t(len(key)))
-	C.go_wt_cursor_set_val_raw(cur, vData, C.size_t(len(val)))
-	if ret := C.go_wt_cursor_insert(cur); ret != 0 {
+	ret := C.go_wt_cursor_insert_raw_kv(cur, kData, C.size_t(len(key)), vData, C.size_t(len(val)))
+	runtime.KeepAlive(key)
+	runtime.KeepAlive(val)
+	if ret != 0 {
 		if ret == C.WT_DUPLICATE_KEY {
 			return storage.ErrUniqueViolation
 		}
@@ -2937,7 +2954,9 @@ func removeIndexEntry(cur *C.WT_CURSOR, key string) error {
 	if len(key) > 0 {
 		kData = unsafe.Pointer(unsafe.StringData(key))
 	}
-	if ret := C.go_wt_cursor_remove_key_raw(cur, kData, C.size_t(len(key))); ret != 0 {
+	ret := C.go_wt_cursor_remove_key_raw(cur, kData, C.size_t(len(key)))
+	runtime.KeepAlive(key)
+	if ret != 0 {
 		if ret == C.WT_NOTFOUND {
 			return nil
 		}
@@ -3681,10 +3700,6 @@ func (tx *WTTx) closeOpenCursorsLocked() {
 
 func (tx *WTTx) tryAcquireWriteLockLocked(tableName string, pkKey string) error {
 	eng := tx.sess.engine
-	if len(tx.pendingPartitions) > 0 {
-		eng.commitTxPartitions(tx.pendingPartitions)
-		tx.pendingPartitions = nil
-	}
 	if eng == nil {
 		return nil
 	}
@@ -3723,10 +3738,6 @@ func (tx *WTTx) releaseAcquiredLocksLocked() {
 		return
 	}
 	eng := tx.sess.engine
-	if len(tx.pendingPartitions) > 0 {
-		eng.commitTxPartitions(tx.pendingPartitions)
-		tx.pendingPartitions = nil
-	}
 	if eng == nil {
 		tx.acquiredLocks = nil
 		return
@@ -3778,10 +3789,6 @@ func (tx *WTTx) releaseLocksSinceLocked(targetLocks int) {
 		return
 	}
 	eng := tx.sess.engine
-	if len(tx.pendingPartitions) > 0 {
-		eng.commitTxPartitions(tx.pendingPartitions)
-		tx.pendingPartitions = nil
-	}
 	if eng == nil {
 		tx.acquiredLocks = tx.acquiredLocks[:targetLocks]
 		return
@@ -3849,10 +3856,6 @@ func (tx *WTTx) markTableWrittenLocked(tbl *storage.TableSchema) error {
 
 func (tx *WTTx) getTableLocked(tableName string) (*storage.TableSchema, error) {
 	eng := tx.sess.engine
-	if len(tx.pendingPartitions) > 0 {
-		eng.commitTxPartitions(tx.pendingPartitions)
-		tx.pendingPartitions = nil
-	}
 	var currentEpoch uint64
 	if eng != nil {
 		currentEpoch = eng.schemaEpoch.Load()
@@ -5240,8 +5243,8 @@ func (tx *WTTx) checkUniqueIndexesLocked(tableName string, tbl *storage.TableSch
 		if len(keyStr) > 0 {
 			kData = unsafe.Pointer(unsafe.StringData(keyStr))
 		}
-		C.go_wt_cursor_set_key_raw(cur, kData, C.size_t(len(keyStr)))
-		ret := C.go_wt_cursor_search(cur)
+		ret := C.go_wt_cursor_search_raw(cur, kData, C.size_t(len(keyStr)))
+		runtime.KeepAlive(keyStr)
 		if ret == 0 {
 			var pValData unsafe.Pointer
 			var valSz C.size_t
@@ -5286,8 +5289,8 @@ func (tx *WTTx) checkUniqueIndexesFromRowLocked(tableName string, tbl *storage.T
 		if len(keyStr) > 0 {
 			kData = unsafe.Pointer(unsafe.StringData(keyStr))
 		}
-		C.go_wt_cursor_set_key_raw(cur, kData, C.size_t(len(keyStr)))
-		ret := C.go_wt_cursor_search(cur)
+		ret := C.go_wt_cursor_search_raw(cur, kData, C.size_t(len(keyStr)))
+		runtime.KeepAlive(keyStr)
 		if ret == 0 {
 			var pValData unsafe.Pointer
 			var valSz C.size_t
@@ -6040,9 +6043,9 @@ func (c *wtIndexBTreeCursor) Next() bool {
 					if len(searchKey) > 0 {
 						kData = unsafe.Pointer(unsafe.StringData(searchKey))
 					}
-					C.go_wt_cursor_set_key_raw(c.cur, kData, C.size_t(len(searchKey)))
 					var exact C.int
-					ret := C.go_wt_cursor_search_near(c.cur, &exact)
+					ret := C.go_wt_cursor_search_near_raw(c.cur, kData, C.size_t(len(searchKey)), &exact)
+					runtime.KeepAlive(searchKey)
 					if ret != 0 {
 						c.eof = true
 						if ret != C.WT_NOTFOUND {
@@ -6074,9 +6077,9 @@ func (c *wtIndexBTreeCursor) Next() bool {
 					if len(searchKey) > 0 {
 						kData = unsafe.Pointer(unsafe.StringData(searchKey))
 					}
-					C.go_wt_cursor_set_key_raw(c.cur, kData, C.size_t(len(searchKey)))
 					var exact C.int
-					ret := C.go_wt_cursor_search_near(c.cur, &exact)
+					ret := C.go_wt_cursor_search_near_raw(c.cur, kData, C.size_t(len(searchKey)), &exact)
+					runtime.KeepAlive(searchKey)
 					if ret != 0 {
 						c.eof = true
 						if ret != C.WT_NOTFOUND {
@@ -6611,6 +6614,7 @@ func (tx *WTTx) Rollback() error {
 	tx.rowDeltas = nil
 	tx.tableCache = nil
 	tx.walOps = nil
+	tx.pendingPartitions = nil
 	tx.spWALIndices = nil
 	tx.clearUndoLogLocked()
 	tx.savepoints = nil
@@ -6793,11 +6797,12 @@ func (tx *WTTx) RollbackTo(name string) error {
 			}
 		}
 		storage.ReleasePhysRecord(op)
+		tx.undoLog[i] = nil
 	}
+	tx.undoLog = tx.undoLog[:targetLen]
 	if len(rbErrs) > 0 {
 		return errors.Join(rbErrs...)
 	}
-	tx.undoLog = tx.undoLog[:targetLen]
 
 	targetWAL, hasWAL := tx.spWALIndices[normName]
 	if hasWAL && targetWAL >= 0 && targetWAL <= len(tx.walOps) {

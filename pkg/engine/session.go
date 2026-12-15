@@ -149,24 +149,32 @@ func (cs *ClientSession) SetLastUsedAtForTest(t time.Time) {
 }
 
 // checkAndDrainClosedLocked checks whether the session was marked closed while queries were in-flight,
-// and if all queries have completed, detaches the session, rolls back any active transaction via TxMgr (SSOT),
-// and returns the storage session and the drain release callback.
-// MUST be called while holding cs.Mu.
+// and if all queries have completed, detaches the session and returns a drain callback that rolls back
+// any active transaction via TxMgr (SSOT) outside cs.Mu before releasing the storage session.
+// MUST be called while holding cs.Mu; the returned drainFn MUST be invoked after cs.Mu.Unlock().
 func (cs *ClientSession) checkAndDrainClosedLocked() (storage.Session, func(storage.Session)) {
 	if cs.closed && cs.activeQueries <= 0 && !cs.sessInUse {
-		if cs.TxMgr != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), SessionRollbackTimeout)
-			_ = cs.TxMgr.Rollback(ctx)
-			cancel()
-		} else if tx := cs.Tx(); tx != nil {
-			_ = tx.Rollback()
-		}
-
+		txMgr := cs.TxMgr
+		rawTx := cs.Tx()
 		drainSess := cs.Session
-		drainFn := cs.releaseOnDrain
+		origDrainFn := cs.releaseOnDrain
 		cs.Session = nil
 		cs.releaseOnDrain = nil
-		return drainSess, drainFn
+		if txMgr == nil && rawTx == nil && origDrainFn == nil {
+			return nil, nil
+		}
+		return drainSess, func(s storage.Session) {
+			if txMgr != nil {
+				ctx, cancel := context.WithTimeout(context.Background(), SessionRollbackTimeout)
+				_ = txMgr.Rollback(ctx)
+				cancel()
+			} else if rawTx != nil {
+				_ = rawTx.Rollback()
+			}
+			if origDrainFn != nil {
+				origDrainFn(s)
+			}
+		}
 	}
 	return nil, nil
 }
@@ -1473,15 +1481,14 @@ func (cs *ClientSession) ExecuteProgram(
 		res, err = exec.ExecuteInTxWithSessionContext(ctx, prog, paramMap, wrappedTx, wrapSessionForTTL(cs, sess), nil)
 
 		cs.Mu.Lock()
-		cs.sessInUse = false
-		cs.lastUsedAt = time.Now()
+		needRollback := false
 		if res != nil {
 			if res.TranCount == 0 || (res.ActiveTx == nil && tx != nil) {
 				if cs.TxMgr != nil {
 					if res.ActiveTx != nil && res.ActiveTx != wrappedTx {
 						cs.TxMgr.SetActiveStorageTx(res.ActiveTx)
 					}
-					_ = cs.TxMgr.Rollback(context.Background())
+					needRollback = true
 				}
 				cs.ClearTxFailed()
 				cs.ResetTranCount()
@@ -1490,6 +1497,16 @@ func (cs *ClientSession) ExecuteProgram(
 			}
 			syncIdentity(res)
 		}
+		if needRollback {
+			// [RULE:LockHierarchy] Invoke TxMgr.Rollback outside cs.Mu to prevent
+			// self-deadlock on temp-table DDL rollback actions.
+			mgr := cs.TxMgr
+			cs.Mu.Unlock()
+			_ = mgr.Rollback(context.Background())
+			cs.Mu.Lock()
+		}
+		cs.sessInUse = false
+		cs.lastUsedAt = time.Now()
 		if err != nil {
 			isTimeoutOrCancel := errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 			if cs.IsPostgres() || isTimeoutOrCancel {
