@@ -1108,15 +1108,7 @@ vmLoop:
 		if !ok || castData == nil {
 			return nil, fmt.Errorf("invalid OpCast metadata")
 		}
-		if castData.IsRegNamespace {
-			f.regs[inst.A] = proc.EvalRegNamespaceCast(srcVal)
-			continue vmLoop
-		}
-		if castData.IsRegType {
-			f.regs[inst.A] = proc.EvalRegTypeCast(srcVal)
-			continue vmLoop
-		}
-		resVal, err := proc.EvalCast(srcVal, castData.TargetType, castData.Precision, castData.Scale, castData.Style, castData.Try, castData.IsFixed)
+		resVal, err := proc.EvalCastData(srcVal, castData)
 		if err != nil {
 			if catchErr := f.handleCatch(err, &pc); catchErr != nil {
 				return nil, catchErr

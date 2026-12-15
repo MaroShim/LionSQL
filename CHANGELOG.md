@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - extend `GatherIterator` worker-local partial aggregation to simple `GROUP BY` queries with `MaxWorkerLocalGroupByKeys = 8192` high-cardinality spill fallback, CS/CI collation parity, and VDBE-to-Volcano large-`GROUP BY` routing (`PERF-GATHER-LOCAL-PARTIAL-AGG-1`, Phase 3 Step 1-B)
 
 ### Changed
+- consolidate expression evaluation from 3 paths to 2 by removing the unused legacy AST interpreter (`pkg/proc/evaluator.go`), unifying `CastExpr`/`OpCast` semantics behind a single `proc.EvalCastData` entry point (`pkg/proc/eval.go`, `pkg/proc/runtime/vm_dispatcher.go`), and adding 39-case Row-Eval vs VDBE parity and migrated procedure regression tests (`pkg/proc/runtime/eval_vdbe_parity_test.go`)
 - add atomic `Context.ClearError()` (`pkg/tx/context.go`) and use it in `Manager.ClearInError` / `Manager.RollbackTo` (`pkg/tx/manager.go`) so `c.Err` and `c.State` transition under `c.mu.Lock()` without data races
 - enforce fail-closed error handling on `archive_manifest.json` read/unmarshal in `WALArchiver.updateManifestLocked` (`pkg/backup/wal_archive.go`) to prevent overwriting existing segment history on corruption or read errors
 - enforce explicit `binary.Read`, `io.ReadFull`, and `ReadByte` error checks on TDS RPC and BCP packet parsers (`pkg/wire/tds/server.go`, `pkg/wire/tds/bcp.go`) with truncated-frame unit tests (`TestTDS_TruncatedRPCAndBCPFrames`)

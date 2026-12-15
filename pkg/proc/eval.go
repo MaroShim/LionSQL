@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,48 @@ import (
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
+
+// ErrDivisionByZero is re-exported for expression division-by-zero checks.
+var ErrDivisionByZero = storage.ErrDivisionByZero
+
+func asFloat(v storage.Value) float64 {
+	if v.Type == storage.TypeInt {
+		return float64(v.IVal)
+	}
+	return v.FVal
+}
+
+func compareValues(a, b storage.Value) int {
+	if a.Type == storage.TypeInt && b.Type == storage.TypeInt {
+		if a.IVal < b.IVal {
+			return -1
+		} else if a.IVal > b.IVal {
+			return 1
+		}
+		return 0
+	}
+	if a.Type == storage.TypeFloat || b.Type == storage.TypeFloat || a.Type == storage.TypeReal || b.Type == storage.TypeReal {
+		fa, fb := asFloat(a), asFloat(b)
+		if fa < fb {
+			return -1
+		} else if fa > fb {
+			return 1
+		}
+		return 0
+	}
+	if a.Type == storage.TypeVarChar && b.Type == storage.TypeVarChar {
+		if a.SVal < b.SVal {
+			return -1
+		} else if a.SVal > b.SVal {
+			return 1
+		}
+		return 0
+	}
+	if a.Type == storage.TypeBinary && b.Type == storage.TypeBinary {
+		return bytes.Compare(a.Bytes(), b.Bytes())
+	}
+	return 0
+}
 
 // SubqueryExecutor is a callback function to evaluate nested subqueries.
 type SubqueryExecutor func(sql string) ([]map[string]any, []string, error)
@@ -792,23 +835,6 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 			return nil, err
 		}
 		stVal := anyToStorageVal(val)
-		if e.IsRegNamespace {
-			rv := EvalRegNamespaceCast(stVal)
-			if rv.IsNull {
-				return nil, nil
-			}
-			if rv.Type == storage.TypeInt {
-				return rv.IVal, nil
-			}
-			return rv.SVal, nil
-		}
-		if e.IsRegType {
-			rv := EvalRegTypeCast(stVal)
-			if rv.IsNull {
-				return nil, nil
-			}
-			return rv.SVal, nil
-		}
 		if e.IsInterval {
 			if stVal.IsNull {
 				return nil, nil
@@ -822,7 +848,16 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 			}
 			return iv, nil
 		}
-		res, err := EvalCast(stVal, e.TargetType, e.Precision, e.Scale, e.Style, e.Try, e.IsFixed)
+		res, err := EvalCastData(stVal, &CastData{
+			TargetType:     e.TargetType,
+			Precision:      e.Precision,
+			Scale:          e.Scale,
+			Style:          e.Style,
+			Try:            e.Try,
+			IsFixed:        e.IsFixed,
+			IsRegNamespace: e.IsRegNamespace,
+			IsRegType:      e.IsRegType,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -2676,6 +2711,21 @@ func EvalRegTypeCast(stVal storage.Value) storage.Value {
 	default:
 		return storage.StringValue(fmt.Sprintf("%d", oid))
 	}
+}
+
+// EvalCastData is the single source of truth for evaluating CAST / TRY_CAST / ::
+// across both Row-Eval (EvalRowExpr) and the VDBE bytecode VM (OpCast).
+func EvalCastData(v storage.Value, d *CastData) (storage.Value, error) {
+	if d == nil {
+		return storage.Value{}, fmt.Errorf("invalid cast metadata")
+	}
+	if d.IsRegNamespace {
+		return EvalRegNamespaceCast(v), nil
+	}
+	if d.IsRegType {
+		return EvalRegTypeCast(v), nil
+	}
+	return EvalCast(v, d.TargetType, d.Precision, d.Scale, d.Style, d.Try, d.IsFixed)
 }
 
 // EvalCast performs type conversion matching SQL Server CAST and CONVERT semantics.
