@@ -254,4 +254,111 @@ func TestRuntimeBloomFilterPushdown_HashJoinToSeqScan(t *testing.T) {
 			t.Fatalf("expected LEFT join to preserve all 1000 left rows, got %d", rows)
 		}
 	})
+
+	t.Run("HashJoin_FloatAndCaseInsensitiveStrings_Pushdown", func(t *testing.T) {
+		fSchema := &storage.TableSchema{
+			Name: "f_flt",
+			Columns: []storage.Column{
+				{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+				{Name: "fv", Type: storage.TypeFloat},
+				{Name: "sv", Type: storage.TypeVarChar},
+			},
+		}
+		dSchema := &storage.TableSchema{
+			Name: "d_flt",
+			Columns: []storage.Column{
+				{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+				{Name: "fv", Type: storage.TypeFloat},
+				{Name: "sv", Type: storage.TypeVarChar},
+			},
+		}
+		if err := eng.CreateTable(fSchema); err != nil {
+			t.Fatalf("create f_flt: %v", err)
+		}
+		if err := eng.CreateTable(dSchema); err != nil {
+			t.Fatalf("create d_flt: %v", err)
+		}
+		wtx, err := sess.BeginTx(storage.TxOptions{})
+		if err != nil {
+			t.Fatalf("begin wtx: %v", err)
+		}
+		floats := []float64{-1e-20, 1e20, -0.0, 1.0, 42.5}
+		for i, fv := range floats {
+			if err := wtx.Insert("f_flt", storage.Record{
+				"id": storage.IntValue(int64(i + 1)),
+				"fv": storage.FloatValue(fv),
+				"sv": storage.StringValue(fmt.Sprintf("AbC_%d  ", i)),
+			}); err != nil {
+				t.Fatalf("insert f_flt: %v", err)
+			}
+			if err := wtx.Insert("d_flt", storage.Record{
+				"id": storage.IntValue(int64(i + 1)),
+				"fv": storage.FloatValue(fv),
+				"sv": storage.StringValue(fmt.Sprintf("abc_%d", i)),
+			}); err != nil {
+				t.Fatalf("insert d_flt: %v", err)
+			}
+		}
+		if err := wtx.Commit(); err != nil {
+			t.Fatalf("commit wtx: %v", err)
+		}
+
+		rtx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+		if err != nil {
+			t.Fatalf("begin rtx: %v", err)
+		}
+		defer rtx.Rollback()
+
+		// Float join key pushdown
+		hjFloat := execution.NewHashJoinIterator(
+			execution.NewSeqScanIterator(rtx, "f_flt", "f", fSchema),
+			execution.NewSeqScanIterator(rtx, "d_flt", "d", dSchema),
+			"INNER", "f.fv", "d.fv",
+		)
+		if err := hjFloat.Open(ctx); err != nil {
+			t.Fatalf("open hjFloat: %v", err)
+		}
+		defer hjFloat.Close()
+		var floatRows int
+		ch := execution.GetChunk()
+		defer execution.PutChunk(ch)
+		for {
+			err := hjFloat.NextChunk(ctx, ch)
+			if err != nil && err != io.EOF {
+				t.Fatalf("next float chunk: %v", err)
+			}
+			floatRows += ch.Len()
+			if err == io.EOF {
+				break
+			}
+		}
+		if floatRows != len(floats) {
+			t.Fatalf("expected %d float matched rows, got %d", len(floats), floatRows)
+		}
+
+		// Case-insensitive + trailing-space string join key pushdown
+		hjStr := execution.NewHashJoinIterator(
+			execution.NewSeqScanIterator(rtx, "f_flt", "f", fSchema),
+			execution.NewSeqScanIterator(rtx, "d_flt", "d", dSchema),
+			"INNER", "f.sv", "d.sv",
+		)
+		if err := hjStr.Open(ctx); err != nil {
+			t.Fatalf("open hjStr: %v", err)
+		}
+		defer hjStr.Close()
+		var strRows int
+		for {
+			err := hjStr.NextChunk(ctx, ch)
+			if err != nil && err != io.EOF {
+				t.Fatalf("next str chunk: %v", err)
+			}
+			strRows += ch.Len()
+			if err == io.EOF {
+				break
+			}
+		}
+		if strRows != len(floats) {
+			t.Fatalf("expected %d string matched rows, got %d", len(floats), strRows)
+		}
+	})
 }

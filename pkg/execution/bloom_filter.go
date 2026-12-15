@@ -2,6 +2,7 @@ package execution
 
 import (
 	"hash/fnv"
+	"strconv"
 	"strings"
 
 	"lionsql/pkg/storage"
@@ -112,6 +113,8 @@ func (bf *FastBloomFilter) MayContainString(key string) bool {
 
 // MayContainStorageValue tests whether a storage.Value might be present in the filter.
 // NULL values always return false because equi-joins never match NULL.
+// Key formatting matches HashJoinIterator's formatKeyVal(formatStorageVal(v)) so
+// float64, case-insensitive strings, and cross-type numeric keys never false-negative.
 func (bf *FastBloomFilter) MayContainStorageValue(v storage.Value) bool {
 	if bf == nil || len(bf.bits) == 0 {
 		return true
@@ -120,9 +123,21 @@ func (bf *FastBloomFilter) MayContainStorageValue(v storage.Value) bool {
 		return false
 	}
 	if v.Type == storage.TypeInt {
-		return bf.MayContainInt(v.IVal)
+		return bf.MayContainInt(v.IVal) || bf.MayContainString(strconv.FormatInt(v.IVal, 10))
 	}
-	return bf.MayContainString(v.String())
+	if v.Type == storage.TypeFloat {
+		if bf.MayContainString(formatKeyVal(v.FVal)) {
+			return true
+		}
+		if v.FVal == 0 {
+			return bf.MayContainInt(0) || bf.MayContainString("0")
+		}
+		if i := int64(v.FVal); float64(i) == v.FVal {
+			return bf.MayContainInt(i)
+		}
+		return false
+	}
+	return bf.MayContainString(formatKeyVal(formatStorageVal(v)))
 }
 
 func resolveRuntimeFilterColIdx(schema *storage.TableSchema, colName string) int {
