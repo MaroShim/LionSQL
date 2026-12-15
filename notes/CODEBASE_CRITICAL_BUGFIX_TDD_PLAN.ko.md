@@ -77,3 +77,10 @@
 5. **백업 복구(`RestoreBackup`) 압축 폭탄(디스크 고갈 DoS) 방어** (`pkg/backup/restore.go:298`): `io.LimitReader`로 엔트리별/전체 압축 해제 바이트 상한(`MaxRestoreTotalBytes = 16 GiB`) 적용.
 6. **`memengine` `applySchemaMigrationLocked` `td.Partitions` 데이터 레이스 수정** (`pkg/storage/memengine/ddl_alter.go:87-89`): `td.partMu.Lock()` 보호 하에 `td.Partitions = stagedPartitions` 교체.
 7. **`tryPKLookupBypass` 트랜잭션 내 `DROP TABLE` (`ShadowCatalog`) 검사** (`pkg/engine/pk_bypass.go:418-425`): `cs.GetShadowCatalog().IsTableDropped(plan.TableName)`이면 `ErrTableNotFound` 반환.
+
+---
+
+## Phase 8 (Pass-3 감사): 파서 재귀 상한 · SMTP CRLF 인젝션 · 튜플 풀 메모리 상한
+1. **SQL 표현식 파서 재귀 깊이 상한 (`[RULE:BoundedRecursion]`, `<= 128`) 및 슬라이스 경계 방어** (`pkg/proc/parser.go`, `parser_expr.go`): `parseExpression` 진입 시 `p.exprDepth > maxExprRecursionDepth`이면 에러 기록 후 `nil` 반환, `parseBracketArrayLiteral`에 `len(raw) < 2` 방어 추가.
+2. **SMTP 메일러 CRLF 헤더 인젝션 차단** (`pkg/api/mailer.go:115-140`): `FromName`, `FromEmail`, `To`, `Subject`에 `\r`/`\n` 포함 시 즉시 에러 반환.
+3. **`PutTupleBuffer` 버퍼 풀 상한 적용** (`pkg/storage/tuple.go:84-88`): `cap(*buf) > maxPooledTupleBufferCap` (64 KiB)이면 `tupleBufferPool.Put` 생략하여 16MB LOB 버퍼 메모리 고착 방지.

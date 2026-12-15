@@ -80,12 +80,15 @@ func GetTupleBuffer() *[]byte {
 	return tupleBufferPool.Get().(*[]byte)
 }
 
-// PutTupleBuffer returns a scratch slice back to the global buffer pool.
+const maxPooledTupleBufferCap = 64 * 1024
+
+// PutTupleBuffer returns a scratch slice back to the global buffer pool, dropping oversized LOB buffers ([RULE:BoundedBuffers]).
 func PutTupleBuffer(buf *[]byte) {
-	if buf != nil {
-		*buf = (*buf)[:0]
-		tupleBufferPool.Put(buf)
+	if buf == nil || cap(*buf) > maxPooledTupleBufferCap {
+		return
 	}
+	*buf = (*buf)[:0]
+	tupleBufferPool.Put(buf)
 }
 
 // Row represents an ordered sequence of column values aligned with TableSchema.Columns.

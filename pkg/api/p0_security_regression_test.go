@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"net/smtp"
 	"testing"
 
 	"lionsql/pkg/auth"
@@ -165,6 +166,31 @@ func TestAPI_GzipMiddleware_NoBodyOn204And304(t *testing.T) {
 		}
 		if ce := w.Header().Get("Content-Encoding"); ce != "" {
 			t.Errorf("status %d: expected empty Content-Encoding, got %q", status, ce)
+		}
+	}
+}
+
+func TestMailer_RejectsCRLFHeaderInjection(t *testing.T) {
+	m := NewMailer(SMTPConfig{
+		Host:      "smtp.example.com",
+		Port:      587,
+		FromEmail: "noreply@example.com",
+		FromName:  "LionSQL",
+		Enabled:   true,
+	})
+	m.SetSendFunc(func(addr string, a smtp.Auth, from string, to []string, msg []byte) error {
+		t.Fatalf("sendFunc should NOT be invoked on CRLF header injection payload")
+		return nil
+	})
+
+	cases := []EmailMessage{
+		{To: "victim@example.com", Subject: "Hi\r\nBcc: attacker@evil.com", Body: "body"},
+		{To: "victim@example.com\r\nBcc: attacker@evil.com", Subject: "Hi", Body: "body"},
+		{To: "victim@example.com", Subject: "Hi\nX-Injected: 1", Body: "body"},
+	}
+	for _, tc := range cases {
+		if err := m.Send(tc); err == nil {
+			t.Errorf("expected CRLF header injection error for %+v", tc)
 		}
 	}
 }

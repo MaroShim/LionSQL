@@ -112,6 +112,15 @@ func (m *Mailer) Send(msg EmailMessage) error {
 		return sendErr
 	}
 
+	if strings.ContainsAny(cfg.FromEmail, "\r\n") ||
+		strings.ContainsAny(cfg.FromName, "\r\n") ||
+		strings.ContainsAny(msg.To, "\r\n") ||
+		strings.ContainsAny(msg.Subject, "\r\n") {
+		sendErr = fmt.Errorf("invalid email header: CR/LF characters are prohibited")
+		m.recordLog(msg, false, sendErr.Error(), time.Since(start).Milliseconds())
+		return sendErr
+	}
+
 	fromHeader := cfg.FromEmail
 	if cfg.FromName != "" {
 		fromHeader = fmt.Sprintf("%s <%s>", cfg.FromName, cfg.FromEmail)

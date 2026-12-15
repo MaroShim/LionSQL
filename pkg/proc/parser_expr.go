@@ -15,6 +15,10 @@ import (
 func (p *Parser) parseBracketArrayLiteral() Expr {
 	raw := p.curToken.Literal
 	p.nextToken()
+	if len(raw) < 2 {
+		p.addError(fmt.Sprintf("malformed ARRAY literal: %q", raw))
+		return nil
+	}
 	inner := strings.TrimSpace(raw[1 : len(raw)-1])
 	var elems []string
 	if inner != "" {

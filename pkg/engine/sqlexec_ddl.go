@@ -2415,7 +2415,11 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 							origRows = append(origRows, cp)
 						}
 					}
+					scanErr := cur.Err()
 					cur.Close()
+					if scanErr != nil {
+						return nil, fmt.Errorf("alter table %s: snapshot scan failed: %w", tableName, scanErr)
+					}
 				}
 				alterErr = s.engine.AlterTable(tableName, dropMutator)
 			}
