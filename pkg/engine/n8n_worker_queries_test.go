@@ -94,6 +94,23 @@ func TestN8n_WorkerQueries_OutboxAndScheduler(t *testing.T) {
 		if !strings.Contains(strings.ToUpper(expr.String()), "INTERVAL") {
 			t.Fatalf("expected CastExpr.String() to preserve INTERVAL, got %q", expr.String())
 		}
+		rtExpr, rtOK := proc.ParseExpr(expr.String())
+		if !rtOK || rtExpr == nil {
+			t.Fatalf("round-trip ParseExpr(%q) failed", expr.String())
+		}
+		if ce, isCast := rtExpr.(*proc.CastExpr); !isCast || !ce.IsInterval {
+			t.Fatalf("expected round-trip CastExpr.IsInterval=true for %q, got %#v", expr.String(), rtExpr)
+		}
+
+		// Re-parsing CastExpr.String() (CAST(... AS INTERVAL)) must preserve IsInterval.
+		qRoundTrip := `SELECT "job"."id"
+			FROM "public"."scheduled_job" "job"
+			WHERE "job"."enabled" = true
+				AND "job"."nextRunAt" IS NOT NULL
+				AND "job"."nextRunAt" <= CURRENT_TIMESTAMP(3) + ` + expr.String()
+		if _, err := coord.ExecuteSessionSQL(sessID, qRoundTrip); err != nil {
+			t.Fatalf("scheduler materializer round-trip CAST(... AS INTERVAL) failed: %v", err)
+		}
 
 		q := `SELECT "job"."id"
 			FROM "public"."scheduled_job" "job"

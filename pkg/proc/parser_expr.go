@@ -961,19 +961,25 @@ func (p *Parser) parseCast(try bool) Expr {
 	if !p.curTokenCanBeType() {
 		return nil
 	}
+	isIntv := strings.EqualFold(p.curToken.Literal, "INTERVAL")
+	isRegNs := strings.EqualFold(p.curToken.Literal, "REGNAMESPACE")
+	isRegTy := strings.EqualFold(p.curToken.Literal, "REGTYPE")
 	dt, prec, scale, isFixed := p.parseTypeSpec()
 	if !p.curTokenIs(TokenRParen) {
 		return nil
 	}
 	p.nextToken() // eat )
 	return &CastExpr{
-		Expr:       expr,
-		TargetType: dt,
-		Precision:  prec,
-		Scale:      scale,
-		Style:      -1,
-		Try:        try,
-		IsFixed:    isFixed,
+		Expr:           expr,
+		TargetType:     dt,
+		Precision:      prec,
+		Scale:          scale,
+		Style:          -1,
+		Try:            try,
+		IsFixed:        isFixed,
+		IsInterval:     isIntv,
+		IsRegNamespace: isRegNs,
+		IsRegType:      isRegTy,
 	}
 }
 
