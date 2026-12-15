@@ -458,26 +458,30 @@ func runServer(args []string) error {
 	}
 
 	var fgLogWriter *api.RotatingLogWriter
-	if !*isChildWorker {
-		// In foreground server mode, tee all system/error logs to bounded rotating data/lionsql.log ([RULE:BoundedBuffers], [RULE:PathSecurity])
-		if *backupTarget == "" && *restoreSource == "" && *archiveWalFile == "" && !*schemaFlag && cfg.Server.DataDir != "" && resolvedLogFile != "" {
-			maxMB := cfg.Logging.MaxSizeMB
-			if maxMB <= 0 {
-				maxMB = 100
-			}
-			maxBackups := cfg.Logging.MaxBackups
-			if maxBackups <= 0 {
-				maxBackups = 10
-			}
-			if rw, err := api.NewRotatingLogWriterWithOptions(resolvedLogFile, int64(maxMB)*1024*1024, maxBackups, !cfg.Logging.NoCompress); err == nil {
-				fgLogWriter = rw
-				log.SetOutput(io.MultiWriter(os.Stderr, fgLogWriter))
-				defer func() {
-					log.SetOutput(os.Stderr)
-					_ = fgLogWriter.Close()
-				}()
-			}
+	// Both foreground and daemon child workers use bounded rotating data/lionsql.log ([RULE:BoundedBuffers], [RULE:PathSecurity])
+	if *backupTarget == "" && *restoreSource == "" && *archiveWalFile == "" && !*schemaFlag && cfg.Server.DataDir != "" && resolvedLogFile != "" {
+		maxMB := cfg.Logging.MaxSizeMB
+		if maxMB <= 0 {
+			maxMB = 100
 		}
+		maxBackups := cfg.Logging.MaxBackups
+		if maxBackups <= 0 {
+			maxBackups = 10
+		}
+		if rw, err := api.NewRotatingLogWriterWithOptions(resolvedLogFile, int64(maxMB)*1024*1024, maxBackups, !cfg.Logging.NoCompress); err == nil {
+			fgLogWriter = rw
+			if *isChildWorker {
+				log.SetOutput(fgLogWriter)
+			} else {
+				log.SetOutput(io.MultiWriter(os.Stderr, fgLogWriter))
+			}
+			defer func() {
+				log.SetOutput(os.Stderr)
+				_ = fgLogWriter.Close()
+			}()
+		}
+	}
+	if !*isChildWorker {
 
 		if cfg.Server.DataDir != "" {
 			// Prevent multiple server instances from running concurrently on the same data directory

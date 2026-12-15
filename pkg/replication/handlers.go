@@ -135,7 +135,7 @@ func (m *Manager) handleStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	heartbeatTicker := time.NewTicker(5 * time.Second)
+	heartbeatTicker := time.NewTicker(1 * time.Second)
 	defer heartbeatTicker.Stop()
 
 	for {
@@ -153,7 +153,7 @@ func (m *Manager) handleStream(w http.ResponseWriter, r *http.Request) {
 			}
 			data, err := marshalWALRecordJSON(rec)
 			if err != nil {
-				continue
+				return
 			}
 			if _, err := w.Write(data); err != nil {
 				return

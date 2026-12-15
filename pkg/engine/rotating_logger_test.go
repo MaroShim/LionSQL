@@ -103,6 +103,9 @@ func TestRotatingLogWriter_GzipAndWrite(t *testing.T) {
 			t.Fatalf("Write %d failed: %v", i, err)
 		}
 	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
 
 	gz1 := logPath + ".1.gz"
 	f, err := os.Open(gz1)

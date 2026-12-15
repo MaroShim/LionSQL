@@ -28,6 +28,7 @@ type RotatingLogWriter struct {
 	file        *os.File
 	closed      bool
 	closeOnce   sync.Once
+	compressWg  sync.WaitGroup
 }
 
 // NewRotatingLogWriter creates a new RotatingLogWriter for target file.
@@ -119,25 +120,38 @@ func (w *RotatingLogWriter) writeBytes(data []byte) (int, error) {
 	}
 
 	entryLen := int64(len(data))
+	var compressSrc, compressDst string
 	if w.currentSize+entryLen > w.maxBytes {
-		if err := w.rotate(); err != nil {
-			return 0, err
+		var rotErr error
+		compressSrc, compressDst, rotErr = w.rotate()
+		if rotErr != nil {
+			return 0, rotErr
 		}
 	}
 
 	n, writeErr := w.file.Write(data)
 	w.currentSize += int64(n)
+	if compressSrc != "" && compressDst != "" {
+		w.compressWg.Add(1)
+		go func(src, dst string) {
+			defer w.compressWg.Done()
+			_ = compressLogFile(src, dst)
+		}(compressSrc, compressDst)
+	}
 	return n, writeErr
 }
 
 // rotate rolls log files up to maxBackups (.1[.gz], .2[.gz], ...).
 // Opens the new staging log file first and checks for errors before renaming or closing the existing file.
-func (w *RotatingLogWriter) rotate() error {
+// Returns (compressSrc, compressDst, err) so gzip compression runs asynchronously outside w.mu.
+func (w *RotatingLogWriter) rotate() (string, string, error) {
+	// Ensure any previous rotation's async compression of .1 -> .1.gz has finished before shifting backups.
+	w.compressWg.Wait()
 	tmpNewPath := w.filePath + ".new"
 	// [RULE:PathSecurity] Enforce 0600 on rotated staging log
 	f, err := os.OpenFile(tmpNewPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_APPEND, 0600)
 	if err != nil {
-		return fmt.Errorf("failed to create rotated log file %q: %w", w.filePath, err)
+		return "", "", fmt.Errorf("failed to create rotated log file %q: %w", w.filePath, err)
 	}
 	_ = os.Chmod(tmpNewPath, 0600)
 
@@ -157,14 +171,14 @@ func (w *RotatingLogWriter) rotate() error {
 	if err := os.Rename(w.filePath, backupPath); err != nil && !os.IsNotExist(err) {
 		_ = f.Close()
 		_ = os.Remove(tmpNewPath)
-		return fmt.Errorf("failed to rotate log file %q to %q: %w", w.filePath, backupPath, err)
+		return "", "", fmt.Errorf("failed to rotate log file %q to %q: %w", w.filePath, backupPath, err)
 	}
 
 	if err := os.Rename(tmpNewPath, w.filePath); err != nil {
 		_ = os.Rename(backupPath, w.filePath)
 		_ = f.Close()
 		_ = os.Remove(tmpNewPath)
-		return fmt.Errorf("failed to activate rotated log file %q: %w", w.filePath, err)
+		return "", "", fmt.Errorf("failed to activate rotated log file %q: %w", w.filePath, err)
 	}
 
 	oldFile := w.file
@@ -175,11 +189,9 @@ func (w *RotatingLogWriter) rotate() error {
 	}
 
 	if w.compress {
-		if err := compressLogFile(backupPath, backupPath+".gz"); err != nil {
-			return err
-		}
+		return backupPath, backupPath + ".gz", nil
 	}
-	return nil
+	return "", "", nil
 }
 
 func compressLogFile(srcPath, dstPath string) error {
@@ -222,17 +234,18 @@ func compressLogFile(srcPath, dstPath string) error {
 	return nil
 }
 
-// Close gracefully closes the underlying file handle.
+// Close gracefully closes the underlying file handle and waits for any in-flight gzip compression.
 func (w *RotatingLogWriter) Close() error {
 	var err error
 	w.closeOnce.Do(func() {
 		w.mu.Lock()
-		defer w.mu.Unlock()
 		w.closed = true
 		if w.file != nil {
 			err = w.file.Close()
 			w.file = nil
 		}
+		w.mu.Unlock()
+		w.compressWg.Wait()
 	})
 	return err
 }

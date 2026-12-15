@@ -250,7 +250,10 @@ func (a *WALArchiver) ListSegments() ([]ArchivedSegment, error) {
 			recCount++
 			return nil
 		})
-		if err != nil || recCount == 0 {
+		if err != nil {
+			return nil, fmt.Errorf("corrupt archived WAL segment %q: %w", entry.Name(), err)
+		}
+		if recCount == 0 {
 			continue
 		}
 

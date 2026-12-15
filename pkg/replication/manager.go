@@ -394,7 +394,15 @@ func (m *Manager) restartClientLocked() {
 	oldClient := m.client
 	m.client = nil
 
-	if m.primaryURL != "" && m.role == RoleReplica && !m.closed {
+	// Stop previous client synchronously before starting a new one so old and new clients
+	// never replay WAL concurrently into m.eng and initialLSN reflects all applied records.
+	if oldClient != nil {
+		m.mu.Unlock()
+		oldClient.Stop()
+		m.mu.Lock()
+	}
+
+	if m.primaryURL != "" && m.role == RoleReplica && !m.closed && m.client == nil {
 		var initialLSN int64
 		if m.eng != nil {
 			initialLSN = m.eng.CurrentLSN()
@@ -412,10 +420,6 @@ func (m *Manager) restartClientLocked() {
 			ctx = context.Background()
 		}
 		m.client.Start(ctx)
-	}
-
-	if oldClient != nil {
-		go oldClient.Stop()
 	}
 }
 

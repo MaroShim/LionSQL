@@ -124,6 +124,21 @@ func ApplyWALRecordWithOptions(eng storage.Engine, rec memengine.WALRecord, ddlH
 			if ddlHook != nil {
 				ddlHook(op)
 			}
+		case memengine.OpAlterTable:
+			if err := commitTx(); err != nil {
+				return err
+			}
+			if op.Schema != nil {
+				if err := eng.AlterTable(op.Table, func(sch *storage.TableSchema) error {
+					*sch = *op.Schema
+					return nil
+				}); err != nil {
+					return fmt.Errorf("pitr apply alter table %s failed: %w", op.Table, err)
+				}
+			}
+			if ddlHook != nil {
+				ddlHook(op)
+			}
 		case memengine.OpDropTable:
 			if err := commitTx(); err != nil {
 				return err

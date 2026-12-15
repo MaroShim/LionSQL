@@ -27,6 +27,7 @@ type ReplicationClient struct {
 	stopCh         chan struct{}
 	stopped        atomic.Bool
 	wg             sync.WaitGroup
+	mu             sync.Mutex
 	httpClient     *http.Client
 	clusterToken   string
 	onLSNProgress  func(lsn int64)
@@ -52,7 +53,9 @@ func NewReplicationClient(primaryURL, replicaID string, eng storage.Engine, init
 
 // SetClusterToken configures the pre-shared cluster authentication token for outgoing requests.
 func (c *ReplicationClient) SetClusterToken(token string) {
+	c.mu.Lock()
 	c.clusterToken = token
+	c.mu.Unlock()
 }
 
 // SetOnLSNProgress registers a callback triggered whenever a WAL record is successfully applied.
@@ -160,8 +163,11 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if c.clusterToken != "" {
-		req.Header.Set("X-Cluster-Token", c.clusterToken)
+	c.mu.Lock()
+	tok := c.clusterToken
+	c.mu.Unlock()
+	if tok != "" {
+		req.Header.Set("X-Cluster-Token", tok)
 	}
 
 	resp, err := c.httpClient.Do(req)

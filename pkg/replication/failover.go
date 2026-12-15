@@ -376,8 +376,11 @@ func (m *Manager) requestVote(ctx context.Context, peerURL string, req VoteReque
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	if m.clusterToken != "" {
-		httpReq.Header.Set("X-Cluster-Token", m.clusterToken)
+	m.mu.RLock()
+	tok := m.clusterToken
+	m.mu.RUnlock()
+	if tok != "" {
+		httpReq.Header.Set("X-Cluster-Token", tok)
 	}
 
 	resp, err := m.httpClient.Do(httpReq)
