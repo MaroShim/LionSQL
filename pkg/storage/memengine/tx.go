@@ -173,9 +173,25 @@ type savepointState struct {
 	local       map[string]map[string]storage.Row
 	baseVers    map[string]map[string]int64
 	deleted     map[string]map[string]bool
+	localUnique map[string]map[string]string
 	changes     map[string]rowChange
 	numLocks    int
 	numRefLocks int
+}
+
+func cloneLocalUniqueMap(src map[string]map[string]string) map[string]map[string]string {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make(map[string]map[string]string, len(src))
+	for tbl, m := range src {
+		cp := make(map[string]string, len(m))
+		for k, v := range m {
+			cp[k] = v
+		}
+		dst[tbl] = cp
+	}
+	return dst
 }
 
 type shardRef struct {
@@ -738,19 +754,27 @@ func (tx *Transaction) InsertRow(tableName string, row storage.Row) error {
 				if err := tx.tryAcquireWriteLockLocked(td, pkKey); err != nil {
 					return err
 				}
-				if tx.isLocallyDeleted(schema.Name, pkKey) {
+				wasDeletedLocally := tx.isLocallyDeleted(schema.Name, pkKey)
+				origBaseVer := tx.getBaseVer(schema.Name, pkKey)
+				if wasDeletedLocally {
 				} else if _, inLocal := tx.getLocal(schema.Name, pkKey); inLocal {
 					return fmt.Errorf("%w: key %q in table %q", storage.ErrKeyExists, pkKey, schema.Name)
 				} else if td.hasKey(pkKey) {
 					return fmt.Errorf("%w: key %q in table %q", storage.ErrKeyExists, pkKey, schema.Name)
 				}
-				tx.putLocal(schema.Name, pkKey, row, 0)
+				changeKind := changeInsert
+				changeBaseVer := int64(0)
+				if wasDeletedLocally && origBaseVer > 0 {
+					changeKind = changeUpdate
+					changeBaseVer = origBaseVer
+				}
+				tx.putLocal(schema.Name, pkKey, row, changeBaseVer)
 				tx.unmarkDeleted(schema.Name, pkKey)
 				tx.changes[schema.Name+":"+pkKey] = rowChange{
-					kind:     changeInsert,
+					kind:     changeKind,
 					table:    schema.Name,
 					key:      pkKey,
-					baseVer:  0,
+					baseVer:  changeBaseVer,
 					row:      row,
 					td:       td,
 					schema:   td.SnapshotSchema(),
@@ -853,16 +877,9 @@ func (tx *Transaction) insertLocked(tableName string, record storage.Record) err
 		}
 	}
 
+	var pendingInsertUnique []string
 	if hasUniqueIndex {
-		if tx.localUnique == nil {
-			tx.localUnique = make(map[string]map[string]string, 4)
-		}
-		tableUnique, ok := tx.localUnique[tableName]
-		if !ok {
-			tableUnique = make(map[string]string)
-			tx.localUnique[tableName] = tableUnique
-		}
-
+		tableUnique := tx.localUnique[tableName]
 		for _, idx := range schema.Indexes {
 			if idx.Disabled || !idx.Unique || !storage.MatchPartialIndexRecord(&idx, record) {
 				continue
@@ -872,10 +889,12 @@ func (tx *Transaction) insertLocked(tableName string, record storage.Record) err
 				continue
 			}
 			idxKey := idx.Name + "\x00" + keyVal.String()
-			if epk, exists := tableUnique[idxKey]; exists && epk != pkKey && !tx.isLocallyDeleted(tableName, epk) {
-				return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, keyVal.String(), idx.Name)
+			if tableUnique != nil {
+				if epk, exists := tableUnique[idxKey]; exists && epk != pkKey && !tx.isLocallyDeleted(tableName, epk) {
+					return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, keyVal.String(), idx.Name)
+				}
 			}
-			tableUnique[idxKey] = pkKey
+			pendingInsertUnique = append(pendingInsertUnique, idxKey)
 		}
 	}
 
@@ -976,6 +995,20 @@ func (tx *Transaction) insertLocked(tableName string, record storage.Record) err
 	if wasDeletedLocally && origBaseVer > 0 {
 		changeKind = changeUpdate
 		changeBaseVer = origBaseVer
+	}
+
+	if len(pendingInsertUnique) > 0 {
+		if tx.localUnique == nil {
+			tx.localUnique = make(map[string]map[string]string)
+		}
+		tableUnique, ok := tx.localUnique[tableName]
+		if !ok {
+			tableUnique = make(map[string]string)
+			tx.localUnique[tableName] = tableUnique
+		}
+		for _, idxKey := range pendingInsertUnique {
+			tableUnique[idxKey] = pkKey
+		}
 	}
 
 	tx.putLocal(tableName, pkKey, rowCopy, changeBaseVer)
@@ -1247,16 +1280,9 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 		}
 	}
 
+	var pendingUpdateUnique []string
 	if hasUniqueUpdateIndex {
-		if tx.localUnique == nil {
-			tx.localUnique = make(map[string]map[string]string, 4)
-		}
-		tableUnique, ok := tx.localUnique[tableName]
-		if !ok {
-			tableUnique = make(map[string]string)
-			tx.localUnique[tableName] = tableUnique
-		}
-
+		tableUnique := tx.localUnique[tableName]
 		for _, idx := range schema.Indexes {
 			if idx.Disabled || !idx.Unique || !storage.MatchPartialIndexRecord(&idx, updated) {
 				continue
@@ -1266,10 +1292,12 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 				continue
 			}
 			idxKey := idx.Name + "\x00" + keyVal.String()
-			if epk, exists := tableUnique[idxKey]; exists && epk != pkKey && !tx.isLocallyDeleted(tableName, epk) {
-				return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, keyVal.String(), idx.Name)
+			if tableUnique != nil {
+				if epk, exists := tableUnique[idxKey]; exists && epk != pkKey && !tx.isLocallyDeleted(tableName, epk) {
+					return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, keyVal.String(), idx.Name)
+				}
 			}
-			tableUnique[idxKey] = pkKey
+			pendingUpdateUnique = append(pendingUpdateUnique, idxKey)
 		}
 	}
 
@@ -1277,6 +1305,30 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 	if len(schema.ForeignKeys) > 0 {
 		if err := tx.validateForeignKeysUnderLock(tableName, updated, &schema); err != nil {
 			return err
+		}
+	}
+
+	// Commit local unique index updates after all validations pass
+	if len(schema.Indexes) > 0 {
+		if tableUnique := tx.localUnique[tableName]; tableUnique != nil {
+			for k, v := range tableUnique {
+				if v == pkKey {
+					delete(tableUnique, k)
+				}
+			}
+		}
+		if len(pendingUpdateUnique) > 0 {
+			if tx.localUnique == nil {
+				tx.localUnique = make(map[string]map[string]string)
+			}
+			tableUnique, ok := tx.localUnique[tableName]
+			if !ok {
+				tableUnique = make(map[string]string)
+				tx.localUnique[tableName] = tableUnique
+			}
+			for _, idxKey := range pendingUpdateUnique {
+				tableUnique[idxKey] = pkKey
+			}
 		}
 	}
 
@@ -1288,6 +1340,7 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 			local:       cloneLocalMap(tx.local),
 			baseVers:    cloneBaseVersMap(tx.baseVers),
 			deleted:     cloneDeletedMap(tx.deleted),
+			localUnique: cloneLocalUniqueMap(tx.localUnique),
 			changes:     cloneChangesMap(tx.changes),
 			numLocks:    len(tx.acquiredLocks),
 			numRefLocks: len(tx.acquiredRefLocks),
@@ -1298,6 +1351,7 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 			tx.local = preCascadeState.local
 			tx.baseVers = preCascadeState.baseVers
 			tx.deleted = preCascadeState.deleted
+			tx.localUnique = preCascadeState.localUnique
 			tx.changes = preCascadeState.changes
 			if tx.readCache != nil {
 				tx.readCache.Clear()
@@ -2805,6 +2859,24 @@ func (tx *Transaction) Commit() error {
 		}
 	}
 
+	// 2.1 Serialize concurrent commits on tables with unique indexes in canonical sorted order
+	// so two transactions inserting the same unique key cannot both pass validation and write to WAL.
+	var uniqueLocked []*TableData
+	for _, tName := range tx.tableNames {
+		td := tx.tableSet[tName]
+		hasUnique := false
+		for _, idx := range td.Schema.Indexes {
+			if idx.Unique && !idx.Disabled {
+				hasUnique = true
+				break
+			}
+		}
+		if hasUnique {
+			td.uniqueMu.Lock()
+			uniqueLocked = append(uniqueLocked, td)
+		}
+	}
+
 	var shardsLocked bool
 	var unlocked bool
 	unlockAll := func() {
@@ -2817,18 +2889,20 @@ func (tx *Transaction) Commit() error {
 				tx.neededShards[i].td.shards[tx.neededShards[i].shardIdx].mu.Unlock()
 			}
 		}
+		for i := len(uniqueLocked) - 1; i >= 0; i-- {
+			uniqueLocked[i].uniqueMu.Unlock()
+		}
 		for i := len(tx.tableNames) - 1; i >= 0; i-- {
 			tx.tableSet[tx.tableNames[i]].mu.RUnlock()
 		}
 	}
 	defer unlockAll()
 
-	// 3.1 Pre-encode WAL payloads BEFORE acquiring shard exclusive locks (Stage 4 Out-of-Lock WAL Encoding)
-	// Eliminates CPU-heavy MsgPack row serialization while table shards are locked.
+	// 3.1 Remap rows to current table schema and pre-encode WAL payloads BEFORE acquiring shard exclusive locks
 	needWAL := (tx.engine.wal != nil || tx.engine.walHook != nil)
-	if needWAL && len(tx.changes) > 0 {
+	if len(tx.changes) > 0 {
 		for chKey, ch := range tx.changes {
-			if storage.IsTemporaryTable(ch.table) || ch.kind == changeDelete {
+			if ch.kind == changeDelete {
 				continue
 			}
 			td := ch.td
@@ -2836,11 +2910,19 @@ func (tx *Transaction) Commit() error {
 				td = tx.tableSet[ch.table]
 			}
 			if td != nil {
-				rawData, err := storage.EncodeRow(&td.Schema, ch.row)
-				if err != nil {
-					return fmt.Errorf("memengine: failed to serialize row for WAL table %s: %w", ch.table, err)
+				ch.row = remapRowToSchema(ch.row, ch.schema, &td.Schema)
+				if td.snapSchema != nil {
+					ch.schema = td.snapSchema
+				} else {
+					ch.schema = &td.Schema
 				}
-				ch.walData = rawData
+				if needWAL && !storage.IsTemporaryTable(ch.table) {
+					rawData, err := storage.EncodeRow(&td.Schema, ch.row)
+					if err != nil {
+						return fmt.Errorf("memengine: failed to serialize row for WAL table %s: %w", td.Schema.Name, err)
+					}
+					ch.walData = rawData
+				}
 				tx.changes[chKey] = ch
 			}
 		}
@@ -2857,105 +2939,8 @@ func (tx *Transaction) Commit() error {
 		return err
 	}
 
-	// 6. Assign monotonic LSN and persist WAL frame while shard locks are still held (Point of No Return)
-	// Crucial: WAL fsync MUST succeed before modifying in-memory shards or secondary index entries.
-	// This guarantees that:
-	// a) If WAL append or fsync fails, in-memory state is 100% clean with zero need for complex rollbacks.
-	// b) Existing unique index entries are NOT prematurely deleted during long disk I/O / fsync windows,
-	//    preventing concurrent transactions from stealing unique keys during a failing or in-flight commit.
-	var walRec WALRecord
-	var walSeq int64
-	var forceSync bool
-	if needWAL && len(tx.changes) > 0 {
-		ops := make([]WALOp, 0, len(tx.changes))
-		for _, ch := range tx.changes {
-			if storage.IsTemporaryTable(ch.table) {
-				continue
-			}
-			chTD := ch.td
-			if chTD == nil {
-				var err error
-				chTD, err = tx.getTableLocked(ch.table)
-				if err != nil {
-					return err
-				}
-			}
-			if chTD != nil {
-				if storage.IsMemoryOnlyDurability(chTD.Schema.Durability) {
-					continue
-				}
-				if storage.IsSyncAlwaysDurability(chTD.Schema.Durability) {
-					forceSync = true
-				}
-			}
-			var opType WALOpType
-			switch ch.kind {
-			case changeInsert:
-				opType = OpInsert
-			case changeUpdate:
-				opType = OpUpdate
-			case changeDelete:
-				opType = OpDelete
-			}
-			rawData := ch.walData
-			if rawData == nil && ch.kind != changeDelete {
-				td := ch.td
-				if td == nil {
-					var err error
-					td, err = tx.getTableLocked(ch.table)
-					if err != nil {
-						return err
-					}
-				}
-				if td != nil {
-					var err error
-					rawData, err = storage.EncodeRow(&td.Schema, ch.row)
-					if err != nil {
-						return fmt.Errorf("memengine: failed to serialize row for WAL table %s: %w", ch.table, err)
-					}
-				}
-			}
-			if rawData == nil && ch.kind != changeDelete {
-				return fmt.Errorf("memengine: missing serialized row data for WAL table %s", ch.table)
-			}
-			ops = append(ops, WALOp{
-				Type:    opType,
-				Table:   ch.table,
-				Key:     ch.key,
-				Data:    rawData,
-				BaseVer: ch.baseVer,
-			})
-		}
-		if len(ops) > 0 {
-			var err error
-			walRec, walSeq, err = tx.engine.appendWALFrameLocked(ops)
-			if err != nil {
-				return err
-			}
-		} else {
-			tx.commitLSN = tx.engine.nextLSN.Add(1)
-			tx.commitTimestamp = time.Now().UnixNano()
-		}
-	} else {
-		if len(tx.changes) > 0 {
-			tx.engine.changesSinceSave.Add(int64(len(tx.changes)))
-			tx.commitLSN = tx.engine.nextLSN.Add(1)
-		} else {
-			tx.commitLSN = tx.snapshotLSN
-		}
-		tx.commitTimestamp = time.Now().UnixNano()
-	}
-
-	// 7. Perform group commit fsync before in-memory mutations
-	if needWAL && walSeq > 0 {
-		if err := tx.engine.finishWALCommitLocked(walSeq, forceSync); err != nil {
-			return err
-		}
-		tx.commitLSN = walRec.LSN
-		tx.commitTimestamp = walRec.Timestamp
-	}
-
-	// 8. Apply in-memory shard changes and update secondary indexes
+	// 5.1 Pre-build in-memory change items, encode flat buffers, and enforce MaxPartitionsPerTable
+	// BEFORE appending/fsyncing WAL so no fallible check can abort after WAL persistence.
 	type changeItem struct {
 		ch        rowChange
 		td        *TableData
@@ -2994,9 +2979,6 @@ func (tx *Transaction) Commit() error {
 		}
 
 		var flatBuf []byte
-		if ch.kind == changeInsert || ch.kind == changeUpdate {
-			ch.row = remapRowToSchema(ch.row, ch.schema, &td.Schema)
-		}
 		if td.mode == MemoryCompact && td.layout != nil && (ch.kind == changeInsert || ch.kind == changeUpdate) {
 			var err error
 			flatBuf, err = td.layout.EncodeRowToFlat(&td.Schema, ch.row)
@@ -3037,7 +3019,7 @@ func (tx *Transaction) Commit() error {
 		})
 	}
 
-	// Guardrail: enforce MaxPartitionsPerTable (1024) before mutating any shard.
+	// Guardrail: enforce MaxPartitionsPerTable (1024) before persisting WAL or mutating any shard.
 	var pendingPartsByTable map[*TableData]map[string]struct{}
 	for _, item := range items {
 		if !item.td.Schema.IsPartitioned() || item.newPartID == "" {
@@ -3068,6 +3050,101 @@ func (tx *Transaction) Commit() error {
 		}
 	}
 
+	// 6. Assign monotonic LSN and persist WAL frame while shard locks are still held (Point of No Return)
+	// Crucial: WAL fsync MUST succeed before modifying in-memory shards or secondary index entries.
+	// This guarantees that:
+	// a) If WAL append or fsync fails, in-memory state is 100% clean with zero need for complex rollbacks.
+	// b) Existing unique index entries are NOT prematurely deleted during long disk I/O / fsync windows,
+	//    preventing concurrent transactions from stealing unique keys during a failing or in-flight commit.
+	var walRec WALRecord
+	var walSeq int64
+	var forceSync bool
+	if needWAL && len(tx.changes) > 0 {
+		ops := make([]WALOp, 0, len(tx.changes))
+		for _, ch := range tx.changes {
+			if storage.IsTemporaryTable(ch.table) {
+				continue
+			}
+			chTD := ch.td
+			if chTD == nil {
+				var err error
+				chTD, err = tx.getTableLocked(ch.table)
+				if err != nil {
+					return err
+				}
+			}
+			walTableName := ch.table
+			if chTD != nil {
+				if chTD.Schema.Name != "" {
+					walTableName = chTD.Schema.Name
+				}
+				if storage.IsMemoryOnlyDurability(chTD.Schema.Durability) {
+					continue
+				}
+				if storage.IsSyncAlwaysDurability(chTD.Schema.Durability) {
+					forceSync = true
+				}
+			}
+			var opType WALOpType
+			switch ch.kind {
+			case changeInsert:
+				opType = OpInsert
+			case changeUpdate:
+				opType = OpUpdate
+			case changeDelete:
+				opType = OpDelete
+			}
+			rawData := ch.walData
+			if rawData == nil && ch.kind != changeDelete {
+				if chTD != nil {
+					var err error
+					rawData, err = storage.EncodeRow(&chTD.Schema, ch.row)
+					if err != nil {
+						return fmt.Errorf("memengine: failed to serialize row for WAL table %s: %w", walTableName, err)
+					}
+				}
+			}
+			if rawData == nil && ch.kind != changeDelete {
+				return fmt.Errorf("memengine: missing serialized row data for WAL table %s", walTableName)
+			}
+			ops = append(ops, WALOp{
+				Type:    opType,
+				Table:   walTableName,
+				Key:     ch.key,
+				Data:    rawData,
+				BaseVer: ch.baseVer,
+			})
+		}
+		if len(ops) > 0 {
+			var err error
+			walRec, walSeq, err = tx.engine.appendWALFrameLocked(ops)
+			if err != nil {
+				return err
+			}
+		} else {
+			tx.commitLSN = tx.engine.nextLSN.Add(1)
+			tx.commitTimestamp = time.Now().UnixNano()
+		}
+	} else {
+		if len(tx.changes) > 0 {
+			tx.engine.changesSinceSave.Add(int64(len(tx.changes)))
+			tx.commitLSN = tx.engine.nextLSN.Add(1)
+		} else {
+			tx.commitLSN = tx.snapshotLSN
+		}
+		tx.commitTimestamp = time.Now().UnixNano()
+	}
+
+	// 7. Perform group commit fsync before in-memory mutations
+	if needWAL && walSeq > 0 {
+		if err := tx.engine.finishWALCommitLocked(walSeq, forceSync); err != nil {
+			return err
+		}
+		tx.commitLSN = walRec.LSN
+		tx.commitTimestamp = walRec.Timestamp
+	}
+
+	// 8. Apply in-memory shard changes and update secondary indexes
 	type undoKind uint8
 	const (
 		undoRestoreShardEntry undoKind = iota
@@ -3435,6 +3512,7 @@ func (tx *Transaction) Savepoint(name string) error {
 		local:       cloneLocalMap(tx.local),
 		baseVers:    cloneBaseVersMap(tx.baseVers),
 		deleted:     cloneDeletedMap(tx.deleted),
+		localUnique: cloneLocalUniqueMap(tx.localUnique),
 		changes:     cloneChangesMap(tx.changes),
 		numLocks:    len(tx.acquiredLocks),
 		numRefLocks: len(tx.acquiredRefLocks),
@@ -3486,6 +3564,7 @@ func (tx *Transaction) RollbackTo(name string) error {
 	tx.local = cloneLocalMap(state.local)
 	tx.baseVers = cloneBaseVersMap(state.baseVers)
 	tx.deleted = cloneDeletedMap(state.deleted)
+	tx.localUnique = cloneLocalUniqueMap(state.localUnique)
 	tx.changes = cloneChangesMap(state.changes)
 	if tx.readCache != nil {
 		tx.readCache.Clear()

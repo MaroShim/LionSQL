@@ -457,6 +457,7 @@ func (e *Engine) DropTable(tableName string) error {
 			Type:  OpDropTable,
 			Table: td.Schema.Name,
 		}}); err != nil {
+			td.dropped = false
 			e.tables[td.Schema.Name] = td
 			e.rebuildFKCacheLocked()
 			return err

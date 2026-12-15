@@ -510,7 +510,7 @@ func (e *Engine) RewriteAOF() error {
 		return nil
 	}
 	compactingWAL := filepath.Join(e.dataDir, "wal.aof.compacting")
-	return e.saveDiskSnapshotLocked(compactingWAL)
+	return e.saveDiskSnapshot(compactingWAL, true)
 }
 
 func (e *Engine) rewriteAOFLocked() error {
@@ -518,36 +518,45 @@ func (e *Engine) rewriteAOFLocked() error {
 		return nil
 	}
 	compactingWAL := filepath.Join(e.dataDir, "wal.aof.compacting")
-	return e.saveDiskSnapshotLocked(compactingWAL)
+	return e.saveDiskSnapshot(compactingWAL, false)
 }
 
 // SaveSnapshot forces an immediate durable disk snapshot dump of all tables and returns any error.
 func (e *Engine) SaveSnapshot() error {
-	return e.saveDiskSnapshotLocked("")
+	return e.saveDiskSnapshot("", true)
 }
 
 func (e *Engine) saveDiskLocked() error {
-	return e.saveDiskSnapshotLocked("")
+	return e.saveDiskSnapshot("", false)
 }
 
 func (e *Engine) saveDiskSnapshotLocked(rotateWALTo string) error {
+	return e.saveDiskSnapshot(rotateWALTo, false)
+}
+
+func (e *Engine) saveDiskSnapshot(rotateWALTo string, acquireEngineRLock bool) error {
 	if e.dataDir == "" {
 		return nil
 	}
 	e.diskMu.Lock()
 	defer e.diskMu.Unlock()
 
-	// [RULE:ConcurrencySafety] Load immutable atomic tables snapshot to prevent concurrent map iteration panic during DDL (AUDIT-FULL-004)
-	var sourceTables map[string]*TableData
-	if snapPtr := e.tablesAtomic.Load(); snapPtr != nil {
-		sourceTables = *snapPtr
-	} else {
-		sourceTables = e.tables
+	if acquireEngineRLock {
+		e.mu.RLock()
 	}
+	engineRLocked := acquireEngineRLock
+	defer func() {
+		if engineRLocked {
+			e.mu.RUnlock()
+		}
+	}()
 
+	// Load tables map while holding e.mu.RLock (or caller's e.mu.Lock) so concurrent DDL
+	// cannot create/drop/rename tables between snapshotting e.tables and rotating WAL.
+	sourceTables := e.tables
 	persistTables := make(map[string]*TableData, len(sourceTables))
 	for name, td := range sourceTables {
-		if storage.IsTemporaryTable(name) {
+		if storage.IsTemporaryTable(name) || td == nil || td.dropped {
 			continue
 		}
 		persistTables[name] = td
@@ -579,7 +588,7 @@ func (e *Engine) saveDiskSnapshotLocked(rotateWALTo string) error {
 		}
 	}()
 
-	// [C.1 / T2: Commit Barrier] Atomically capture snapLSN and rotate active WAL while all tables are locked
+	// [C.1 / T2: Commit Barrier] Atomically capture snapLSN and rotate active WAL while all tables and e.mu.RLock are held
 	e.walOrderMu.Lock()
 	snapLSN := e.nextLSN.Load()
 	if rotateWALTo != "" && e.wal != nil {
@@ -589,6 +598,11 @@ func (e *Engine) saveDiskSnapshotLocked(rotateWALTo string) error {
 		}
 	}
 	e.walOrderMu.Unlock()
+
+	if engineRLocked {
+		e.mu.RUnlock()
+		engineRLocked = false
+	}
 
 	for _, name := range tNames {
 		td := persistTables[name]
