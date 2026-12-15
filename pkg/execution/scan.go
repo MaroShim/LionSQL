@@ -48,7 +48,7 @@ func (s *SeqScanIterator) SetRuntimeBloomFilter(colName string, bf *FastBloomFil
 	if bf == nil {
 		return
 	}
-	if idx := resolveRuntimeFilterColIdx(s.schema, colName); idx >= 0 {
+	if idx := resolveRuntimeFilterColIdx(s.schema, s.alias, colName); idx >= 0 {
 		s.runtimeFilters = append(s.runtimeFilters, RuntimeBloomFilter{ColIdx: idx, Filter: bf})
 	}
 }
@@ -606,7 +606,7 @@ func (s *IndexScanIterator) SetRuntimeBloomFilter(colName string, bf *FastBloomF
 	if bf == nil {
 		return
 	}
-	if idx := resolveRuntimeFilterColIdx(s.schema, colName); idx >= 0 {
+	if idx := resolveRuntimeFilterColIdx(s.schema, s.alias, colName); idx >= 0 {
 		s.runtimeFilters = append(s.runtimeFilters, RuntimeBloomFilter{ColIdx: idx, Filter: bf})
 	}
 }

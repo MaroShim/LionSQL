@@ -140,12 +140,16 @@ func (bf *FastBloomFilter) MayContainStorageValue(v storage.Value) bool {
 	return bf.MayContainString(formatKeyVal(formatStorageVal(v)))
 }
 
-func resolveRuntimeFilterColIdx(schema *storage.TableSchema, colName string) int {
+func resolveRuntimeFilterColIdx(schema *storage.TableSchema, alias, colName string) int {
 	if schema == nil || colName == "" {
 		return -1
 	}
 	bare := strings.TrimSpace(colName)
 	if dot := strings.LastIndex(bare, "."); dot != -1 {
+		prefix := strings.Trim(bare[:dot], "[]\"'` ")
+		if prefix != "" && !strings.EqualFold(prefix, alias) && !strings.EqualFold(prefix, schema.Name) {
+			return -1
+		}
 		bare = bare[dot+1:]
 	}
 	bare = strings.Trim(bare, "[]\"'`")
