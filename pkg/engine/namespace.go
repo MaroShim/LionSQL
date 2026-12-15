@@ -323,10 +323,11 @@ func tableDisplayName(t *storage.TableSchema) string {
 }
 
 // filterTablesForSession filters storage tables to the session's active logical database
-// and projects DisplayName onto Name for clean metadata presentation.
+// and projects DisplayName onto Name (and FK/Index table references) for clean metadata presentation.
 func (s *Coordinator) filterTablesForSession(tables []*storage.TableSchema, cs *ClientSession) []*storage.TableSchema {
 	curDB := s.activeLogicalDB(cs)
 	filtered := make([]*storage.TableSchema, 0, len(tables))
+	physToDisp := make(map[string]string, len(tables))
 	for _, t := range tables {
 		if t == nil {
 			continue
@@ -339,13 +340,44 @@ func (s *Coordinator) filterTablesForSession(tables []*storage.TableSchema, cs *
 		if !strings.EqualFold(t.Database, curDB) {
 			continue
 		}
-		if disp := tableDisplayName(t); disp != "" && disp != t.Name {
-			cp := *t
-			cp.Name = disp
-			filtered = append(filtered, &cp)
-			continue
+		disp := tableDisplayName(t)
+		if disp != "" {
+			physToDisp[strings.ToLower(t.Name)] = disp
 		}
 		filtered = append(filtered, t)
+	}
+	for i, t := range filtered {
+		disp := tableDisplayName(t)
+		needsCopy := (disp != "" && disp != t.Name) || (curDB != "" && (len(t.ForeignKeys) > 0 || len(t.Indexes) > 0))
+		if !needsCopy {
+			continue
+		}
+		cp := *t
+		if disp != "" {
+			cp.Name = disp
+		}
+		if len(t.ForeignKeys) > 0 {
+			fks := make([]storage.ForeignKeySchema, len(t.ForeignKeys))
+			for j, fk := range t.ForeignKeys {
+				if d, ok := physToDisp[strings.ToLower(fk.ParentTable)]; ok {
+					fk.ParentTable = d
+				}
+				if d, ok := physToDisp[strings.ToLower(fk.ChildTable)]; ok {
+					fk.ChildTable = d
+				}
+				fks[j] = fk
+			}
+			cp.ForeignKeys = fks
+		}
+		if len(t.Indexes) > 0 && disp != "" {
+			idxs := make([]storage.IndexSchema, len(t.Indexes))
+			for j, idx := range t.Indexes {
+				idx.TableName = disp
+				idxs[j] = idx
+			}
+			cp.Indexes = idxs
+		}
+		filtered[i] = &cp
 	}
 	return filtered
 }
