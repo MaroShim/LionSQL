@@ -187,13 +187,16 @@ func parseDerivedTableAlias(afterClose string) (string, []string, int) {
 	var ident string
 	var idLen int
 	var asOffset int
+	var tokenStart string
 	// Check optional "AS "
 	if len(trimmed) >= 3 && strings.EqualFold(trimmed[:2], "AS") && (trimmed[2] == ' ' || trimmed[2] == '\t' || trimmed[2] == '\r' || trimmed[2] == '\n') {
 		afterAs := strings.TrimLeft(trimmed[2:], " \t\r\n")
 		asWs := len(trimmed) - 2 - len(afterAs)
+		tokenStart = afterAs
 		ident, idLen = parseIdentifierToken(afterAs)
 		asOffset = 2 + asWs
 	} else {
+		tokenStart = trimmed
 		ident, idLen = parseIdentifierToken(trimmed)
 	}
 
@@ -201,10 +204,13 @@ func parseDerivedTableAlias(afterClose string) (string, []string, int) {
 		return "", nil, 0
 	}
 
-	upperIdent := strings.ToUpper(ident)
-	switch upperIdent {
-	case "WHERE", "GROUP", "ORDER", "LIMIT", "OFFSET", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "ON", "UNION", "HAVING":
-		return "", nil, 0
+	wasQuoted := len(tokenStart) > 0 && (tokenStart[0] == '"' || tokenStart[0] == '`' || tokenStart[0] == '[')
+	if !wasQuoted && asOffset == 0 {
+		upperIdent := strings.ToUpper(ident)
+		switch upperIdent {
+		case "WHERE", "GROUP", "ORDER", "LIMIT", "OFFSET", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "ON", "UNION", "HAVING":
+			return "", nil, 0
+		}
 	}
 
 	consumed := leadingWs + asOffset + idLen
@@ -592,7 +598,7 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 			}
 		}
 
-		currentSQL = prefixPart + tempName + " AS " + alias + suffixPart
+		currentSQL = prefixPart + tempName + ` AS "` + alias + `"` + suffixPart
 	}
 
 	return currentSQL, createdTables, nil

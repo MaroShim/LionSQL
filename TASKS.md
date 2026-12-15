@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-14
+> - **Last Synced**: 2026-12-15
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -340,13 +340,13 @@
 | `PENDING` | **`FEAT-MATVIEW-ALIAS-1`** | `v1.20.0` | FEAT | P2 | Materialized View Virtual Alias & Tolerant Refresh (Mattermost/Enterprise) | [`notes/plans/MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md`](notes/plans/MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-OPENJSON-TVF-1`** | `v0.94.0` | Engine | P2 | T-SQL OPENJSON Table-Valued Function (TVF) 파싱 및 가상 테이블 스캔 엔진 구현 | [`notes/plans/PARSER_ENHANCEMENT_V2_PLAN.ko.md`](notes/plans/PARSER_ENHANCEMENT_V2_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-AGG-FILTER-CLAUSE-1`** | `v1.10.0` | Engine | P2 | 집계 함수 FILTER (WHERE ...) 구문 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
-| `PENDING` | **`FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1`** | `v1.2.0` | Engine | P2 | 배열 리터럴, 인덱싱 arr[1], UNNEST(), ANY() 연산자 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `PENDING` | **`FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1`** | `v1.2.0` | Engine | P2 | 배열 인덱싱 arr[1], 겹침(&&), 일반 ANY()/ALL() 보강 (ARRAY[]/UNNEST 기구현) | [`notes/archive/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/archive/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-CATALOG-FUNCTIONS-1`** | `v1.2.0` | Catalog | P2 | format_type(), pg_get_expr(), pg_get_constraintdef() 등 메타 함수 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-COMPAT-5`** | `v0.96.0` | Engine | P2 | Implement PG compat 5 items: FROM current_schema/to_regclass, IS DISTINCT FROM, typed literals, EXTRACT FROM, pg_typeof |  |  |
 | `DONE` | **`FEAT-PG-DISCARD-COMMANDS-1`** | `v0.95.0` | Wire | P2 | 커넥션 풀러용 DISCARD ALL / PLANS / SEQUENCES / TEMP 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-DISTINCT-ON-1`** | `v1.10.0` | Engine | P2 | SELECT DISTINCT ON (...) 구문 지원 및 정렬 기반 중복 제거 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-DOUBLE-COLON-CAST-ALL-1`** | `v0.96.0` | Engine | P2 | 범용 expr::type 캐스팅 전면 지원 (SELECT, WHERE, VALUES, JOIN, FUNC) | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
-| `PENDING` | **`FEAT-PG-E2E-TOOLING-VALIDATION-1`** | `v1.2.0` | Test | P2 | psql, Prisma, GORM, DBeaver PGWire E2E 통합 테스트 스위트 구축 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `DONE` | **`FEAT-PG-E2E-TOOLING-VALIDATION-1`** | `1.0-GA` | Test | P2 | psql, Prisma, GORM, DBeaver PGWire E2E 통합 테스트 스위트 구축 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `COMPLETED` | **`FEAT-PG-ILIKE-AND-REGEX-OPS-1`** | `v0.97.0` | Engine | P2 | ILIKE, NOT ILIKE 및 POSIX 정규식 연산자 (~, !~, ~*, !~*) 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-JSONB-OPERATORS-1`** | `v1.2.0` | Engine | P2 | JSONB 탐색 연산자 (->, ->>, #>, ?) 및 빌더 함수 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-SEQUENCE-FUNCS-1`** | `v0.97.0` | Engine | P2 | nextval(), currval(), setval() 시퀀스 함수 및 SERIAL 연동 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
@@ -548,8 +548,8 @@
 | `DONE` | **`HEUR-HASPREFIX-SLICE-2`** | `v0.98.0` | Engine | P2 | [v0.98.0] hasPrefixKeywordCeiling 잔여 80건(TrimPrefixKeyword/enum 정규화) 소거 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-REGEX-CACHE-1`** | `v0.98.0` | Execution | P2 | [v0.98.0] 정규식 컴파일 캐시 공용화 (eval/evaluator/vm 중복 제거, bounded) | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`INTEG-ANSWER-1`** |  | Durability | P2 | Apache Answer (Q&A 지식베이스) |  |  |
-| `PENDING` | **`INTEG-DIRECTUS-1`** | `v1.30.0` | Ecosystem | P2 | Directus (Headless CMS/데이터 API) Fast-Fail 호환성 탐색 |  |  |
-| `PENDING` | **`INTEG-GHOST-1`** | `v1.30.0` | Ecosystem | P2 | Ghost (블로그/출판 플랫폼) Fast-Fail 호환성 탐색 |  |  |
+| `DONE` | **`INTEG-DIRECTUS-1`** | `v1.30.0` | Ecosystem | P2 | Directus (Headless CMS/데이터 API) Fast-Fail 호환성 탐색 |  |  |
+| `DONE` | **`INTEG-GHOST-1`** | `v1.30.0` | Ecosystem | P2 | Ghost (블로그/출판 플랫폼) Fast-Fail 호환성 탐색 |  |  |
 | `DONE` | **`INTEG-GOCD-1`** | `1.0-GA` | Ecosystem | P2 | GoCD (엔터프라이즈 CI/CD 서버) 스키마 마이그레이션 및 세션 호환성 검증 | [`notes/plans/EXTERNAL_APP_COMPATIBILITY_EXPLORATION_PLAN.ko.md`](notes/plans/EXTERNAL_APP_COMPATIBILITY_EXPLORATION_PLAN.ko.md) |  |
 | `PENDING` | **`INTEG-MATTERMOST-1`** | `v1.40.0` | Ecosystem | P3 | Mattermost (팀 협업 채팅) — **[v1.1.0 로드맵]** |  |  |
 | `DONE` | **`INTEG-METABASE-1`** |  | Durability | P2 | Metabase (BI 대시보드) | [`notes/plans/METABASE_INTEGRATION_PLAN.ko.md`](notes/plans/METABASE_INTEGRATION_PLAN.ko.md) |  |
@@ -3885,10 +3885,10 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
-### [PENDING] 배열 리터럴, 인덱싱 arr[1], UNNEST(), ANY() 연산자 지원 `FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-11-18 01:26:18
+### [PENDING] 배열 인덱싱 arr[1], 겹침(&&), 일반 ANY()/ALL() 보강 (ARRAY[]/UNNEST 기구현) `FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-15 01:25:34
 - **Milestone**: `v1.2.0`
-- **Plan Doc**: [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
+- **Plan Doc**: [`notes/archive/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/archive/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
 
 ---
 
@@ -3926,9 +3926,9 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
-### [PENDING] psql, Prisma, GORM, DBeaver PGWire E2E 통합 테스트 스위트 구축 `FEAT-PG-E2E-TOOLING-VALIDATION-1`
-- **Domain**: Test | **Priority**: P2 | **Updated**: 2026-11-18 01:26:18
-- **Milestone**: `v1.2.0`
+### [DONE] psql, Prisma, GORM, DBeaver PGWire E2E 통합 테스트 스위트 구축 `FEAT-PG-E2E-TOOLING-VALIDATION-1`
+- **Domain**: Test | **Priority**: P2 | **Updated**: 2026-12-14 11:23:51
+- **Milestone**: `1.0-GA`
 - **Plan Doc**: [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
 
 ---
@@ -5298,14 +5298,14 @@ v1.0.0 정식 릴리즈 직전 필수 관문. 근거: doc/RELEASE_AUDIT_PROTOCOL
 
 ---
 
-### [PENDING] Directus (Headless CMS/데이터 API) Fast-Fail 호환성 탐색 `INTEG-DIRECTUS-1`
-- **Domain**: Ecosystem | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
+### [DONE] Directus (Headless CMS/데이터 API) Fast-Fail 호환성 탐색 `INTEG-DIRECTUS-1`
+- **Domain**: Ecosystem | **Priority**: P2 | **Updated**: 2026-12-15 02:59:04
 - **Milestone**: `v1.30.0`
 
 ---
 
-### [PENDING] Ghost (블로그/출판 플랫폼) Fast-Fail 호환성 탐색 `INTEG-GHOST-1`
-- **Domain**: Ecosystem | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
+### [DONE] Ghost (블로그/출판 플랫폼) Fast-Fail 호환성 탐색 `INTEG-GHOST-1`
+- **Domain**: Ecosystem | **Priority**: P2 | **Updated**: 2026-12-15 01:32:30
 - **Milestone**: `v1.30.0`
 
 ---

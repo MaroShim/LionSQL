@@ -458,10 +458,18 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 
 	if info.HasAllIdents("ATTNAME", "ATTNUM") {
 		primaryOnly := sqlutil.ContainsIdentifier(sql, "INDISPRIMARY")
+		singleColOnly := sqlutil.ContainsIdentifier(sql, "INDNATTS")
 		targetRel, hasTargetRel := sqlutil.ExtractRegclassCall(sql)
+		if !hasTargetRel {
+			targetRel, hasTargetRel = sqlutil.ExtractEqualityFilterDeep(sql, "c.relname", "t.relname", "relname", "table_name")
+		}
 		attnameOnly := false
+		projStr := "*"
 		if fromIdx := sqlutil.FindTopLevelKeyword(sql, "FROM"); fromIdx > 6 {
 			selBody := strings.TrimSpace(sql[6:fromIdx])
+			if selBody != "" {
+				projStr = selBody
+			}
 			projs := sqlutil.SplitTopLevel(selBody, ',')
 			if len(projs) == 1 {
 				col := strings.TrimSpace(projs[0])
@@ -472,15 +480,29 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 			}
 		}
 
-		columns := []string{"column_name", "attnum", "oid"}
+		columns := []string{"column_name", "attnum", "oid", "table_name", "relname", "attname"}
 		if attnameOnly {
 			columns = []string{"attname"}
 		}
 		var allRows []map[string]any
 		tables, _ := src.ListTables()
 		for tIdx, t := range tables {
+			if storage.IsTemporaryTable(t.Name) || strings.HasPrefix(t.Name, "__") || strings.HasPrefix(t.Name, "#") {
+				continue
+			}
 			if hasTargetRel && !strings.EqualFold(t.Name, targetRel) {
 				continue
+			}
+			if primaryOnly && singleColOnly {
+				pkCount := 0
+				for _, c := range t.Columns {
+					if c.PrimaryKey && c.Name != "_row_id" {
+						pkCount++
+					}
+				}
+				if pkCount != 1 {
+					continue
+				}
 			}
 			toid := tableBaseOID(tIdx)
 			for i, c := range t.Columns {
@@ -493,6 +515,9 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 					})
 				} else {
 					allRows = append(allRows, map[string]any{
+						"table_name":  t.Name,
+						"relname":     t.Name,
+						"attname":     c.Name,
 						"column_name": c.Name,
 						"attnum":      int16(i + 1),
 						"oid":         toid,
@@ -500,10 +525,13 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 				}
 			}
 		}
-		return &Result{
-			Columns: columns,
-			Rows:    allRows,
-		}, nil
+		if attnameOnly {
+			return &Result{
+				Columns: columns,
+				Rows:    allRows,
+			}, nil
+		}
+		return FormatResult(columns, allRows, projStr, "", "", -1)
 	}
 
 	if sqlutil.ContainsKeyword(sql, "COUNT", false) {
@@ -1103,7 +1131,10 @@ func execColumnMetadataSelect(src Source, sql string) (*Result, error) {
 				"pure_name":                t.Name,
 				"table_name":               t.Name,
 				"relname":                  t.Name,
+				"rel.relname":              t.Name,
 				"c.relname":                t.Name,
+				"relnamespace":             2200,
+				"rel.relnamespace":         2200,
 				"relkind":                  "r",
 				"c.relkind":                "r",
 				"nspname":                  targetSchema,
@@ -1116,9 +1147,16 @@ func execColumnMetadataSelect(src Source, sql string) (*Result, error) {
 				"column_name":              c.Name,
 				"ordinal_position":         int64(i + 1),
 				"attname":                  c.Name,
+				"att.attname":              c.Name,
 				"a.attname":                c.Name,
 				"f.attname":                c.Name,
+				"att.atttypid":             oid,
+				"att.attrelid":             toid,
+				"ad.adbin":                 defVal,
+				"ad.adrelid":               toid,
 				"attnotnull":               !c.Nullable || c.PrimaryKey,
+				"att.attnotnull":           !c.Nullable || c.PrimaryKey,
+				"att.attgenerated":         "",
 				"attlen":                   int16(pgTypeLen(c.Type)),
 				"typtype":                  "b",
 				"t.typtype":                "b",
@@ -1154,6 +1192,70 @@ func execColumnMetadataSelect(src Source, sql string) (*Result, error) {
 	}
 
 	return FormatResultWithSQL(columns, allRows, sql)
+}
+
+func execPgConstraintColumnIntrospectionSelect(src Source, sql string) (*Result, error) {
+	targetRel, hasRelFilter := sqlutil.ExtractEqualityFilterDeep(sql, "rel.relname", "c.relname", "relname", "table_name")
+	columns := []string{
+		"type", "table", "column",
+		"foreign_key_schema", "foreign_key_table", "foreign_key_column",
+		"has_auto_increment",
+	}
+	var allRows []map[string]any
+	tables := listTargetTables(src, targetRel, hasRelFilter)
+	for _, t := range tables {
+		if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
+			continue
+		}
+		for _, c := range t.Columns {
+			if c.PrimaryKey && c.Name != "_row_id" {
+				hasAuto := c.Identity || strings.HasPrefix(strings.ToLower(strings.TrimSpace(c.Default)), "nextval(")
+				allRows = append(allRows, map[string]any{
+					"type":               "p",
+					"table":              t.Name,
+					"column":             c.Name,
+					"foreign_key_schema": nil,
+					"foreign_key_table":  nil,
+					"foreign_key_column": nil,
+					"has_auto_increment": hasAuto,
+				})
+			}
+		}
+		for _, fk := range t.ForeignKeys {
+			for i, col := range fk.ChildColumns {
+				refCol := ""
+				if i < len(fk.ParentColumns) {
+					refCol = fk.ParentColumns[i]
+				}
+				allRows = append(allRows, map[string]any{
+					"type":               "f",
+					"table":              t.Name,
+					"column":             col,
+					"foreign_key_schema": "public",
+					"foreign_key_table":  fk.ParentTable,
+					"foreign_key_column": refCol,
+					"has_auto_increment": nil,
+				})
+			}
+		}
+		for _, idx := range t.Indexes {
+			if idx.Unique && len(idx.Columns) == 1 {
+				allRows = append(allRows, map[string]any{
+					"type":               "u",
+					"table":              t.Name,
+					"column":             idx.Columns[0],
+					"foreign_key_schema": nil,
+					"foreign_key_table":  nil,
+					"foreign_key_column": nil,
+					"has_auto_increment": nil,
+				})
+			}
+		}
+	}
+	return &Result{
+		Columns: columns,
+		Rows:    allRows,
+	}, nil
 }
 
 func pgFKActionCode(action storage.ForeignKeyAction) string {

@@ -570,8 +570,10 @@ type CastData struct {
 	Precision  int
 	Scale      int
 	Style      int
-	Try        bool
-	IsFixed    bool
+	Try            bool
+	IsFixed        bool
+	IsRegNamespace bool
+	IsRegType      bool
 }
 
 func (d *CastData) String() string {

@@ -1970,12 +1970,14 @@ func (c *Compiler) compileExpr(expr Expr) (int32, error) {
 			return 0, err
 		}
 		c.emit(OpCast, srcReg, srcReg, 0, &CastData{
-			TargetType: e.TargetType,
-			Precision:  e.Precision,
-			Scale:      e.Scale,
-			Style:      e.Style,
-			Try:        e.Try,
-			IsFixed:    e.IsFixed,
+			TargetType:     e.TargetType,
+			Precision:      e.Precision,
+			Scale:          e.Scale,
+			Style:          e.Style,
+			Try:            e.Try,
+			IsFixed:        e.IsFixed,
+			IsRegNamespace: e.IsRegNamespace,
+			IsRegType:      e.IsRegType,
 		})
 		return srcReg, nil
 

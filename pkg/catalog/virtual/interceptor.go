@@ -110,6 +110,9 @@ func IsVirtualCatalogJoinQuery(sql string) bool {
 	if info.HasTable("INFORMATION_SCHEMA.COLUMNS") && info.HasTable("SYS.COMPUTED_COLUMNS") {
 		return true
 	}
+	if info.HasTable("INFORMATION_SCHEMA.COLUMNS") && info.HasTable("INFORMATION_SCHEMA.TABLES") {
+		return true
+	}
 	if info.HasTable("INFORMATION_SCHEMA.TABLES") && info.HasTable("PG_CLASS") {
 		return true
 	}
@@ -279,6 +282,15 @@ var catalogRouteTable = []RouteRule{
 		},
 		Handler: func(src Source, sql string) (*Result, error) {
 			return execInformationSchemaColumnsWithComputed(src, sql)
+		},
+	},
+	{
+		Name: "PG_InfoSchemaColumnsTables",
+		Match: func(info *catalogQueryInfo) bool {
+			return info.HasTable("INFORMATION_SCHEMA.COLUMNS") && info.HasTable("INFORMATION_SCHEMA.TABLES")
+		},
+		Handler: func(src Source, sql string) (*Result, error) {
+			return execInformationSchemaColumnsWithTables(src, sql)
 		},
 	},
 	{
@@ -493,9 +505,18 @@ var catalogRouteTable = []RouteRule{
 		},
 	},
 	{
+		Name: "PG_ConstraintsColumnIntrospection",
+		Match: func(info *catalogQueryInfo) bool {
+			return info.HasTable("PG_CONSTRAINT") && info.HasAllIdents("HAS_AUTO_INCREMENT", "CONTYPE")
+		},
+		Handler: func(src Source, sql string) (*Result, error) {
+			return execPgConstraintColumnIntrospectionSelect(src, sql)
+		},
+	},
+	{
 		Name: "PG_Indexes",
 		Match: func(info *catalogQueryInfo) bool {
-			return info.HasTable("PG_INDEX")
+			return info.HasTable("PG_INDEX") && !info.HasIdent("ATTTYPID")
 		},
 		Handler: func(src Source, sql string) (*Result, error) {
 			return execPgIndexSelect(src, sql)

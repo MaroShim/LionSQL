@@ -792,6 +792,23 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 			return nil, err
 		}
 		stVal := anyToStorageVal(val)
+		if e.IsRegNamespace {
+			rv := EvalRegNamespaceCast(stVal)
+			if rv.IsNull {
+				return nil, nil
+			}
+			if rv.Type == storage.TypeInt {
+				return rv.IVal, nil
+			}
+			return rv.SVal, nil
+		}
+		if e.IsRegType {
+			rv := EvalRegTypeCast(stVal)
+			if rv.IsNull {
+				return nil, nil
+			}
+			return rv.SVal, nil
+		}
 		if e.IsInterval {
 			if stVal.IsNull {
 				return nil, nil
@@ -2570,6 +2587,94 @@ func isTruthyValue(v any) bool {
 		}
 	default:
 		return false
+	}
+}
+
+// EvalRegNamespaceCast converts between PostgreSQL schema names and OIDs for ::regnamespace casts.
+func EvalRegNamespaceCast(stVal storage.Value) storage.Value {
+	if stVal.IsNull {
+		return storage.NullValue(storage.TypeVarChar)
+	}
+	if stVal.Type == storage.TypeInt {
+		switch stVal.IVal {
+		case 2200:
+			return storage.StringValue("public")
+		case 2201:
+			return storage.StringValue("dbo")
+		case 11:
+			return storage.StringValue("pg_catalog")
+		case 13000:
+			return storage.StringValue("information_schema")
+		default:
+			return storage.StringValue(fmt.Sprintf("%d", stVal.IVal))
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(valToString(stVal))) {
+	case "public":
+		return storage.IntValue(2200)
+	case "dbo":
+		return storage.IntValue(2201)
+	case "pg_catalog":
+		return storage.IntValue(11)
+	case "information_schema":
+		return storage.IntValue(13000)
+	default:
+		return storage.IntValue(0)
+	}
+}
+
+// EvalRegTypeCast maps PostgreSQL type OIDs to canonical SQL type names for ::regtype casts.
+func EvalRegTypeCast(stVal storage.Value) storage.Value {
+	if stVal.IsNull {
+		return storage.NullValue(storage.TypeVarChar)
+	}
+	oid := stVal.IVal
+	if stVal.Type != storage.TypeInt {
+		if parsed, perr := strconv.ParseInt(strings.TrimSpace(valToString(stVal)), 10, 64); perr == nil {
+			oid = parsed
+		} else {
+			return storage.StringValue(valToString(stVal))
+		}
+	}
+	switch oid {
+	case 16:
+		return storage.StringValue("boolean")
+	case 17:
+		return storage.StringValue("bytea")
+	case 20:
+		return storage.StringValue("bigint")
+	case 21:
+		return storage.StringValue("smallint")
+	case 23:
+		return storage.StringValue("integer")
+	case 25:
+		return storage.StringValue("text")
+	case 114:
+		return storage.StringValue("json")
+	case 700:
+		return storage.StringValue("real")
+	case 701:
+		return storage.StringValue("double precision")
+	case 1042:
+		return storage.StringValue("character")
+	case 1043:
+		return storage.StringValue("character varying")
+	case 1082:
+		return storage.StringValue("date")
+	case 1083:
+		return storage.StringValue("time without time zone")
+	case 1114:
+		return storage.StringValue("timestamp without time zone")
+	case 1184:
+		return storage.StringValue("timestamp with time zone")
+	case 1700:
+		return storage.StringValue("numeric")
+	case 2950:
+		return storage.StringValue("uuid")
+	case 3802:
+		return storage.StringValue("jsonb")
+	default:
+		return storage.StringValue(fmt.Sprintf("%d", oid))
 	}
 }
 

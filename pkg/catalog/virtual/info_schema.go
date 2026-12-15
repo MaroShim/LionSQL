@@ -159,13 +159,21 @@ func generateInfoSchemaColumns(src Source, whereClause string) ([]string, []map[
 			case storage.TypeDate, storage.TypeTime:
 				dtPrec = 0
 			}
+			var colDefault any
+			if c.Default != "" {
+				colDefault = c.Default
+			}
+			isIdent := "NO"
+			if c.Identity || strings.HasPrefix(strings.ToLower(strings.TrimSpace(c.Default)), "nextval(") {
+				isIdent = "YES"
+			}
 			allRows = append(allRows, map[string]any{
 				"table_catalog":            defCatalog,
 				"table_schema":             defSchema,
 				"table_name":               t.Name,
 				"column_name":              c.Name,
 				"ordinal_position":         i + 1,
-				"column_default":           nil,
+				"column_default":           colDefault,
 				"is_nullable":              nullable,
 				"is_primary_key":           isPK,
 				"pk?":                      isPK,
@@ -196,7 +204,7 @@ func generateInfoSchemaColumns(src Source, whereClause string) ([]string, []map[
 				"maximum_cardinality":      nil,
 				"dtd_identifier":           fmt.Sprintf("%d", i+1),
 				"is_self_referencing":      "NO",
-				"is_identity":              "NO",
+				"is_identity":              isIdent,
 				"identity_generation":      nil,
 				"identity_start":           nil,
 				"identity_increment":       nil,
@@ -210,6 +218,16 @@ func generateInfoSchemaColumns(src Source, whereClause string) ([]string, []map[
 		}
 	}
 	return columns, allRows
+}
+
+func execInformationSchemaColumnsWithTables(src Source, sql string) (*Result, error) {
+	_, whereClause, _ := ExtractSQLParts(sql)
+	cols, rows := generateInfoSchemaColumns(src, whereClause)
+	for _, r := range rows {
+		r["table_type"] = "BASE TABLE"
+	}
+	cols = append(cols, "table_type")
+	return FormatResultWithSQL(cols, rows, sql)
 }
 
 func generateInfoSchemaSchemata(src Source, whereClause string) ([]string, []map[string]any) {

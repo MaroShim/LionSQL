@@ -2,9 +2,9 @@
 
 > - **Document Version**: v1.3.0
 > - **Initial Created**: 2026-11-02
-> - **Last Updated**: 2026-12-09
+> - **Last Updated**: 2026-12-15
 > - **Target Release**: LionSQL v0.93.0+
-> - **Verified Services**: 19 Enterprise Open-Source Applications
+> - **Verified Services**: 20 Enterprise Open-Source Applications
 > - **한국어 문서**: [`guide/README.ko.md`](README.ko.md)
 
 This directory contains official step-by-step deployment, migration, and operational guides for running popular open-source applications and enterprise services directly on **LionSQL** with zero source code modifications.
@@ -16,7 +16,7 @@ This directory contains official step-by-step deployment, migration, and operati
 
 ---
 
-## Verified Application Matrix (19 Services)
+## Verified Application Matrix (20 Services)
 
 > [!NOTE]
 > **Dual Storage Engine 100% Verification**:
@@ -42,6 +42,7 @@ This directory contains official step-by-step deployment, migration, and operati
 | **Plane** | Project & Issue Management | Python / Django ORM | PGWire (`:5433`) | Compact & WiredTiger | [`PLANE_INTEGRATION_GUIDE.md`](PLANE_INTEGRATION_GUIDE.md) | [`PLANE_INTEGRATION_GUIDE.ko.md`](PLANE_INTEGRATION_GUIDE.ko.md) |
 | **Docmost** | Collaborative Wiki & Documentation | Node.js / TypeScript + Kysely | PGWire (`:5433`) | Compact & WiredTiger | [`DOCMOST_INTEGRATION_GUIDE.md`](DOCMOST_INTEGRATION_GUIDE.md) | [`DOCMOST_INTEGRATION_GUIDE.ko.md`](DOCMOST_INTEGRATION_GUIDE.ko.md) |
 | **n8n** | Workflow Automation | Node.js + TypeORM | PGWire (`:5433`) | Compact & WiredTiger | [`N8N_INTEGRATION_GUIDE.md`](N8N_INTEGRATION_GUIDE.md) | [`N8N_INTEGRATION_GUIDE.ko.md`](N8N_INTEGRATION_GUIDE.ko.md) |
+| **Directus** | Headless CMS & Data Platform | Node.js + Knex / `@directus/schema` | PGWire (`:5433`) | Compact (Live E2E) & WiredTiger | [`DIRECTUS_INTEGRATION_GUIDE.md`](DIRECTUS_INTEGRATION_GUIDE.md) | [`DIRECTUS_INTEGRATION_GUIDE.ko.md`](DIRECTUS_INTEGRATION_GUIDE.ko.md) |
 | **SSMS** | Official Database Management GUI | Microsoft Windows Desktop | TDS (`:1433`) | Compact & WiredTiger | [`SSMS_INTEGRATION_GUIDE.md`](SSMS_INTEGRATION_GUIDE.md) | [`SSMS_INTEGRATION_GUIDE.ko.md`](SSMS_INTEGRATION_GUIDE.ko.md) |
 
 ---

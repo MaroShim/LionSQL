@@ -352,6 +352,12 @@ func evalExpr(expr Expr, ctx *ExecutionContext) (storage.Value, error) {
 			}
 			return storage.Value{}, err
 		}
+		if e.IsRegNamespace {
+			return EvalRegNamespaceCast(val), nil
+		}
+		if e.IsRegType {
+			return EvalRegTypeCast(val), nil
+		}
 		return EvalCast(val, e.TargetType, e.Precision, e.Scale, e.Style, e.Try, e.IsFixed)
 	}
 

@@ -71,6 +71,345 @@ func TestORMMatrix_IntrospectionQueries(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("directus_information_schema_columns_left_join_tables", func(t *testing.T) {
+		res, err := coord.ExecuteSessionSQL("orm_introspect", `
+			SELECT c.table_name
+			  , c.column_name
+			  , c.column_default as default_value
+			  , c.data_type
+			  , c.character_maximum_length as max_length
+			  , c.is_generated = 'ALWAYS' is_generated
+			  , CASE WHEN c.is_identity = 'YES' THEN true ELSE false END is_identity
+			  , CASE WHEN c.is_nullable = 'YES' THEN true ELSE false END is_nullable
+			FROM
+			  information_schema.columns c
+			LEFT JOIN information_schema.tables t
+			  ON c.table_name = t.table_name
+			WHERE
+			  t.table_type = 'BASE TABLE'
+			  AND c.table_schema IN ('public');`)
+		if err != nil {
+			t.Fatalf("directus columns+tables join failed: %v", err)
+		}
+		if len(res.Rows) != 5 {
+			t.Fatalf("expected 5 columns across orm_parent and orm_child, got %d: %+v", len(res.Rows), res.Rows)
+		}
+		for _, r := range res.Rows {
+			if r["table_name"] == nil || r["column_name"] == nil {
+				t.Fatalf("expected table_name and column_name, got %+v", r)
+			}
+		}
+	})
+
+	t.Run("directus_pg_index_primary_keys", func(t *testing.T) {
+		res, err := coord.ExecuteSessionSQL("orm_introspect", `
+			SELECT relname as table_name
+			  , pg_attribute.attname as column_name
+			FROM pg_index
+			  , pg_class
+			  , pg_attribute
+			  , pg_namespace
+			WHERE
+			  indrelid = pg_class.oid
+			  AND nspname IN ('public')
+			  AND pg_class.relnamespace = pg_namespace.oid
+			  AND pg_attribute.attrelid = pg_class.oid
+			  AND pg_attribute.attnum = ANY (pg_index.indkey)
+			  AND indisprimary
+			  AND indnatts = 1
+			  AND relkind != 'S'`)
+		if err != nil {
+			t.Fatalf("directus pg_index primary keys query failed: %v", err)
+		}
+		if len(res.Columns) != 2 || res.Columns[0] != "table_name" || res.Columns[1] != "column_name" {
+			t.Fatalf("expected columns [table_name column_name], got %v", res.Columns)
+		}
+		if len(res.Rows) != 2 {
+			t.Fatalf("expected 2 primary key rows, got %d: %+v", len(res.Rows), res.Rows)
+		}
+		seen := map[string]string{}
+		for _, r := range res.Rows {
+			tbl, _ := r["table_name"].(string)
+			col, _ := r["column_name"].(string)
+			if tbl == "" || col == "" {
+				t.Fatalf("expected non-empty table_name and column_name, got %+v", r)
+			}
+			seen[tbl] = col
+		}
+		if seen["orm_parent"] != "id" || seen["orm_child"] != "id" {
+			t.Fatalf("unexpected primary keys map: %+v", seen)
+		}
+	})
+
+	t.Run("directus_pg_class_regnamespace_in", func(t *testing.T) {
+		res, err := coord.ExecuteSessionSQL("orm_introspect", `
+			SELECT rel.relname AS name
+			FROM pg_class rel
+			WHERE rel.relnamespace IN ('public'::regnamespace)
+			  AND rel.relkind = 'r'
+			  AND rel.relname = 'orm_child'
+			ORDER BY rel.relname`)
+		if err != nil {
+			t.Fatalf("pg_class regnamespace query failed: %v", err)
+		}
+		if len(res.Rows) != 1 || res.Rows[0]["name"] != "orm_child" {
+			t.Fatalf("expected 1 row {name: orm_child}, got %+v", res.Rows)
+		}
+	})
+
+	t.Run("directus_pg_attribute_column_info", func(t *testing.T) {
+		res, err := coord.ExecuteSessionSQL("orm_introspect", `
+			SELECT
+			  att.attname AS name,
+			  rel.relname AS table,
+			  rel.relnamespace::regnamespace::text AS schema,
+			  att.atttypid::regtype::text AS data_type,
+			  NOT att.attnotnull AS is_nullable,
+			  att.attgenerated = 's' AS is_generated,
+			  CASE att.atttypid
+			    WHEN 21 THEN 16
+			    WHEN 23 THEN 32
+			    WHEN 20 THEN 64
+			    ELSE NULL
+			  END AS numeric_precision
+			FROM pg_attribute att
+			LEFT JOIN pg_class rel ON att.attrelid = rel.oid
+			LEFT JOIN LATERAL (
+			  SELECT indexrelid FROM pg_index ix WHERE att.attrelid = ix.indrelid AND att.attnum = ALL(ix.indkey) LIMIT 1
+			) ix ON true
+			LEFT JOIN pg_class ix_rel ON ix_rel.oid = ix.indexrelid
+			WHERE rel.relname = 'orm_child'
+			  AND att.attnum > 0
+			  AND NOT att.attisdropped`)
+		if err != nil {
+			t.Fatalf("directus pg_attribute columnInfo failed: %v", err)
+		}
+		if len(res.Rows) != 3 {
+			t.Fatalf("expected 3 columns for orm_child, got %d: %+v", len(res.Rows), res.Rows)
+		}
+		for _, r := range res.Rows {
+			if r["data_type"] == nil || r["data_type"] == "" {
+				t.Fatalf("expected non-empty data_type, got %+v", r)
+			}
+			if r["schema"] != "public" {
+				t.Fatalf("expected schema='public', got %+v", r)
+			}
+			if r["name"] == "amount" && r["data_type"] != "integer" {
+				t.Fatalf("expected amount data_type='integer', got %+v", r)
+			}
+		}
+	})
+
+	t.Run("directus_derived_quoted_inner_alias_and_pg_database_size", func(t *testing.T) {
+		res, err := coord.ExecuteSessionSQL("orm_introspect",
+			`SELECT MAX("cnt") AS "max", SUM("cnt") AS "total" FROM (SELECT "id", COUNT(*) AS "cnt" FROM "orm_child" GROUP BY "id") AS "inner" LIMIT 1`)
+		if err != nil {
+			t.Fatalf("derived table with quoted \"inner\" alias failed: %v", err)
+		}
+		if len(res.Rows) != 1 {
+			t.Fatalf("expected 1 row, got %+v", res.Rows)
+		}
+
+		szRes, err := coord.ExecuteSessionSQL("orm_introspect", `SELECT pg_database_size('master') AS size`)
+		if err != nil {
+			t.Fatalf("pg_database_size failed: %v", err)
+		}
+		if len(szRes.Rows) != 1 || szRes.Rows[0]["size"] == nil {
+			t.Fatalf("expected non-nil pg_database_size row, got %+v", szRes.Rows)
+		}
+	})
+
+	t.Run("directus_pg_attribute_default_and_pg_constraint_pk", func(t *testing.T) {
+		if _, err := coord.ExecuteSessionSQL("orm_introspect",
+			`CREATE TABLE "orm_serial_tbl" ("id" serial PRIMARY KEY, "active" boolean DEFAULT true)`); err != nil {
+			t.Fatalf("CREATE TABLE orm_serial_tbl failed: %v", err)
+		}
+
+		// 1. pg_get_expr(ad.adbin, ad.adrelid) AS default_value
+		colRes, err := coord.ExecuteSessionSQL("orm_introspect", `
+			SELECT
+			  att.attname AS name,
+			  CASE WHEN att.attgenerated = '' THEN pg_get_expr(ad.adbin, ad.adrelid) ELSE null END AS default_value
+			FROM pg_attribute att
+			LEFT JOIN pg_class rel ON att.attrelid = rel.oid
+			LEFT JOIN pg_attrdef ad ON (att.attrelid, att.attnum) = (ad.adrelid, ad.adnum)
+			WHERE rel.relname = 'orm_serial_tbl' AND att.attnum > 0 AND NOT att.attisdropped
+			ORDER BY att.attnum`)
+		if err != nil {
+			t.Fatalf("pg_get_expr default_value query failed: %v", err)
+		}
+		if len(colRes.Rows) != 2 {
+			t.Fatalf("expected 2 columns, got %d: %+v", len(colRes.Rows), colRes.Rows)
+		}
+		if colRes.Rows[1]["default_value"] == nil {
+			t.Fatalf("expected non-nil default_value for active boolean DEFAULT true, got %+v", colRes.Rows[1])
+		}
+
+		// 2. pg_constraint PK / FK / has_auto_increment
+		conRes, err := coord.ExecuteSessionSQL("orm_introspect", `
+			SELECT
+			  con.contype AS type,
+			  rel.relname AS table,
+			  att.attname AS column,
+			  frel.relnamespace::regnamespace::text AS foreign_key_schema,
+			  frel.relname AS foreign_key_table,
+			  fatt.attname AS foreign_key_column,
+			  CASE
+			    WHEN con.contype = 'p' THEN pg_get_serial_sequence(att.attrelid::regclass::text, att.attname) != ''
+			    ELSE NULL
+			  END AS has_auto_increment
+			FROM pg_constraint con
+			LEFT JOIN pg_class rel ON con.conrelid = rel.oid
+			LEFT JOIN pg_class frel ON con.confrelid = frel.oid
+			LEFT JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
+			LEFT JOIN pg_attribute fatt ON fatt.attrelid = con.confrelid AND fatt.attnum = con.confkey[1]
+			WHERE con.connamespace IN ('public'::regnamespace)
+			  AND rel.relname = 'orm_serial_tbl'`)
+		if err != nil {
+			t.Fatalf("pg_constraint query failed: %v", err)
+		}
+		if len(conRes.Rows) == 0 {
+			t.Fatalf("expected >= 1 constraint row for orm_serial_tbl, got 0")
+		}
+		foundPK := false
+		for _, r := range conRes.Rows {
+			if r["type"] == "p" && r["table"] == "orm_serial_tbl" && r["column"] == "id" {
+				foundPK = true
+				if r["has_auto_increment"] != true {
+					t.Fatalf("expected has_auto_increment=true for serial PK, got %+v", r)
+				}
+			}
+		}
+		if !foundPK {
+			t.Fatalf("expected PK row for orm_serial_tbl.id, got %+v", conRes.Rows)
+		}
+
+		// 3. information_schema.columns column_default for serial & DEFAULT true
+		infoRes, err := coord.ExecuteSessionSQL("orm_introspect", `
+			SELECT c.column_name, c.column_default AS default_value, c.is_identity
+			FROM information_schema.columns c
+			LEFT JOIN information_schema.tables t ON c.table_name = t.table_name
+			WHERE t.table_type = 'BASE TABLE' AND c.table_name = 'orm_serial_tbl'
+			ORDER BY c.ordinal_position`)
+		if err != nil {
+			t.Fatalf("information_schema.columns default_value failed: %v", err)
+		}
+		if len(infoRes.Rows) != 2 || infoRes.Rows[0]["default_value"] == nil || infoRes.Rows[1]["default_value"] == nil {
+			t.Fatalf("expected non-nil default_value for orm_serial_tbl in information_schema.columns, got %+v", infoRes.Rows)
+		}
+	})
+
+	t.Run("directus_regression_edge_cases", func(t *testing.T) {
+		// 1. Composite PK excluded when indnatts = 1, while single-PK tables remain
+		if _, err := coord.ExecuteSessionSQL("orm_introspect",
+			`CREATE TABLE "orm_comp_pk" ("k1" int, "k2" int, PRIMARY KEY ("k1", "k2"))`); err != nil {
+			t.Fatalf("CREATE TABLE orm_comp_pk failed: %v", err)
+		}
+		pkRes, err := coord.ExecuteSessionSQL("orm_introspect", `
+			SELECT relname AS table_name, pg_attribute.attname AS column_name
+			FROM pg_index, pg_class, pg_attribute, pg_namespace
+			WHERE indrelid = pg_class.oid
+			  AND nspname IN ('public')
+			  AND pg_class.relnamespace = pg_namespace.oid
+			  AND pg_attribute.attrelid = pg_class.oid
+			  AND pg_attribute.attnum = ANY (pg_index.indkey)
+			  AND indisprimary AND indnatts = 1 AND relkind != 'S'`)
+		if err != nil {
+			t.Fatalf("pg_index indnatts=1 query failed: %v", err)
+		}
+		for _, r := range pkRes.Rows {
+			if r["table_name"] == "orm_comp_pk" {
+				t.Fatalf("composite PK table orm_comp_pk should be excluded when indnatts = 1, got %+v", r)
+			}
+		}
+
+		// 2. pg_constraint FK & UNIQUE introspection (has_auto_increment = nil, FK targets populated)
+		conFKRes, err := coord.ExecuteSessionSQL("orm_introspect", `
+			SELECT con.contype AS type, rel.relname AS table, att.attname AS column,
+			       frel.relnamespace::regnamespace::text AS foreign_key_schema,
+			       frel.relname AS foreign_key_table, fatt.attname AS foreign_key_column,
+			       CASE WHEN con.contype = 'p' THEN pg_get_serial_sequence(att.attrelid::regclass::text, att.attname) != '' ELSE NULL END AS has_auto_increment
+			FROM pg_constraint con
+			LEFT JOIN pg_class rel ON con.conrelid = rel.oid
+			LEFT JOIN pg_class frel ON con.confrelid = frel.oid
+			LEFT JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
+			LEFT JOIN pg_attribute fatt ON fatt.attrelid = con.confrelid AND fatt.attnum = con.confkey[1]
+			WHERE con.connamespace IN ('public'::regnamespace) AND rel.relname = 'orm_child'`)
+		if err != nil {
+			t.Fatalf("pg_constraint FK query failed: %v", err)
+		}
+		foundNonSerialPK, foundFK := false, false
+		for _, r := range conFKRes.Rows {
+			if r["type"] == "p" && r["column"] == "id" {
+				foundNonSerialPK = true
+				if r["has_auto_increment"] != false {
+					t.Fatalf("expected has_auto_increment=false for non-serial PK, got %+v", r)
+				}
+			}
+			if r["type"] == "f" && r["column"] == "parent_id" && r["foreign_key_table"] == "orm_parent" && r["foreign_key_column"] == "id" && r["foreign_key_schema"] == "public" {
+				foundFK = true
+			}
+		}
+		if !foundNonSerialPK || !foundFK {
+			t.Fatalf("expected both non-serial PK and FK rows for orm_child, got %+v", conFKRes.Rows)
+		}
+
+		// 3. ::regtype and ::regnamespace scalar casts (bidirectional + NULL)
+		castRes, err := coord.ExecuteSessionSQL("orm_introspect", `
+			SELECT
+			  'public'::regnamespace AS ns_pub,
+			  'dbo'::regnamespace AS ns_dbo,
+			  2200::regnamespace::text AS ns_pub_txt,
+			  2201::regnamespace::text AS ns_dbo_txt,
+			  16::regtype::text AS t_bool,
+			  23::regtype::text AS t_int,
+			  25::regtype::text AS t_text,
+			  1043::regtype::text AS t_varchar,
+			  1700::regtype::text AS t_num,
+			  2950::regtype::text AS t_uuid,
+			  3802::regtype::text AS t_jsonb,
+			  NULL::regtype AS t_null,
+			  pg_get_expr('true', 1) AS expr_val,
+			  pg_get_expr(NULL, 1) AS expr_null,
+			  pg_table_size('orm_child') AS tbl_sz,
+			  pg_relation_size('orm_child') AS rel_sz,
+			  pg_total_relation_size('orm_child') AS tot_sz`)
+		if err != nil {
+			t.Fatalf("regtype/regnamespace/pg_get_expr scalar query failed: %v", err)
+		}
+		if len(castRes.Rows) != 1 {
+			t.Fatalf("expected 1 row, got %d", len(castRes.Rows))
+		}
+		cr := castRes.Rows[0]
+		if cr["ns_pub"] != int64(2200) || cr["ns_dbo"] != int64(2201) ||
+			cr["ns_pub_txt"] != "public" || cr["ns_dbo_txt"] != "dbo" ||
+			cr["t_bool"] != "boolean" || cr["t_int"] != "integer" || cr["t_text"] != "text" ||
+			cr["t_varchar"] != "character varying" || cr["t_num"] != "numeric" ||
+			cr["t_uuid"] != "uuid" || cr["t_jsonb"] != "jsonb" || cr["t_null"] != nil ||
+			cr["expr_val"] != "true" || cr["expr_null"] != nil ||
+			cr["tbl_sz"] == nil || cr["rel_sz"] == nil || cr["tot_sz"] == nil {
+			t.Fatalf("unexpected cast/builtin values: %+v", cr)
+		}
+
+		// 4. Quoted keyword derived aliases ("order", "group") + unquoted INNER JOIN compatibility
+		dtRes, err := coord.ExecuteSessionSQL("orm_introspect", `
+			SELECT "order"."id" FROM (SELECT "id" FROM "orm_parent") AS "order"
+			INNER JOIN (SELECT "id" FROM "orm_parent") AS "group" ON "order"."id" = "group"."id"`)
+		if err != nil {
+			t.Fatalf("quoted keyword derived aliases failed: %v", err)
+		}
+		if dtRes == nil {
+			t.Fatalf("expected non-nil result")
+		}
+
+		// 5. T-SQL alias = col assignment on virtual catalog still works
+		tsqlAliasRes, err := coord.ExecuteSessionSQL("orm_introspect",
+			`SELECT MyTbl = table_name FROM information_schema.tables WHERE table_name = 'orm_parent'`)
+		if err != nil || len(tsqlAliasRes.Rows) != 1 || tsqlAliasRes.Rows[0]["MyTbl"] != "orm_parent" {
+			t.Fatalf("T-SQL alias = col on virtual catalog failed: err=%v rows=%+v", err, tsqlAliasRes)
+		}
+	})
 }
 
 // TestORMMatrix_InTxMixedDDLandDML verifies Axis 2 (In-Transaction DDL + DML).

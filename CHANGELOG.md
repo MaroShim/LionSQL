@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- add Directus 12.6.0 full E2E compatibility (`INTEG-DIRECTUS-1`) and official guides (`guide/DIRECTUS_INTEGRATION_GUIDE.md`, `guide/DIRECTUS_INTEGRATION_GUIDE.ko.md`): `information_schema.columns` LEFT JOIN `information_schema.tables` (`column_default`, `is_identity`), `pg_constraint` column introspection with `has_auto_increment`, `PG_Indexes` lateral join guard (`!info.HasIdent("ATTTYPID")`), bidirectional `::regnamespace` and `::regtype` casts across row and VDBE evaluators (`EvalRegNamespaceCast`, `EvalRegTypeCast`), `pg_get_expr`, `pg_database_size`/`pg_table_size`/`pg_relation_size`/`pg_total_relation_size`, quoted reserved-keyword derived table aliases (`AS "inner"`), and `directus_*` regression tests in `pkg/engine/orm_compat_matrix_test.go`; close `INTEG-GHOST-1` as Spec-Out (MySQL-only)
 - add `pg_table_is_visible` and `pg_get_userbyid` system builtins (`pkg/proc/builtins_sys.go`) so `psql \dt` lists user tables, and support single-table `pg_attribute` `attrelid = '<table>'::regclass` filtering (`pkg/catalog/virtual`)
 - add `test/e2e/pg_tooling_validation_test.go` covering GORM (`MemEngine` & `WiredTiger` AutoMigrate, HasTable, `WHERE bool`, `OnConflict`, Tx rollback/commit, Delete), `psql` (`\dt`, `\d`, CRUD, Tx), DBeaver catalog introspection, and conditional `prisma db push` E2E (`FEAT-PG-E2E-TOOLING-VALIDATION-1`)
 

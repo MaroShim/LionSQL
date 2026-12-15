@@ -2,9 +2,9 @@
 
 > - **문서 버전**: v1.3.0
 > - **최초 작성일**: 2026-11-02
-> - **최종 업데이트**: 2026-12-09
+> - **최종 업데이트**: 2026-12-15
 > - **대상 릴리즈**: LionSQL v0.93.0+
-> - **검증 서비스**: 19대 엔터프라이즈 오픈소스 애플리케이션
+> - **검증 서비스**: 20대 엔터프라이즈 오픈소스 애플리케이션
 > - **English Guide**: [`guide/README.md`](README.md)
 
 이 디렉토리는 주요 오픈소스 애플리케이션 및 엔터프라이즈 서비스를 소스 코드 수정 없이(Zero-Modification) **LionSQL** 위에서 구동하기 위한 공식 구축·마이그레이션·운영 가이드를 모아둔 곳입니다.
@@ -16,7 +16,7 @@
 
 ---
 
-## 검증 완료 애플리케이션 일람표 (19대 서비스)
+## 검증 완료 애플리케이션 일람표 (20대 서비스)
 
 > [!NOTE]
 > **듀얼 스토리지 엔진 100% 검증 완료**:
@@ -42,6 +42,7 @@
 | **Plane** | 프로젝트 및 이슈 관리 | Python / Django ORM | PGWire (`:5433`) | Compact & WiredTiger | [`PLANE_INTEGRATION_GUIDE.ko.md`](PLANE_INTEGRATION_GUIDE.ko.md) | [`PLANE_INTEGRATION_GUIDE.md`](PLANE_INTEGRATION_GUIDE.md) |
 | **Docmost** | 협업 위키 및 문서화 | Node.js / TypeScript + Kysely | PGWire (`:5433`) | Compact & WiredTiger | [`DOCMOST_INTEGRATION_GUIDE.ko.md`](DOCMOST_INTEGRATION_GUIDE.ko.md) | [`DOCMOST_INTEGRATION_GUIDE.md`](DOCMOST_INTEGRATION_GUIDE.md) |
 | **n8n** | 워크플로우 자동화 | Node.js + TypeORM | PGWire (`:5433`) | Compact & WiredTiger | [`N8N_INTEGRATION_GUIDE.ko.md`](N8N_INTEGRATION_GUIDE.ko.md) | [`N8N_INTEGRATION_GUIDE.md`](N8N_INTEGRATION_GUIDE.md) |
+| **Directus** | Headless CMS 및 데이터 플랫폼 | Node.js + Knex / `@directus/schema` | PGWire (`:5433`) | Compact (라이브 E2E) & WiredTiger | [`DIRECTUS_INTEGRATION_GUIDE.ko.md`](DIRECTUS_INTEGRATION_GUIDE.ko.md) | [`DIRECTUS_INTEGRATION_GUIDE.md`](DIRECTUS_INTEGRATION_GUIDE.md) |
 | **SSMS** | 공식 데이터베이스 관리 도구 | Microsoft Windows GUI | TDS (`:1433`) | Compact & WiredTiger | [`SSMS_INTEGRATION_GUIDE.ko.md`](SSMS_INTEGRATION_GUIDE.ko.md) | [`SSMS_INTEGRATION_GUIDE.md`](SSMS_INTEGRATION_GUIDE.md) |
 
 ---

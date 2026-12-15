@@ -188,7 +188,7 @@ func FormatResult(columns []string, allRows []map[string]any, projStr, whereClau
 		if src == "" {
 			src = col
 		}
-		if strings.ContainsAny(src, "( +-*/=<>!~") {
+		if strings.ContainsAny(src, "( +-*/=<>!~:") {
 			if pe := proc.ParseExprLowest(src); pe != nil {
 				parsedExprs[col] = pe
 			}
@@ -205,7 +205,10 @@ func FormatResult(columns []string, allRows []map[string]any, projStr, whereClau
 			}
 			var val any
 			var found bool
-			if v, ok := fr[col]; ok {
+			upperTrimSrc := strings.ToUpper(strings.TrimSpace(src))
+			preferParsedExpr := parsedExprs[col] != nil && (strings.Contains(src, "::") || strings.HasPrefix(upperTrimSrc, "NOT ") || strings.HasPrefix(upperTrimSrc, "CASE "))
+			if !preferParsedExpr {
+				if v, ok := fr[col]; ok {
 				val = v
 				found = true
 			} else if v, ok := fr[strings.ToLower(col)]; ok {
@@ -235,6 +238,7 @@ func FormatResult(columns []string, allRows []map[string]any, projStr, whereClau
 						found = true
 					}
 				}
+			}
 			}
 
 			if !found {
@@ -489,6 +493,29 @@ func extractOidTargetTable(whereStr string) (string, bool) {
 	return "", false
 }
 
+func resolveVirtualLiteralCast(raw string) string {
+	s := strings.TrimSpace(raw)
+	lower := strings.ToLower(s)
+	for _, suffix := range []string{"::pg_catalog.regnamespace", "::regnamespace"} {
+		if strings.HasSuffix(lower, suffix) {
+			inner := strings.TrimSpace(s[:len(s)-len(suffix)])
+			inner = strings.Trim(inner, "'\"")
+			switch strings.ToLower(inner) {
+			case "public":
+				return "2200"
+			case "dbo":
+				return "2201"
+			case "pg_catalog":
+				return "11"
+			case "information_schema":
+				return "13000"
+			}
+			return inner
+		}
+	}
+	return strings.TrimSpace(strings.Trim(s, "'\""))
+}
+
 func evaluateSingleConditionMap(rec map[string]any, whereStr string) bool {
 	whereStr = strings.TrimRight(strings.TrimSpace(whereStr), ";")
 	for {
@@ -563,7 +590,7 @@ func evaluateSingleConditionMap(rec map[string]any, whereStr string) bool {
 		strVal := fmt.Sprintf("%v", val)
 		found := false
 		for _, item := range pred.Items {
-			item = strings.TrimSpace(strings.Trim(item, "'\""))
+			item = resolveVirtualLiteralCast(item)
 			if strings.EqualFold(strVal, item) || strings.EqualFold(strings.TrimRight(strVal, " "), strings.TrimRight(item, " ")) {
 				found = true
 				break
@@ -584,7 +611,7 @@ func evaluateSingleConditionMap(rec map[string]any, whereStr string) bool {
 		strVal := fmt.Sprintf("%v", val)
 		found := false
 		for _, item := range pred.Items {
-			item = strings.TrimSpace(strings.Trim(item, "'\""))
+			item = resolveVirtualLiteralCast(item)
 			if strings.EqualFold(strVal, item) || strings.EqualFold(strings.TrimRight(strVal, " "), strings.TrimRight(item, " ")) {
 				found = true
 				break
@@ -600,7 +627,10 @@ func evaluateSingleConditionMap(rec map[string]any, whereStr string) bool {
 		colName := comp.Column
 		op := comp.Op
 		rawTarget := comp.RightRaw
-		target := comp.RightClean
+		target := resolveVirtualLiteralCast(rawTarget)
+		if target == "" {
+			target = comp.RightClean
+		}
 
 		// Handle Join conditions (e.g. "c"."relnamespace" = "n"."oid" or "n"."oid" = "c"."relnamespace")
 		targetCol := cleanIdentifier(rawTarget)
@@ -790,13 +820,16 @@ func splitScalarProjections(s string) []string {
 }
 
 func parseTopLevelAssignment(s string) (alias string, colExpr string, ok bool) {
+	if sqlutil.FindTopLevelKeyword(s, "AS") != -1 {
+		return "", s, false
+	}
 	eqIdx := sqlutil.FindTopLevelChar(s, '=')
 	if eqIdx == -1 {
 		return "", s, false
 	}
 	left := strings.TrimSpace(s[:eqIdx])
 	right := strings.TrimSpace(s[eqIdx+1:])
-	if left == "" || right == "" {
+	if left == "" || right == "" || strings.Contains(left, ".") {
 		return "", s, false
 	}
 	upperLeft := strings.ToUpper(left)

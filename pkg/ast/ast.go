@@ -214,8 +214,10 @@ type CastExpr struct {
 	Scale      int
 	Style      int
 	Try        bool
-	IsFixed    bool
-	IsInterval bool
+	IsFixed        bool
+	IsInterval     bool
+	IsRegNamespace bool
+	IsRegType      bool
 }
 
 func (e *CastExpr) exprNode() {}

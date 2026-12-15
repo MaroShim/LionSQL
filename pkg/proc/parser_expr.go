@@ -329,16 +329,20 @@ func (p *Parser) parseExpression(precedence int) Expr {
 				return nil
 			}
 			isIntv := strings.EqualFold(p.curToken.Literal, "INTERVAL")
+			isRegNs := strings.EqualFold(p.curToken.Literal, "REGNAMESPACE")
+			isRegTy := strings.EqualFold(p.curToken.Literal, "REGTYPE")
 			dt, prec, scale, isFixed := p.parseTypeSpec()
 			leftExp = &CastExpr{
-				Expr:       leftExp,
-				TargetType: dt,
-				Precision:  prec,
-				Scale:      scale,
-				Style:      -1,
-				Try:        false,
-				IsFixed:    isFixed,
-				IsInterval: isIntv,
+				Expr:           leftExp,
+				TargetType:     dt,
+				Precision:      prec,
+				Scale:          scale,
+				Style:          -1,
+				Try:            false,
+				IsFixed:        isFixed,
+				IsInterval:     isIntv,
+				IsRegNamespace: isRegNs,
+				IsRegType:      isRegTy,
 			}
 
 		case TokenCollate:
