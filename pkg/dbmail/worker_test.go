@@ -1,8 +1,10 @@
 package dbmail
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"net"
 	"net/smtp"
 	"strings"
 	"sync"
@@ -350,5 +352,42 @@ func TestRegression_AUDIT_093_021_ProcessBatchLogFailureFailsClosed(t *testing.T
 	}
 	if !strings.Contains(err.Error(), "simulated sysmail_log disk failure") {
 		t.Fatalf("expected error to mention simulated failure, got: %v", err)
+	}
+}
+
+func TestWorker_DefaultSendMail_FailsClosedWithoutSTARTTLS(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("cannot bind loopback listener: %v", err)
+	}
+	defer ln.Close()
+
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = conn.Write([]byte("220 mock.smtp ESMTP ready\r\n"))
+		sc := bufio.NewScanner(conn)
+		for sc.Scan() {
+			line := sc.Text()
+			if strings.HasPrefix(strings.ToUpper(line), "EHLO") {
+				_, _ = conn.Write([]byte("250-mock.smtp\r\n250 SIZE 1024\r\n"))
+			} else if strings.HasPrefix(strings.ToUpper(line), "QUIT") {
+				_, _ = conn.Write([]byte("221 bye\r\n"))
+				return
+			}
+		}
+	}()
+
+	cfg := DefaultConfig()
+	cfg.SMTPHost = "127.0.0.1"
+	cfg.UseTLS = true
+	w := NewWorker(cfg, nil)
+
+	err = w.defaultSendMail(ln.Addr().String(), nil, "a@example.com", []string{"b@example.com"}, []byte("Subject: hi\r\n\r\nbody"))
+	if err == nil || !strings.Contains(err.Error(), "STARTTLS") {
+		t.Fatalf("expected fail-closed STARTTLS error, got %v", err)
 	}
 }

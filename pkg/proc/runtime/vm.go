@@ -3962,6 +3962,9 @@ func (f *VMFrame) evalUpdateExprFast(expr proc.Expr, tableSchema *storage.TableS
 		switch e.Op {
 		case proc.TokenMinus:
 			if sub.Type == storage.TypeInt {
+				if sub.IVal == math.MinInt64 {
+					return storage.NullValue(storage.TypeUnknown), false
+				}
 				return storage.IntValue(-sub.IVal), true
 			}
 			if sub.Type == storage.TypeFloat {
@@ -3996,22 +3999,33 @@ func (f *VMFrame) evalUpdateExprFast(expr proc.Expr, tableSchema *storage.TableS
 			return storage.NullValue(storage.TypeUnknown), false
 		}
 
-		// Fast integer arithmetic
+		// Fast integer arithmetic — fall back to full evaluator on int64 overflow ([RULE:DefensiveIndexing])
 		if left.Type == storage.TypeInt && right.Type == storage.TypeInt && !left.IsNull && !right.IsNull {
 			switch e.Op {
 			case proc.TokenPlus:
+				if (right.IVal > 0 && left.IVal > math.MaxInt64-right.IVal) || (right.IVal < 0 && left.IVal < math.MinInt64-right.IVal) {
+					return storage.NullValue(storage.TypeUnknown), false
+				}
 				return storage.IntValue(left.IVal + right.IVal), true
 			case proc.TokenMinus:
+				if (right.IVal < 0 && left.IVal > math.MaxInt64+right.IVal) || (right.IVal > 0 && left.IVal < math.MinInt64+right.IVal) {
+					return storage.NullValue(storage.TypeUnknown), false
+				}
 				return storage.IntValue(left.IVal - right.IVal), true
 			case proc.TokenAsterisk:
+				if left.IVal != 0 && right.IVal != 0 {
+					if (left.IVal == -1 && right.IVal == math.MinInt64) || (right.IVal == -1 && left.IVal == math.MinInt64) || (left.IVal*right.IVal)/right.IVal != left.IVal {
+						return storage.NullValue(storage.TypeUnknown), false
+					}
+				}
 				return storage.IntValue(left.IVal * right.IVal), true
 			case proc.TokenSlash, proc.TokenDiv:
-				if right.IVal == 0 {
+				if right.IVal == 0 || (left.IVal == math.MinInt64 && right.IVal == -1) {
 					return storage.NullValue(storage.TypeUnknown), false
 				}
 				return storage.IntValue(left.IVal / right.IVal), true
 			case proc.TokenPercent:
-				if right.IVal == 0 {
+				if right.IVal == 0 || (left.IVal == math.MinInt64 && right.IVal == -1) {
 					return storage.NullValue(storage.TypeUnknown), false
 				}
 				return storage.IntValue(left.IVal % right.IVal), true

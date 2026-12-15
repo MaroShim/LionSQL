@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -70,4 +71,21 @@ func TestVM_ConcurrentNonPKUpdate_NoDataRaceOnWhereExpr(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestVM_EvalUpdateExprFast_Int64OverflowFallsBack(t *testing.T) {
+	f := &VMFrame{}
+	cases := []proc.Expr{
+		&proc.BinaryExpr{Op: proc.TokenPlus, Left: &proc.LiteralExpr{Val: storage.IntValue(math.MaxInt64)}, Right: &proc.LiteralExpr{Val: storage.IntValue(1)}},
+		&proc.BinaryExpr{Op: proc.TokenMinus, Left: &proc.LiteralExpr{Val: storage.IntValue(math.MinInt64)}, Right: &proc.LiteralExpr{Val: storage.IntValue(1)}},
+		&proc.BinaryExpr{Op: proc.TokenAsterisk, Left: &proc.LiteralExpr{Val: storage.IntValue(math.MaxInt64)}, Right: &proc.LiteralExpr{Val: storage.IntValue(2)}},
+		&proc.BinaryExpr{Op: proc.TokenSlash, Left: &proc.LiteralExpr{Val: storage.IntValue(math.MinInt64)}, Right: &proc.LiteralExpr{Val: storage.IntValue(-1)}},
+		&proc.BinaryExpr{Op: proc.TokenPercent, Left: &proc.LiteralExpr{Val: storage.IntValue(math.MinInt64)}, Right: &proc.LiteralExpr{Val: storage.IntValue(-1)}},
+		&proc.UnaryExpr{Op: proc.TokenMinus, Expr: &proc.LiteralExpr{Val: storage.IntValue(math.MinInt64)}},
+	}
+	for i, expr := range cases {
+		if _, ok := f.evalUpdateExprFast(expr, nil, storage.Row{}); ok {
+			t.Errorf("case %d: expected evalUpdateExprFast to fall back (ok=false) on int64 overflow", i)
+		}
+	}
 }

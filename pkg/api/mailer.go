@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"html/template"
+	"net"
 	"net/smtp"
 	"strings"
 	"sync"
@@ -169,8 +170,9 @@ func (m *Mailer) sendRealSMTP(cfg SMTPConfig, to string, payload []byte) error {
 	if cfg.TLS {
 		tlsConfig := &tls.Config{
 			ServerName: cfg.Host,
+			MinVersion: tls.VersionTLS12,
 		}
-		conn, err := tls.Dial("tcp", addr, tlsConfig)
+		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 15 * time.Second}, "tcp", addr, tlsConfig)
 		if err != nil {
 			return fmt.Errorf("TLS dial failed: %w", err)
 		}

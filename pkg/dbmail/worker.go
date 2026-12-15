@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"net"
 	"net/smtp"
 	"strconv"
 	"strings"
@@ -362,20 +363,28 @@ func (w *Worker) defaultSendMail(addr string, a smtp.Auth, from string, to []str
 	}
 
 	host := w.cfg.SMTPHost
-	client, err := smtp.Dial(addr)
+	conn, err := net.DialTimeout("tcp", addr, 15*time.Second)
 	if err != nil {
 		return fmt.Errorf("smtp dial failed: %w", err)
+	}
+	client, err := smtp.NewClient(conn, host)
+	if err != nil {
+		_ = conn.Close()
+		return fmt.Errorf("smtp client init failed: %w", err)
 	}
 	defer client.Close()
 
 	tlsConfig := &tls.Config{
 		ServerName: host,
+		MinVersion: tls.VersionTLS12,
 	}
 
-	if ok, _ := client.Extension("STARTTLS"); ok {
-		if err := client.StartTLS(tlsConfig); err != nil {
-			return fmt.Errorf("starttls failed: %w", err)
-		}
+	ok, _ := client.Extension("STARTTLS")
+	if !ok {
+		return fmt.Errorf("smtp server %s does not support required STARTTLS", host)
+	}
+	if err := client.StartTLS(tlsConfig); err != nil {
+		return fmt.Errorf("starttls failed: %w", err)
 	}
 
 	if a != nil {

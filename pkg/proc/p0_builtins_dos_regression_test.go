@@ -3,6 +3,7 @@ package proc
 import (
 	"bytes"
 	"compress/gzip"
+	"math"
 	"testing"
 
 	"lionsql/pkg/storage"
@@ -72,5 +73,15 @@ func TestStringBuiltins_BoundedOutput_NoOOMOrPanic(t *testing.T) {
 	})
 	if !dec.IsNull {
 		t.Fatalf("expected NULL for oversized DECOMPRESS payload, got len=%d", len(dec.BinVal))
+	}
+}
+
+func TestMathBuiltins_DivMinInt64ByMinusOne_NoNegativeWrap(t *testing.T) {
+	v := evalMathBuiltin("DIV", []storage.Value{
+		storage.IntValue(math.MinInt64),
+		storage.IntValue(-1),
+	})
+	if v.IsNull || v.Type != storage.TypeFloat || v.FVal <= 0 {
+		t.Fatalf("expected positive float64 promotion for DIV(MinInt64, -1), got %+v", v)
 	}
 }

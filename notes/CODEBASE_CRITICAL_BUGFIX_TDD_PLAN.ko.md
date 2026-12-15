@@ -108,3 +108,12 @@
    - 결합 전 `ParseFilter(clientFilter)`로 독립 구문 검증을 강제해 `1=1) || (1=1` 같은 RLS 우회 페이로드 거부.
 4. **`globalDOMCache` 대형 JSON 문서 상한 및 슬라이스 참조 누수 제거** (`pkg/storage/json.go`):
    - 64 KiB 초과 문서는 DOM 캐시 생략, eviction 시 `copy` 컴팩션 및 잔여 슬롯 제로화로 GC 회수 보장 (`[RULE:BoundedBuffers]`).
+
+## Phase 11: Pass-6 감사 — SMTP STARTTLS 다운그레이드·타임아웃, VDBE 정수 오버플로, `DIV(MinInt64, -1)`
+1. **SMTP STARTTLS 다운그레이드 차단 및 TLS 1.2 / 다이얼 타임아웃 강제** (`pkg/dbmail/worker.go`, `pkg/api/mailer.go`):
+   - `dbmail.Worker.defaultSendMail`: `UseTLS == true`일 때 서버가 `STARTTLS`를 지원하지 않으면 평문 폴백 대신 즉시 에러 반환(fail-closed), `MinVersion: tls.VersionTLS12` 및 15초 다이얼 타임아웃 적용.
+   - `api.Mailer.sendRealSMTP`: `MinVersion: tls.VersionTLS12` 및 `tls.DialWithDialer` 15초 다이얼 타임아웃 적용.
+2. **VDBE 빠른 정수 산술 경로 `int64` 오버플로 폴백** (`pkg/proc/runtime/vm.go`):
+   - `evalFastExpr`의 `+`, `-`, `*`, `/`, `%`에서 `int64` 오버플로 및 `MinInt64 / -1`, `MinInt64 % -1` 감지 시 `false`를 반환해 정규 평가 경로(`eval.go`)로 안전하게 폴백.
+3. **`DIV(MinInt64, -1)` 정수 오버플로 가드** (`pkg/proc/builtins_math.go`):
+   - `args[0].IVal == math.MinInt64 && args[1].IVal == -1` 시 `eval.go` 규약과 동일하게 `float64` 승격(`storage.FloatValue(float64(args[0].IVal) / float64(args[1].IVal))`)으로 음수 래핑 방지.
