@@ -1,6 +1,6 @@
 # LionSQL
 
-단일 바이너리 고동시성 OLTP 데이터베이스 서버 (T-SQL 및 저장 프로시저 지원) / Single-binary, high-concurrency OLTP database server supporting T-SQL and stored procedures
+LionSQL은 Microsoft SQL Server 네이티브 T-SQL(저장 프로시저 포함), PostgreSQL 호환성, 듀얼 스토리지 엔진, 그리고 서브마이크로초 쿼리 실행을 사이드카 없는 단일 정적 바이너리 하나로 제공합니다.
 
 [![Version](https://img.shields.io/badge/version-v0.97.0-blue.svg)](CHANGELOG.md)
 [![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8.svg?logo=go&logoColor=white)](go.mod)
@@ -529,6 +529,10 @@ LionSQL은 일급 라이프사이클 서브커맨드를 지원하는 현대적 �
 
 # 서버 기동 중 curl 명령어를 통한 온라인 라이브 백업 스트림 다운로드
 curl -OJ http://127.0.0.1:8090/api/backup
+
+# 전체 데이터베이스 스키마 SQL DDL 추출 (오프라인 CLI / 온라인 HTTP API)
+./bin/lionsql schema schema.sql -dir=data
+curl -s http://127.0.0.1:8090/api/schema -o schema.sql
 
 # HTTP POST multipart 업로드를 통한 온라인 라이브 복원
 curl -X POST -F "backup=@/backups/lionsql-snapshot.tar.gz" http://127.0.0.1:8090/api/restore

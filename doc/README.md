@@ -1,10 +1,10 @@
 # LionSQL Technical Documentation Directory (`doc/`)
 
 > - **Created**: 2026-09-29
-> - **Last Updated**: 2026-11-04
+> - **Last Updated**: 2026-12-15
 > [한국어 문서](README.ko.md)
 
-Welcome to the official technical documentation directory for **LionSQL**, an autonomous, high-concurrency embedded OLTP database engine and modern Backend-as-a-Service (BaaS) packaged into a single standalone static binary.
+Welcome to the official technical documentation directory for **LionSQL** — delivering native Microsoft SQL Server T-SQL (including stored procedures), PostgreSQL compatibility, dual storage engines, and sub-microsecond query execution in a single static binary with zero sidecars.
 
 ---
 

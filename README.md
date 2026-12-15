@@ -532,6 +532,10 @@ Execute inline SQL statements or batch script files (`-f`) directly against a lo
 # Online live backup download via curl while server is running
 curl -OJ http://127.0.0.1:8090/api/backup
 
+# Export full database schema as SQL DDL (offline CLI / online HTTP API)
+./bin/lionsql schema schema.sql -dir=data
+curl -s http://127.0.0.1:8090/api/schema -o schema.sql
+
 # Online restore via HTTP POST multipart upload
 curl -X POST -F "backup=@/backups/lionsql-snapshot.tar.gz" http://127.0.0.1:8090/api/restore
 ```
