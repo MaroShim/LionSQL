@@ -84,3 +84,17 @@
 1. **SQL 표현식 파서 재귀 깊이 상한 (`[RULE:BoundedRecursion]`, `<= 128`) 및 슬라이스 경계 방어** (`pkg/proc/parser.go`, `parser_expr.go`): `parseExpression` 진입 시 `p.exprDepth > maxExprRecursionDepth`이면 에러 기록 후 `nil` 반환, `parseBracketArrayLiteral`에 `len(raw) < 2` 방어 추가.
 2. **SMTP 메일러 CRLF 헤더 인젝션 차단** (`pkg/api/mailer.go:115-140`): `FromName`, `FromEmail`, `To`, `Subject`에 `\r`/`\n` 포함 시 즉시 에러 반환.
 3. **`PutTupleBuffer` 버퍼 풀 상한 적용** (`pkg/storage/tuple.go:84-88`): `cap(*buf) > maxPooledTupleBufferCap` (64 KiB)이면 `tupleBufferPool.Put` 생략하여 16MB LOB 버퍼 메모리 고착 방지.
+
+## Phase 9: Pass-4 감사 — SQL 내장 함수 OOM/패닉 DoS, WAL 역직렬화 OOM, 백업/복원 경로·크기 가드, 복제 응답 상한
+1. **SQL 문자열 내장 함수 출력 바이트 상한 적용** (`pkg/proc/builtins_string.go`):
+   - `REPLICATE`/`REPEAT`: 반복 횟수 `n`이 아니라 총 출력 바이트(`len(str)*n`, `len(raw)*n`)를 `storage.MaxRowSize` (16 MiB)로 사전 검사·제한하여 `strings.Repeat`/`bytes.Repeat` 패닉 및 OOM 차단.
+   - `LPAD`/`RPAD`: `targetLen`을 `storage.MaxRowSize` 기준으로 상한 제한하여 수십억 회 루프 행(hang) 및 OOM 차단.
+   - `DECOMPRESS`: `io.LimitReader(zr, storage.MaxRowSize+1)` 적용해 gzip 폭탄 OOM 차단.
+2. **WAL 바이너리 역직렬화 `opCount` 경계 검증** (`pkg/storage/memengine/wal.go`):
+   - `UnmarshalWALRecordBinary`에서 `make([]WALOp, 0, opCount)` 호출 전 `opCount > (len(data)-offset)/18` 검증으로 손상/조작 프레임의 즉시 OOM 패닉 차단.
+3. **백업/복원 아카이브 누적 용량, 매니페스트 크기, 테이블명 경로 순회 가드** (`pkg/backup/backup.go`, `pkg/backup/restore.go`):
+   - `RestoreBackup`: `totalWritten` 누적 합계로 16 GiB 압축 폭탄 가드 적용.
+   - `ReadBackupManifest`: `io.LimitReader(tr, maxManifestBytes+1)` (1 MiB) 적용.
+   - `CreateBackup` / `RestoreBackup`: 테이블명 결합 경로가 임시 디렉터리 밖으로 벗어나지 않도록 `filepath.Rel` 경계 검증 추가.
+4. **복제 클라이언트 에러 응답 바디 상한 적용** (`pkg/replication/client.go`):
+   - `streamOnce`의 비정상 HTTP 응답 바디 읽기에 `io.LimitReader(resp.Body, 4096)` 적용.

@@ -683,14 +683,24 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.StringValue("")
 		}
 		n := int(args[1].IVal)
-		if n > 64*1024*1024 {
-			n = 64 * 1024 * 1024
-		}
 		if args[0].Type == storage.TypeBinary {
 			raw := args[0].Bytes()
+			if len(raw) == 0 {
+				return storage.BinaryValue([]byte{})
+			}
+			// Guard total byte output against OOM and bytes.Repeat overflow ([RULE:BoundedBuffers]).
+			if n > storage.MaxRowSize/len(raw) {
+				return storage.NullValue(storage.TypeBinary)
+			}
 			return storage.BinaryValue(bytes.Repeat(raw, n))
 		}
 		str := valToString(args[0])
+		if len(str) == 0 {
+			return storage.StringValue("")
+		}
+		if n > storage.MaxRowSize/len(str) {
+			return storage.NullValue(storage.TypeVarChar)
+		}
 		return storage.StringValue(strings.Repeat(str, n))
 
 	case "GREP", "REGEXP_LIKE":
@@ -963,6 +973,10 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		if targetLen <= 0 {
 			return storage.StringValue("")
 		}
+		// Guard against unbounded padding allocations ([RULE:BoundedBuffers]).
+		if targetLen > storage.MaxRowSize/4 {
+			return storage.NullValue(storage.TypeVarChar)
+		}
 		pad := " "
 		if len(args) >= 3 && !args[2].IsNull {
 			pad = valToString(args[2])
@@ -994,6 +1008,10 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		}
 		if targetLen <= 0 {
 			return storage.StringValue("")
+		}
+		// Guard against unbounded padding allocations ([RULE:BoundedBuffers]).
+		if targetLen > storage.MaxRowSize/4 {
+			return storage.NullValue(storage.TypeVarChar)
 		}
 		pad := " "
 		if len(args) >= 3 && !args[2].IsNull {
@@ -1179,8 +1197,9 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeBinary)
 		}
 		defer zr.Close()
-		decompressed, err := io.ReadAll(zr)
-		if err != nil {
+		// Bound decompression output to MaxRowSize to prevent gzip-bomb OOM ([RULE:BoundedBuffers]).
+		decompressed, err := io.ReadAll(io.LimitReader(zr, int64(storage.MaxRowSize)+1))
+		if err != nil || len(decompressed) > storage.MaxRowSize {
 			return storage.NullValue(storage.TypeBinary)
 		}
 		return storage.BinaryValue(decompressed)

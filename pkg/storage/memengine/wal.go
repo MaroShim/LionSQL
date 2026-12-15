@@ -363,6 +363,12 @@ func UnmarshalWALRecordBinary(data []byte, rec *WALRecord) error {
 	opCount := int(binary.BigEndian.Uint32(data[25:29]))
 	offset := 29
 
+	// Each serialized WALOp requires at least 18 bytes:
+	// opType(1) + tableLen(2) + keyLen(2) + baseVer(8) + dataLen(4) + hasMeta(1).
+	const minWALOpEncodedBytes = 18
+	if opCount < 0 || opCount > (len(data)-offset)/minWALOpEncodedBytes {
+		return io.ErrUnexpectedEOF
+	}
 	rec.Ops = make([]WALOp, 0, opCount)
 	for i := 0; i < opCount; i++ {
 		if offset >= len(data) {
@@ -408,7 +414,7 @@ func UnmarshalWALRecordBinary(data []byte, rec *WALRecord) error {
 		}
 		dLen := int(binary.BigEndian.Uint32(data[offset : offset+4]))
 		offset += 4
-		if offset+dLen > len(data) {
+		if dLen < 0 || dLen > len(data)-offset {
 			return io.ErrUnexpectedEOF
 		}
 		var tupleData []byte
@@ -439,7 +445,7 @@ func UnmarshalWALRecordBinary(data []byte, rec *WALRecord) error {
 			}
 			metaLen := int(binary.BigEndian.Uint32(data[offset : offset+4]))
 			offset += 4
-			if offset+metaLen > len(data) {
+			if metaLen < 0 || metaLen > len(data)-offset {
 				return io.ErrUnexpectedEOF
 			}
 			metaBytes := data[offset : offset+metaLen]

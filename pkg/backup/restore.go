@@ -253,6 +253,8 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 	defer gr.Close()
 
 	tr := tar.NewReader(gr)
+	const maxRestoreTotalBytes int64 = 16 << 30 // 16 GiB cumulative decompression bomb guard
+	var totalWritten int64
 
 	for {
 		hdr, err := tr.Next()
@@ -290,20 +292,21 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 			return nil, fmt.Errorf("failed to create parent directory for %s: %w", cleanName, err)
 		}
 
-		const maxRestoreTotalBytes int64 = 16 << 30 // 16 GiB decompression bomb guard
 		outFile, err := os.OpenFile(targetPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create file %s: %w", targetPath, err)
 		}
 
-		written, err := io.Copy(outFile, io.LimitReader(tr, maxRestoreTotalBytes+1))
+		remaining := maxRestoreTotalBytes - totalWritten
+		written, err := io.Copy(outFile, io.LimitReader(tr, remaining+1))
 		if err != nil {
 			_ = outFile.Close()
 			return nil, fmt.Errorf("failed to write archive entry %s: %w", cleanName, err)
 		}
-		if written > maxRestoreTotalBytes {
+		totalWritten += written
+		if totalWritten > maxRestoreTotalBytes {
 			_ = outFile.Close()
-			return nil, fmt.Errorf("archive entry %q exceeds maximum allowed size (%d bytes)", cleanName, maxRestoreTotalBytes)
+			return nil, fmt.Errorf("archive entry %q exceeds maximum allowed total size (%d bytes)", cleanName, maxRestoreTotalBytes)
 		}
 		if err := outFile.Close(); err != nil {
 			return nil, fmt.Errorf("failed to close archive entry %s: %w", cleanName, err)
@@ -377,6 +380,9 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 	defer sess.Close()
 
 	for _, schema := range tables {
+		if err := validateTableArchiveName(schema.Name); err != nil {
+			return nil, err
+		}
 		dataPath := filepath.Join(tmpDir, "data", fmt.Sprintf("%s.jsonl", schema.Name))
 		dataFile, err := os.Open(dataPath)
 		if err != nil {
@@ -543,9 +549,13 @@ func ReadBackupManifest(r io.Reader) (*Manifest, error) {
 		}
 		cleanName := filepath.Clean(hdr.Name)
 		if cleanName == "manifest.json" {
-			data, err := io.ReadAll(tr)
+			const maxManifestBytes int64 = 1 << 20 // 1 MiB manifest guard ([RULE:BoundedBuffers])
+			data, err := io.ReadAll(io.LimitReader(tr, maxManifestBytes+1))
 			if err != nil {
 				return nil, fmt.Errorf("failed to read manifest.json: %w", err)
+			}
+			if int64(len(data)) > maxManifestBytes {
+				return nil, fmt.Errorf("manifest.json exceeds maximum allowed size (%d bytes)", maxManifestBytes)
 			}
 			var manifest Manifest
 			if err := json.Unmarshal(data, &manifest); err != nil {
@@ -566,4 +576,12 @@ func ReadBackupManifestFile(filePath string) (*Manifest, error) {
 	}
 	defer f.Close()
 	return ReadBackupManifest(f)
+}
+
+// validateTableArchiveName prevents path traversal via crafted table names in backup/restore ([RULE:PathSecurity]).
+func validateTableArchiveName(name string) error {
+	if name == "" || name == "." || name == ".." || strings.Contains(name, "..") || strings.ContainsAny(name, "/\\\x00") {
+		return fmt.Errorf("unsafe table name in backup archive: %q", name)
+	}
+	return nil
 }

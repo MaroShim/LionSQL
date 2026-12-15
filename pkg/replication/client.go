@@ -177,11 +177,11 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusGone {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("%w: status 410: %s", ErrWALHistoryPurged, string(body))
 	}
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("replication stream returned status %d: %s", resp.StatusCode, string(body))
 	}
 

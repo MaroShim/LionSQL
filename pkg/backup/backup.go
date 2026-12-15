@@ -96,6 +96,10 @@ func CreateBackup(w io.Writer, eng storage.Engine, cat *catalog.Catalog) (*Manif
 			return nil, fmt.Errorf("failed to scan table %s: %w", tbl.Name, err)
 		}
 
+		if err := validateTableArchiveName(tbl.Name); err != nil {
+			_ = cur.Close()
+			return nil, err
+		}
 		tblPath := filepath.Join(tmpDir, fmt.Sprintf("%s.jsonl", tbl.Name))
 		f, err := os.OpenFile(tblPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 		if err != nil {

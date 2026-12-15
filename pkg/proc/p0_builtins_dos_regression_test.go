@@ -1,0 +1,76 @@
+package proc
+
+import (
+	"bytes"
+	"compress/gzip"
+	"testing"
+
+	"lionsql/pkg/storage"
+)
+
+func TestStringBuiltins_BoundedOutput_NoOOMOrPanic(t *testing.T) {
+	// 1. REPLICATE / REPEAT with huge total byte length (len(str)*n > MaxRowSize)
+	v := evalStringBuiltin("REPLICATE", []storage.Value{
+		storage.StringValue("AAAAAAAAAA"),
+		storage.IntValue(64 * 1024 * 1024),
+	})
+	if !v.IsNull {
+		t.Fatalf("expected NULL for oversized REPLICATE, got len=%d", len(v.SVal))
+	}
+
+	vb := evalStringBuiltin("REPEAT", []storage.Value{
+		storage.BinaryValue([]byte("0123456789")),
+		storage.IntValue(64 * 1024 * 1024),
+	})
+	if !vb.IsNull {
+		t.Fatalf("expected NULL for oversized binary REPEAT, got len=%d", len(vb.BinVal))
+	}
+
+	// Normal REPLICATE still works
+	okV := evalStringBuiltin("REPLICATE", []storage.Value{
+		storage.StringValue("ab"),
+		storage.IntValue(3),
+	})
+	if okV.IsNull || okV.SVal != "ababab" {
+		t.Fatalf("expected 'ababab', got %+v", okV)
+	}
+
+	// 2. LPAD / RPAD with massive targetLen
+	lpad := evalStringBuiltin("LPAD", []storage.Value{
+		storage.StringValue("a"),
+		storage.IntValue(1_000_000_000),
+		storage.StringValue("x"),
+	})
+	if !lpad.IsNull {
+		t.Fatalf("expected NULL for oversized LPAD, got len=%d", len(lpad.SVal))
+	}
+
+	rpad := evalStringBuiltin("RPAD", []storage.Value{
+		storage.StringValue("a"),
+		storage.IntValue(1_000_000_000),
+		storage.StringValue("x"),
+	})
+	if !rpad.IsNull {
+		t.Fatalf("expected NULL for oversized RPAD, got len=%d", len(rpad.SVal))
+	}
+
+	// 3. DECOMPRESS gzip bomb exceeding storage.MaxRowSize
+	var gzBuf bytes.Buffer
+	gw := gzip.NewWriter(&gzBuf)
+	chunk := make([]byte, 64*1024)
+	for written := 0; written <= storage.MaxRowSize; written += len(chunk) {
+		if _, err := gw.Write(chunk); err != nil {
+			t.Fatalf("gzip write failed: %v", err)
+		}
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatalf("gzip close failed: %v", err)
+	}
+
+	dec := evalStringBuiltin("DECOMPRESS", []storage.Value{
+		storage.BinaryValue(gzBuf.Bytes()),
+	})
+	if !dec.IsNull {
+		t.Fatalf("expected NULL for oversized DECOMPRESS payload, got len=%d", len(dec.BinVal))
+	}
+}
