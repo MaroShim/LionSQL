@@ -227,7 +227,13 @@ func (e *CastExpr) String() string {
 		exprStr = e.Expr.String()
 	}
 	typeStr := fmt.Sprintf("%v", e.TargetType)
-	if e.IsFixed {
+	if e.IsInterval {
+		typeStr = "INTERVAL"
+	} else if e.IsRegNamespace {
+		typeStr = "REGNAMESPACE"
+	} else if e.IsRegType {
+		typeStr = "REGTYPE"
+	} else if e.IsFixed {
 		switch e.TargetType {
 		case storage.TypeVarChar:
 			typeStr = "CHAR"

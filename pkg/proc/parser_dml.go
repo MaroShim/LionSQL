@@ -1682,7 +1682,12 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 			} else if upper == "KEY" && strings.EqualFold(p.curToken.Literal, "SHARE") {
 				p.nextToken() // eat SHARE
 			}
-			for !p.curTokenIs(TokenEOF) && !p.curTokenIs(TokenSemicolon) && !isReservedClauseKeyword(p.curToken.Type) {
+			for !p.curTokenIs(TokenEOF) && !p.curTokenIs(TokenSemicolon) &&
+				!p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenComma) &&
+				!strings.EqualFold(p.curToken.Literal, "UNION") &&
+				!strings.EqualFold(p.curToken.Literal, "INTERSECT") &&
+				!strings.EqualFold(p.curToken.Literal, "EXCEPT") &&
+				!isReservedClauseKeyword(p.curToken.Type) {
 				p.nextToken()
 			}
 		} else {
