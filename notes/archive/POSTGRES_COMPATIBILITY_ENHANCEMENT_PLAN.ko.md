@@ -38,6 +38,7 @@ PostgreSQL 생태계의 다양한 도구와 마이그레이션 수요를 수용�
    - PostgreSQL의 `int[]`, `text[]`, 다차원 차원 메타데이터, 1-based 인덱싱/슬라이싱(`arr[1:3]`), 배열 포함 연산자(`@>`, `<@`, `&&`), `UNNEST()` 테이블 함수 등 비관계형 배열 전용 타입 시스템 전체.
    - **아키텍처 사유**: OLTP RDBMS 표준을 벗어난 독자적 타입 시스템으로 카탈로그, V2 튜플 바이너리 코덱, VDBE 레지스터 전체의 비대화 및 복잡도를 초래함 (`[RULE:RadicalKISS]`).
    - **경량 대안**: ORM/드라이버가 IN 절 파라미터 바인딩으로 넘기는 `WHERE id = ANY($1)` 형태만 단일 통합 SQL 수준에서 `WHERE id IN (...)`으로 전처리(Desugaring)하여 실용적 호환성만 보장함.
+   - **현재 구현 상태 (2026-12-15 기준)**: `ARRAY[...]` 리터럴(`pkg/proc/parser_expr.go`), 다중 배열 `UNNEST()`(`pkg/engine/sqlexec_unnest.go`), `= ANY(...)` 부분 경로(`orm_introspection_parity_test.go` 등)는 `v0.97.0`에서 기구현되었으며, `arr[1]` 1-based 인덱싱·`&&` 겹침 연산자·일반 표현식 `ANY()/ALL()` 보강이 `v1.2.0` 잔여 범위로 남아 있음.
 4. **`SELECT DISTINCT ON (...)` 전용 구문 (`FEAT-PG-DISTINCT-ON-1` Spec-Out)**:
    - **아키텍처 사유**: 비표준 고유 문법이며, 주요 ORM(Prisma, GORM, TypeORM, Hibernate)이 자동 생성하지 않음.
    - **표준 대안**: 표준 SQL인 `ROW_NUMBER() OVER (PARTITION BY ... ORDER BY ...) = 1` 윈도우 함수를 통해 100% 동일하게 해결 가능하므로 전용 플래너/실행기 파이프라인 신설을 영구 배제함.
@@ -137,7 +138,7 @@ PostgreSQL 생태계의 다양한 도구와 마이그레이션 수요를 수용�
 | `FEAT-PG-STAT-ACTIVITY-AND-SETTINGS-1` | Catalog | P2 | `v1.2.0` | TODO | `pg_stat_activity`, `pg_settings` 가상 뷰 확충 |
 | `FEAT-PG-CATALOG-FUNCTIONS-1` | Catalog | P2 | `v1.2.0` | TODO | `format_type()`, `pg_get_expr()`, `pg_get_constraintdef()` 등 메타 함수 |
 | `FEAT-PG-E2E-TOOLING-VALIDATION-1` | Test | P1 | `v1.2.0` | TODO | psql, Prisma, GORM, DBeaver PGWire E2E 통합 테스트 스위트 구축 |
-| `FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1` | Engine | P3 | - | SPEC-OUT | 다차원 배열 타입 시스템 및 UNNEST (오버엔지니어링으로 영구 제외) |
+| `FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1` | Engine | P2 | `v1.2.0` | PARTIAL | `ARRAY[...]`/`UNNEST()` 기구현(`v0.97.0`); `arr[1]` 인덱싱, `&&`, 일반 `ANY()/ALL()` 보강 예정 |
 | `FEAT-PG-DISTINCT-ON-1` | Engine | P3 | - | SPEC-OUT | `SELECT DISTINCT ON` (표준 ROW_NUMBER()로 대체, 영구 제외) |
 | `FEAT-PG-AGG-FILTER-CLAUSE-1` | Engine | P3 | - | SPEC-OUT | `AGG(...) FILTER (WHERE ...)` (표준 CASE-WHEN 대체, 영구 제외) |
 

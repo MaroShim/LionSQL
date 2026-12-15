@@ -53,7 +53,7 @@ SELECT version();
 * **시스템 세션 및 타임스탬프 변수**: `@@DATEFIRST`, `@@DBTS`, `@@ROWCOUNT`, `@@ERROR`, `@@TRANCOUNT`, `@@SPID`, `@@SERVERNAME`, `@@VERSION`, `SET DIALECT`.
 * **타입 변환 및 방어 함수**: `CONVERT()`, `TRY_CONVERT()`, `CAST()`, `TRY_CAST()`, `PARSE()`.
 * **윈도우 및 분석 함수**: `ROW_NUMBER()`, `RANK()`, `DENSE_RANK()`, `NTILE()`, `FIRST_VALUE()`, `LAST_VALUE()`, `OVER (PARTITION BY ... ORDER BY ...)`.
-* **DML, Upsert 및 파티셔닝**: `INSERT ... ON CONFLICT DO UPDATE/NOTHING`, `RETURNING` / `OUTPUT INSERTED|DELETED`, `MERGE`, 다중 배열 `UNNEST()`, `CREATE/ALTER/DROP SEQUENCE` (`nextval`, `currval`, `setval`, `lastval`), `RANGE` / `LIST` 선언적 파티셔닝(`ALTER TABLE ... PARTITION BY`, 최대 1,024 파티션).
+* **DML, Upsert 및 파티셔닝**: `INSERT ... ON CONFLICT DO UPDATE/NOTHING`, `RETURNING` / `OUTPUT INSERTED|DELETED`, `MERGE`, `ARRAY[...]` 리터럴 및 다중 배열 `UNNEST()` (`arr[1]` 인덱싱/`&&` 겹침 연산자는 `v1.2.0` 예정), `CREATE/ALTER/DROP SEQUENCE` (`nextval`, `currval`, `setval`, `lastval`), `RANGE` / `LIST` 선언적 파티셔닝(`ALTER TABLE ... PARTITION BY`, 최대 1,024 파티션).
 
 ### 3.2. 논리적 다중 DB 격리, 내구성 제어 및 절차적 엔진
 * **Model B 논리적 3계층 네임스페이스 (`Database.Schema.Table`)**: 관용적 `USE <dbname>`, 논리 카탈로그 격리(`__db_<dbname>_<schema>_<table>`), 로컬 Cross-DB 조인, Cross-DB 외래 키 `Msg 1763` 가드.

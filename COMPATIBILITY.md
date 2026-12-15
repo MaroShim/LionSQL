@@ -53,7 +53,7 @@ SELECT version();
 * **System Session & Timestamp Variables**: `@@DATEFIRST`, `@@DBTS`, `@@ROWCOUNT`, `@@ERROR`, `@@TRANCOUNT`, `@@SPID`, `@@SERVERNAME`, `@@VERSION`, `SET DIALECT`.
 * **Conversion & Safe Evaluation**: `CONVERT()`, `TRY_CONVERT()`, `CAST()`, `TRY_CAST()`, `PARSE()`.
 * **Window & Analytic Functions**: `ROW_NUMBER()`, `RANK()`, `DENSE_RANK()`, `NTILE()`, `FIRST_VALUE()`, `LAST_VALUE()`, `OVER (PARTITION BY ... ORDER BY ...)`.
-* **DML, Upsert & Partitioning**: `INSERT ... ON CONFLICT DO UPDATE/NOTHING`, `RETURNING` / `OUTPUT INSERTED|DELETED`, `MERGE`, `UNNEST()` (including multi-array), `CREATE/ALTER/DROP SEQUENCE` (`nextval`, `currval`, `setval`, `lastval`), `RANGE` / `LIST` declarative partitioning (`ALTER TABLE ... PARTITION BY`, up to 1,024 partitions).
+* **DML, Upsert & Partitioning**: `INSERT ... ON CONFLICT DO UPDATE/NOTHING`, `RETURNING` / `OUTPUT INSERTED|DELETED`, `MERGE`, `ARRAY[...]` literals and `UNNEST()` (including multi-array; `arr[1]` subscripting and `&&` overlap scheduled for `v1.2.0`), `CREATE/ALTER/DROP SEQUENCE` (`nextval`, `currval`, `setval`, `lastval`), `RANGE` / `LIST` declarative partitioning (`ALTER TABLE ... PARTITION BY`, up to 1,024 partitions).
 
 ### 3.2. Logical Multi-Database Isolation, Durability & Procedural Engine
 * **Model B Logical 3-Tier Namespace (`Database.Schema.Table`)**: Tolerant `USE <dbname>`, logical catalog isolation (`__db_<dbname>_<schema>_<table>`), local cross-database joins, and `Msg 1763` guardrail for cross-DB foreign keys.
