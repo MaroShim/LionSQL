@@ -23,6 +23,8 @@ type gzipResponseWriter struct {
 	http.ResponseWriter
 	writer     *gzip.Writer
 	headerSent bool
+	noBody     bool
+	wroteBody  bool
 }
 
 func (w *gzipResponseWriter) WriteHeader(status int) {
@@ -30,6 +32,11 @@ func (w *gzipResponseWriter) WriteHeader(status int) {
 		return
 	}
 	w.headerSent = true
+	if status == http.StatusNoContent || status == http.StatusNotModified || (status >= 100 && status < 200) {
+		w.noBody = true
+		w.ResponseWriter.WriteHeader(status)
+		return
+	}
 	w.ResponseWriter.Header().Del("Content-Length")
 	w.ResponseWriter.Header().Set("Content-Encoding", "gzip")
 	w.ResponseWriter.WriteHeader(status)
@@ -39,6 +46,10 @@ func (w *gzipResponseWriter) Write(b []byte) (int, error) {
 	if !w.headerSent {
 		w.WriteHeader(http.StatusOK)
 	}
+	if w.noBody {
+		return 0, nil
+	}
+	w.wroteBody = true
 	return w.writer.Write(b)
 }
 
@@ -99,15 +110,18 @@ func gzipMiddleware(next http.Handler) http.Handler {
 
 		gz := gzipWriterPool.Get().(*gzip.Writer)
 		gz.Reset(w)
-		defer func() {
-			_ = gz.Close()
-			gzipWriterPool.Put(gz)
-		}()
-
 		gzw := &gzipResponseWriter{
 			ResponseWriter: w,
 			writer:         gz,
 		}
+		defer func() {
+			if !gzw.noBody && gzw.wroteBody {
+				_ = gz.Close()
+			} else {
+				gz.Reset(io.Discard)
+			}
+			gzipWriterPool.Put(gz)
+		}()
 
 		next.ServeHTTP(gzw, r)
 	})

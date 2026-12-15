@@ -1,10 +1,13 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"lionsql/pkg/auth"
 	"lionsql/pkg/catalog"
+	"lionsql/pkg/storage"
 	"lionsql/pkg/storage/memengine"
 )
 
@@ -145,4 +148,97 @@ func TestTransactionalDDL_CreateIndex_NonDefaultDB_RollbackDropsIndex(t *testing
 	if len(sch.Indexes) != 0 {
 		t.Fatalf("expected 0 indexes after ROLLBACK in non-default DB, got %+v", sch.Indexes)
 	}
+}
+
+func TestPointLookupFastPath_EnforcesRBAC(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+
+	authSvc := auth.NewAuthService(auth.Config{})
+	_, _ = authSvc.CreateLogin("bob", "pw")
+	_, _ = authSvc.CreateUser("bob", "bob")
+	_ = authSvc.DenyTable("bob", "secrets", auth.PrivSelect)
+
+	coord := NewCoordinator(catalog.New(eng), eng, DefaultConfig())
+	coord.SetAuthService(authSvc, true)
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSessionSQL("admin_sess", "CREATE TABLE secrets (id INT PRIMARY KEY, val VARCHAR(50))"); err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL("admin_sess", "INSERT INTO secrets (id, val) VALUES (1, 'top-secret')"); err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+
+	cs, _ := coord.GetOrCreateSession("bob_sess")
+	cs.User = "bob"
+
+	// 1. Direct ExecutePointLookup must enforce RBAC
+	if res, err := coord.ExecutePointLookup("bob_sess", "secrets", storage.IntValue(1), []string{"*"}); err == nil {
+		t.Fatalf("ExecutePointLookup bypassed RBAC DENY SELECT: got %+v", res)
+	}
+
+	// 2. Autocommit SQL fast-path SELECT * FROM secrets WHERE id = 1 must enforce RBAC
+	if res, err := coord.ExecuteSessionSQL("bob_sess", "SELECT * FROM secrets WHERE id = 1"); err == nil {
+		t.Fatalf("SELECT point lookup fast-path bypassed RBAC DENY SELECT: got %+v", res)
+	}
+}
+
+func TestPreparedDMLPlan_BlockedOnReadOnlyReplica(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+
+	coord := NewCoordinator(catalog.New(eng), eng, DefaultConfig())
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSessionSQL("s1", "CREATE TABLE ro_dml_tbl (id INT PRIMARY KEY, val INT)"); err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL("s1", "INSERT INTO ro_dml_tbl (id, val) VALUES (1, 10)"); err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+
+	plan, err := coord.PrepareDMLPlan("UPDATE ro_dml_tbl SET val = $1 WHERE id = $2")
+	if err != nil || plan == nil {
+		t.Fatalf("PrepareDMLPlan failed: err=%v plan=%+v", err, plan)
+	}
+
+	cs, _ := coord.GetOrCreateSession("s1")
+	cs.TxMgr.SetReadOnly(true)
+	_, err = coord.ExecutePreparedDMLPlan("s1", plan, []storage.Value{storage.IntValue(99), storage.IntValue(1)}, nil)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "read-only") {
+		t.Fatalf("expected read-only error on ExecutePreparedDMLPlan, got %v", err)
+	}
+}
+
+func TestPKLookupBypass_RespectsInTxDropTable(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+
+	coord := NewCoordinator(catalog.New(eng), eng, DefaultConfig())
+	defer coord.Close()
+
+	sessID := "pk_drop_shadow"
+	if _, err := coord.ExecuteSessionSQL(sessID, "CREATE TABLE drop_pk_tbl (id INT PRIMARY KEY, name VARCHAR(50))"); err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "INSERT INTO drop_pk_tbl (id, name) VALUES (1, 'alive')"); err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+
+	// Warm pkBypassCache
+	if res, err := coord.ExecuteSessionSQL(sessID, "SELECT id, name FROM drop_pk_tbl WHERE id = 1"); err != nil || len(res.Rows) != 1 {
+		t.Fatalf("warmup SELECT failed: err=%v res=%+v", err, res)
+	}
+
+	if _, err := coord.ExecuteSessionSQL(sessID, "BEGIN TRANSACTION"); err != nil {
+		t.Fatalf("BEGIN failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "DROP TABLE drop_pk_tbl"); err != nil {
+		t.Fatalf("DROP TABLE failed: %v", err)
+	}
+	if res, err := coord.ExecuteSessionSQL(sessID, "SELECT id, name FROM drop_pk_tbl WHERE id = 1"); err == nil {
+		t.Fatalf("expected error selecting from in-tx dropped table, got rows=%+v", res.Rows)
+	}
+	_, _ = coord.ExecuteSessionSQL(sessID, "ROLLBACK")
 }

@@ -132,3 +132,39 @@ func TestAPI_BackupRestoreLogFile_RejectsPathTraversal(t *testing.T) {
 		}
 	}
 }
+
+func TestAPI_RealtimeAndCDCStream_BlockedForTableRestrictedKey(t *testing.T) {
+	srv, _, _, roKey := setupSecurityAPIServer(t)
+
+	for _, path := range []string{"/api/realtime", "/api/cdc/stream"} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("X-API-Key", roKey)
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("GET %s with table-restricted key: expected 403 Forbidden, got %d (%s)", path, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestAPI_GzipMiddleware_NoBodyOn204And304(t *testing.T) {
+	for _, status := range []int{http.StatusNoContent, http.StatusNotModified} {
+		h := gzipMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+		}))
+		req := httptest.NewRequest("GET", "/test", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+
+		if w.Code != status {
+			t.Errorf("status %d: got %d", status, w.Code)
+		}
+		if w.Body.Len() != 0 {
+			t.Errorf("status %d: expected empty body, got %d bytes (%x)", status, w.Body.Len(), w.Body.Bytes())
+		}
+		if ce := w.Header().Get("Content-Encoding"); ce != "" {
+			t.Errorf("status %d: expected empty Content-Encoding, got %q", status, ce)
+		}
+	}
+}

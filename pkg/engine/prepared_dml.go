@@ -255,6 +255,12 @@ func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPla
 	if err != nil {
 		return nil, err
 	}
+	if s.IsReadOnly() {
+		return nil, fmt.Errorf("cannot execute UPDATE in read-only replica mode")
+	}
+	if cs != nil && cs.TxMgr != nil && cs.TxMgr.IsReadOnly() {
+		return nil, storage.ErrReadOnlyTransaction
+	}
 	if err := s.checkTableAccess(cs, plan.TableName, auth.PrivUpdate); err != nil {
 		return nil, err
 	}

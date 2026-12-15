@@ -66,3 +66,14 @@
 1. **WiredTiger PITR/복제 `OpAlterTable` 지원 및 손상 WAL 세그먼트 Fail-Closed** (`pkg/backup/pitr.go`, `wal_archive.go`).
 2. **복제 하트비트/페일오버/레이스 수정** (`pkg/replication/handlers.go`, `manager.go`, `failover.go`, `client.go`): 하트비트 1s, `oldClient.Stop()` 선행 및 `WaitGroup` 추적, `clusterToken` 뮤텍스 보호, `handleStream` 마샬 에러 시 스트림 종료.
 3. **데몬 모드 로그 로테이션 & 비동기 gzip 압축** (`cmd/lionsql/server.go`, `daemon.go`, `pkg/engine/rotating_logger.go`): `-is-child-worker`에서도 `RotatingLogWriter` 사용, 압축을 `w.mu` 밖 비동기 워커로 분리하고 압축 실패 시 현재 로그 레코드 유실 방지.
+
+---
+
+## Phase 7 (Pass-2 감사): 빠른 경로 RBAC/ReadOnly/ShadowCatalog 우회 · 스트리밍 권한 · HTTP Gzip · 복구 폭탄 · 파티션 레이스
+1. **PK Point-Lookup 빠른 경로 RBAC 우회 차단** (`pkg/engine/sqlexec_pointlookup.go:628-649`, `sqlexec.go:725-736`): `executePointLookupResolved` 진입 시 `s.checkTableAccess(cs, schema.Name, auth.PrivSelect)` 강제 및 권한 에러 즉시 반환.
+2. **Prepared DML 읽기 전용 복제본(`IsReadOnly`) 차단** (`pkg/engine/prepared_dml.go:243-265`): `ExecutePreparedDMLPlan` 진입 시 `s.IsReadOnly()` 및 `cs.TxMgr.IsReadOnly()` 검사 추가.
+3. **`/api/realtime` 및 `/api/cdc/stream` 테이블 제한 API 키 차단** (`pkg/api/server.go:740-743, 926-937`): 전체 DB 변경 스트림 구독 시 테이블 제한(`len(keyObj.AllowedTables) > 0`) API 키 차단(`403 Forbidden`).
+4. **`gzipMiddleware` `204`/`304` 바디 오염 방지** (`pkg/api/middleware.go:22-53, 100-114`): `204 No Content`/`304 Not Modified` 응답 시 `Content-Encoding: gzip` 헤더를 설정하지 않고 `gz.Close()` 바디 출력을 생략.
+5. **백업 복구(`RestoreBackup`) 압축 폭탄(디스크 고갈 DoS) 방어** (`pkg/backup/restore.go:298`): `io.LimitReader`로 엔트리별/전체 압축 해제 바이트 상한(`MaxRestoreTotalBytes = 16 GiB`) 적용.
+6. **`memengine` `applySchemaMigrationLocked` `td.Partitions` 데이터 레이스 수정** (`pkg/storage/memengine/ddl_alter.go:87-89`): `td.partMu.Lock()` 보호 하에 `td.Partitions = stagedPartitions` 교체.
+7. **`tryPKLookupBypass` 트랜잭션 내 `DROP TABLE` (`ShadowCatalog`) 검사** (`pkg/engine/pk_bypass.go:418-425`): `cs.GetShadowCatalog().IsTableDropped(plan.TableName)`이면 `ErrTableNotFound` 반환.

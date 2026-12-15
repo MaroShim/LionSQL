@@ -415,6 +415,13 @@ func (s *Coordinator) tryPKLookupBypass(query string, start time.Time, cs *Clien
 		s.pkBypassMu.Unlock()
 	}
 
+	// Respect in-transaction DROP TABLE in ShadowCatalog
+	if cs != nil {
+		if shadow := cs.GetShadowCatalog(); shadow != nil && shadow.IsTableDropped(plan.TableName) {
+			return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, plan.TableName), true
+		}
+	}
+
 	// RBAC table access validation
 	if err := s.checkTableAccess(cs, plan.TableName, auth.PrivSelect); err != nil {
 		return nil, err, true

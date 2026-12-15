@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"lionsql/pkg/auth"
 	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
@@ -639,6 +640,10 @@ func (s *Coordinator) executePointLookupResolved(
 
 	if schema.IsCompositePK() {
 		return nil, fmt.Errorf("composite primary key point lookup is not supported on direct fast-path")
+	}
+
+	if err := s.checkTableAccess(cs, schema.Name, auth.PrivSelect); err != nil {
+		return nil, err
 	}
 
 	if pkCol, _ := schema.PrimaryKeyColumn(); pkCol != nil && pkCol.Type == storage.TypeUUID {

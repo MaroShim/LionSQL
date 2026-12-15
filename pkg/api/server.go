@@ -737,10 +737,10 @@ func (s *Server) routes() {
 	})
 
 	// Realtime SSE Change Stream (PocketBase-style Live Event Stream)
-	s.mux.HandleFunc("GET /api/realtime", s.wrapAuth(s.handleRealtimeStream, false, ""))
+	s.mux.HandleFunc("GET /api/realtime", s.wrapStreamAuth(s.handleRealtimeStream))
 
 	// CDC (Change Data Capture) Stream (NDJSON / SSE for DuckDB, Kafka, and analytical ingestion)
-	s.mux.HandleFunc("GET /api/cdc/stream", s.wrapAuth(s.handleCDCStream, false, ""))
+	s.mux.HandleFunc("GET /api/cdc/stream", s.wrapStreamAuth(s.handleCDCStream))
 	s.mux.HandleFunc("GET /api/cdc/outbox/status", s.wrapSuperuser(s.handleOutboxStatus))
 
 	// Auth Endpoints (PocketBase compatible)
@@ -893,6 +893,29 @@ func (s *Server) wrapTableAuth(next http.HandlerFunc, isWrite bool) http.Handler
 		tableName := getTableName(r)
 		s.wrapAuth(next, isWrite, tableName)(w, r)
 	}
+}
+
+func (s *Server) wrapStreamAuth(next http.HandlerFunc) http.HandlerFunc {
+	return s.wrapAuth(func(w http.ResponseWriter, r *http.Request) {
+		if s.enableAuth {
+			apiKey := r.Header.Get("X-API-Key")
+			if apiKey == "" {
+				apiKey = r.URL.Query().Get("api_key")
+			}
+			if apiKey == "" {
+				if ah := r.Header.Get("Authorization"); strings.HasPrefix(ah, "ApiKey ") {
+					apiKey = strings.TrimPrefix(ah, "ApiKey ")
+				}
+			}
+			if apiKey != "" {
+				if keyObj, err := s.auth.ValidateAPIKey(apiKey); err == nil && keyObj != nil && len(keyObj.AllowedTables) > 0 {
+					writeError(w, http.StatusForbidden, fmt.Errorf("table-restricted API key cannot subscribe to global change streams"))
+					return
+				}
+			}
+		}
+		next(w, r)
+	}, false, "")
 }
 
 func (s *Server) wrapAuth(next http.HandlerFunc, isWrite bool, tableName string) http.HandlerFunc {

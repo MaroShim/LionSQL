@@ -85,7 +85,9 @@ func (e *Engine) applySchemaMigrationLocked(td *TableData, trialSchema *storage.
 	}
 	td.refreshSnapSchemaLocked()
 	if updatePartitions {
+		td.partMu.Lock()
 		td.Partitions = stagedPartitions
+		td.partMu.Unlock()
 	}
 	if diff.needReencode {
 		for i := 0; i < numTableShards; i++ {

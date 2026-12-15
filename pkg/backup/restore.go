@@ -290,14 +290,20 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 			return nil, fmt.Errorf("failed to create parent directory for %s: %w", cleanName, err)
 		}
 
+		const maxRestoreTotalBytes int64 = 16 << 30 // 16 GiB decompression bomb guard
 		outFile, err := os.OpenFile(targetPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create file %s: %w", targetPath, err)
 		}
 
-		if _, err := io.Copy(outFile, tr); err != nil {
+		written, err := io.Copy(outFile, io.LimitReader(tr, maxRestoreTotalBytes+1))
+		if err != nil {
 			_ = outFile.Close()
 			return nil, fmt.Errorf("failed to write archive entry %s: %w", cleanName, err)
+		}
+		if written > maxRestoreTotalBytes {
+			_ = outFile.Close()
+			return nil, fmt.Errorf("archive entry %q exceeds maximum allowed size (%d bytes)", cleanName, maxRestoreTotalBytes)
 		}
 		if err := outFile.Close(); err != nil {
 			return nil, fmt.Errorf("failed to close archive entry %s: %w", cleanName, err)
