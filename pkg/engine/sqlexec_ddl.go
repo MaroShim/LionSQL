@@ -70,7 +70,7 @@ func (s *Coordinator) recordDDLRestoreDroppedTable(cs *ClientSession, tableName,
 	}
 }
 
-func (s *Coordinator) recordDDLRestoreDroppedTempTable(cs *ClientSession, tableName, tombstone string) {
+func (s *Coordinator) recordDDLRestoreDroppedTempTable(cs *ClientSession, tableName, phys, tombstone string) {
 	if txCtx := s.getTxContext(cs); txCtx != nil {
 		if tombstone != "" {
 			txCtx.AddDeferredAction(func() error {
@@ -81,8 +81,13 @@ func (s *Coordinator) recordDDLRestoreDroppedTempTable(cs *ClientSession, tableN
 			})
 			txCtx.AddRollbackAction(func() error {
 				if tableName != "" && cs != nil {
-					phys := cs.RegisterTempTable(tableName)
-					_ = s.engine.RenameTable(tombstone, phys)
+					targetPhys := phys
+					if targetPhys == "" {
+						targetPhys = cs.RegisterTempTable(tableName)
+					} else {
+						cs.RegisterTempTable(targetPhys)
+					}
+					_ = s.engine.RenameTable(tombstone, targetPhys)
 				}
 				return nil
 			})
@@ -137,6 +142,38 @@ func (s *Coordinator) recordDDLRestoreDroppedColumn(cs *ClientSession, tableName
 				return nil
 			})
 		}
+	}
+}
+
+func (s *Coordinator) recordDDLRestoreTableSchema(cs *ClientSession, tableName string, origCols []storage.Column, origIndexes []storage.IndexSchema, origFKs []storage.ForeignKeySchema, origRows []storage.Record) {
+	if txCtx := s.getTxContext(cs); txCtx != nil {
+		txCtx.AddRollbackAction(func() error {
+			err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+				sch.Columns = append([]storage.Column(nil), origCols...)
+				sch.Indexes = append([]storage.IndexSchema(nil), origIndexes...)
+				sch.ForeignKeys = append([]storage.ForeignKeySchema(nil), origFKs...)
+				return nil
+			})
+			if err == nil && len(origRows) > 0 {
+				if sess, serr := s.engine.NewSession(); serr == nil {
+					defer sess.Close()
+					if rtx, berr := sess.BeginTx(storage.TxOptions{}); berr == nil {
+						if sch, gerr := s.engine.GetTable(tableName); gerr == nil && sch != nil {
+							if pkCol, perr := sch.PrimaryKeyColumn(); perr == nil && pkCol != nil {
+								for _, rec := range origRows {
+									if pkVal, ok := rec[pkCol.Name]; ok {
+										_ = rtx.Update(tableName, pkVal, rec)
+									}
+								}
+							}
+						}
+						_ = rtx.Commit()
+					}
+				}
+			}
+			s.InvalidatePKBypassCache()
+			return err
+		})
 	}
 }
 
@@ -634,7 +671,7 @@ func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt
 				return "", err
 			}
 			cs.UnregisterTempTable(tableName)
-			s.recordDDLRestoreDroppedTempTable(cs, tableName, tombstone)
+			s.recordDDLRestoreDroppedTempTable(cs, tableName, phys, tombstone)
 			s.InvalidatePKBypassCache()
 			return fmt.Sprintf("Table %q dropped successfully", tableName), nil
 		}
@@ -930,7 +967,7 @@ func (s *Coordinator) execCreateIndex(query string, start time.Time, cs *ClientS
 			}
 			return nil, err
 		}
-		s.recordDDLDropCreatedIndex(cs, stmt.Table, stmt.Name)
+		s.recordDDLDropCreatedIndex(cs, idxSchema.TableName, stmt.Name)
 		msg := fmt.Sprintf("Index %q created successfully on table %q.", stmt.Name, stmt.Table)
 		if stmt.Unique {
 			msg = fmt.Sprintf("Unique index %q created successfully on table %q.", stmt.Name, stmt.Table)
@@ -2346,6 +2383,15 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			}
 			return nil
 		}
+		var origCols []storage.Column
+		var origIndexes []storage.IndexSchema
+		var origFKs []storage.ForeignKeySchema
+		var origRows []storage.Record
+		if curSch, curErr := s.engine.GetTable(tableName); curErr == nil && curSch != nil {
+			origCols = append([]storage.Column(nil), curSch.Columns...)
+			origIndexes = append([]storage.IndexSchema(nil), curSch.Indexes...)
+			origFKs = append([]storage.ForeignKeySchema(nil), curSch.ForeignKeys...)
+		}
 		var alterErr error
 		if cs != nil && cs.Tx() != nil {
 			type alterTableInTxEngine interface {
@@ -2358,6 +2404,19 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			if txEng, ok := s.engine.(alterTableInTxEngine); ok {
 				alterErr = txEng.AlterTableInTx(activeTx, tableName, dropMutator)
 			} else {
+				// Snapshot bounded rows (< MaxDropColumnReencodeRows) so ROLLBACK restores dropped column values
+				if cur, cerr := activeTx.Scan(tableName); cerr == nil {
+					for cur.Next() {
+						if rec, rerr := cur.Record(); rerr == nil && rec != nil {
+							cp := make(storage.Record, len(rec))
+							for k, v := range rec {
+								cp[k] = v
+							}
+							origRows = append(origRows, cp)
+						}
+					}
+					cur.Close()
+				}
 				alterErr = s.engine.AlterTable(tableName, dropMutator)
 			}
 		} else {
@@ -2367,8 +2426,12 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			return nil, alterErr
 		}
 		s.InvalidatePKBypassCache()
-		for _, b := range droppedColBackups {
-			s.recordDDLRestoreDroppedColumn(cs, tableName, b)
+		if len(origCols) > 0 {
+			s.recordDDLRestoreTableSchema(cs, tableName, origCols, origIndexes, origFKs, origRows)
+		} else {
+			for _, b := range droppedColBackups {
+				s.recordDDLRestoreDroppedColumn(cs, tableName, b)
+			}
 		}
 		return &QueryResult{
 			Success:    true,

@@ -1482,13 +1482,18 @@ func (cs *ClientSession) ExecuteProgram(
 
 		cs.Mu.Lock()
 		needRollback := false
+		needCommit := false
 		if res != nil {
 			if res.TranCount == 0 || (res.ActiveTx == nil && tx != nil) {
 				if cs.TxMgr != nil {
 					if res.ActiveTx != nil && res.ActiveTx != wrappedTx {
 						cs.TxMgr.SetActiveStorageTx(res.ActiveTx)
 					}
-					needRollback = true
+					if res.Committed && err == nil {
+						needCommit = true
+					} else {
+						needRollback = true
+					}
 				}
 				cs.ClearTxFailed()
 				cs.ResetTranCount()
@@ -1497,12 +1502,16 @@ func (cs *ClientSession) ExecuteProgram(
 			}
 			syncIdentity(res)
 		}
-		if needRollback {
-			// [RULE:LockHierarchy] Invoke TxMgr.Rollback outside cs.Mu to prevent
-			// self-deadlock on temp-table DDL rollback actions.
+		if needCommit || needRollback {
+			// [RULE:LockHierarchy] Invoke TxMgr.Commit/Rollback outside cs.Mu to prevent
+			// self-deadlock on temp-table DDL actions.
 			mgr := cs.TxMgr
 			cs.Mu.Unlock()
-			_ = mgr.Rollback(context.Background())
+			if needCommit {
+				_ = mgr.Commit(context.Background())
+			} else {
+				_ = mgr.Rollback(context.Background())
+			}
 			cs.Mu.Lock()
 		}
 		cs.sessInUse = false

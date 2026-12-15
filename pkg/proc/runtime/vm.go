@@ -46,6 +46,7 @@ type ExecutionResult struct {
 	ResultSets    []VMResultSet  // Sequential result sets for multiple SELECT queries
 	ActiveTx      storage.Transaction
 	TranCount     int
+	Committed     bool
 }
 
 // RowCount returns the number of result rows regardless of whether Rows or Values is populated.
@@ -705,6 +706,7 @@ type VMFrame struct {
 	lastOpenedCursor string
 	fetchStatus     int
 	tranCount       int
+	txCommitted     bool
 	txFailed        bool
 	lastIdentity    int64
 	scopeIdentity   int64
@@ -1311,6 +1313,7 @@ func (frame *VMFrame) buildExecutionResult(start time.Time, retVal any) (*Execut
 		ResultSets:   resultSets,
 		ActiveTx:     activeTx,
 		TranCount:    frame.tranCount,
+		Committed:    frame.txCommitted,
 	}, nil
 }
 
@@ -1413,6 +1416,7 @@ func (e *Executor) newFrame(prog *proc.Program, tx storage.Transaction) *VMFrame
 	f.values = nil
 	f.rowCount = 0
 	f.tranCount = 0
+	f.txCommitted = false
 	f.txFailed = false
 	f.skipRowMaps = false
 	f.lastIdentity = 0
@@ -1512,6 +1516,7 @@ func (f *VMFrame) resetForPool() {
 	f.logs = f.logs[:0]
 	f.rowCount = 0
 	f.tranCount = 0
+	f.txCommitted = false
 	f.txFailed = false
 	f.skipRowMaps = false
 	f.lastIdentity = 0

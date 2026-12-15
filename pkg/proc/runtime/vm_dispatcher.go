@@ -1132,6 +1132,7 @@ vmLoop:
 		} else if f.tranCount == 1 {
 			// Outermost transaction COMMIT: commit physically to storage
 			f.tranCount = 0
+			f.txCommitted = true
 			if f.tx != nil {
 				if err := f.tx.Commit(); err != nil && !errors.Is(err, storage.ErrTxClosed) {
 					return nil, err
@@ -1149,6 +1150,7 @@ vmLoop:
 	case proc.OpTxRollback:
 		// T-SQL Standard: ROLLBACK without savepoint unconditionally resets tranCount to 0 and rolls back physically
 		f.tranCount = 0
+		f.txCommitted = false
 		f.txFailed = false
 		if f.tx != nil {
 			if err := f.tx.Rollback(); err != nil && !errors.Is(err, storage.ErrTxClosed) {
