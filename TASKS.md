@@ -633,7 +633,6 @@
 | `DONE` | **`PERF-OPT-HASH-JOIN-INT-FASTPATH-1`** | `v0.99.0` | Execution | P2 | HashJoinIterator 정수 키 Fast-Path 및 키 인덱스 사전 바인딩 (P3) | [`notes/plans/20261119_PERFORMANCE_OPTIMIZATION_PLAN.ko.md`](notes/plans/20261119_PERFORMANCE_OPTIMIZATION_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-OPT-MERGE-JOIN-ARENA-AND-CHUNK-1`** | `Post-1.0` | Execution | P2 | Sort Merge Join NextChunk 벡터화 및 Arena 제로-GC 최적화 | [`notes/plans/MERGE_JOIN_OPTIMIZATION_PLAN.ko.md`](notes/plans/MERGE_JOIN_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-OPT-PATINDEX-REGEX-CACHE-1`** | `3` | --domain | P2 | PATINDEX 등 내장 함수 정규식 컴파일 결과 LRU/RWMutex 캐싱 (P5) | [`--prio`](--prio) |  |
-| `PENDING` | **`PERF-OPT-PROJECTION-SRCIDX-DEFER-DECODE-1`** | `Post-1.0` | --domain | P2 | ProjectionIterator 일반 컬럼 srcIdx 사전 바인딩 및 LazyTuple 선택 디코딩 (P4) | [`--prio`](--prio) |  |
 | `PENDING` | **`PERF-OPT-SELECT-VALUES-ROWS-DEDUPE-1`** | `Post-1.0` | Engine | P2 | sqlexec_select.go Values/Rows 이중 할당 제거, execIndexSelect RowToRecord 우회 및 Wire Values 직결 | [`notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md`](notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-ORDER-BY-INDEX-SCAN-BYPASS-1`** | `v0.95.0` | Planner | P1 | B-Tree Index Scan 정렬 순서 일치 시 Sort 연산자 완전 생략 / Order Bypass | [`notes/ORDER_BY_ACCELERATION_AND_BYPASS_PLAN.ko.md`](notes/ORDER_BY_ACCELERATION_AND_BYPASS_PLAN.ko.md) |  |
 | `DONE` | **`PERF-ORDER-BY-PREBOUND-MULTI-SLOT-1`** | `v0.95.0` | Execution | P1 | Order By 다중 컬럼 정적 슬롯 인덱싱 및 원시 타입(Int, Float, String) 직결 비교기 | [`notes/ORDER_BY_ACCELERATION_AND_BYPASS_PLAN.ko.md`](notes/ORDER_BY_ACCELERATION_AND_BYPASS_PLAN.ko.md) |  |
@@ -6007,13 +6006,6 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] ProjectionIterator 일반 컬럼 srcIdx 사전 바인딩 및 LazyTuple 선택 디코딩 (P4) `PERF-OPT-PROJECTION-SRCIDX-DEFER-DECODE-1`
-- **Domain**: --domain | **Priority**: P2 | **Updated**: 2026-11-19 01:49:14
-- **Milestone**: `Post-1.0`
-- **Plan Doc**: [`--prio`](--prio)
-
----
-
 ### [PENDING] sqlexec_select.go Values/Rows 이중 할당 제거, execIndexSelect RowToRecord 우회 및 Wire Values 직결 `PERF-OPT-SELECT-VALUES-ROWS-DEDUPE-1`
 - **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-16 03:20:20
 - **Milestone**: `Post-1.0`
@@ -6083,12 +6075,12 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ---
 
 ### [PENDING] WiredTiger & MemoryCompact LazyTuple 제거 및 Projection Pushdown 선택 컬럼 디코딩 (DecodeTupleSelectedWithArena / DecodeFlatSelectedWithArena + ArenaRowCursor) 동시 적용 (Post-1.0) `PERF-PROJECTION-PUSHDOWN-1`
-- **Domain**: Engine | **Priority**: P3 | **Updated**: 2026-11-17 01:03:40
+- **Domain**: Engine | **Priority**: P3 | **Updated**: 2026-12-16 03:31:22
 - **Milestone**: `Post-1.0`
-- **Target Files**: `pkg/storage/tuple.go, pkg/storage/engine.go, pkg/storage/memengine/flat_record.go, pkg/storage/memengine/tx.go, pkg/storage/wiredtiger/wt_engine.go, pkg/execution/scan.go, pkg/planner/`
+- **Target Files**: `pkg/storage/tuple.go, pkg/storage/engine.go, pkg/storage/memengine/flat_record.go, pkg/storage/memengine/tx.go, pkg/storage/wiredtiger/wt_engine.go, pkg/execution/scan.go, pkg/execution/project.go, pkg/planner/`
 
 **Details & Resolution**:
-1) WiredTiger: LazyTuple 제거 후 Planner Projection Pushdown 기반 DecodeTupleSelectedWithArena + ArenaRowCursor 교체. 2) MemoryCompact 동시 적용: FlatRecordLayout의 8바이트 고정 슬롯 배열(FixedOffsets[idx])을 활용해 앞 컬럼 스킵 없이 O(K) 직접 점프하는 DecodeFlatSelectedWithArena 구현 및 공통 ArenaRowCursor 선택 디코딩 인터페이스로 양 엔진 일원화. (선결 조건: Arena 문자열 수명 격리 및 memCursor 스키마 스냅샷 고정)
+1) WiredTiger: LazyTuple 제거 후 Planner Projection Pushdown 기반 DecodeTupleSelectedWithArena + ArenaRowCursor 교체. 2) MemoryCompact 동시 적용: FlatRecordLayout의 8바이트 고정 슬롯 배열(FixedOffsets[idx])을 활용해 앞 컬럼 스킵 없이 O(K) 직접 점프하는 DecodeFlatSelectedWithArena 구현 및 공통 ArenaRowCursor 선택 디코딩 인터페이스로 양 엔진 일원화. 3) ProjectionIterator 통합(구 PERF-OPT-PROJECTION-SRCIDX-DEFER-DECODE-1 병합): 일반 컬럼 srcIdx 사전 바인딩은 기구현 완료되었으며, 남은 f.parsed 수식 AST 슬롯 바인딩 및 LazyTuple 잔여 경로 정리를 본 과제에서 함께 수행. (선결 조건: Arena 문자열 수명 격리 및 memCursor 스키마 스냅샷 고정)
 
 ---
 
