@@ -136,7 +136,7 @@ This document is the **official User Manual** for the LionSQL database engine, p
   * Applying and rolling back versions (`./bin/lionsql migrate up`, `down`, `status`)
   * Atomic transactional DDL safety and migration locking mechanism
 * **5.7. Utilizing Web Backend-as-a-Service (BaaS) Capabilities**
-  * Zero-config automatic RESTful CRUD endpoints (`/api/tables`, `/api/records/:table`)
+  * Zero-config automatic RESTful CRUD endpoints (`/api/tables`, `/api/tables/:table/records`)
   * Admin authentication, JWT token issuance, and Row-Level Security (RLS) rules
   * Real-time Server-Sent Events (SSE) change detection pipeline
 
@@ -1302,16 +1302,16 @@ LionSQL provides ready-to-use CRUD REST APIs automatically generated upon table 
 
 ```bash
 # 1. Retrieve records (filtering, pagination, and sorting)
-curl -s "http://127.0.0.1:8090/api/records/accounts?page=1&perPage=10&sort=-balance&filter=balance>50000"
+curl -s "http://127.0.0.1:8090/api/tables/accounts/records?page=1&perPage=10&sort=-balance&filter=balance>50000"
 
 # 2. Create new record (JSON)
-curl -X POST "http://127.0.0.1:8090/api/records/accounts" \
+curl -X POST "http://127.0.0.1:8090/api/tables/accounts/records" \
   -H "Authorization: Bearer <ADMIN_JWT>" \
   -H "Content-Type: application/json" \
   -d '{"holder_name":"Diana Prince","email":"diana@amazon.com","balance":500000.00}'
 
 # 3. Update record by ID
-curl -X PUT "http://127.0.0.1:8090/api/records/accounts" \
+curl -X PUT "http://127.0.0.1:8090/api/tables/accounts/records" \
   -H "Authorization: Bearer <ADMIN_JWT>" \
   -H "Content-Type: application/json" \
   -d '{"id":1,"balance":175000.00}'

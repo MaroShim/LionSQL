@@ -188,8 +188,8 @@ For an introductory installation guide, quick start, and application tutorials, 
   * `POST /api/sql`: Arbitrary T-SQL/SQL query execution
   * `GET /api/tables`: Table list and column metadata
   * `POST /api/tables/:table/columns`: Non-destructive column addition DDL API
-  * `GET /api/records/:table`: Table record pagination, search, and filtering
-  * `POST /api/records/:table`, `PUT /api/records/:table`, `DELETE /api/records/:table`: Single/bulk CRUD
+  * `GET /api/tables/:table/records`: Table record pagination, search, and filtering
+  * `POST /api/tables/:table/records`, `PUT /api/tables/:table/records`, `DELETE /api/tables/:table/records`: Single/bulk CRUD
 * **7.4. Activity Audit & Slow-Query Logging Endpoints**
   * `GET /api/logs/requests`: Recent 500 HTTP/SQL activity audit logs
   * `GET /api/slow-queries`: Slow-query log exceeding threshold (`100ms`)
@@ -1640,11 +1640,11 @@ Invokes a compiled and cached VDBE stored procedure.
 
 ---
 
-### 7.4. Zero-Configuration REST API (`/api/records/:table`)
+### 7.4. Zero-Configuration REST API (`/api/tables/:table/records`)
 
 PocketBase-style RESTful resource endpoints automatically activated upon table creation.
 
-#### 1. `GET /api/records/:table` (List Records & Pagination)
+#### 1. `GET /api/tables/:table/records` (List Records & Pagination)
 * **Query Parameters**:
   - `page`: Page index (default: `1`)
   - `perPage`: Items per page (default: `30`, max: `500`)
@@ -1663,7 +1663,7 @@ PocketBase-style RESTful resource endpoints automatically activated upon table c
   }
   ```
 
-#### 2. `POST /api/records/:table` (Create Record)
+#### 2. `POST /api/tables/:table/records` (Create Record)
 * **Request Body**:
   ```json
   {
@@ -1674,10 +1674,10 @@ PocketBase-style RESTful resource endpoints automatically activated upon table c
   ```
 * **Response (201 Created)**: Returns entire created record object (including auto-generated `id`).
 
-#### 3. `PUT /api/records/:table` (Update Record)
+#### 3. `PUT /api/tables/:table/records` (Update Record)
 * **Request Body**: JSON object containing Primary Key field (`id`) and fields to modify.
 
-#### 4. `DELETE /api/records/:table` (Delete Record)
+#### 4. `DELETE /api/tables/:table/records` (Delete Record)
 * **Request Body**: `{"id": 1}`
 
 ---
@@ -1872,7 +1872,7 @@ For the complete compatibility matrix and examples, see [UNIFIED_SQL_SUPERSET_GU
 
 #### 10.4. BaaS Features, Web SDK & REST API
 * [`REST_API_RECORDS_GUIDE.md`](REST_API_RECORDS_GUIDE.md)
-  - **Zero-Configuration Automatic REST API**: PocketBase-style automated `/api/records/:table` CRUD endpoints, URL query operators, sorting, and pagination filtering specifications.
+  - **Zero-Configuration Automatic REST API**: PocketBase-style automated `/api/tables/:table/records` CRUD endpoints, URL query operators, sorting, and pagination filtering specifications.
 * [`WEBHOOKS_AND_RLS.md`](WEBHOOKS_AND_RLS.md)
   - **Webhook Dispatcher & Row-Level Security (RLS)**: Asynchronous worker pools, HMAC-signed webhook delivery, and declarative table row-level security policies with `@auth.id` and `@auth.role` token substitutions.
 * [`CRON_AND_MAILER.md`](CRON_AND_MAILER.md)

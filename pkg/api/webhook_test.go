@@ -441,9 +441,9 @@ func TestWebhook_EndToEndRecordMutationTrigger(t *testing.T) {
 		t.Fatalf("failed to create table: %v", err)
 	}
 
-	// Trigger via POST /api/records/orders
+	// Trigger via POST /api/tables/orders/records
 	bodyBytes := []byte(`{"id": 999, "amount": 199.99, "customer": "Eve"}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/records/orders", bytes.NewReader(bodyBytes))
+	req := httptest.NewRequest(http.MethodPost, "/api/tables/orders/records", bytes.NewReader(bodyBytes))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	server.ServeHTTP(rec, req)

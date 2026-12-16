@@ -143,7 +143,7 @@ DBeaver, Beekeeper Studio, DbGate, sqlcmd, psql 등 외부 클라이언트 연�
 - 각 컬럼의 데이터 타입에 맞춰 유효성 검증(Validation)이 수행되며, 기본키가 `IDENTITY`인 경우 자동 증가값이 반영됩니다.
 
 ### 4.3. 인라인 레코드 편집 및 단일/일괄 삭제
-- 각 행의 **Edit** 버튼을 클릭하여 필드 값을 즉시 수정하고 `PUT /api/records/:table/:id` 요청으로 저장할 수 있습니다.
+- 각 행의 **Edit** 버튼을 클릭하여 필드 값을 즉시 수정하고 `PUT /api/tables/:table/records/:id` 요청으로 저장할 수 있습니다.
 - 개별 행 삭제(**Delete**) 및 체크박스를 통한 일괄 삭제를 안전하게 지원합니다.
 
 ---
@@ -200,7 +200,7 @@ LionSQL은 테이블이 생성되는 즉시 해당 테이블 전용의 무설정
 
 1. **cURL 탭**:
    - 터미널이나 쉘 스크립트에서 즉시 실행 가능한 CLI 요청 명령어를 생성합니다.
-   - `GET /api/records/:table`, `POST`, `PUT`, `DELETE` 요청별 헤더 및 JSON 바디 예제를 완벽하게 포함합니다.
+   - `GET /api/tables/:table/records`, `POST`, `PUT`, `DELETE` 요청별 헤더 및 JSON 바디 예제를 완벽하게 포함합니다.
 2. **Fetch (JavaScript) 탭**:
    - 모던 웹 브라우저, Next.js, Node.js 환경에서 사용 가능한 네이티브 `fetch()` 비동기 코드를 생성합니다.
 3. **LionSQL Web SDK 탭**:

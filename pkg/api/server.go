@@ -799,14 +799,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/tables/{name}/export", s.wrapTableAuth(s.handleExportTable, false))
 	s.mux.HandleFunc("POST /api/tables/{name}/import", s.wrapTableAuth(s.handleImportTable, true))
 
-	// Auto-Generated RESTful Records CRUD API (Direct Frontend & SDK Integration)
-	s.mux.HandleFunc("GET /api/records/{table}", s.wrapTableAuth(s.handleGetRecords, false))
-	s.mux.HandleFunc("GET /api/records/{table}/{id}", s.wrapTableAuth(s.handleGetSingleRecord, false))
-	s.mux.HandleFunc("POST /api/records/{table}", s.wrapTableAuth(s.handleCreateRecord, true))
-	s.mux.HandleFunc("PATCH /api/records/{table}/{id}", s.wrapTableAuth(s.handleUpdateRecord, true))
-	s.mux.HandleFunc("PUT /api/records/{table}/{id}", s.wrapTableAuth(s.handleUpdateRecord, true))
-	s.mux.HandleFunc("DELETE /api/records/{table}/{id}", s.wrapTableAuth(s.handleDeleteRecord, true))
-
 	// Stored Procedures API
 	s.mux.HandleFunc("GET /api/procs", s.wrapAuth(s.handleListProcs, false, ""))
 	s.mux.HandleFunc("POST /api/procs", s.wrapAuth(s.handleRegisterProc, true, ""))

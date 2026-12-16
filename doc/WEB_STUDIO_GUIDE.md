@@ -142,7 +142,7 @@ User table records are presented in a high-speed interactive spreadsheet grid wi
 - Form inputs validate entries according to target column data types, and `IDENTITY` primary keys automatically compute incremented values.
 
 ### 4.3. Inline Editing & Deletion
-- Clicking **Edit** on any row enables direct field editing, persisting updates via `PUT /api/records/:table/:id`.
+- Clicking **Edit** on any row enables direct field editing, persisting updates via `PUT /api/tables/:table/records/:id`.
 - Single-row **Delete** and multi-row checkbox bulk deletion are supported with explicit safety prompts.
 
 ---
@@ -198,7 +198,7 @@ Click the **`</> API Preview`** button in the upper-right corner of any table vi
 The modal displays executable code snippets across three environments:
 1. **cURL Tab**:
    - Ready-to-run terminal commands for shell scripting and CLI verification.
-   - Includes full header specifications and JSON request payloads for `GET /api/records/:table`, `POST`, `PUT`, and `DELETE`.
+   - Includes full header specifications and JSON request payloads for `GET /api/tables/:table/records`, `POST`, `PUT`, and `DELETE`.
 2. **Fetch (JavaScript) Tab**:
    - Asynchronous `fetch()` code for modern browsers, Node.js, Next.js, and serverless runtimes.
 3. **LionSQL Web SDK Tab**:

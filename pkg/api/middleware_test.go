@@ -34,7 +34,7 @@ func TestMiddleware_CORSAndSecurityHeaders(t *testing.T) {
 	}
 
 	// 2. OPTIONS Preflight request should return 204 No Content immediately
-	optReq := httptest.NewRequest(http.MethodOptions, "/api/records/customers", nil)
+	optReq := httptest.NewRequest(http.MethodOptions, "/api/tables/customers/records", nil)
 	optReq.Header.Set("Origin", "http://localhost:3000")
 	optReq.Header.Set("Access-Control-Request-Method", "POST")
 	optRec := httptest.NewRecorder()

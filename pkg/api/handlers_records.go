@@ -20,16 +20,10 @@ import (
 var apiPKCounter atomic.Uint64
 
 func getTableName(r *http.Request) string {
-	if t := r.PathValue("table"); t != "" {
-		return t
-	}
 	return r.PathValue("name")
 }
 
 func getRecordPK(r *http.Request) string {
-	if id := r.PathValue("id"); id != "" {
-		return id
-	}
 	return r.PathValue("pk")
 }
 

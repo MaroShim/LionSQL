@@ -43,7 +43,7 @@
       if (options.sort) params.set('sort', options.sort);
       if (options.fields) params.set('fields', options.fields);
 
-      const endpoint = `/api/records/${encodeURIComponent(this.collection)}?${params.toString()}`;
+      const endpoint = `/api/tables/${encodeURIComponent(this.collection)}/records?${params.toString()}`;
       return this.client.send(endpoint, { method: 'GET' });
     }
 
@@ -71,7 +71,7 @@
      * Fetch single record by primary key ID.
      */
     async getOne(id, options = {}) {
-      const endpoint = `/api/records/${encodeURIComponent(this.collection)}/${encodeURIComponent(id)}`;
+      const endpoint = `/api/tables/${encodeURIComponent(this.collection)}/records/${encodeURIComponent(id)}`;
       return this.client.send(endpoint, { method: 'GET' });
     }
 
@@ -79,7 +79,7 @@
      * Insert a new record into table.
      */
     async create(body = {}) {
-      const endpoint = `/api/records/${encodeURIComponent(this.collection)}`;
+      const endpoint = `/api/tables/${encodeURIComponent(this.collection)}/records`;
       return this.client.send(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -91,7 +91,7 @@
      * Partially update an existing record.
      */
     async update(id, body = {}) {
-      const endpoint = `/api/records/${encodeURIComponent(this.collection)}/${encodeURIComponent(id)}`;
+      const endpoint = `/api/tables/${encodeURIComponent(this.collection)}/records/${encodeURIComponent(id)}`;
       return this.client.send(endpoint, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -103,7 +103,7 @@
      * Replace an existing record.
      */
     async replace(id, body = {}) {
-      const endpoint = `/api/records/${encodeURIComponent(this.collection)}/${encodeURIComponent(id)}`;
+      const endpoint = `/api/tables/${encodeURIComponent(this.collection)}/records/${encodeURIComponent(id)}`;
       return this.client.send(endpoint, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -115,7 +115,7 @@
      * Delete record by primary key ID.
      */
     async delete(id) {
-      const endpoint = `/api/records/${encodeURIComponent(this.collection)}/${encodeURIComponent(id)}`;
+      const endpoint = `/api/tables/${encodeURIComponent(this.collection)}/records/${encodeURIComponent(id)}`;
       return this.client.send(endpoint, { method: 'DELETE' });
     }
 

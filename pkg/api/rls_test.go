@@ -99,13 +99,13 @@ func TestRLS_EndToEndTableSecurity(t *testing.T) {
 	}
 
 	// 4. Test List as Alice (should see Alice Diary and Bob Press Release, but NOT Bob Secret)
-	reqList := httptest.NewRequest(http.MethodGet, "/api/records/documents", nil)
+	reqList := httptest.NewRequest(http.MethodGet, "/api/tables/documents/records", nil)
 	reqList.Header.Set("X-User-ID", "alice")
 	recList := httptest.NewRecorder()
 	server.ServeHTTP(recList, reqList)
 
 	if recList.Code != http.StatusOK {
-		t.Fatalf("GET /api/records/documents failed with %d: %s", recList.Code, recList.Body.String())
+		t.Fatalf("GET /api/tables/documents/records failed with %d: %s", recList.Code, recList.Body.String())
 	}
 	var listResp struct {
 		Items      []map[string]any `json:"items"`
@@ -124,7 +124,7 @@ func TestRLS_EndToEndTableSecurity(t *testing.T) {
 
 	// 5. Test Single Record View:
 	// - Alice viewing Bob Secret (draft) -> 403 Forbidden
-	reqViewSecret := httptest.NewRequest(http.MethodGet, "/api/records/documents/2", nil)
+	reqViewSecret := httptest.NewRequest(http.MethodGet, "/api/tables/documents/records/2", nil)
 	reqViewSecret.Header.Set("X-User-ID", "alice")
 	recViewSecret := httptest.NewRecorder()
 	server.ServeHTTP(recViewSecret, reqViewSecret)
@@ -134,7 +134,7 @@ func TestRLS_EndToEndTableSecurity(t *testing.T) {
 	}
 
 	// - Alice viewing Bob Press Release (published) -> 200 OK
-	reqViewPub := httptest.NewRequest(http.MethodGet, "/api/records/documents/3", nil)
+	reqViewPub := httptest.NewRequest(http.MethodGet, "/api/tables/documents/records/3", nil)
 	reqViewPub.Header.Set("X-User-ID", "alice")
 	recViewPub := httptest.NewRecorder()
 	server.ServeHTTP(recViewPub, reqViewPub)
@@ -146,7 +146,7 @@ func TestRLS_EndToEndTableSecurity(t *testing.T) {
 	// 6. Test Record Creation:
 	// - Alice attempting to create document with owner_id="bob" -> 403 Forbidden
 	spoofDoc := []byte(`{"id": 4, "title": "Spoofed Doc", "owner_id": "bob", "status": "draft"}`)
-	reqSpoof := httptest.NewRequest(http.MethodPost, "/api/records/documents", bytes.NewReader(spoofDoc))
+	reqSpoof := httptest.NewRequest(http.MethodPost, "/api/tables/documents/records", bytes.NewReader(spoofDoc))
 	reqSpoof.Header.Set("Content-Type", "application/json")
 	reqSpoof.Header.Set("X-User-ID", "alice")
 	recSpoof := httptest.NewRecorder()
@@ -158,7 +158,7 @@ func TestRLS_EndToEndTableSecurity(t *testing.T) {
 
 	// - Alice creating document with owner_id="alice" -> 201 Created
 	validDoc := []byte(`{"id": 4, "title": "Alice New Memo", "owner_id": "alice", "status": "draft"}`)
-	reqValid := httptest.NewRequest(http.MethodPost, "/api/records/documents", bytes.NewReader(validDoc))
+	reqValid := httptest.NewRequest(http.MethodPost, "/api/tables/documents/records", bytes.NewReader(validDoc))
 	reqValid.Header.Set("Content-Type", "application/json")
 	reqValid.Header.Set("X-User-ID", "alice")
 	recValid := httptest.NewRecorder()
@@ -171,7 +171,7 @@ func TestRLS_EndToEndTableSecurity(t *testing.T) {
 	// 7. Test Record Update:
 	// - Alice attempting to update Bob's document (id 2) -> 403 Forbidden
 	updatePayload := []byte(`{"title": "Hacked Title"}`)
-	reqUpdate := httptest.NewRequest(http.MethodPatch, "/api/records/documents/2", bytes.NewReader(updatePayload))
+	reqUpdate := httptest.NewRequest(http.MethodPatch, "/api/tables/documents/records/2", bytes.NewReader(updatePayload))
 	reqUpdate.Header.Set("Content-Type", "application/json")
 	reqUpdate.Header.Set("X-User-ID", "alice")
 	recUpdate := httptest.NewRecorder()
@@ -183,7 +183,7 @@ func TestRLS_EndToEndTableSecurity(t *testing.T) {
 
 	// 8. Test Record Delete:
 	// - Alice attempting to delete Bob's document (id 2) -> 403 Forbidden
-	reqDel := httptest.NewRequest(http.MethodDelete, "/api/records/documents/2", nil)
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/tables/documents/records/2", nil)
 	reqDel.Header.Set("X-User-ID", "alice")
 	recDel := httptest.NewRecorder()
 	server.ServeHTTP(recDel, reqDel)
@@ -193,7 +193,7 @@ func TestRLS_EndToEndTableSecurity(t *testing.T) {
 	}
 
 	// - Admin deleting Bob's document -> 200 OK (rule allows owner_id = @auth.id || @auth.role = 'admin')
-	reqDelAdmin := httptest.NewRequest(http.MethodDelete, "/api/records/documents/2", nil)
+	reqDelAdmin := httptest.NewRequest(http.MethodDelete, "/api/tables/documents/records/2", nil)
 	reqDelAdmin.Header.Set("X-User-Role", "admin")
 	recDelAdmin := httptest.NewRecorder()
 	server.ServeHTTP(recDelAdmin, reqDelAdmin)
@@ -294,7 +294,7 @@ func TestRLS_Regression_P0_31_FilterInjectionBreakout(t *testing.T) {
 
 	// 4. Attack Payload A: Breakout via trailing parenthesis closure
 	// Must be rejected with 400 Bad Request by strict parser tokEOF guard
-	attackURLA := "/api/records/tenants_data?filter=secret_data%20%3D%20'foo')%20%7C%7C%20(1%20%3D%201"
+	attackURLA := "/api/tables/tenants_data/records?filter=secret_data%20%3D%20'foo')%20%7C%7C%20(1%20%3D%201"
 	reqA := httptest.NewRequest(http.MethodGet, attackURLA, nil)
 	reqA.Header.Set("X-User-ID", "alice")
 	reqA.Header.Set("X-Tenant-ID", "tenant_alice")
@@ -309,7 +309,7 @@ func TestRLS_Regression_P0_31_FilterInjectionBreakout(t *testing.T) {
 	// Client filter is valid: (secret_data = 'foo' || id > 0)
 	// In the fixed architecture, pure AST conjunction (&AndFilter{ruleAST, clientAST})
 	// MUST ensure Bob's confidential data is NEVER leaked, while Alice still sees her own record!
-	attackURLB := "/api/records/tenants_data?filter=(secret_data%20%3D%20'foo'%20%7C%7C%20id%20%3E%200)"
+	attackURLB := "/api/tables/tenants_data/records?filter=(secret_data%20%3D%20'foo'%20%7C%7C%20id%20%3E%200)"
 	reqB := httptest.NewRequest(http.MethodGet, attackURLB, nil)
 	reqB.Header.Set("X-User-ID", "alice")
 	reqB.Header.Set("X-Tenant-ID", "tenant_alice")

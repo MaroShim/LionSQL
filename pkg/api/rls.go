@@ -29,11 +29,11 @@ type AuthContext struct {
 // A non-empty rule is evaluated as a boolean predicate (e.g. "user_id = @auth.id").
 type TableRules struct {
 	TableName  string  `json:"table"`
-	ListRule   *string `json:"list_rule"`   // For GET /api/records/:table
-	ViewRule   *string `json:"view_rule"`   // For GET /api/records/:table/:id
-	CreateRule *string `json:"create_rule"` // For POST /api/records/:table
-	UpdateRule *string `json:"update_rule"` // For PATCH/PUT /api/records/:table/:id
-	DeleteRule *string `json:"delete_rule"` // For DELETE /api/records/:table/:id
+	ListRule   *string `json:"list_rule"`   // For GET /api/tables/:name/records
+	ViewRule   *string `json:"view_rule"`   // For GET /api/tables/:name/records/:pk
+	CreateRule *string `json:"create_rule"` // For POST /api/tables/:name/records
+	UpdateRule *string `json:"update_rule"` // For PATCH/PUT /api/tables/:name/records/:pk
+	DeleteRule *string `json:"delete_rule"` // For DELETE /api/tables/:name/records/:pk
 }
 
 // RLSManager manages and evaluates declarative Row-Level Security rules.

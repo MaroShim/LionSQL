@@ -131,7 +131,7 @@ Drops the specified table and its secondary indexes.
 
 LionSQL automatically exposes standard RESTful CRUD endpoints for every table. For detailed documentation on filtering operators, nested expressions, and client SDK integration, see [Auto-Generated RESTful Records Guide](REST_API_RECORDS_GUIDE.md).
 
-#### `GET /api/records/:table` (or `/api/tables/:name/records`)
+#### `GET /api/tables/:table/records` (or `/api/tables/:name/records`)
 Fetches records with built-in query filtering, multi-column sorting, pagination, and full-text search.
 
 - **Query Parameters**:
@@ -159,7 +159,7 @@ Fetches records with built-in query filtering, multi-column sorting, pagination,
   }
   ```
 
-#### `GET /api/records/:table/:id` (or `/api/tables/:name/records/:pk`)
+#### `GET /api/tables/:table/records/:id` (or `/api/tables/:name/records/:pk`)
 Retrieves a single record by primary key value.
 - **Response `200 OK`**:
   ```json
@@ -171,7 +171,7 @@ Retrieves a single record by primary key value.
   }
   ```
 
-#### `POST /api/records/:table` (or `/api/tables/:name/records`)
+#### `POST /api/tables/:table/records` (or `/api/tables/:name/records`)
 Inserts a single record. Auto-generates snowflake/timestamp ID if PK is omitted. Broadcasts `ActionCreate` event via Realtime SSE.
 
 - **Request Body**:
@@ -184,7 +184,7 @@ Inserts a single record. Auto-generates snowflake/timestamp ID if PK is omitted.
   ```
 - **Response `201 Created`**: The created record object.
 
-#### `PATCH /api/records/:table/:id` (or `/api/tables/:name/records/:pk`)
+#### `PATCH /api/tables/:table/records/:id` (or `/api/tables/:name/records/:pk`)
 Partially updates an existing record by primary key value. Broadcasts `ActionUpdate` event.
 
 - **Request Body**:
@@ -195,10 +195,10 @@ Partially updates an existing record by primary key value. Broadcasts `ActionUpd
   ```
 - **Response `200 OK`**: The updated record object.
 
-#### `PUT /api/records/:table/:id` (or `/api/tables/:name/records/:pk`)
+#### `PUT /api/tables/:table/records/:id` (or `/api/tables/:name/records/:pk`)
 Updates an existing record by primary key value. Broadcasts `ActionUpdate` event.
 
-#### `DELETE /api/records/:table/:id` (or `/api/tables/:name/records/:pk`)
+#### `DELETE /api/tables/:table/records/:id` (or `/api/tables/:name/records/:pk`)
 Deletes an existing record by primary key value. Broadcasts `ActionDelete` event.
 
 - **Response `200 OK`**:
@@ -458,7 +458,7 @@ X-LionSQL-Delivery: <delivery_uuid>
 
 ## 8. Declarative Row-Level Security (RLS)
 
-LionSQL provides declarative, PocketBase-style Row-Level Security rules configured per table. Rules control `list`, `view`, `create`, `update`, and `delete` operations on REST endpoints (`/api/records/:table` and `/api/tables/:table/records`).
+LionSQL provides declarative, PocketBase-style Row-Level Security rules configured per table. Rules control `list`, `view`, `create`, `update`, and `delete` operations on REST endpoints (`/api/tables/:table/records` and `/api/tables/:table/records`).
 
 ### 8.1. Rule Types & Execution
 - **`list_rule`**: Conjoined as an automatic WHERE filter into all list queries. If empty, public access is allowed. If set to an impossible condition (e.g. `false`), list queries return empty results.

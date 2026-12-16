@@ -102,7 +102,7 @@ Enterprise systems rarely live in a single-vendor vacuum. LionSQL adopts a multi
 
 ### 5.2. Native Embedded HTTP/REST BaaS Engine (Port :8090)
 To accelerate modern web and mobile development, LionSQL integrates an embedded HTTP engine directly into the kernel:
-1. **Zero-Code REST APIs**: Tables are instantly exposed via RESTful CRUD endpoints (`/api/records/:table`) with filtering, pagination, and multi-column sorting.
+1. **Zero-Code REST APIs**: Tables are instantly exposed via RESTful CRUD endpoints (`/api/tables/:table/records`) with filtering, pagination, and multi-column sorting.
 2. **Realtime Server-Sent Events (SSE)**: Live mutation events (`/api/realtime`) stream directly to frontend clients without requiring Redis or WebSocket brokers.
 3. **Embedded Web Studio**: An intuitive browser-based database management studio embedded via Go's `embed.FS` is accessible immediately upon server boot, eliminating the need to install desktop GUI clients.
 

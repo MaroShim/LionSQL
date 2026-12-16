@@ -30,7 +30,7 @@ func TestAPI_CreateRecord_DefaultValues(t *testing.T) {
 		"title": "Clean codebase",
 	}
 	body, _ := json.Marshal(payload)
-	req := httptest.NewRequest(http.MethodPost, "/api/records/tasks", bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/tables/tasks/records", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)

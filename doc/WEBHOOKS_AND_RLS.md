@@ -150,11 +150,11 @@ Rules are defined as boolean expressions evaluated at runtime for each REST API 
 
 | Rule Name | Target Endpoint | Evaluation Moment |
 | :--- | :--- | :--- |
-| **`list_rule`** | `GET /api/records/:table` | Injected into the query filter: `(list_rule) && (client_filter)` |
-| **`view_rule`** | `GET /api/records/:table/:id` | Evaluated against the fetched row; blocks unauthorized read (`403`) |
-| **`create_rule`** | `POST /api/records/:table` | Evaluated against the incoming payload before insertion |
-| **`update_rule`** | `PATCH/PUT /api/records/:table/:id` | Evaluated against the existing record before updating |
-| **`delete_rule`** | `DELETE /api/records/:table/:id` | Evaluated against the existing record before deletion |
+| **`list_rule`** | `GET /api/tables/:table/records` | Injected into the query filter: `(list_rule) && (client_filter)` |
+| **`view_rule`** | `GET /api/tables/:table/records/:id` | Evaluated against the fetched row; blocks unauthorized read (`403`) |
+| **`create_rule`** | `POST /api/tables/:table/records` | Evaluated against the incoming payload before insertion |
+| **`update_rule`** | `PATCH/PUT /api/tables/:table/records/:id` | Evaluated against the existing record before updating |
+| **`delete_rule`** | `DELETE /api/tables/:table/records/:id` | Evaluated against the existing record before deletion |
 
 > **Public Access vs Strict Denial**:
 > - **Empty Rule (`""`)**: Unrestricted public access (anyone can perform the action).

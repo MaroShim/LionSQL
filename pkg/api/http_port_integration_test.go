@@ -428,16 +428,16 @@ func TestHTTPPort_FunctionalityIntegration(t *testing.T) {
 			"name":    "Alice",
 			"balance": 500,
 		})
-		req, _ := http.NewRequest(http.MethodPost, baseURL+"/api/records/customers", bytes.NewReader(rec1))
+		req, _ := http.NewRequest(http.MethodPost, baseURL+"/api/tables/customers/records", bytes.NewReader(rec1))
 		req.Header.Set("Authorization", "Bearer "+superuserToken)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {
-			t.Fatalf("POST /api/records/customers (1) failed: %v", err)
+			t.Fatalf("POST /api/tables/customers/records (1) failed: %v", err)
 		}
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-			t.Fatalf("POST /api/records/customers (1) expected 200/201, got %d", resp.StatusCode)
+			t.Fatalf("POST /api/tables/customers/records (1) expected 200/201, got %d", resp.StatusCode)
 		}
 
 		// 5.2 Insert Record 2: Bob ($1200)
@@ -446,29 +446,29 @@ func TestHTTPPort_FunctionalityIntegration(t *testing.T) {
 			"name":    "Bob",
 			"balance": 1200,
 		})
-		req, _ = http.NewRequest(http.MethodPost, baseURL+"/api/records/customers", bytes.NewReader(rec2))
+		req, _ = http.NewRequest(http.MethodPost, baseURL+"/api/tables/customers/records", bytes.NewReader(rec2))
 		req.Header.Set("Authorization", "Bearer "+superuserToken)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err = client.Do(req)
 		if err != nil {
-			t.Fatalf("POST /api/records/customers (2) failed: %v", err)
+			t.Fatalf("POST /api/tables/customers/records (2) failed: %v", err)
 		}
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-			t.Fatalf("POST /api/records/customers (2) expected 200/201, got %d", resp.StatusCode)
+			t.Fatalf("POST /api/tables/customers/records (2) expected 200/201, got %d", resp.StatusCode)
 		}
 
-		// 5.3 Get All Records: GET /api/records/customers
-		req, _ = http.NewRequest(http.MethodGet, baseURL+"/api/records/customers", nil)
+		// 5.3 Get All Records: GET /api/tables/customers/records
+		req, _ = http.NewRequest(http.MethodGet, baseURL+"/api/tables/customers/records", nil)
 		req.Header.Set("Authorization", "Bearer "+superuserToken)
 		resp, err = client.Do(req)
 		if err != nil {
-			t.Fatalf("GET /api/records/customers failed: %v", err)
+			t.Fatalf("GET /api/tables/customers/records failed: %v", err)
 		}
 		defer func() { _ = resp.Body.Close() }()
 
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("GET /api/records/customers expected 200 OK, got %d", resp.StatusCode)
+			t.Fatalf("GET /api/tables/customers/records expected 200 OK, got %d", resp.StatusCode)
 		}
 		var listResp struct {
 			Records []map[string]any `json:"records"`
@@ -480,17 +480,17 @@ func TestHTTPPort_FunctionalityIntegration(t *testing.T) {
 			t.Errorf("expected 2 records, got %d", len(listResp.Records))
 		}
 
-		// 5.4 Get Single Record: GET /api/records/customers/1
-		req, _ = http.NewRequest(http.MethodGet, baseURL+"/api/records/customers/1", nil)
+		// 5.4 Get Single Record: GET /api/tables/customers/records/1
+		req, _ = http.NewRequest(http.MethodGet, baseURL+"/api/tables/customers/records/1", nil)
 		req.Header.Set("Authorization", "Bearer "+superuserToken)
 		resp, err = client.Do(req)
 		if err != nil {
-			t.Fatalf("GET /api/records/customers/1 failed: %v", err)
+			t.Fatalf("GET /api/tables/customers/records/1 failed: %v", err)
 		}
 		defer func() { _ = resp.Body.Close() }()
 
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("GET /api/records/customers/1 expected 200 OK, got %d", resp.StatusCode)
+			t.Fatalf("GET /api/tables/customers/records/1 expected 200 OK, got %d", resp.StatusCode)
 		}
 		var aliceRec map[string]any
 		if err := json.NewDecoder(resp.Body).Decode(&aliceRec); err != nil {
@@ -500,24 +500,24 @@ func TestHTTPPort_FunctionalityIntegration(t *testing.T) {
 			t.Errorf("expected name 'Alice', got %v", aliceRec["name"])
 		}
 
-		// 5.5 Update Record: PUT /api/records/customers/1 (balance 500 -> 750)
+		// 5.5 Update Record: PUT /api/tables/customers/records/1 (balance 500 -> 750)
 		updPayload, _ := json.Marshal(map[string]any{
 			"balance": 750,
 		})
-		req, _ = http.NewRequest(http.MethodPut, baseURL+"/api/records/customers/1", bytes.NewReader(updPayload))
+		req, _ = http.NewRequest(http.MethodPut, baseURL+"/api/tables/customers/records/1", bytes.NewReader(updPayload))
 		req.Header.Set("Authorization", "Bearer "+superuserToken)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err = client.Do(req)
 		if err != nil {
-			t.Fatalf("PUT /api/records/customers/1 failed: %v", err)
+			t.Fatalf("PUT /api/tables/customers/records/1 failed: %v", err)
 		}
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("PUT /api/records/customers/1 expected 200 OK, got %d", resp.StatusCode)
+			t.Fatalf("PUT /api/tables/customers/records/1 expected 200 OK, got %d", resp.StatusCode)
 		}
 
-		// 5.6 Filter Query: GET /api/records/customers?filter=balance>1000
-		req, _ = http.NewRequest(http.MethodGet, baseURL+"/api/records/customers?filter=balance>1000", nil)
+		// 5.6 Filter Query: GET /api/tables/customers/records?filter=balance>1000
+		req, _ = http.NewRequest(http.MethodGet, baseURL+"/api/tables/customers/records?filter=balance>1000", nil)
 		req.Header.Set("Authorization", "Bearer "+superuserToken)
 		resp, err = client.Do(req)
 		if err != nil {
@@ -541,12 +541,12 @@ func TestHTTPPort_FunctionalityIntegration(t *testing.T) {
 			t.Errorf("expected Bob, got %v", filterResp.Records[0]["name"])
 		}
 
-		// 5.7 Delete Record: DELETE /api/records/customers/2
-		req, _ = http.NewRequest(http.MethodDelete, baseURL+"/api/records/customers/2", nil)
+		// 5.7 Delete Record: DELETE /api/tables/customers/records/2
+		req, _ = http.NewRequest(http.MethodDelete, baseURL+"/api/tables/customers/records/2", nil)
 		req.Header.Set("Authorization", "Bearer "+superuserToken)
 		resp, err = client.Do(req)
 		if err != nil {
-			t.Fatalf("DELETE /api/records/customers/2 failed: %v", err)
+			t.Fatalf("DELETE /api/tables/customers/records/2 failed: %v", err)
 		}
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
@@ -686,11 +686,11 @@ END;`
 		}
 
 		// Verify Alice's balance increased: 750 + 250 = 1000
-		req, _ = http.NewRequest(http.MethodGet, baseURL+"/api/records/customers/1", nil)
+		req, _ = http.NewRequest(http.MethodGet, baseURL+"/api/tables/customers/records/1", nil)
 		req.Header.Set("Authorization", "Bearer "+superuserToken)
 		resp, err = client.Do(req)
 		if err != nil {
-			t.Fatalf("GET /api/records/customers/1 failed: %v", err)
+			t.Fatalf("GET /api/tables/customers/records/1 failed: %v", err)
 		}
 		defer func() { _ = resp.Body.Close() }()
 

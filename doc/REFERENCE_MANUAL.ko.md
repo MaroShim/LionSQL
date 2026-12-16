@@ -186,8 +186,8 @@
   * `POST /api/sql`: 임의 T-SQL/SQL 쿼리 실행
   * `GET /api/tables`: 테이블 목록 및 컬럼 메타데이터
   * `POST /api/tables/:table/columns`: 비파괴적 컬럼 추가 DDL API
-  * `GET /api/records/:table`: 테이블 레코드 페이지네이션, 검색 및 필터링
-  * `POST /api/records/:table`, `PUT /api/records/:table`, `DELETE /api/records/:table`: 단건/벌크 CRUD
+  * `GET /api/tables/:table/records`: 테이블 레코드 페이지네이션, 검색 및 필터링
+  * `POST /api/tables/:table/records`, `PUT /api/tables/:table/records`, `DELETE /api/tables/:table/records`: 단건/벌크 CRUD
 * **7.4. 활동 감사 및 슬로우 쿼리 로깅 엔드포인트**
   * `GET /api/logs/requests`: 최근 500건의 HTTP/SQL 활동 요청 감사 로그
   * `GET /api/slow-queries`: 임계치(`100ms`) 초과 슬로우 쿼리 내역
@@ -1637,11 +1637,11 @@ Web Studio 대시보드가 1초 주기로 CPU 사용량, QPS, 메모리 거버�
 
 ---
 
-### 7.4. 무설정 자동 REST API (`/api/records/:table`)
+### 7.4. 무설정 자동 REST API (`/api/tables/:table/records`)
 
 테이블이 생성되면 즉시 활성화되는 PocketBase 스타일의 리소스 CRUD 엔드포인트입니다.
 
-#### 1. `GET /api/records/:table` (목록 조회 및 페이징)
+#### 1. `GET /api/tables/:table/records` (목록 조회 및 페이징)
 * **쿼리 파라미터**:
   - `page`: 페이지 번호 (기본값: `1`)
   - `perPage`: 페이지당 레코드 수 (기본값: `30`, 최대: `500`)
@@ -1660,7 +1660,7 @@ Web Studio 대시보드가 1초 주기로 CPU 사용량, QPS, 메모리 거버�
   }
   ```
 
-#### 2. `POST /api/records/:table` (레코드 생성)
+#### 2. `POST /api/tables/:table/records` (레코드 생성)
 * **요청 본문**:
   ```json
   {
@@ -1671,10 +1671,10 @@ Web Studio 대시보드가 1초 주기로 CPU 사용량, QPS, 메모리 거버�
   ```
 * **응답 (201 Created)**: 생성된 레코드 전체 객체 (자동 발급된 `id` 포함) 반환.
 
-#### 3. `PUT /api/records/:table` (레코드 갱신)
+#### 3. `PUT /api/tables/:table/records` (레코드 갱신)
 * **요청 본문**: 기본 키 필드(`id`)와 수정할 필드를 담은 JSON 객체 전송.
 
-#### 4. `DELETE /api/records/:table` (레코드 삭제)
+#### 4. `DELETE /api/tables/:table/records` (레코드 삭제)
 * **요청 본문**: `{"id": 1}`
 
 ---
@@ -1870,7 +1870,7 @@ LionSQL은 모든 리스너(`:5433`, `:1433`, `:8090`)에서 **단일 통합 수
 
 #### 10.4. BaaS 기능, 웹 SDK 및 REST API (BaaS, SDK & APIs)
 * [`REST_API_RECORDS_GUIDE.md`](REST_API_RECORDS_GUIDE.md)
-  * **무설정 자동 REST API**: PocketBase 스타일의 `/api/records/:table` CRUD 엔드포인트 자동 생성, URL 쿼리 연산자, 정렬, 페이징 필터링 사양.
+  * **무설정 자동 REST API**: PocketBase 스타일의 `/api/tables/:table/records` CRUD 엔드포인트 자동 생성, URL 쿼리 연산자, 정렬, 페이징 필터링 사양.
 * [`WEBHOOKS_AND_RLS.md`](WEBHOOKS_AND_RLS.md)
   * **웹훅 디스패처 및 행 수준 보안 (RLS)**: 비동기 워커 풀과 HMAC 서명 기반 웹훅 발송, 테이블별 선언적 행 수준 보안 규칙(`@auth.id`, `@auth.role` 토큰 치환) 적용 가이드.
 * [`CRON_AND_MAILER.md`](CRON_AND_MAILER.md)

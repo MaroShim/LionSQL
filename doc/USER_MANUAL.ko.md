@@ -136,7 +136,7 @@
   * 버전 적용 및 롤백 (`./bin/lionsql migrate up`, `down`, `status`)
   * 원자적 트랜잭션 DDL 안전성 및 마이그레이션 잠금 메커니즘
 * **5.7. 웹 Backend-as-a-Service (BaaS) 기능 활용**
-  * 무설정 자동 RESTful CRUD 엔드포인트 (`/api/tables`, `/api/records/:table`)
+  * 무설정 자동 RESTful CRUD 엔드포인트 (`/api/tables`, `/api/tables/:table/records`)
   * 관리자 인증, JWT 토큰 발급 및 Row-Level Security (RLS) 규칙 적용
   * 실시간 Server-Sent Events (SSE) 변경 감지 파이프라인
 
@@ -1330,16 +1330,16 @@ LionSQL은 테이블이 정의되면 별도의 백엔드 코드 작성 없이 �
 
 ```bash
 # 1. 레코드 목록 조회 (필터링, 페이징 및 정렬)
-curl -s "http://127.0.0.1:8090/api/records/accounts?page=1&perPage=10&sort=-balance&filter=balance>50000"
+curl -s "http://127.0.0.1:8090/api/tables/accounts/records?page=1&perPage=10&sort=-balance&filter=balance>50000"
 
 # 2. 새 레코드 생성 (JSON)
-curl -X POST "http://127.0.0.1:8090/api/records/accounts" \
+curl -X POST "http://127.0.0.1:8090/api/tables/accounts/records" \
   -H "Authorization: Bearer <ADMIN_JWT>" \
   -H "Content-Type: application/json" \
   -d '{"holder_name":"Diana Prince","email":"diana@amazon.com","balance":500000.00}'
 
 # 3. 레코드 부분 갱신 (ID 기준)
-curl -X PUT "http://127.0.0.1:8090/api/records/accounts" \
+curl -X PUT "http://127.0.0.1:8090/api/tables/accounts/records" \
   -H "Authorization: Bearer <ADMIN_JWT>" \
   -H "Content-Type: application/json" \
   -d '{"id":1,"balance":175000.00}'

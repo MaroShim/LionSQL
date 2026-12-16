@@ -584,7 +584,7 @@ Step-by-step zero-modification deployment and integration guides for 10 producti
 
 ### Backend-as-a-Service (BaaS) & Developer APIs
 - **[Official Web SDK & HTML Embedding Guide](doc/WEB_SDK.md)**: Universal zero-dependency client library and HTML embedding patterns for Web, Node.js, Bun, and Deno.
-- **[Auto-Generated RESTful CRUD API](doc/REST_API_RECORDS_GUIDE.md)**: Zero-code `/api/records/:table` endpoints with rich boolean filter expressions.
+- **[Auto-Generated RESTful CRUD API](doc/REST_API_RECORDS_GUIDE.md)**: Zero-code `/api/tables/:table/records` endpoints with rich boolean filter expressions.
 - **[Webhooks & Row-Level Security (RLS)](doc/WEBHOOKS_AND_RLS.md)**: Non-blocking mutation webhooks with HMAC signatures and declarative `@auth` access rules.
 - **[Cron Jobs Scheduler & SMTP Mailer](doc/CRON_AND_MAILER.md)**: Embedded 5-field cron automation and transactional HTML email dispatching.
 - **[HTTP REST API & Realtime SSE Specification](doc/REST_API_REFERENCE.md)**: OpenAPI-style endpoint documentation and JavaScript EventSource examples.

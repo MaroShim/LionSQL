@@ -4,7 +4,7 @@
 > - **Last Updated**: 2026-10-25
 
 
-LionSQL provides instant, zero-code **Auto-Generated RESTful CRUD APIs** for all database tables. The moment a table is created (via T-SQL DDL, SQL migration, or Web Studio), standard REST endpoints are automatically exposed under `/api/records/:table`.
+LionSQL provides instant, zero-code **Auto-Generated RESTful CRUD APIs** for all database tables. The moment a table is created (via T-SQL DDL, SQL migration, or Web Studio), standard REST endpoints are automatically exposed under `/api/tables/:table/records`.
 
 Frontend applications (React, Next.js, Vue, Flutter, iOS, Android) and backend microservices can interact directly with the database without writing boilerplate backend controllers, ORM models, or custom SQL wrappers.
 
@@ -17,12 +17,12 @@ Frontend applications (React, Next.js, Vue, Flutter, iOS, Android) and backend m
                         │
                         ▼  HTTP REST (JSON)
   ┌────────────────────────────────────────────────────────┐
-  │  GET    /api/records/:table?filter=...&sort=...&page=1 │
-  │  GET    /api/records/:table/:id                        │
-  │  POST   /api/records/:table                            │
-  │  PATCH  /api/records/:table/:id                        │
-  │  PUT    /api/records/:table/:id                        │
-  │  DELETE /api/records/:table/:id                        │
+  │  GET    /api/tables/:table/records?filter=...&sort=...&page=1 │
+  │  GET    /api/tables/:table/records/:id                        │
+  │  POST   /api/tables/:table/records                            │
+  │  PATCH  /api/tables/:table/records/:id                        │
+  │  PUT    /api/tables/:table/records/:id                        │
+  │  DELETE /api/tables/:table/records/:id                        │
   └────────────────────────────────────────────────────────┘
                         │
                         ▼
@@ -50,18 +50,18 @@ Frontend applications (React, Next.js, Vue, Flutter, iOS, Android) and backend m
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| **`GET`** | `/api/records/:table` | Paginated, filtered, and sorted list of records |
-| **`GET`** | `/api/records/:table/:id` | Fetch single record by primary key |
-| **`POST`** | `/api/records/:table` | Insert a new record (auto-generates PK if omitted) |
-| **`PATCH`** | `/api/records/:table/:id` | Partially update an existing record by ID |
-| **`PUT`** | `/api/records/:table/:id` | Update or replace an existing record by ID |
-| **`DELETE`** | `/api/records/:table/:id` | Delete a single record by primary key |
+| **`GET`** | `/api/tables/:table/records` | Paginated, filtered, and sorted list of records |
+| **`GET`** | `/api/tables/:table/records/:id` | Fetch single record by primary key |
+| **`POST`** | `/api/tables/:table/records` | Insert a new record (auto-generates PK if omitted) |
+| **`PATCH`** | `/api/tables/:table/records/:id` | Partially update an existing record by ID |
+| **`PUT`** | `/api/tables/:table/records/:id` | Update or replace an existing record by ID |
+| **`DELETE`** | `/api/tables/:table/records/:id` | Delete a single record by primary key |
 
 > **Backward Compatibility Note**: The legacy `/api/tables/:name/records` and `/api/tables/:name/records/:pk` endpoints remain fully supported and share the exact same underlying filter and pagination engine.
 
 ---
 
-## 3. Query Parameters for `GET /api/records/:table`
+## 3. Query Parameters for `GET /api/tables/:table/records`
 
 ### 3.1. Query Filter Syntax (`filter=...`)
 
@@ -94,7 +94,7 @@ The filter engine evaluates boolean expressions directly against rows with type-
 #### Direct Query Parameter Shorthand
 Parameters matching table column names can also be passed directly as query parameters:
 ```http
-GET /api/records/customers?status=active&balance>=500
+GET /api/tables/customers/records?status=active&balance>=500
 ```
 
 ---
@@ -143,7 +143,7 @@ Records can be sorted by one or more columns:
 
 `search=keyword` searches case-insensitively across all string and numeric columns of candidate rows:
 ```http
-GET /api/records/customers?search=alice
+GET /api/tables/customers/records?search=alice
 ```
 
 ---
@@ -161,9 +161,9 @@ CREATE TABLE customers (
 );
 ```
 
-### 4.2. Insert Records (`POST /api/records/:table`)
+### 4.2. Insert Records (`POST /api/tables/:table/records`)
 ```bash
-curl -X POST "http://localhost:8090/api/records/customers" \
+curl -X POST "http://localhost:8090/api/tables/customers/records" \
   -H "Content-Type: application/json" \
   -d '{"id": 1, "name": "Alice", "balance": 1000.5, "status": "active"}'
 ```
@@ -179,19 +179,19 @@ curl -X POST "http://localhost:8090/api/records/customers" \
 
 *Auto-generating primary key (omitting `id`):*
 ```bash
-curl -X POST "http://localhost:8090/api/records/customers" \
+curl -X POST "http://localhost:8090/api/tables/customers/records" \
   -H "Content-Type: application/json" \
   -d '{"name": "Evan", "balance": 600.0, "status": "active"}'
 ```
 
 ### 4.3. List with Filter, Sort & Pagination
 ```bash
-curl -X GET "http://localhost:8090/api/records/customers?filter=balance>500&sort=-id&page=1&limit=20"
+curl -X GET "http://localhost:8090/api/tables/customers/records?filter=balance>500&sort=-id&page=1&limit=20"
 ```
 
-### 4.4. Fetch Single Record by ID (`GET /api/records/:table/:id`)
+### 4.4. Fetch Single Record by ID (`GET /api/tables/:table/records/:id`)
 ```bash
-curl -X GET "http://localhost:8090/api/records/customers/1"
+curl -X GET "http://localhost:8090/api/tables/customers/records/1"
 ```
 *Response (`200 OK`):*
 ```json
@@ -203,9 +203,9 @@ curl -X GET "http://localhost:8090/api/records/customers/1"
 }
 ```
 
-### 4.5. Partial Update (`PATCH /api/records/:table/:id`)
+### 4.5. Partial Update (`PATCH /api/tables/:table/records/:id`)
 ```bash
-curl -X PATCH "http://localhost:8090/api/records/customers/1" \
+curl -X PATCH "http://localhost:8090/api/tables/customers/records/1" \
   -H "Content-Type: application/json" \
   -d '{"balance": 1250.0}'
 ```
@@ -219,9 +219,9 @@ curl -X PATCH "http://localhost:8090/api/records/customers/1" \
 }
 ```
 
-### 4.6. Delete Record (`DELETE /api/records/:table/:id`)
+### 4.6. Delete Record (`DELETE /api/tables/:table/records/:id`)
 ```bash
-curl -X DELETE "http://localhost:8090/api/records/customers/1"
+curl -X DELETE "http://localhost:8090/api/tables/customers/records/1"
 ```
 *Response (`200 OK`):*
 ```json
@@ -250,7 +250,7 @@ async function getActiveCustomers(minBalance = 500, page = 1) {
     limit: '20'
   });
 
-  const res = await fetch(`${BASE_URL}/api/records/customers?${query}`, {
+  const res = await fetch(`${BASE_URL}/api/tables/customers/records?${query}`, {
     headers: { 'Authorization': 'Bearer <API_KEY>' }
   });
   const data = await res.json();
@@ -259,7 +259,7 @@ async function getActiveCustomers(minBalance = 500, page = 1) {
 
 // 2. Insert new record
 async function createCustomer(name: string, balance: number, status = 'active') {
-  const res = await fetch(`${BASE_URL}/api/records/customers`, {
+  const res = await fetch(`${BASE_URL}/api/tables/customers/records`, {
     method: 'POST',
     headers: {
       'Authorization': 'Bearer <API_KEY>',
@@ -280,7 +280,7 @@ import 'package:http/http.dart' as http;
 final String baseUrl = 'http://localhost:8090';
 
 Future<List<dynamic>> fetchCustomers() async {
-  final uri = Uri.parse('$baseUrl/api/records/customers').replace(
+  final uri = Uri.parse('$baseUrl/api/tables/customers/records').replace(
     queryParameters: {
       'filter': 'balance>500',
       'sort': '-id',
@@ -316,12 +316,12 @@ params = {
     "page": 1,
     "limit": 20
 }
-resp = requests.get(f"{BASE_URL}/api/records/customers", headers=HEADERS, params=params)
+resp = requests.get(f"{BASE_URL}/api/tables/customers/records", headers=HEADERS, params=params)
 print(resp.json()["records"])
 
 # Create record
 new_customer = {"name": "Frank", "balance": 1500.0, "status": "active"}
-created = requests.post(f"{BASE_URL}/api/records/customers", headers=HEADERS, json=new_customer)
+created = requests.post(f"{BASE_URL}/api/tables/customers/records", headers=HEADERS, json=new_customer)
 print(created.json())
 ```
 
@@ -339,7 +339,7 @@ When authentication is enabled (`-auth` flag):
    Authorization: ApiKey lionsql_key_abc123...
    ```
 2. **Role Enforcement**:
-   - `read_only`: Allowed on `GET /api/records/:table` and `GET /api/records/:table/:id`. Write methods (`POST`, `PATCH`, `PUT`, `DELETE`) return `403 Forbidden`.
+   - `read_only`: Allowed on `GET /api/tables/:table/records` and `GET /api/tables/:table/records/:id`. Write methods (`POST`, `PATCH`, `PUT`, `DELETE`) return `403 Forbidden`.
    - `read_write`: Allowed on all CRUD operations for designated `allowed_tables`.
    - `admin`: Superuser permissions across all database tables.
 
@@ -357,7 +357,7 @@ eventSource.onmessage = (e) => {
   console.log('Realtime change detected:', event);
 };
 ```
-Whenever a record is created, modified, or deleted via `/api/records/:table`, LionSQL broadcasts the event instantaneously to all connected subscribers.
+Whenever a record is created, modified, or deleted via `/api/tables/:table/records`, LionSQL broadcasts the event instantaneously to all connected subscribers.
 
 ---
 
