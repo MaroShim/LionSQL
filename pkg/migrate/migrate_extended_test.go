@@ -172,4 +172,29 @@ func TestMigrate_CoordinatorErrors(t *testing.T) {
 	if _, err := Status(ctx, fc, dir); err == nil {
 		t.Fatalf("expected Status error on coordinator failure")
 	}
+
+	// Load / Up / Down / Status when migrationsDir is a regular file (os.ReadDir error)
+	coord := setupTestCoordinator(t)
+	fileNotDir := filepath.Join(t.TempDir(), "not_a_dir")
+	_ = os.WriteFile(fileNotDir, []byte("x"), 0644)
+	if _, err := Load(fileNotDir); err == nil {
+		t.Fatalf("expected Load error when dir is a file")
+	}
+	if _, err := Up(ctx, coord, fileNotDir, 0); err == nil {
+		t.Fatalf("expected Up error when dir is a file")
+	}
+	if _, err := Status(ctx, coord, fileNotDir); err == nil {
+		t.Fatalf("expected Status error when dir is a file")
+	}
+
+	// Up with comment-only SQL file succeeds and records migration
+	commentDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(commentDir, "20260101000005_noop.up.sql"), []byte("-- comment only\n"), 0644)
+	_ = os.WriteFile(filepath.Join(commentDir, "20260101000005_noop.down.sql"), []byte("-- down noop\n"), 0644)
+	if applied, err := Up(ctx, coord, commentDir, 0); err != nil || len(applied) != 1 {
+		t.Fatalf("expected comment-only Up to succeed, got %v err=%v", applied, err)
+	}
+	if reverted, err := Down(ctx, coord, commentDir, 1); err != nil || len(reverted) != 1 {
+		t.Fatalf("expected comment-only Down to succeed, got %v err=%v", reverted, err)
+	}
 }

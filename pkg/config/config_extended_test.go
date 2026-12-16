@@ -254,6 +254,36 @@ func TestConfig_ApplyEnvOverridesAndAutoDiscoverCwd(t *testing.T) {
 	if err != nil || adopted.Disk != "wiredtiger" {
 		t.Fatalf("expected legacy WT adoption, got %+v err=%v", adopted, err)
 	}
+
+	// ResolveOrWriteEngineManifest mismatch when explicitEngineSet=true
+	if _, err := ResolveOrWriteEngineManifest(legacyWT, "compact", "compact", true, false); err == nil {
+		t.Fatalf("expected mismatch error in ResolveOrWriteEngineManifest")
+	}
+
+	// ValidateSecurityGuard failure when bound to 0.0.0.0 with default admin password
+	badSec := DefaultConfig()
+	badSec.Network.HTTPAddr = "0.0.0.0:8090"
+	if err := badSec.Validate(); err == nil {
+		t.Fatalf("expected ValidateSecurityGuard error on public bind with default password")
+	}
+
+	// ReadEngineManifest when engine_manifest.json is a directory
+	dirAsManifest := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dirAsManifest, EngineManifestFileName), 0755); err != nil {
+		t.Fatalf("mkdir manifest dir: %v", err)
+	}
+	if _, err := ReadEngineManifest(dirAsManifest); err == nil {
+		t.Fatalf("expected ReadEngineManifest error when manifest path is a directory")
+	}
+
+	// detectLocalGitCommit from CWD with .git
+	gitRoot := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(gitRoot, ".git"), 0755)
+	_ = os.WriteFile(filepath.Join(gitRoot, ".git", "HEAD"), []byte("11223344556677889900\n"), 0644)
+	t.Chdir(gitRoot)
+	if c := detectLocalGitCommit(); c != "112233445566" {
+		t.Fatalf("expected detectLocalGitCommit '112233445566', got %q", c)
+	}
 }
 
 func TestVersion_ReadGitCommitFromDir(t *testing.T) {

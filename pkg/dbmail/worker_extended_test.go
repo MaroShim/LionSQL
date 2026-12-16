@@ -427,4 +427,29 @@ func TestWorker_ProcessBatch_ErrorAndSuccessPaths(t *testing.T) {
 	if _, err := wNoRecip.ProcessBatch(ctx); err != nil {
 		t.Fatalf("ProcessBatch empty recipients failed: %v", err)
 	}
+
+	// 3. Query error in ProcessBatch returns error cleanly
+	wQueryErr := NewWorker(Config{SMTPHost: "127.0.0.1"}, &stubDBClient{
+		queryFn: func(ctx context.Context, query string) ([]map[string]any, error) {
+			return nil, fmt.Errorf("select failed")
+		},
+		execFn: func(ctx context.Context, query string) (int64, error) { return 0, nil },
+	})
+	if _, err := wQueryErr.ProcessBatch(ctx); err == nil {
+		t.Fatalf("expected ProcessBatch error when Query fails")
+	}
+
+	// 4. sqlDBClient Query/Exec error paths on closed sql.DB
+	db, err := sql.Open("mock_dbmail_drv", "")
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	_ = db.Close()
+	closedCli := NewSQLDBClient(db)
+	if _, err := closedCli.Query(ctx, "SELECT 1"); err == nil {
+		t.Fatalf("expected Query error on closed sql.DB")
+	}
+	if _, err := closedCli.Exec(ctx, "UPDATE t SET a=1"); err == nil {
+		t.Fatalf("expected Exec error on closed sql.DB")
+	}
 }

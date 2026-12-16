@@ -138,4 +138,36 @@ func TestHandlers_AuthMethodsAndErrors(t *testing.T) {
 	if cli.LastHeartbeatTime().IsZero() {
 		t.Fatalf("expected non-zero LastHeartbeatTime on initialized client")
 	}
+
+	// Valid Promote -> 200 OK (now Primary)
+	reqProm := httptest.NewRequest(http.MethodPost, "/api/replication/promote", bytes.NewBufferString(`{"term":4}`))
+	reqProm.Header.Set("X-Cluster-Token", "secret-tok")
+	recProm := httptest.NewRecorder()
+	mux.ServeHTTP(recProm, reqProm)
+	if recProm.Code != http.StatusOK {
+		t.Fatalf("POST /api/replication/promote expected 200, got %d", recProm.Code)
+	}
+
+	// Valid Ack on Primary -> 200 OK
+	reqAck := httptest.NewRequest(http.MethodPost, "/api/replication/ack", bytes.NewBufferString(`{"node_id":"rep-1","acked_lsn":5}`))
+	reqAck.Header.Set("X-Cluster-Token", "secret-tok")
+	recAck := httptest.NewRecorder()
+	mux.ServeHTTP(recAck, reqAck)
+	if recAck.Code != http.StatusOK {
+		t.Fatalf("POST /api/replication/ack expected 200, got %d", recAck.Code)
+	}
+
+	// Valid Demote -> 200 OK
+	reqDem := httptest.NewRequest(http.MethodPost, "/api/replication/demote", bytes.NewBufferString(`{"primary_url":"http://127.0.0.1:18092","term":6}`))
+	reqDem.Header.Set("X-Cluster-Token", "secret-tok")
+	recDem := httptest.NewRecorder()
+	mux.ServeHTTP(recDem, reqDem)
+	if recDem.Code != http.StatusOK {
+		t.Fatalf("POST /api/replication/demote expected 200, got %d", recDem.Code)
+	}
+
+	// Manager LastHeartbeatTime + WALBroadcaster(0) default cap
+	_ = mgr.LastHeartbeatTime()
+	wb := NewWALBroadcaster(0)
+	wb.Close()
 }
