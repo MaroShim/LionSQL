@@ -20,6 +20,14 @@ func NewSnapshotGenerator(eng storage.Engine) *SnapshotGenerator {
 	}
 }
 
+// GetTableSchema resolves the TableSchema for the given table from the underlying storage engine.
+func (g *SnapshotGenerator) GetTableSchema(tableName string) (*storage.TableSchema, error) {
+	if g == nil || g.engine == nil {
+		return nil, fmt.Errorf("storage engine not configured")
+	}
+	return g.engine.GetTable(tableName)
+}
+
 // GenerateTableSnapshot scans the given table within a ReadOnly snapshot transaction,
 // producing OpSnapshot ChangeEvents through the provided emitter channel or callback.
 // It returns the snapshot boundary LSN and count of exported rows.

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"lionsql/pkg/storage"
 	"lionsql/pkg/storage/memengine"
 )
 
@@ -58,6 +59,18 @@ func (s *Streamer) OnWALRecord(rec memengine.WALRecord) {
 	events := WALRecordToChangeEvents(rec)
 	if len(events) == 0 {
 		return
+	}
+	snapGen := s.SnapshotGenerator()
+	if snapGen != nil {
+		for i, op := range rec.Ops {
+			if events[i].Data == nil && op.Record == nil && op.Schema == nil && len(op.Data) > 0 {
+				if tblSchema, err := snapGen.GetTableSchema(op.Table); err == nil && tblSchema != nil {
+					if decoded, decErr := storage.DecodeTuple(tblSchema, op.Data); decErr == nil {
+						events[i].Data = RecordToMap(decoded)
+					}
+				}
+			}
+		}
 	}
 	s.latestLSN.Store(rec.LSN)
 
@@ -225,8 +238,8 @@ func (s *Streamer) Subscribe(ctx context.Context, fromLSN int64, tableFilter str
 // ServeHTTP implements the HTTP streaming endpoint (e.g. GET /api/cdc/stream).
 // Query Parameters:
 //   - from_lsn: int64 (optional, replay events committed after this LSN)
-//   - table: string (optional, filter events by table name)
-//   - format: "ndjson" (default) or "sse"
+//   - table: string (optional for ndjson/sse, required for format=arrow)
+//   - format: "ndjson" (default), "sse", or "arrow"
 func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -246,7 +259,11 @@ func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	tableFilter := r.URL.Query().Get("table")
 	format := strings.ToLower(r.URL.Query().Get("format"))
 	if format == "" {
-		format = "ndjson"
+		if strings.Contains(r.Header.Get("Accept"), ArrowMIMEType) {
+			format = "arrow"
+		} else {
+			format = "ndjson"
+		}
 	}
 
 	// Automatic checkpoint resumption if consumer_id is specified and from_lsn was not passed
@@ -255,6 +272,11 @@ func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if savedLSN, err := cpStore.GetCheckpoint(consumerID, tableFilter); err == nil && savedLSN > 0 {
 			fromLSN = savedLSN
 		}
+	}
+
+	if format == "arrow" {
+		s.serveArrowHTTP(w, r, flusher, tableFilter, consumerID, snapshotMode, fromLSN)
+		return
 	}
 
 	if format == "sse" {
@@ -305,7 +327,7 @@ func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	ch, cancel, err := s.Subscribe(r.Context(), fromLSN, tableFilter, 2048)
+	ch, cancel, err := s.Subscribe(r.Context(), fromLSN, tableFilter, 131072)
 	if err != nil {
 		return
 	}
@@ -336,6 +358,127 @@ func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if consumerID != "" && cpStore != nil && ev.LSN > 0 {
 				if cpErr := cpStore.SaveCheckpoint(consumerID, ev.Table, ev.LSN); cpErr != nil {
 					log.Printf("[cdc/streamer] failed to save stream checkpoint for %q: %v", consumerID, cpErr)
+				}
+			}
+		}
+	}
+}
+
+// serveArrowHTTP streams snapshot and live CDC events as an Apache Arrow IPC binary stream.
+func (s *Streamer) serveArrowHTTP(
+	w http.ResponseWriter,
+	r *http.Request,
+	flusher http.Flusher,
+	tableFilter, consumerID, snapshotMode string,
+	fromLSN int64,
+) {
+	if tableFilter == "" {
+		http.Error(w, "table query parameter is required for format=arrow", http.StatusBadRequest)
+		return
+	}
+	snapGen := s.SnapshotGenerator()
+	if snapGen == nil {
+		http.Error(w, "snapshot generator not configured for schema lookup", http.StatusInternalServerError)
+		return
+	}
+	tblSchema, err := snapGen.GetTableSchema(tableFilter)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("table %q not found: %v", tableFilter, err), http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", ArrowMIMEType)
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	enc := NewArrowBatchEncoder(*tblSchema, DefaultArrowBatchSize)
+	defer enc.Release()
+
+	aw := NewArrowStreamWriter(w, enc.Schema())
+	defer aw.Close()
+
+	cpStore := s.CheckpointStore()
+	var lastFlushedLSN int64
+
+	flushBatch := func() error {
+		if enc.Pending() == 0 {
+			return nil
+		}
+		batch := enc.Flush()
+		if batch == nil {
+			return nil
+		}
+		defer batch.Release()
+		if err := aw.WriteBatch(batch); err != nil {
+			return err
+		}
+		flusher.Flush()
+		if consumerID != "" && cpStore != nil && lastFlushedLSN > 0 {
+			if cpErr := cpStore.SaveCheckpoint(consumerID, tableFilter, lastFlushedLSN); cpErr != nil {
+				log.Printf("[cdc/streamer] failed to save arrow checkpoint for %q: %v", consumerID, cpErr)
+			}
+		}
+		return nil
+	}
+
+	// 1. Initial baseline snapshot if requested or on fresh start
+	if snapshotMode != "never" && (fromLSN <= 0 || snapshotMode == "always") {
+		snapLSN, _, snapErr := snapGen.GenerateTableSnapshot(r.Context(), tableFilter, func(ev ChangeEvent) error {
+			if ev.LSN > lastFlushedLSN {
+				lastFlushedLSN = ev.LSN
+			}
+			if enc.AppendEvent(ev) {
+				return flushBatch()
+			}
+			return nil
+		})
+		if snapErr == nil {
+			if snapLSN > lastFlushedLSN {
+				lastFlushedLSN = snapLSN
+			}
+			if err := flushBatch(); err != nil {
+				return
+			}
+			if snapLSN > fromLSN {
+				fromLSN = snapLSN
+			}
+		}
+	}
+
+	ch, cancel, err := s.Subscribe(r.Context(), fromLSN, tableFilter, 131072)
+	if err != nil {
+		return
+	}
+	defer cancel()
+
+	// Micro-batch flush ticker (5ms) to keep replication lag sub-millisecond/low-ms without per-row framing overhead.
+	// Note: Never write text/JSON keep-alive pings in Arrow mode, as they corrupt the binary IPC stream.
+	flushTicker := time.NewTicker(5 * time.Millisecond)
+	defer flushTicker.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			_ = flushBatch()
+			return
+		case <-flushTicker.C:
+			if err := flushBatch(); err != nil {
+				return
+			}
+		case ev, ok := <-ch:
+			if !ok {
+				_ = flushBatch()
+				return
+			}
+			if ev.LSN > lastFlushedLSN {
+				lastFlushedLSN = ev.LSN
+			}
+			if enc.AppendEvent(ev) {
+				if err := flushBatch(); err != nil {
+					return
 				}
 			}
 		}

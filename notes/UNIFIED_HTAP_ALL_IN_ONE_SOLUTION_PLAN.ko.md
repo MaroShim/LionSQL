@@ -1,10 +1,10 @@
 # LionSQL ➔ Post-1.0 올인원 HTAP 솔루션 아키텍처 계획서 (LionSQL + DuckDB Unified Solution)
 
 > **문서 식별자**: `notes/UNIFIED_HTAP_ALL_IN_ONE_SOLUTION_PLAN.ko.md`  
-> **타겟 마일스톤**: `Post-1.0` (`v1.20.0` Enterprise HTAP)  
-> **우선순위**: P2 | **도메인**: Architecture / HTAP  
-> **관련 문서**: [`notes/LION_DUCKDB_ARROW_CDC_STREAMING_PLAN.ko.md`](LION_DUCKDB_ARROW_CDC_STREAMING_PLAN.ko.md), [`doc/CDC_DUCKDB_INTEGRATION.ko.md`](../doc/CDC_DUCKDB_INTEGRATION.ko.md), [`doc/ADR.md`](../doc/ADR.md)  
-> **작성일**: 2026-11-25 | **최종 업데이트**: 2026-12-08 | **상태**: Draft (승인 대기)
+> **타겟 마일스톤**: `Post-1.0` (`v1.21.0+` Optional Enterprise HTAP Wrapper — Phase 1은 별도 독립 계획으로 분리)  
+> **우선순위**: P2 (Deferred / Optional) | **도메인**: Architecture / HTAP  
+> **관련 문서**: [`notes/LION_DUCKDB_ARROW_CDC_STREAMING_PLAN.ko.md`](LION_DUCKDB_ARROW_CDC_STREAMING_PLAN.ko.md) (선행 독립 Phase 1), [`doc/CDC_DUCKDB_INTEGRATION.ko.md`](../doc/CDC_DUCKDB_INTEGRATION.ko.md), [`doc/ADR.md`](../doc/ADR.md)  
+> **작성일**: 2026-11-25 | **최종 업데이트**: 2026-12-16 | **상태**: Deferred (Phase 1 독립 분리, Phase 2~5는 필요 시 착수)
 
 ---
 
@@ -103,8 +103,8 @@ flowchart LR
 
 | 단계 | 마일스톤 | 핵심 개발 과제 | 산출물 |
 | :--- | :---: | :--- | :--- |
-| **Phase 1** | `v1.20.0` | **Arrow CDC 스트리밍 코어 안착**<br/>• `GET /api/cdc/stream?format=arrow` 구현<br/>• DuckDB용 공식 고속 인제스천 파이프라인 수립 | `pkg/cdc/arrow_codec.go` |
-| **Phase 2** | `v1.21.0` | **무설정 서브시스템 슈퍼바이저**<br/>• `lionsql --analytics` 플래그 지원<br/>• 자식 프로세스 자동 스폰, UDS 연결 및 Clean Teardown | `pkg/analytics/supervisor.go` |
+| **Phase 1 (분리됨)** | `Independent` | **Arrow CDC 스트리밍 코어** ([`LION_DUCKDB_ARROW_CDC_STREAMING_PLAN.ko.md`](LION_DUCKDB_ARROW_CDC_STREAMING_PLAN.ko.md)로 독립 분리)<br/>• `GET /api/cdc/stream?format=arrow` 구현<br/>• 외부 DuckDB 프로세스 단독 연동 가능 | `pkg/cdc/arrow_codec.go` |
+| **Phase 2 (Optional)** | `v1.21.0` | **무설정 서브시스템 슈퍼바이저**<br/>• `lionsql --analytics` 플래그 지원<br/>• 자식 프로세스 자동 스폰, UDS 연결 및 Clean Teardown | `pkg/analytics/supervisor.go` |
 | **Phase 3** | `v1.22.0` | **스마트 하이브리드 라우터 (CBO Planner)**<br/>• 대규모 집계 쿼리 DuckDB 내부 투명 위임<br/>• 와이어 프로토콜 단일 포트 프록시 구현 | `pkg/engine/sqlexec_hybrid.go` |
 | **Phase 4** | `v1.23.0` | **DDL 전파 및 LSN 정합성 보장**<br/>• DDL 메타 이벤트 스트림 동기화<br/>• Wait-for-LSN 동기화 배리어 구현 | `pkg/analytics/sync_barrier.go` |
 | **Phase 5** | `v1.24.0` | **Web Studio HTAP 실시간 대시보드**<br/>• 내장 웹 스튜디오 내 분석 차트 탭 통합<br/>• 실시간 메트릭 스트리밍 모니터링 UI | `pkg/studio/embed/` |
