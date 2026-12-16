@@ -338,7 +338,7 @@ TDS 프로토콜에서 8,000 바이트를 초과하는 대용량 데이터는 4K
    ```
 4. **HTTP REST (:18090)**:
    ```bash
-   curl -s "http://localhost:18090/api/query?sql=SELECT+*+FROM+tri_bridge"
+   curl -s -X POST http://localhost:18090/api/sql -H "Content-Type: application/json" -H "Authorization: Bearer <TOKEN>" -d '{"query":"SELECT * FROM tri_bridge"}'
    # JSON 반환: [{"id": 1, "msg": "Updated via TDS", "status": "PROCESSED"}]
    ```
 - **검증 판정**: **PASS** (3대 프로토콜 간 락 충돌이나 데이터 인코딩 왜곡 0건)
@@ -360,7 +360,7 @@ TDS 프로토콜에서 8,000 바이트를 초과하는 대용량 데이터는 4K
               ▼
    (Process Terminated)
               │
-              ├───> [Cold Restart: bin/server -dir data/wt_extreme_test]
+              ├───> [Cold Restart: bin/lionsql -dir data/wt_extreme_test -engine=wiredtiger]
               │     * WiredTiger Journal Replay & Roll-Forward
               │     * Page Checksum Validation
               ▼
@@ -790,14 +790,16 @@ wiredtiger_open(path, NULL,
 
 #### 서버 기동 및 핵심 CLI 플래그 가이드
 ```bash
-# 기본 WiredTiger 스토리지 기반 기동 (TDS: 11433, PGWire: 15433, REST: 18090)
-./bin/server -data-dir=./data/prod_db -engine=wiredtiger -port=11433 -pg-port=15433 -http-port=18090
+# 기본 WiredTiger 스토리지 기반 기동 (커스텀 포트 예시: TDS 11433, PGWire 15433, HTTP 18090)
+./bin/lionsql -dir=./data/prod_db -engine=wiredtiger -tds=127.0.0.1:11433 -pg=127.0.0.1:15433 -http=127.0.0.1:18090
 
-# 인메모리 OCC 고속 캐시 모드 기동 (초고성능 마이크로서비스용)
-./bin/server -data-dir=./data/cache_db -engine=memory -port=11433
+# 인메모리 OCC(compact) 고속 캐시 모드 기동 (초고성능 마이크로서비스용)
+./bin/lionsql -dir=./data/cache_db -engine=compact -tds=127.0.0.1:11433
 
-# 비상 백그라운드 데몬 실행
-nohup ./bin/server -data-dir=./data/prod_db > server.log 2>&1 &
+# 내장 백그라운드 데몬 실행 / 상태 확인 / 종료
+./bin/lionsql start -dir=./data/prod_db
+./bin/lionsql status -dir=./data/prod_db
+./bin/lionsql stop -dir=./data/prod_db
 ```
 
 #### Prometheus 표준 모니터링 엔드포인트 (`/metrics`)
@@ -830,7 +832,7 @@ lionsql_memory_rss_bytes 29360128
 1. **장애 격리**: 프로세스 비정상 종료 확인 후, 동일 데이터 디렉터리를 참조하는 좀비 프로세스가 없는지 점검 (`fuser ./data/prod_db`).
 2. **저널 무결성 콜드 기동**:
    ```bash
-   ./bin/server -data-dir=./data/prod_db -engine=wiredtiger
+   ./bin/lionsql -dir=./data/prod_db -engine=wiredtiger
    ```
    - 서버가 기동되면서 WiredTiger가 자동으로 Phase 1~3 Redo/Undo 저널 롤포워드를 수행하고 B+Tree 페이지를 복원합니다.
 3. **스키마 및 인덱스 정합성 점검**:
