@@ -28,6 +28,7 @@ type ChangeEvent struct {
 	Key       string         `json:"key,omitempty"`
 	Data      map[string]any `json:"data,omitempty"`
 	BaseVer   int64          `json:"base_ver,omitempty"`
+	rawTuple  []byte
 }
 
 // ToJSON serializes the ChangeEvent into a JSON byte slice.
@@ -103,6 +104,8 @@ func WALRecordToChangeEvents(rec memengine.WALRecord) []ChangeEvent {
 			if rec, err := storage.DecodeTuple(op.Schema, op.Data); err == nil {
 				ev.Data = RecordToMap(rec)
 			}
+		} else if len(op.Data) > 0 {
+			ev.rawTuple = op.Data
 		}
 		events = append(events, ev)
 	}

@@ -52,6 +52,8 @@ func NewStreamer(historyCap int) *Streamer {
 }
 
 // OnWALRecord is the engine hook callback invoked when an atomic transaction commits.
+// IMPORTANT ([RULE:LockHierarchy]): Never call back into storage.Engine from OnWALRecord,
+// as storage engines invoke this hook while holding walOrderMu (and e.mu on DDL).
 func (s *Streamer) OnWALRecord(rec memengine.WALRecord) {
 	if s.closed.Load() {
 		return
@@ -59,18 +61,6 @@ func (s *Streamer) OnWALRecord(rec memengine.WALRecord) {
 	events := WALRecordToChangeEvents(rec)
 	if len(events) == 0 {
 		return
-	}
-	snapGen := s.SnapshotGenerator()
-	if snapGen != nil {
-		for i, op := range rec.Ops {
-			if events[i].Data == nil && op.Record == nil && op.Schema == nil && len(op.Data) > 0 {
-				if tblSchema, err := snapGen.GetTableSchema(op.Table); err == nil && tblSchema != nil {
-					if decoded, decErr := storage.DecodeTuple(tblSchema, op.Data); decErr == nil {
-						events[i].Data = RecordToMap(decoded)
-					}
-				}
-			}
-		}
 	}
 	s.latestLSN.Store(rec.LSN)
 
@@ -291,6 +281,15 @@ func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	flusher.Flush()
 
 	writeEvent := func(ev ChangeEvent) error {
+		if ev.Data == nil && len(ev.rawTuple) > 0 {
+			if sg := s.SnapshotGenerator(); sg != nil {
+				if tblSchema, err := sg.GetTableSchema(ev.Table); err == nil && tblSchema != nil {
+					if decoded, decErr := storage.DecodeTuple(tblSchema, ev.rawTuple); decErr == nil {
+						ev.Data = RecordToMap(decoded)
+					}
+				}
+			}
+		}
 		data, err := ev.ToJSON()
 		if err != nil {
 			return err
@@ -430,6 +429,11 @@ func (s *Streamer) serveArrowHTTP(
 			if ev.LSN > lastFlushedLSN {
 				lastFlushedLSN = ev.LSN
 			}
+			if ev.Data == nil && len(ev.rawTuple) > 0 {
+				if decoded, decErr := storage.DecodeTuple(tblSchema, ev.rawTuple); decErr == nil {
+					ev.Data = RecordToMap(decoded)
+				}
+			}
 			if enc.AppendEvent(ev) {
 				return flushBatch()
 			}
@@ -475,6 +479,11 @@ func (s *Streamer) serveArrowHTTP(
 			}
 			if ev.LSN > lastFlushedLSN {
 				lastFlushedLSN = ev.LSN
+			}
+			if ev.Data == nil && len(ev.rawTuple) > 0 {
+				if decoded, decErr := storage.DecodeTuple(tblSchema, ev.rawTuple); decErr == nil {
+					ev.Data = RecordToMap(decoded)
+				}
 			}
 			if enc.AppendEvent(ev) {
 				if err := flushBatch(); err != nil {
