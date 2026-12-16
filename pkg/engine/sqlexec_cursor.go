@@ -325,27 +325,38 @@ func (s *Coordinator) execOpenCursor(query string, start time.Time, cs *ClientSe
 		cs.Mu.Unlock()
 		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "cursor %q does not exist", target)
 	}
-	if cur.IsOpen {
+	if cur.IsOpen || cur.IsOpening {
 		cs.Mu.Unlock()
 		return nil, fmt.Errorf("cursor %q is already open", target)
 	}
+	cur.IsOpening = true
+	startGen := cur.OpenGen
 	cursorQuery := cur.Query
 	cs.Mu.Unlock()
 
 	res, err := s.execSelect(cursorQuery, start, cs)
-	if err != nil {
-		return nil, fmt.Errorf("cursor query execution failed: %w", err)
-	}
 
 	cs.Mu.Lock()
-	if cur, exists := cs.Cursors[lookupKey]; exists {
-		cur.Columns = res.Columns
-		cur.Rows = res.Rows
-		cur.Pos = 0
-		cur.IsOpen = true
-		cur.EverOpened = true
-		cur.IsClosed = false
+	cur, exists = cs.Cursors[lookupKey]
+	if !exists {
+		cs.Mu.Unlock()
+		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "cursor %q was deallocated while opening", target)
 	}
+	cur.IsOpening = false
+	if err != nil {
+		cs.Mu.Unlock()
+		return nil, fmt.Errorf("cursor query execution failed: %w", err)
+	}
+	if cur.OpenGen != startGen {
+		cs.Mu.Unlock()
+		return nil, fmt.Errorf("cursor %q was closed while opening", target)
+	}
+	cur.Columns = res.Columns
+	cur.Rows = res.Rows
+	cur.Pos = 0
+	cur.IsOpen = true
+	cur.EverOpened = true
+	cur.IsClosed = false
 	cs.Mu.Unlock()
 
 	return &QueryResult{
@@ -373,6 +384,8 @@ func (s *Coordinator) execCloseCursor(query string, start time.Time, cs *ClientS
 
 	if upperTarget == "ALL" {
 		for _, cur := range cs.Cursors {
+			cur.OpenGen++
+			cur.IsOpening = false
 			cur.IsOpen = false
 			cur.IsClosed = true
 			cur.Rows = nil
@@ -391,6 +404,8 @@ func (s *Coordinator) execCloseCursor(query string, start time.Time, cs *ClientS
 		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "cursor %q does not exist", target)
 	}
 
+	cur.OpenGen++
+	cur.IsOpening = false
 	cur.IsOpen = false
 	cur.IsClosed = true
 	cur.Rows = nil

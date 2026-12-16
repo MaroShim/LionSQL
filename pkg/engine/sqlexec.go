@@ -113,6 +113,16 @@ func (s *Coordinator) extractSingleRowDMLKey(cs *ClientSession, stmt string) (st
 	isUpd := sqlutil.HasPrefixKeyword(stmt, "UPDATE")
 	isDel := !isUpd && sqlutil.HasPrefixKeyword(stmt, "DELETE")
 	if !isUpd && !isDel {
+		if sqlutil.HasPrefixKeyword(stmt, "WITH") {
+			if openIdx := sqlutil.FindTopLevelChar(stmt, '('); openIdx != -1 {
+				if closeIdx := sqlutil.FindMatchingParen(stmt, openIdx); closeIdx > openIdx {
+					inner := strings.TrimSpace(stmt[openIdx+1 : closeIdx])
+					if sqlutil.HasPrefixKeyword(inner, "UPDATE") || sqlutil.HasPrefixKeyword(inner, "DELETE") {
+						return s.extractSingleRowDMLKey(cs, inner)
+					}
+				}
+			}
+		}
 		return "", nil, false
 	}
 	whereIdx := sqlutil.FindTopLevelKeyword(stmt, "WHERE")

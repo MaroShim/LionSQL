@@ -35,6 +35,8 @@ type SessionCursor struct {
 	Rows       []map[string]any
 	Pos         int // next row index to fetch (0-indexed)
 	IsOpen      bool
+	IsOpening   bool
+	OpenGen     uint64
 	EverOpened  bool // true once OPEN has been executed
 	IsClosed    bool // true once CLOSE has been executed
 	WithHold    bool
