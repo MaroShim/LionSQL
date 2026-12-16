@@ -343,12 +343,27 @@ func runMSSQL(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 	defer lionDB.Close()
 	lionDB.SetMaxOpenConns(16)
 
-	pingCtx, cancelPing := context.WithTimeout(ctx, 5*time.Second)
-	defer cancelPing()
-	if err := msDB.PingContext(pingCtx); err != nil {
-		return nil, fmt.Errorf("mssql ping: %w", err)
+	var pingErr error
+	pingDeadline := time.Now().Add(45 * time.Second)
+	for time.Now().Before(pingDeadline) {
+		pingCtx, cancelPing := context.WithTimeout(ctx, 5*time.Second)
+		pingErr = msDB.PingContext(pingCtx)
+		cancelPing()
+		if pingErr == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("mssql ping: %w", ctx.Err())
+		case <-time.After(1 * time.Second):
+		}
 	}
-	if err := lionDB.PingContext(pingCtx); err != nil {
+	if pingErr != nil {
+		return nil, fmt.Errorf("mssql ping: %w", pingErr)
+	}
+	lionPingCtx, cancelLionPing := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelLionPing()
+	if err := lionDB.PingContext(lionPingCtx); err != nil {
 		return nil, fmt.Errorf("lionsql tds ping: %w", err)
 	}
 
