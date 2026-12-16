@@ -376,7 +376,7 @@
 | `DONE` | **`FEAT-TRANSACTIONAL-DDL-1`** | `1.0-GA` | Engine | P1 | Transactional DDL (CREATE/DROP/ALTER/RENAME/INDEX 롤백 지원) 및 세션-트랜잭션 경계 격리 안전성 강화 | [`notes/TRANSACTIONAL_DDL_AND_SESSION_BOUNDARY_PLAN.ko.md`](notes/TRANSACTIONAL_DDL_AND_SESSION_BOUNDARY_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-TRANSACTIONAL-OUTBOX-INPROCESS-1`** | `v0.97.0` | Engine | P2 | Transactional Outbox Go 채널 기반 인-프로세스 이벤트 버스 | [`notes/STANDALONE_WORKER_PROCESS_ARCHITECTURE_PLAN.ko.md`](notes/STANDALONE_WORKER_PROCESS_ARCHITECTURE_PLAN.ko.md) |  |
 | `COMPLETED` | **`FEAT-TRI-STATE-COLUMN-RESOLUTION-1`** |  | Planner | P1 | Validator 삼가 상태 컬럼 결정(존재 확정, 부존재 확정, 판단 불가) 및 파생 테이블 Closed/Open 스키마 구축 |  |  |
-| `PENDING` | **`FEAT-TSQL-CREATE-SYNONYM-1`** | `v1.2.0` | Engine | P3 | T-SQL CREATE SYNONYM 동의어 객체 지원 |  |  |
+| `DONE` | **`FEAT-TSQL-CREATE-SYNONYM-1`** | `v1.2.0` | Engine | P3 | T-SQL CREATE SYNONYM 동의어 객체 지원 |  |  |
 | `DONE` | **`FEAT-TSQL-GOTO-LABEL-1`** | `v1.10.0` | Engine | P3 | T-SQL LABEL 및 GOTO 흐름 제어 구문 지원 |  |  |
 | `DONE` | **`FEAT-TYPE-ROWVERSION-MONOTONIC-COUNTER-1`** | `1.0-GA` | Storage | P2 | ROWVERSION 데이터 타입 DDL 파싱 및 INSERT/UPDATE 시 @@DBTS 단조 증가 바이너리 자동 스탬핑 | [`doc/REFERENCE_MANUAL.ko.md`](doc/REFERENCE_MANUAL.ko.md) |  |
 | `DONE` | **`FEAT-TYPE-VALIDATOR-AND-NORMALIZER-1`** | `-` | Engine | P1 | 컬럼 타입별 데이터 검증기 및 정규화 엔진 (VARCHAR/CHAR/DECIMAL/TINYINT) | [`notes/20261118_BUG_REMEDIATION_PLAN.ko.md`](notes/20261118_BUG_REMEDIATION_PLAN.ko.md) |  |
@@ -4137,8 +4137,8 @@ WiredTiger C MVCC(WT_ROLLBACK)와의 물리적 불일치 및 In-Memory OCC 락�
 
 ---
 
-### [PENDING] T-SQL CREATE SYNONYM 동의어 객체 지원 `FEAT-TSQL-CREATE-SYNONYM-1`
-- **Domain**: Engine | **Priority**: P3 | **Updated**: 2026-11-18 01:06:08
+### [DONE] T-SQL CREATE SYNONYM 동의어 객체 지원 `FEAT-TSQL-CREATE-SYNONYM-1`
+- **Domain**: Engine | **Priority**: P3 | **Updated**: 2026-12-16 06:18:19
 - **Milestone**: `v1.2.0`
 
 ---

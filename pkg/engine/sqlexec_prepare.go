@@ -649,7 +649,9 @@ func (s *Coordinator) validatePreparedStatementSchema(cs *ClientSession, query s
 		qInfo.IsPostgres = true
 	}
 	if cs != nil {
-		s.rewriteQueryInfoTableNames(cs, qInfo)
+		if err := s.rewriteQueryInfoTableNames(cs, qInfo); err != nil {
+			return err
+		}
 	}
 
 	if s.isVirtualCatalogTable(qInfo.TableName) || strings.HasPrefix(qInfo.TableName, "#") ||

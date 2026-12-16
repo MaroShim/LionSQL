@@ -35,6 +35,7 @@ func (s *countingSource) ListFunctions() []*catalog.Function         { return ni
 func (s *countingSource) ListViews() []*catalog.View                 { return nil }
 func (s *countingSource) GetView(string) (*catalog.View, error)      { return nil, nil }
 func (s *countingSource) ListSequences() []*catalog.SequenceDef      { return nil }
+func (s *countingSource) ListSynonyms() []*catalog.SynonymDef        { return nil }
 func (s *countingSource) GetSortedTables() []*storage.TableSchema    { t, _ := s.ListTables(); return t }
 func (s *countingSource) GetSortedViews() []*catalog.View            { return nil }
 func (s *countingSource) GetSortedProcedures() []*catalog.Procedure  { return nil }

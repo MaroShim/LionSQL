@@ -354,6 +354,11 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 	// RBAC Permission Check
 	dml, parseErr := ParseDMLCommand(cleaned)
 	if dml != nil {
+		if resolved, synErr := s.resolveSynonymTarget(cs, dml.Table); synErr != nil {
+			return nil, synErr
+		} else {
+			dml.Table = resolved
+		}
 		dml.Table = s.resolveStorageTableName(cs, dml.Table)
 		if err := s.ValidateDMLTableTarget(dml.Table); err != nil {
 			return nil, err
@@ -1052,7 +1057,11 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 }
 
 func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect string, start time.Time, cs *ClientSession) (*QueryResult, error) {
-	tableName := cleanIdentifier(s.resolveStorageTableName(cs, rawTable))
+	resolvedTable, synErr := s.resolveSynonymTarget(cs, rawTable)
+	if synErr != nil {
+		return nil, synErr
+	}
+	tableName := cleanIdentifier(s.resolveStorageTableName(cs, resolvedTable))
 	selectPart := strings.TrimSpace(rawSelect)
 	if strings.HasPrefix(selectPart, "(") && strings.HasSuffix(selectPart, ")") {
 		selectPart = strings.TrimSpace(selectPart[1 : len(selectPart)-1])
@@ -1683,10 +1692,19 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 		return nil, parseErr
 	}
 	if dml.Table != "" {
-		_, _, dispName, storName := s.resolveLogicalTable(cs, dml.Table)
+		resolvedTarget, synErr := s.resolveSynonymTarget(cs, dml.Table)
+		if synErr != nil {
+			return nil, synErr
+		}
+		_, _, origDisp, _ := s.resolveLogicalTable(cs, dml.Table)
+		_, _, dispName, storName := s.resolveLogicalTable(cs, resolvedTarget)
 		if storName != dml.Table {
-			if dml.TableAlias == "" && dispName != "" {
-				dml.TableAlias = dispName
+			if dml.TableAlias == "" {
+				if resolvedTarget != dml.Table && origDisp != "" {
+					dml.TableAlias = origDisp
+				} else if dispName != "" {
+					dml.TableAlias = dispName
+				}
 			}
 			dml.Table = storName
 		}
@@ -2110,10 +2128,19 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 		return nil, parseErr
 	}
 	if dml.Table != "" {
-		_, _, dispName, storName := s.resolveLogicalTable(cs, dml.Table)
+		resolvedTarget, synErr := s.resolveSynonymTarget(cs, dml.Table)
+		if synErr != nil {
+			return nil, synErr
+		}
+		_, _, origDisp, _ := s.resolveLogicalTable(cs, dml.Table)
+		_, _, dispName, storName := s.resolveLogicalTable(cs, resolvedTarget)
 		if storName != dml.Table {
-			if dml.TableAlias == "" && dispName != "" {
-				dml.TableAlias = dispName
+			if dml.TableAlias == "" {
+				if resolvedTarget != dml.Table && origDisp != "" {
+					dml.TableAlias = origDisp
+				} else if dispName != "" {
+					dml.TableAlias = dispName
+				}
 			}
 			dml.Table = storName
 		}

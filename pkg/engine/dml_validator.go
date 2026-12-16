@@ -45,10 +45,18 @@ func (s *Coordinator) ValidateDMLStatementAST(query string, cs *ClientSession) e
 	if !sqlutil.ContainsKeyword(query, "SELECT", true) && !sqlutil.ContainsKeyword(query, "EXISTS", true) && !sqlutil.ContainsKeyword(query, "MERGE", true) {
 		if _, rawTable, ok := dmlHead(query); ok && rawTable != "" {
 			tblName := cleanIdentifier(rawTable)
+			resolvedName, synErr := s.resolveSynonymTarget(cs, rawTable)
+			if synErr != nil {
+				return synErr
+			}
+			lookupName := tblName
+			if resolvedName != rawTable {
+				lookupName = cleanIdentifier(s.resolveStorageTableName(cs, resolvedName))
+			}
 			var targetSchema *storage.TableSchema
-			if tbl, tblErr := s.getTable(cs, tblName); tblErr == nil && tbl != nil {
+			if tbl, tblErr := s.getTable(cs, lookupName); tblErr == nil && tbl != nil {
 				targetSchema = tbl
-			} else if baseSchema, _, _, viewOk := s.resolveUpdatableView(cs, tblName); viewOk && baseSchema != nil {
+			} else if baseSchema, _, _, viewOk := s.resolveUpdatableView(cs, lookupName); viewOk && baseSchema != nil {
 				targetSchema = baseSchema
 			}
 			if targetSchema != nil {
@@ -125,6 +133,17 @@ func (s *Coordinator) buildValidationSchemas(cs *ClientSession) map[string]*stor
 			}
 		}
 		cs.Mu.Unlock()
+	}
+	if s.catalog != nil {
+		for _, syn := range s.catalog.ListSynonyms() {
+			if target, synErr := s.resolveSynonymTarget(cs, syn.Name); synErr == nil && target != syn.Name {
+				stor := cleanIdentifier(s.resolveStorageTableName(cs, target))
+				if sch := schemas[strings.ToLower(stor)]; sch != nil {
+					schemas[strings.ToLower(syn.Name)] = sch
+					schemas[syn.Name] = sch
+				}
+			}
+		}
 	}
 	return schemas
 }

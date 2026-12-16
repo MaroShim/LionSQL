@@ -2789,7 +2789,7 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 		}, nil
 	}
 
-	// 4.41 DDL: SEQUENCE
+	// 4.41 DDL: SEQUENCE & SYNONYM
 	if sqlutil.HasPrefixKeyword(trimmed, "CREATE SEQUENCE") {
 		return s.execCreateSequence(trimmed, start, cs)
 	}
@@ -2798,6 +2798,12 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 	}
 	if sqlutil.HasPrefixKeyword(trimmed, "DROP SEQUENCE") {
 		return s.execDropSequence(trimmed, start, cs)
+	}
+	if sqlutil.HasPrefixKeyword(trimmed, "CREATE SYNONYM") {
+		return s.execCreateSynonym(trimmed, start, cs)
+	}
+	if sqlutil.HasPrefixKeyword(trimmed, "DROP SYNONYM") {
+		return s.execDropSynonym(trimmed, start, cs)
 	}
 
 	// 4.42 Tolerant PG Compatibility: LOCK TABLE

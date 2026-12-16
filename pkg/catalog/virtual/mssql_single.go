@@ -865,6 +865,29 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 			"is_published", "is_schema_published", "base_object_name",
 		}
 		allRows = []map[string]any{}
+		if src != nil {
+			for idx, syn := range src.ListSynonyms() {
+				createdAt := syn.CreatedAt
+				if createdAt.IsZero() {
+					createdAt = time.Now().UTC()
+				}
+				allRows = append(allRows, map[string]any{
+					"name":                syn.Name,
+					"object_id":           int32(3000000 + idx),
+					"principal_id":        nil,
+					"schema_id":           int32(1),
+					"parent_object_id":    int32(0),
+					"type":                "SN",
+					"type_desc":           "SYNONYM",
+					"create_date":         createdAt,
+					"modify_date":         createdAt,
+					"is_ms_shipped":       false,
+					"is_published":        false,
+					"is_schema_published": false,
+					"base_object_name":    syn.BaseObjectName,
+				})
+			}
+		}
 		return columns, allRows, true, nil
 
 	case "sys.sql_modules", "syssqlmodules", "sys_sql_modules",

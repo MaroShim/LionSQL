@@ -1033,6 +1033,12 @@ func (s *Coordinator) execProcedureCall(query string, start time.Time, cs *Clien
 		return nil, fmt.Errorf("prepared statement %q not found", procName)
 	}
 
+	if resolvedProc, synErr := s.resolveSynonymTarget(cs, procName); synErr != nil {
+		return nil, synErr
+	} else {
+		procName = resolvedProc
+	}
+
 	procMeta, err := s.catalog.GetProcedure(procName)
 	if err != nil {
 		return nil, fmt.Errorf("procedure %q not found: %w", procName, err)

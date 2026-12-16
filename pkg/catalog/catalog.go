@@ -94,6 +94,7 @@ type Catalog struct {
 	triggers       map[string]*Trigger
 	views          map[string]*View
 	sequences      map[string]*SequenceDef
+	synonyms       map[string]*SynonymDef
 	tableStats     map[string]*planner.TableStats
 	statistics     map[string]*StatisticDef
 }
@@ -107,6 +108,7 @@ func New(eng storage.Engine) *Catalog {
 		triggers:   make(map[string]*Trigger),
 		views:      make(map[string]*View),
 		sequences:  make(map[string]*SequenceDef),
+		synonyms:   make(map[string]*SynonymDef),
 		tableStats: make(map[string]*planner.TableStats),
 		statistics: make(map[string]*StatisticDef),
 	}
@@ -575,6 +577,7 @@ type CatalogObjects struct {
 	Triggers   []*Trigger      `json:"triggers,omitempty"`
 	Views      []*View         `json:"views,omitempty"`
 	Sequences  []*SequenceDef  `json:"sequences,omitempty"`
+	Synonyms   []*SynonymDef   `json:"synonyms,omitempty"`
 	Statistics []*StatisticDef `json:"statistics,omitempty"`
 }
 
@@ -645,6 +648,15 @@ func (c *Catalog) listStatisticsLocked() []*StatisticDef {
 	return res
 }
 
+func (c *Catalog) listSynonymsLocked() []*SynonymDef {
+	res := make([]*SynonymDef, 0, len(c.synonyms))
+	for _, syn := range c.synonyms {
+		cp := *syn
+		res = append(res, &cp)
+	}
+	return res
+}
+
 func (c *Catalog) listSequencesLocked() []*SequenceDef {
 	res := make([]*SequenceDef, 0, len(c.sequences))
 	for _, s := range c.sequences {
@@ -680,6 +692,7 @@ func (c *Catalog) persistObjectsLocked() error {
 		Triggers:   c.listTriggersLocked(),
 		Views:      c.listViewsLocked(),
 		Sequences:  c.listSequencesLocked(),
+		Synonyms:   c.listSynonymsLocked(),
 		Statistics: c.listStatisticsLocked(),
 	}
 
@@ -759,6 +772,10 @@ func (c *Catalog) loadObjectsFileLocked(targetPath string) error {
 	for _, s := range objs.Sequences {
 		key := strings.ToLower(s.Name)
 		c.sequences[key] = s
+	}
+	for _, syn := range objs.Synonyms {
+		key := normalizeSynonymKey(syn.Name)
+		c.synonyms[key] = syn
 	}
 	for _, s := range objs.Statistics {
 		key := strings.ToLower(cleanCatalogIdent(s.TableName) + "." + cleanCatalogIdent(s.Name))
@@ -1166,6 +1183,14 @@ func (c *Catalog) DumpSchemaDDL() (string, error) {
 			sb.WriteString(ensureTrailingSemicolon(body))
 			sb.WriteString("\n\n")
 		}
+	}
+
+	syns := c.ListSynonyms()
+	for _, syn := range syns {
+		fmt.Fprintf(&sb, "CREATE SYNONYM %s FOR %s;\n", syn.Name, syn.BaseObjectName)
+	}
+	if len(syns) > 0 {
+		sb.WriteString("\n")
 	}
 
 	return sb.String(), nil

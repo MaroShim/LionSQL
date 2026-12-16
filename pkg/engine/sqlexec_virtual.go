@@ -61,6 +61,14 @@ func (s *Coordinator) ListSequences() []*catalog.SequenceDef {
 	return s.catalog.ListSequences()
 }
 
+// ListSynonyms satisfies virtual.Source.
+func (s *Coordinator) ListSynonyms() []*catalog.SynonymDef {
+	if s.catalog == nil {
+		return nil
+	}
+	return s.catalog.ListSynonyms()
+}
+
 // GetView satisfies virtual.Source.
 func (s *Coordinator) GetView(name string) (*catalog.View, error) {
 	if s.catalog == nil {

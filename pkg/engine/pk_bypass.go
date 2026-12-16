@@ -335,6 +335,11 @@ func (s *Coordinator) tryPKLookupBypass(query string, start time.Time, cs *Clien
 	if s.activeLogicalDB(cs) != "" {
 		return nil, nil, false
 	}
+	if resolvedSyn, synErr := s.resolveSynonymTarget(cs, pq.tableName); synErr != nil {
+		return nil, nil, false
+	} else {
+		pq.tableName = resolvedSyn
+	}
 	pq.tableName = s.resolveStorageTableName(cs, pq.tableName)
 
 	cleanTable := cleanIdentifier(pq.tableName)

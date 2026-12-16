@@ -31,7 +31,9 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 	}); err != nil {
 		return nil, err
 	}
-	s.rewriteQueryInfoTableNames(cs, qInfo)
+	if err := s.rewriteQueryInfoTableNames(cs, qInfo); err != nil {
+		return nil, err
+	}
 
 	outerNames := []string{cleanIdentifier(qInfo.TableName)}
 	if qInfo.TableAlias != "" {
@@ -480,10 +482,11 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		rem, _ := sqlutil.TrimPrefixKeyword(trimmed, "NEXT VALUE FOR")
 		seqName := sqlutil.NormalizeSequenceName(rem)
 		if s.catalog != nil {
-			seq, err := s.catalog.GetSequence(seqName)
+			resolvedSeqName, seq, err := s.resolveSequence(cs, rem)
 			if err != nil {
 				return err, seqName
 			}
+			seqName = resolvedSeqName
 			val, err := seq.Next()
 			if err != nil {
 				return err, seqName
@@ -2451,7 +2454,9 @@ func (s *Coordinator) execSetOpExplain(setQuery *planner.SetOpQuery, analyze boo
 				EstimatedRows: 10,
 			}, nil
 		}
-		s.rewriteQueryInfoTableNames(nil, qInfo)
+		if err := s.rewriteQueryInfoTableNames(nil, qInfo); err != nil {
+			return nil, err
+		}
 		tblName := cleanIdentifier(qInfo.TableName)
 		schema, err := s.engine.GetTable(tblName)
 		if err != nil {
@@ -2648,14 +2653,18 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 	p := s.newPlannerForSession(cs)
 	qInfo, parseErr := p.ParseSelect(cleaned)
 	if parseErr == nil && qInfo != nil {
-		s.rewriteQueryInfoTableNames(cs, qInfo)
+		if err := s.rewriteQueryInfoTableNames(cs, qInfo); err != nil {
+			return nil, err
+		}
 		if err := p.DecorrelateSubqueries(qInfo, func(tbl string) bool {
 			_, err := s.getTable(cs, cleanIdentifier(tbl))
 			return err == nil
 		}); err != nil {
 			return nil, err
 		}
-		s.rewriteQueryInfoTableNames(cs, qInfo)
+		if err := s.rewriteQueryInfoTableNames(cs, qInfo); err != nil {
+			return nil, err
+		}
 
 		rawTable := qInfo.TableName
 		tableName := cleanIdentifier(rawTable)
@@ -2805,7 +2814,9 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 			if resolved != cleaned {
 				cleaned = resolved
 				if newQInfo, pErr := p.ParseSelect(cleaned); pErr == nil && newQInfo != nil {
-					s.rewriteQueryInfoTableNames(cs, newQInfo)
+					if err := s.rewriteQueryInfoTableNames(cs, newQInfo); err != nil {
+						return nil, err
+					}
 					qInfo = newQInfo
 				}
 			}

@@ -14,6 +14,7 @@ type Source interface {
 	ListViews() []*catalog.View
 	GetView(name string) (*catalog.View, error)
 	ListSequences() []*catalog.SequenceDef
+	ListSynonyms() []*catalog.SynonymDef
 	GetSortedTables() []*storage.TableSchema
 	GetSortedViews() []*catalog.View
 	GetSortedProcedures() []*catalog.Procedure

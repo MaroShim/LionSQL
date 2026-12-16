@@ -287,7 +287,11 @@ func (s *Coordinator) resolveStorageTableName(cs *ClientSession, rawIdent string
 // resolveSequence resolves a sequence name against cs's active logical database
 // (e.g. "__db_<db>_dbo_<seq>"), falling back to the normalized name for default/global sequences.
 func (s *Coordinator) resolveSequence(cs *ClientSession, rawSeq string) (string, *catalog.SequenceDef, error) {
-	cleanName := sqlutil.NormalizeSequenceName(rawSeq)
+	resolvedRaw, synErr := s.resolveSynonymTarget(cs, rawSeq)
+	if synErr != nil {
+		return rawSeq, nil, synErr
+	}
+	cleanName := sqlutil.NormalizeSequenceName(resolvedRaw)
 	if s == nil || s.catalog == nil {
 		return cleanName, nil, fmt.Errorf("catalog not initialized")
 	}
@@ -302,45 +306,84 @@ func (s *Coordinator) resolveSequence(cs *ClientSession, rawSeq string) (string,
 	return cleanName, seq, err
 }
 
+func (s *Coordinator) resolveSynonymDefaultTable(resolvedTarget, target, displayName, storageName string) string {
+	if resolvedTarget == target || storageName != resolvedTarget || displayName == "" || displayName == storageName {
+		return storageName
+	}
+	lowerStorage := strings.ToLower(storageName)
+	if (strings.HasPrefix(lowerStorage, "dbo.") || strings.HasPrefix(lowerStorage, "public.")) && s.engine != nil {
+		if _, dErr := s.engine.GetTable(displayName); dErr == nil {
+			return displayName
+		}
+	}
+	return storageName
+}
+
 // rewriteQueryInfoTableNames maps table references in qInfo to their logical database storage names
 // while preserving implicit table aliases so qualified column references (e.g. "users.id") remain valid.
-func (s *Coordinator) rewriteQueryInfoTableNames(cs *ClientSession, qInfo *planner.QueryInfo) {
+func (s *Coordinator) rewriteQueryInfoTableNames(cs *ClientSession, qInfo *planner.QueryInfo) error {
 	if s == nil || qInfo == nil {
-		return
+		return nil
 	}
 	if (qInfo.TableName != "" || qInfo.RawTableName != "") && !strings.Contains(qInfo.TableName, "(") {
 		target := qInfo.RawTableName
 		if target == "" {
 			target = qInfo.TableName
 		}
-		_, _, displayName, storageName := s.resolveLogicalTable(cs, target)
+		resolvedTarget, synErr := s.resolveSynonymTarget(cs, target)
+		if synErr != nil {
+			return synErr
+		}
+		_, _, origDisplay, _ := s.resolveLogicalTable(cs, target)
+		_, _, displayName, storageName := s.resolveLogicalTable(cs, resolvedTarget)
+		storageName = s.resolveSynonymDefaultTable(resolvedTarget, target, displayName, storageName)
 		if storageName != qInfo.TableName {
-			if qInfo.TableAlias == "" && displayName != "" {
-				qInfo.TableAlias = displayName
+			if qInfo.TableAlias == "" {
+				if resolvedTarget != target && origDisplay != "" {
+					qInfo.TableAlias = origDisplay
+				} else if displayName != "" {
+					qInfo.TableAlias = displayName
+				}
 			}
 			qInfo.TableName = storageName
 		}
 	}
-	rewriteJoin := func(j *planner.JoinInfo) {
+	rewriteJoin := func(j *planner.JoinInfo) error {
 		if j == nil || (j.Table == "" && j.RawTable == "") {
-			return
+			return nil
 		}
 		target := j.RawTable
 		if target == "" {
 			target = j.Table
 		}
-		_, _, displayName, storageName := s.resolveLogicalTable(cs, target)
+		resolvedTarget, synErr := s.resolveSynonymTarget(cs, target)
+		if synErr != nil {
+			return synErr
+		}
+		_, _, origDisplay, _ := s.resolveLogicalTable(cs, target)
+		_, _, displayName, storageName := s.resolveLogicalTable(cs, resolvedTarget)
+		storageName = s.resolveSynonymDefaultTable(resolvedTarget, target, displayName, storageName)
 		if storageName != j.Table {
-			if j.Alias == "" && displayName != "" {
-				j.Alias = displayName
+			if j.Alias == "" {
+				if resolvedTarget != target && origDisplay != "" {
+					j.Alias = origDisplay
+				} else if displayName != "" {
+					j.Alias = displayName
+				}
 			}
 			j.Table = storageName
 		}
+		return nil
 	}
-	rewriteJoin(qInfo.Join)
+	if err := rewriteJoin(qInfo.Join); err != nil {
+		return err
+	}
 	for _, j := range qInfo.Joins {
-		rewriteJoin(j)
+		if err := rewriteJoin(j); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // ListLogicalDatabases returns a sorted list of user-created logical databases.

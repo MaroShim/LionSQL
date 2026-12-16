@@ -41,6 +41,10 @@ func (m *mockVirtualSource) ListSequences() []*catalog.SequenceDef {
 	return nil
 }
 
+func (m *mockVirtualSource) ListSynonyms() []*catalog.SynonymDef {
+	return nil
+}
+
 func (m *mockVirtualSource) GetView(name string) (*catalog.View, error) {
 	return nil, nil
 }
