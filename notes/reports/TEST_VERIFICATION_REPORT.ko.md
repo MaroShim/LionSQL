@@ -310,7 +310,7 @@ TDS 프로토콜에서 8,000 바이트를 초과하는 대용량 데이터는 4K
            │                                 │ ───────────────────────>       │
            │ 3. SELECT (Verify Modified)     │                                │
            │ <────────────────────────       │                                │
-           │                                 │                                │ 4. GET /api/query
+           │                                 │                                │ 4. POST /api/sql
            │                                 │                                │ <────────────────
            ▼                                 ▼                                ▼
        [ PostgreSQL Client ]             [ TDS 7.3 Client ]              [ Web / JSON Client ]
