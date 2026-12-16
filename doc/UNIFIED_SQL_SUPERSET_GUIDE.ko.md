@@ -61,6 +61,7 @@ LionSQL의 SQL 파서는 **단일 통합 슈퍼셋(Unified Superset)**으로 동
 - 동일한 키워드인데 양 진영의 동작 기대치가 상충할 때, 포트마다 다른 결과를 내놓으면 데이터 정합성이 깨집니다.
 - 따라서 **서버 전체 설정(`dialect_preference`)**을 단일 진실원천으로 삼습니다.
 - **기본값**: LionSQL의 기본 닻인 **`sqlserver`**가 기준입니다. 기존 T-SQL 업무와 배치 프로그램의 호환성을 100% 보장합니다.
+- **상세 바인딩 및 세션 전환 규격**: 리스너별 자동 바인딩(`:5433` ➔ `postgres`, `:1433`/`:8090` ➔ 엔진 기본값), `SET DIALECT` / `SHOW dialect`, 그리고 연산자별(`+`, `LIKE`, `^`, 32-bit `INT`, 트랜잭션 오류 정책) 분기 세부 사항은 [internal/PROTOCOL_EMULATION_BOUNDARIES.md](internal/PROTOCOL_EMULATION_BOUNDARIES.md) (4.2절)를 참고하십시오.
 
 ---
 

@@ -108,7 +108,7 @@ Both `:5433` (PGWire) and `:1433` (TDS) share the same parser and execution engi
 3. Default `ORDER BY` `NULL` ordering: `ASC NULLS LAST` (`PGWire`) vs. `ASC NULLS FIRST` (`TDS`)
 4. Transaction error policy: strict `25P02` aborted transaction block (`PGWire`) vs. statement-level / `XACT_ABORT` (`TDS`)
 
-Engine default is `sqlserver` (configurable via `-dialect-preference` / `-dialect` or `LIONSQL_DIALECT_PREFERENCE`). `:5433` auto-binds `postgres` on handshake, and any session can inspect or override its active dialect via `SHOW dialect;` and `SET DIALECT = 'postgres' | 'tsql'`.
+Engine default is `sqlserver` (configurable via `-dialect-preference` / `-dialect` or `LIONSQL_DIALECT_PREFERENCE`). `:5433` auto-binds `postgres` on handshake, and any session can inspect or override its active dialect via `SHOW dialect;` and `SET DIALECT = 'postgres' | 'tsql'`. For full dialect disambiguation and boundary details, see [internal/PROTOCOL_EMULATION_BOUNDARIES.md](internal/PROTOCOL_EMULATION_BOUNDARIES.md) (Section 4.2).
 
 ### 5.2. PGWire v3 Batching & Metadata Resolution
 

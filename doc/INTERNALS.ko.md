@@ -108,7 +108,7 @@
 3. `ORDER BY` 기본 `NULL` 정렬: `ASC NULLS LAST`(`PGWire`) vs `ASC NULLS FIRST`(`TDS`)
 4. 트랜잭션 오류 중단 정책: `25P02` 상태 전이(`PGWire`) vs 문장 단위/`XACT_ABORT`(`TDS`)
 
-엔진 기본값은 `sqlserver`이며 기동 시 `-dialect-preference` / `-dialect` 또는 `LIONSQL_DIALECT_PREFERENCE`로 변경할 수 있습니다. `:5433`은 핸드셰이크 시 `postgres`를 자동 바인딩하며, 모든 세션에서 `SHOW dialect;` 및 `SET DIALECT = 'postgres' | 'tsql'`로 동적 전환할 수 있습니다.
+엔진 기본값은 `sqlserver`이며 기동 시 `-dialect-preference` / `-dialect` 또는 `LIONSQL_DIALECT_PREFERENCE`로 변경할 수 있습니다. `:5433`은 핸드셰이크 시 `postgres`를 자동 바인딩하며, 모든 세션에서 `SHOW dialect;` 및 `SET DIALECT = 'postgres' | 'tsql'`로 동적 전환할 수 있습니다. 세부 방언 경계 및 분기 규칙은 [internal/PROTOCOL_EMULATION_BOUNDARIES.md](internal/PROTOCOL_EMULATION_BOUNDARIES.md) (4.2절)를 참고하십시오.
 
 ### 5.2. PGWire v3 버퍼링 & 메타데이터 해석
 
