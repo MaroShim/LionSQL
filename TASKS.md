@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-15
+> - **Last Synced**: 2026-12-16
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -19,6 +19,7 @@
 | `PENDING` | **`AI-STARTER-2`** | `v1.30.0` | Ecosystem | P2 | 랜딩 AI 앱 스타터 섹션 및 Go/Node/Python 최소 예제 | [`notes/AI_APP_STARTER_PLAN.ko.md`](notes/AI_APP_STARTER_PLAN.ko.md) |  |
 | `PENDING` | **`AI-STARTER-3`** | `v1.30.0` | Ecosystem | P2 | 호환성 매트릭스 문서 (되는 것/안 되는 것) | [`notes/AI_APP_STARTER_PLAN.ko.md`](notes/AI_APP_STARTER_PLAN.ko.md) |  |
 | `PENDING` | **`AI-STARTER-4`** | `v1.99.0` | Research | P3 | Go 임베디드 모드 타당성 조사 (SQLite 대비) | [`notes/AI_APP_STARTER_PLAN.ko.md`](notes/AI_APP_STARTER_PLAN.ko.md) |  |
+| `PENDING` | **`API-BINARY-COLUMN-UPDATE-1`** | `Post-1.0` | API | P2 | Go 임베디드 트랜잭션 부분 컬럼 업데이트 API (UpdateColumnsInTx) 및 바이너리/HTTP 확장 기반 | [`notes/TRANSACTIONAL_BINARY_COLUMN_UPDATE_API_PLAN.ko.md`](notes/TRANSACTIONAL_BINARY_COLUMN_UPDATE_API_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-ANTLR-ORACLE-1`** | `1.0-GA` | Architecture | P2 | ANTLR4 기반 T-SQL 문법 검증 및 미지원 기능 정밀 진단 오라클 아키텍처 | [`notes/plans/ANTLR4_SYNTAX_ORACLE_DIAGNOSTICS_PLAN.ko.md`](notes/plans/ANTLR4_SYNTAX_ORACLE_DIAGNOSTICS_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-ARIES-LOGGING-1`** |  | ARCH | P2 | Implement ARIES Physiological Undo/Redo Logging for Savepoints | [`notes/plans/ARCH_ARIES_LOGGING_PLAN.ko.md`](notes/plans/ARCH_ARIES_LOGGING_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-AST-GUARD-1`** | `v0.94.0` | Engine | P2 | Phase 2 완료 후 go/ast 정적 분석 아키텍처 가드를 통한 엔진 수동 문자열 파싱 재유입 및 Lexer 캡슐화 침해 영구 차단 | [`notes/plans/ENGINE_AST_PARSER_MIGRATION_PLAN.ko.md`](notes/plans/ENGINE_AST_PARSER_MIGRATION_PLAN.ko.md) |  |
@@ -867,6 +868,13 @@
 - **Domain**: Research | **Priority**: P3 | **Updated**: 2026-11-16 14:21:00
 - **Milestone**: `v1.99.0`
 - **Plan Doc**: [`notes/AI_APP_STARTER_PLAN.ko.md`](notes/AI_APP_STARTER_PLAN.ko.md)
+
+---
+
+### [PENDING] Go 임베디드 트랜잭션 부분 컬럼 업데이트 API (UpdateColumnsInTx) 및 바이너리/HTTP 확장 기반 `API-BINARY-COLUMN-UPDATE-1`
+- **Domain**: API | **Priority**: P2 | **Updated**: 2026-12-16 00:41:07
+- **Milestone**: `Post-1.0`
+- **Plan Doc**: [`notes/TRANSACTIONAL_BINARY_COLUMN_UPDATE_API_PLAN.ko.md`](notes/TRANSACTIONAL_BINARY_COLUMN_UPDATE_API_PLAN.ko.md)
 
 ---
 

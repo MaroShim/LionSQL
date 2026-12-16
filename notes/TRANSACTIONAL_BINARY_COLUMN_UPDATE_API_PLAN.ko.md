@@ -1,7 +1,8 @@
 # Transactional Binary Column Update API Architecture & Comparison Plan
 
 - **작성일**: 2026-12-16
-- **상태**: Proposed (Design & Trade-off Comparison)
+- **상태**: PENDING (Post-1.0 Milestone, Option A 우선 / Option B·C 후속)
+- **태스크 ID**: `API-BINARY-COLUMN-UPDATE-1` (Priority: P2)
 - **연계 백로그**: `WIRE-FLATBUFFERS-BINARY-RPC-1` (Post-1.0, P3)
 
 > **Rule & Invariant Alignment**:
