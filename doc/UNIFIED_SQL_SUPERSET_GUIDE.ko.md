@@ -4,7 +4,7 @@
 > - **최종 갱신일**: 2026-11-19
 > - **상태**: 공식 가이드 및 통합 슈퍼셋 시맨틱 원칙 반영
 > - **영문판**: [`UNIFIED_SQL_SUPERSET_GUIDE.md`](UNIFIED_SQL_SUPERSET_GUIDE.md)
-> - **한 줄 요약**: LionSQL에서는 PostgreSQL이나 SQL Server 중 어떤 클라이언트로 접속하든 상관없이, 두 데이터베이스의 편리한 문법을 손에 익은 그대로 자유롭게 섞어 쓸 수 있습니다. 시맨틱 충돌이 발생할 때는 SQL Server라는 단단한 닻(Default Preference)을 기준으로 삼아 데이터 정합성을 철저히 지킵니다.
+> - **한 줄 요약**: LionSQL에서는 PostgreSQL이나 SQL Server 중 어떤 클라이언트로 접속하든 상관없이, 두 데이터베이스의 편리한 문법을 손에 익은 그대로 자유롭게 섞어 쓸 수 있습니다. 시맨틱 충돌이 발생할 때는 접속 포트별 기본 방언(`:5433` PG / `:1433` T-SQL)과 서버 `dialect_preference`·`SET DIALECT` 규칙에 따라 일관되게 동작합니다.
 
 ---
 
@@ -27,9 +27,9 @@ LionSQL의 SQL 파서는 **단일 통합 슈퍼셋(Unified Superset)**으로 동
 
 ---
 
-## 2. 슈퍼셋 설계 원칙: 3대 분류와 단단한 닻(Anchor)
+## 2. 슈퍼셋 설계 원칙: 3대 분류와 포트·세션 방언(Dialect) 바인딩
 
-모든 문법을 무차별적으로 섞다 보면 *"키워드는 똑같은데 두 진영의 기대 동작(시맨틱)이 정반대인 경우"*를 마주치게 됩니다. LionSQL은 복잡한 가상화나 포트 갈라치기(Babelfish 방식)로 엔진을 망가뜨리는 대신, 명쾌하고 실용적인 **3대 원칙**으로 이를 해결했습니다.
+모든 문법을 무차별적으로 섞다 보면 *"키워드는 똑같은데 두 진영의 기대 동작(시맨틱)이 정반대인 경우"*를 마주치게 됩니다. LionSQL은 문법 차단은 없애되, **충돌하는 소수의 시맨틱만 포트별 기본 방언과 세션 설정으로 해소하는 3대 원칙**을 따릅니다.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -38,11 +38,12 @@ LionSQL의 SQL 파서는 **단일 통합 슈퍼셋(Unified Superset)**으로 동
 │ 원칙 1. 문법(Syntax)은 언제나 관대하게 다 받아준다.                         │
 │         한쪽 진영에만 있는 유용한 문법은 포트 불문 전역 수용 (Universal)     │
 │                                                                             │
-│ 원칙 2. 시맨틱 충돌이 생길 때는 '서버 Preference'라는 단단한 닻을 내린다.   │
-│         기본 닻(Default)은 LionSQL의 본체인 SQL Server이다.                  │
+│ 원칙 2. 시맨틱 충돌이 생길 때는 접속 포트별 기본 Dialect를 바인딩한다.      │
+│         :5433(PGWire) -> postgres, :1433(TDS) -> tsql,                      │
+│         :8090/임베디드 -> 서버 dialect_preference (기본 sqlserver)          │
 │                                                                             │
 │ 원칙 3. 명시적인 의도를 담은 문법은 처음부터 확실하게 수용한다.             │
-│         ILIKE 처럼 의도가 100% 명확한 전용 문법은 즉시 실행                  │
+│         ILIKE 처럼 의도가 100% 명확한 전용 문법과 SET DIALECT 즉시 지원     │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -58,11 +59,14 @@ LionSQL의 SQL 파서는 **단일 통합 슈퍼셋(Unified Superset)**으로 동
   - TDS 포트(SSMS)에서 `LIMIT 10`이나 `ILIKE`를 써도 정상 실행됩니다.
   - PGWire 포트(psql)에서 `SELECT TOP 10`이나 `@var`를 써도 정상 실행됩니다.
 
-### [Category 3] 동일 문법 시맨틱 충돌 ➔ 서버 Preference (기본: SQL Server)
-- 동일한 키워드인데 양 진영의 동작 기대치가 상충할 때, 포트마다 다른 결과를 내놓으면 데이터 정합성이 깨집니다.
-- 따라서 **서버 전체 설정(`dialect_preference`)**을 단일 진실원천으로 삼습니다.
-- **기본값**: LionSQL의 기본 닻인 **`sqlserver`**가 기준입니다. 기존 T-SQL 업무와 배치 프로그램의 호환성을 100% 보장합니다.
-- **상세 바인딩 및 세션 전환 규격**: 리스너별 자동 바인딩(`:5433` ➔ `postgres`, `:1433`/`:8090` ➔ 엔진 기본값), `SET DIALECT` / `SHOW dialect`, 그리고 연산자별(`+`, `LIKE`, `^`, 32-bit `INT`, 트랜잭션 오류 정책) 분기 세부 사항은 [internal/PROTOCOL_EMULATION_BOUNDARIES.ko.md](internal/PROTOCOL_EMULATION_BOUNDARIES.ko.md) (4.2절)를 참고하십시오.
+### [Category 3] 동일 문법 시맨틱 충돌 ➔ 포트별 기본 Dialect + `SET DIALECT`
+- 동일한 키워드나 연산자인데 양 진영의 동작 기대치가 상충하는 경우(`+`, `LIKE`, `^`, 32-bit `INT` 오버플로, 트랜잭션 오류 중단 정책 등), 접속한 프로토콜 포트와 세션 활성 방언(`Dialect`)에 따라 동작이 결정됩니다.
+- **포트별 자동 바인딩**:
+  - **PGWire (`:5433`)**: 핸드셰이크 시 자동으로 `DialectPostgres` 바인딩
+  - **TDS (`:1433`)**: 핸드셰이크 시 자동으로 `DialectTSQL` 바인딩
+  - **Web Studio (`:8090`) 및 임베디드 세션**: 서버 설정 `dialect_preference`(기본 `sqlserver`, `-dialect-preference` / `LIONSQL_DIALECT_PREFERENCE`로 변경 가능) 상속
+- **세션 단위 동적 전환**: 어느 포트에서 접속했든 `SHOW dialect;`로 현재 방언을 확인하고 `SET DIALECT = 'postgres' | 'tsql';`로 즉시 전환할 수 있습니다.
+- **상세 규격**: 연산자별(`+`, `LIKE`, `^`, 32-bit `INT`, `25P02` 오류 정책) 분기 세부 사항은 [internal/PROTOCOL_EMULATION_BOUNDARIES.ko.md](internal/PROTOCOL_EMULATION_BOUNDARIES.ko.md) (4.2절)를 참고하십시오.
 
 ---
 
@@ -77,9 +81,9 @@ LionSQL은 3대 원칙에 따라 이 충돌을 가장 우아하게 해결합니�
 1. **`ILIKE`는 전역 즉시 수용 (Category 2)**:
    - `ILIKE`는 Postgres 전용 문법으로, "대소문자를 무시해 달라"는 개발자의 의도가 100% 명확합니다.
    - 기존 T-SQL 문법과 겹치지 않으므로, 포트 상관없이 처음부터 관대하게 전역 지원합니다.
-2. **`LIKE`는 SQL Server 표준을 유지 (Category 3)**:
-   - `LIKE`를 대소문자 구분으로 강제 변경하면 기존 수많은 T-SQL 프로시저와 쿼리의 결과가 깨집니다.
-   - 서버의 기본 설정이 `sqlserver`이므로, `LIKE`는 기본적으로 대소문자를 가리지 않고(CI) 검색합니다.
+2. **`LIKE`는 활성 세션 Dialect를 따름 (Category 3)**:
+   - TDS(`:1433`) 및 기본 `sqlserver` 세션에서는 대소문자를 가리지 않고(CI) 검색해 기존 T-SQL 프로시저와 쿼리 호환성을 유지합니다.
+   - PGWire(`:5433`) 세션에서는 PostgreSQL 기대 동작에 맞춰 대소문자를 엄격히 구분(CS)합니다. PGWire에서 대소문자 무시가 필요하면 `ILIKE` 또는 `SET DIALECT = 'tsql'`을 사용합니다.
 3. **대소문자를 엄격히 구별하고 싶을 때는 국제 표준 `COLLATE` 사용**:
    - 대소문자를 칼같이 가려내야 할 때는 방언 꼼수가 아닌 ANSI SQL 표준인 `COLLATE` 구문을 사용합니다:
      ```sql
@@ -102,7 +106,7 @@ LionSQL은 3대 원칙에 따라 이 충돌을 가장 우아하게 해결합니�
 | **데이터 타입 변환** | `CAST(v AS INT)` | `v::int` | **둘 다 지원** |
 | **현재 시각 구하기** | `GETDATE()`, `SYSDATETIME()` | `NOW()`, `CURRENT_TIMESTAMP` | **둘 다 지원** |
 | **NULL 대체** | `ISNULL(a, b)` | `COALESCE(a, b)` | **둘 다 지원** (`IFNULL`, `NVL`도 지원) |
-| **문자열 검색 (대소문자 무시)** | `LIKE '%abc%'` (기본 대소문자 무시) | `ILIKE '%abc%'` | **둘 다 지원** |
+| **문자열 검색 (대소문자 무시)** | `LIKE '%abc%'` (TDS/`:8090` 기본 CI) | `ILIKE '%abc%'` (`LIKE`는 `:5433`에서 CS) | **둘 다 지원** |
 | **문자열 검색 (대소문자 구별)** | `COLLATE Latin1_General_CS_AS` | `COLLATE "C"` | **표준 COLLATE 지원** |
 | **JSON 필드 조회** | `JSON_VALUE(data, '$.name')` | `data->>'name'` | **둘 다 지원** |
 | **테이블/컬럼 감싸기** | `[order details]` | `"order details"` | **둘 다 지원** (`` `backtick` ``도 지원) |
@@ -149,7 +153,7 @@ SELECT CAST('123' AS INT) + 10 AS total;
 -- 대소문자를 구분하지 않고 깔끔하게 검색 (PostgreSQL 전용 문법 수용)
 SELECT * FROM users WHERE email ILIKE '%@GMAIL.COM';
 
--- 기존 SQL Server 스타일 LIKE (기본 대소문자 무시)
+-- TDS(:1433) 및 기본 sqlserver 세션에서 대소문자 무시 LIKE (PGWire에서는 CS)
 SELECT * FROM users WHERE status LIKE 'active';
 
 -- 대소문자를 칼같이 구별해야 할 때 (ANSI 표준 COLLATE)
@@ -236,7 +240,7 @@ LionSQL은 이 모든 것을 아무런 설정 변경이나 프로토콜 제약 �
 1. **개발자에게는 무한한 자유를 (Freedom of Syntax)**:
    - 손에 익은 어떤 문법이든 편안하게 써라. LionSQL 파서가 알아서 다 받아준다.
    - 마이그레이션이 편안하고, DBeaver든 SSMS든 원하는 클라이언트를 자유롭게 붙일 수 있다.
-2. **데이터에는 확고한 정합성을 (Soundness of Semantics)**:
-   - 시맨틱이 충돌할 때는 SQL Server라는 확고한 닻(Default Preference)을 내려 데이터의 흔들림을 막는다.
+2. **데이터에는 예측 가능한 시맨틱을 (Predictable Semantics)**:
+   - 시맨틱이 충돌할 때는 접속 프로토콜별 기본 방언(`:5433` PG / `:1433` T-SQL)과 서버 `dialect_preference`·`SET DIALECT` 규칙에 따라 일관되게 분기한다.
 3. **아키텍처에는 극도의 단순성을 (Radical KISS)**:
-   - 복잡한 포트 갈라치기나 가상화 레이어로 자멸하지 않고, 단일 진실원천 Preference에 기반한 단순하고 견고한 코어 엔진을 유지한다.
+   - 복잡한 AST/엔진 복제 없이 단일 통합 파서·VDBE 위에서 세션 방언 플래그만으로 충돌 지점을 깔끔하게 제어한다.

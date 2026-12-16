@@ -4,7 +4,7 @@
 > - **Last Updated**: 2026-11-19
 > - **Status**: Official Guide & Unified Superset Semantic Principles
 > - **Korean Version**: [`UNIFIED_SQL_SUPERSET_GUIDE.ko.md`](UNIFIED_SQL_SUPERSET_GUIDE.ko.md)
-> - **Summary**: Regardless of whether you connect to LionSQL via a PostgreSQL or SQL Server client, you can freely mix the idiomatic syntax of both databases. When semantic conflicts arise, LionSQL anchors on SQL Server (`Default Preference`) to strictly preserve data consistency.
+> - **Summary**: Regardless of whether you connect to LionSQL via a PostgreSQL or SQL Server client, you can freely mix the idiomatic syntax of both databases. When semantic conflicts arise, LionSQL resolves them consistently via per-port default dialect binding (`:5433` PG / `:1433` T-SQL), server `dialect_preference`, and `SET DIALECT`.
 
 ---
 
@@ -27,9 +27,9 @@ Because LionSQL's SQL parser operates as a **Unified Superset**, any client — 
 
 ---
 
-## 2. Superset Design Principles: 3 Categories & a Solid Anchor
+## 2. Superset Design Principles: 3 Categories & Per-Port Dialect Binding
 
-When combining two SQL dialects, you inevitably encounter cases where *"the same keyword has opposite expected semantics in each ecosystem."* Rather than fragmenting the engine with rigid port silos or complex translation layers (the Babelfish approach), LionSQL solves this cleanly with **three pragmatic principles**:
+When combining two SQL dialects, you inevitably encounter cases where *"the same keyword has opposite expected semantics in each ecosystem."* Rather than fragmenting the engine with separate parsers or complex translation layers (the Babelfish approach), LionSQL keeps syntax unified and resolves only the few conflicting semantics via **per-port default dialect binding and session controls**:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -38,11 +38,12 @@ When combining two SQL dialects, you inevitably encounter cases where *"the same
 │ Principle 1. Syntax is always permissive.                                   │
 │              Useful features unique to one dialect are accepted everywhere. │
 │                                                                             │
-│ Principle 2. On semantic conflict, anchor on Server Preference.             │
-│              The default anchor is LionSQL's core identity: SQL Server.     │
+│ Principle 2. On semantic conflict, bind the port's default Dialect.         │
+│              :5433 (PGWire) -> postgres, :1433 (TDS) -> tsql,               │
+│              :8090 / embedded -> server dialect_preference (default: tsql)  │
 │                                                                             │
 │ Principle 3. Explicit-intent syntax is accepted immediately.                │
-│              Unambiguous keywords like ILIKE work everywhere out of the box.│
+│              Unambiguous keywords like ILIKE and SET DIALECT work anywhere. │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -58,11 +59,14 @@ When combining two SQL dialects, you inevitably encounter cases where *"the same
   - Using `LIMIT 10` or `ILIKE` on the TDS port (SSMS) works seamlessly.
   - Using `SELECT TOP 10` or `@var` on the PGWire port (`psql`) works seamlessly.
 
-### [Category 3] Semantic Conflicts on Shared Keywords -> Server Preference (Default: SQL Server)
-- When the same keyword carries conflicting behavioral expectations, returning different results per port risks data inconsistency.
-- Therefore, **server-wide `dialect_preference`** serves as the single source of truth.
-- **Default**: LionSQL anchors on **`sqlserver`**, guaranteeing 100% compatibility with existing T-SQL workloads and stored procedures.
-- **Detailed Binding & Session Switching Spec**: For listener auto-binding (`:5433` -> `postgres`, `:1433`/`:8090` -> engine default), `SET DIALECT` / `SHOW dialect`, and operator-level disambiguation (`+`, `LIKE`, `^`, 32-bit `INT`, transaction error policy), see [internal/PROTOCOL_EMULATION_BOUNDARIES.md](internal/PROTOCOL_EMULATION_BOUNDARIES.md) (Section 4.2).
+### [Category 3] Semantic Conflicts on Shared Keywords -> Per-Port Default Dialect + `SET DIALECT`
+- When the same keyword or operator carries conflicting behavioral expectations (`+`, `LIKE`, `^`, 32-bit `INT` overflow, transaction abort policy), behavior is governed by the session's active `Dialect`:
+- **Automatic Per-Port Binding**:
+  - **PGWire (`:5433`)**: Automatically binds `DialectPostgres` on handshake.
+  - **TDS (`:1433`)**: Automatically binds `DialectTSQL` on handshake.
+  - **Web Studio (`:8090`) & Embedded Sessions**: Inherit server `dialect_preference` (default `sqlserver`, configurable via `-dialect-preference` / `LIONSQL_DIALECT_PREFERENCE`).
+- **Per-Session Runtime Switching**: From any port, inspect the active dialect with `SHOW dialect;` and switch dynamically via `SET DIALECT = 'postgres' | 'tsql';`.
+- **Detailed Spec**: For operator-level disambiguation (`+`, `LIKE`, `^`, 32-bit `INT`, `25P02` error policy), see [internal/PROTOCOL_EMULATION_BOUNDARIES.md](internal/PROTOCOL_EMULATION_BOUNDARIES.md) (Section 4.2).
 
 ---
 
@@ -77,9 +81,9 @@ LionSQL resolves this cleanly using its three principles:
 1. **`ILIKE` is accepted globally (Category 2)**:
    - `ILIKE` is PostgreSQL-specific syntax whose intent ("case-insensitive match") is 100% unambiguous.
    - Because it does not collide with T-SQL syntax, it is supported universally across all ports.
-2. **`LIKE` follows the SQL Server anchor (Category 3)**:
-   - Changing `LIKE` to case-sensitive by default would break existing T-SQL procedures and queries.
-   - Under the default `sqlserver` preference, `LIKE` performs case-insensitive (CI) matching.
+2. **`LIKE` follows the active session Dialect (Category 3)**:
+   - On TDS (`:1433`) and default `sqlserver` sessions, `LIKE` performs case-insensitive (CI) matching to preserve T-SQL compatibility.
+   - On PGWire (`:5433`) sessions, `LIKE` follows PostgreSQL semantics and performs case-sensitive (CS) matching. Use `ILIKE` or `SET DIALECT = 'tsql'` if you need CI matching over PGWire.
 3. **Use standard `COLLATE` whenever strict case sensitivity is required**:
    - Instead of dialect hacks, use ANSI SQL `COLLATE` for explicit case-sensitive or binary comparisons:
      ```sql
@@ -102,7 +106,7 @@ LionSQL supports the most widely used expressions from both ecosystems **out of 
 | **Type Casting** | `CAST(v AS INT)` | `v::int` | **Both supported** |
 | **Current Timestamp** | `GETDATE()`, `SYSDATETIME()` | `NOW()`, `CURRENT_TIMESTAMP` | **Both supported** |
 | **NULL Coalescing** | `ISNULL(a, b)` | `COALESCE(a, b)` | **Both supported** (`IFNULL`, `NVL` too) |
-| **Case-Insensitive Search** | `LIKE '%abc%'` (CI by default) | `ILIKE '%abc%'` | **Both supported** |
+| **Case-Insensitive Search** | `LIKE '%abc%'` (CI by default on TDS/`:8090`) | `ILIKE '%abc%'` (`LIKE` is CS on `:5433`) | **Both supported** |
 | **Case-Sensitive Search** | `COLLATE Latin1_General_CS_AS` | `COLLATE "C"` | **Standard `COLLATE` supported** |
 | **JSON Field Extraction** | `JSON_VALUE(data, '$.name')` | `data->>'name'` | **Both supported** |
 | **Identifier Quoting** | `[order details]` | `"order details"` | **Both supported** (`` `backtick` `` too) |
@@ -149,7 +153,7 @@ Use `ILIKE` or default `LIKE` for case-insensitive searches, and `COLLATE` when 
 -- Case-insensitive search (PostgreSQL ILIKE accepted globally)
 SELECT * FROM users WHERE email ILIKE '%@GMAIL.COM';
 
--- Classic SQL Server LIKE (case-insensitive under default preference)
+-- Classic SQL Server LIKE (case-insensitive on TDS/:1433 and default sqlserver sessions; CS on PGWire/:5433)
 SELECT * FROM users WHERE status LIKE 'active';
 
 -- Strict case-sensitive match (ANSI standard COLLATE)
@@ -229,7 +233,7 @@ This single query combines `[user_id]` (SQL Server) and `"user_accounts"` (Postg
 1. **Freedom of Syntax for Developers**:
    - Write whichever syntax feels natural; LionSQL's unified parser accepts it cleanly.
    - Smooth migrations and zero friction across DBeaver, SSMS, `psql`, and ORMs.
-2. **Soundness of Semantics for Data**:
-   - Semantic conflicts resolve consistently against a single anchor (`sqlserver` default preference).
+2. **Predictable Semantics for Data**:
+   - Semantic conflicts resolve consistently via per-port default dialect binding (`:5433` PG / `:1433` T-SQL), server `dialect_preference`, and `SET DIALECT`.
 3. **Radical KISS in Architecture**:
-   - Instead of fragile port-splitting or bloated virtualization layers, LionSQL maintains one simple, rock-solid core engine governed by a single source of truth.
+   - Instead of duplicating parsers or storage engines, LionSQL runs a single unified AST/VDBE core and disambiguates only the conflicting runtime points via the active session dialect.
