@@ -126,6 +126,7 @@ type Engine struct {
 	nextTxID         atomic.Uint64
 	walHook          func(rec WALRecord)
 	walHookMu        sync.Mutex
+	walHookCallMu    sync.Mutex
 	lastHookLSN      int64
 	pendingHooks     map[int64]WALRecord
 	stopCh           chan struct{}
@@ -162,13 +163,11 @@ func (e *Engine) CurrentLSN() int64 {
 
 // SetWALHook registers a callback that is synchronously invoked whenever a new WAL record is committed.
 func (e *Engine) SetWALHook(fn func(rec WALRecord)) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.walHookMu.Lock()
+	defer e.walHookMu.Unlock()
 	if e.lastHookLSN < e.nextLSN.Load() && len(e.pendingHooks) == 0 {
 		e.lastHookLSN = e.nextLSN.Load()
 	}
-	e.walHookMu.Unlock()
 	e.walHook = fn
 }
 
@@ -183,13 +182,11 @@ func (e *Engine) SetWALHooks(writeFn func(*os.File, []byte) (int, error), syncFn
 
 // AddWALHook registers an additional callback invoked whenever a new WAL record is committed.
 func (e *Engine) AddWALHook(fn func(rec WALRecord)) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.walHookMu.Lock()
+	defer e.walHookMu.Unlock()
 	if e.lastHookLSN < e.nextLSN.Load() && len(e.pendingHooks) == 0 {
 		e.lastHookLSN = e.nextLSN.Load()
 	}
-	e.walHookMu.Unlock()
 	prev := e.walHook
 	if prev == nil {
 		e.walHook = fn
@@ -258,19 +255,24 @@ func (e *Engine) finishWALCommitLocked(seq int64, forceSync bool) error {
 	return nil
 }
 
+const maxPendingWALHooks = 4096
+
 // notifyWALHook invokes the registered walHook callback in strict monotonic LSN order
 // after a transaction has been durably committed to disk (fsynced).
 func (e *Engine) notifyWALHook(rec WALRecord) {
 	if rec.LSN <= 0 {
 		return
 	}
-	e.walHookMu.Lock()
-	defer e.walHookMu.Unlock()
+	e.walHookCallMu.Lock()
+	defer e.walHookCallMu.Unlock()
 
-	if e.walHook == nil {
+	e.walHookMu.Lock()
+	fn := e.walHook
+	if fn == nil {
 		if rec.LSN > e.lastHookLSN {
 			e.lastHookLSN = rec.LSN
 		}
+		e.walHookMu.Unlock()
 		return
 	}
 
@@ -278,24 +280,70 @@ func (e *Engine) notifyWALHook(rec WALRecord) {
 		e.lastHookLSN = rec.LSN - 1
 	}
 
+	var toInvoke []WALRecord
 	if rec.LSN == e.lastHookLSN+1 {
-		e.walHook(rec)
+		toInvoke = append(toInvoke, rec)
 		e.lastHookLSN = rec.LSN
-		for {
-			nextLSN := e.lastHookLSN + 1
-			nextRec, exists := e.pendingHooks[nextLSN]
-			if !exists {
-				break
-			}
-			delete(e.pendingHooks, nextLSN)
-			e.walHook(nextRec)
-			e.lastHookLSN = nextLSN
-		}
+		toInvoke = e.drainPendingHooksLocked(toInvoke)
 	} else if rec.LSN > e.lastHookLSN+1 {
 		if e.pendingHooks == nil {
 			e.pendingHooks = make(map[int64]WALRecord)
 		}
-		e.pendingHooks[rec.LSN] = rec
+		if len(e.pendingHooks) >= maxPendingWALHooks {
+			// Drop oldest gap if buffer is saturated to prevent unbounded growth ([RULE:BoundedBuffers]).
+			e.lastHookLSN = rec.LSN - 1
+			toInvoke = append(toInvoke, rec)
+			e.lastHookLSN = rec.LSN
+			toInvoke = e.drainPendingHooksLocked(toInvoke)
+		} else {
+			e.pendingHooks[rec.LSN] = rec
+		}
+	}
+	e.walHookMu.Unlock()
+
+	for _, r := range toInvoke {
+		fn(r)
+	}
+}
+
+func (e *Engine) drainPendingHooksLocked(dst []WALRecord) []WALRecord {
+	for {
+		nextLSN := e.lastHookLSN + 1
+		nextRec, exists := e.pendingHooks[nextLSN]
+		if !exists {
+			break
+		}
+		delete(e.pendingHooks, nextLSN)
+		dst = append(dst, nextRec)
+		e.lastHookLSN = nextLSN
+	}
+	return dst
+}
+
+// skipWALHookLSN advances lastHookLSN past an LSN whose WAL write or fsync failed,
+// preventing subsequent committed records from stalling indefinitely in pendingHooks.
+func (e *Engine) skipWALHookLSN(lsn int64) {
+	if lsn <= 0 {
+		return
+	}
+	e.walHookCallMu.Lock()
+	defer e.walHookCallMu.Unlock()
+
+	e.walHookMu.Lock()
+	fn := e.walHook
+	if e.lastHookLSN == 0 {
+		e.lastHookLSN = lsn
+	} else if lsn == e.lastHookLSN+1 {
+		e.lastHookLSN = lsn
+	}
+	var toInvoke []WALRecord
+	if fn != nil {
+		toInvoke = e.drainPendingHooksLocked(nil)
+	}
+	e.walHookMu.Unlock()
+
+	for _, r := range toInvoke {
+		fn(r)
 	}
 }
 
@@ -303,9 +351,11 @@ func (e *Engine) notifyWALHook(rec WALRecord) {
 func (e *Engine) recordWALLocked(ops []WALOp) (WALRecord, error) {
 	rec, seq, err := e.appendWALFrameLocked(ops)
 	if err != nil {
+		e.skipWALHookLSN(rec.LSN)
 		return rec, err
 	}
 	if err := e.finishWALCommitLocked(seq, false); err != nil {
+		e.skipWALHookLSN(rec.LSN)
 		return rec, err
 	}
 	e.notifyWALHook(rec)

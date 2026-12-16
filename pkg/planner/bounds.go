@@ -258,11 +258,29 @@ func ExtractIndexLeadingColumn(cond string) string {
 	if cond == "" {
 		return ""
 	}
-	idx := strings.IndexAny(cond, " \t\r\n=><!")
-	first := cond
-	if idx != -1 {
-		first = cond[:idx]
+	i := 0
+	for i < len(cond) {
+		switch cond[i] {
+		case '[':
+			if end := strings.IndexByte(cond[i+1:], ']'); end != -1 {
+				i += end + 2
+				continue
+			}
+			i = len(cond)
+		case '"':
+			if end := strings.IndexByte(cond[i+1:], '"'); end != -1 {
+				i += end + 2
+				continue
+			}
+			i = len(cond)
+		case ' ', '\t', '\r', '\n', '=', '>', '<', '!':
+			goto done
+		default:
+			i++
+		}
 	}
+done:
+	first := cond[:i]
 	if _, bare, ok := proc.ParseQualifiedIdent(first); ok {
 		first = bare
 	}
@@ -1025,7 +1043,7 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 
 	// 3. Simple fallback for "col = val" if regex or parser missed it
 	if len(eqColVals) == 0 && len(rangeCols) == 0 {
-		if eqIdx := strings.LastIndex(cond, "="); eqIdx > 0 {
+		if eqIdx := sqlutil.FindTopLevelChar(cond, '='); eqIdx > 0 {
 			prev := cond[eqIdx-1]
 			if prev != '>' && prev != '<' && prev != '!' {
 				valStr := sqlutil.UnquoteSQLString(cond[eqIdx+1:])

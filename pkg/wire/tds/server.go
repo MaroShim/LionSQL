@@ -1050,7 +1050,7 @@ func (s *Server) rejectUnauthenticated(conn net.Conn, sess *ConnectionSession) {
 }
 
 func (s *Server) handleLogin7(conn net.Conn, pkt *Packet, sess *ConnectionSession) bool {
-	if s.requireSSL {
+	if s.RequireSSL() {
 		if _, isTLS := conn.(*tls.Conn); !isTLS {
 			errToken := BuildError(18456, 1, 14, "SSL/TLS connection is required.", "LionSQL", "", 1)
 			doneToken := BuildDone(TokenDone, DoneError, 0, 0)

@@ -472,6 +472,17 @@ func (cs *ClientSession) ClearCancel() {
 	cs.cancelMu.Unlock()
 }
 
+// IsCancelRequested safely reports whether statement cancellation was requested.
+func (cs *ClientSession) IsCancelRequested() bool {
+	if cs == nil {
+		return false
+	}
+	cs.cancelMu.Lock()
+	req := cs.CancelRequested
+	cs.cancelMu.Unlock()
+	return req
+}
+
 // CancelQuery invokes the active statement cancelFunc without holding cs.Mu.
 func (cs *ClientSession) CancelQuery() bool {
 	if cs == nil {
@@ -1510,9 +1521,13 @@ func (cs *ClientSession) ExecuteProgram(
 			mgr := cs.TxMgr
 			cs.Mu.Unlock()
 			if needCommit {
-				_ = mgr.Commit(context.Background())
+				if commitErr := mgr.Commit(context.Background()); commitErr != nil && !errors.Is(commitErr, storage.ErrTxClosed) && err == nil {
+					err = commitErr
+				}
 			} else {
-				_ = mgr.Rollback(context.Background())
+				if rbErr := mgr.Rollback(context.Background()); rbErr != nil && !errors.Is(rbErr, storage.ErrTxClosed) && err == nil {
+					err = rbErr
+				}
 			}
 			cs.Mu.Lock()
 		}

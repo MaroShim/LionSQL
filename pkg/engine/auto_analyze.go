@@ -33,6 +33,8 @@ type AutoAnalyzer struct {
 	cfg         AutoAnalyzeConfig
 	dirtyRows   sync.Map // lowercase table name -> *atomic.Int64
 	inProgress  sync.Map // lowercase table name -> *atomic.Bool
+	mu          sync.Mutex
+	wg          sync.WaitGroup
 	closed      atomic.Bool
 }
 
@@ -96,7 +98,17 @@ func (a *AutoAnalyzer) triggerAnalyze(table string, counter *atomic.Int64) {
 		return
 	}
 
+	a.mu.Lock()
+	if a.closed.Load() {
+		a.mu.Unlock()
+		running.Store(false)
+		return
+	}
+	a.wg.Add(1)
+	a.mu.Unlock()
+
 	go func() {
+		defer a.wg.Done()
 		defer func() {
 			if r := recover(); r != nil {
 				log.Printf("[AutoAnalyze] Panic recovered while analyzing %q: %v", table, r)
@@ -146,7 +158,10 @@ func (a *AutoAnalyzer) Reset(table string) {
 	}
 }
 
-// Close gracefully closes the analyzer.
+// Close gracefully closes the analyzer and waits for in-flight background analyses.
 func (a *AutoAnalyzer) Close() {
+	a.mu.Lock()
 	a.closed.Store(true)
+	a.mu.Unlock()
+	a.wg.Wait()
 }

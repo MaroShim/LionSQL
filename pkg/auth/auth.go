@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -154,7 +155,9 @@ func NewAuthService(cfg Config) *AuthService {
 
 	// 3. If freshly created, persist initial state to disk
 	if !restored && dataFile != "" {
-		_ = svc.saveLocked()
+		if err := svc.saveLocked(); err != nil {
+			log.Printf("[auth] warning: failed to persist initial auth state: %v", err)
+		}
 	}
 
 	return svc
@@ -235,11 +238,17 @@ func (s *AuthService) EnsureDefaultSuperuser(email, password string) (*Superuser
 
 	now := time.Now().UTC()
 	if u, exists := s.users[normEmail]; exists {
+		prevHash := u.PasswordHash
+		prevUpdated := u.UpdatedAt
 		if password != "" {
 			u.PasswordHash = pwHash
 			u.UpdatedAt = now
 		}
-		_ = s.saveLocked()
+		if err := s.saveLocked(); err != nil {
+			u.PasswordHash = prevHash
+			u.UpdatedAt = prevUpdated
+			return nil, err
+		}
 		return u, nil
 	}
 	u := &Superuser{
@@ -253,7 +262,11 @@ func (s *AuthService) EnsureDefaultSuperuser(email, password string) (*Superuser
 
 	s.users[normEmail] = u
 	s.usersByID[u.ID] = u
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		delete(s.users, normEmail)
+		delete(s.usersByID, u.ID)
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -447,7 +460,11 @@ func (s *AuthService) CreateAPIKey(name string, role APIKeyRole, allowedTables [
 
 	s.apiKeys[hashedKey] = keyObj
 	s.apiKeysByID[keyObj.ID] = keyObj
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		delete(s.apiKeys, hashedKey)
+		delete(s.apiKeysByID, keyObj.ID)
+		return nil, err
+	}
 
 	return keyObj, nil
 }
@@ -480,7 +497,11 @@ func (s *AuthService) RevokeAPIKey(id string) error {
 
 	delete(s.apiKeys, keyObj.HashedKey)
 	delete(s.apiKeysByID, id)
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		s.apiKeys[keyObj.HashedKey] = keyObj
+		s.apiKeysByID[id] = keyObj
+		return err
+	}
 	return nil
 }
 

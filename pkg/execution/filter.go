@@ -399,35 +399,32 @@ func evalSinglePredicate(t Tuple, cond string, sessionVars map[string]any) bool 
 		return found
 	}
 
-	// Comparison operators
-	ops := []string{"!=", "<>", "<=", ">=", "=", "<", ">", " LIKE "}
-	for _, op := range ops {
-		idx := strings.Index(strings.ToUpper(cond), op)
-		if idx != -1 {
-			leftCol := strings.TrimSpace(cond[:idx])
-			rawRight := strings.TrimSpace(cond[idx+len(op):])
-			var rightVal string
-			var rightIsQuoted bool
-			if (strings.HasPrefix(rawRight, "N'") || strings.HasPrefix(rawRight, "n'")) && strings.HasSuffix(rawRight, "'") && len(rawRight) >= 3 {
-				rightVal = strings.ReplaceAll(rawRight[2:len(rawRight)-1], "''", "'")
-				rightIsQuoted = true
-			} else if (strings.HasPrefix(rawRight, "'") && strings.HasSuffix(rawRight, "'") && len(rawRight) >= 2) ||
-				(strings.HasPrefix(rawRight, "\"") && strings.HasSuffix(rawRight, "\"") && len(rawRight) >= 2) {
-				rightVal = strings.ReplaceAll(rawRight[1:len(rawRight)-1], "''", "'")
-				rightIsQuoted = true
-			} else {
-				rightVal = strings.Trim(rawRight, "';\"")
-			}
+	// Comparison operators (context-aware: ignores operators inside string literals, brackets, comments, or parens)
+	if op, idx := findTopLevelComparisonOp(cond); idx != -1 {
+		leftCol := strings.TrimSpace(cond[:idx])
+		rawRight := strings.TrimSpace(cond[idx+len(op):])
+		var rightVal string
+		var rightIsQuoted bool
+		if (strings.HasPrefix(rawRight, "N'") || strings.HasPrefix(rawRight, "n'")) && strings.HasSuffix(rawRight, "'") && len(rawRight) >= 3 {
+			rightVal = strings.ReplaceAll(rawRight[2:len(rawRight)-1], "''", "'")
+			rightIsQuoted = true
+		} else if (strings.HasPrefix(rawRight, "'") && strings.HasSuffix(rawRight, "'") && len(rawRight) >= 2) ||
+			(strings.HasPrefix(rawRight, "\"") && strings.HasSuffix(rawRight, "\"") && len(rawRight) >= 2) {
+			rightVal = strings.ReplaceAll(rawRight[1:len(rawRight)-1], "''", "'")
+			rightIsQuoted = true
+		} else {
+			rightVal = strings.Trim(rawRight, "';\"")
+		}
 
-			if leftCol == "1" && rightVal == "1" && op == "=" {
-				return true
-			}
-			if leftCol == "1" && rightVal == "0" && op == "=" {
-				return false
-			}
+		if leftCol == "1" && rightVal == "1" && op == "=" {
+			return true
+		}
+		if leftCol == "1" && rightVal == "0" && op == "=" {
+			return false
+		}
 
-			val, ok := lookupVal(t, leftCol)
-			if !ok || val == nil {
+		val, ok := lookupVal(t, leftCol)
+		if !ok || val == nil {
 				return false
 			}
 			if sVal, ok := val.(storage.Value); ok && sVal.IsNull {
@@ -466,10 +463,9 @@ func evalSinglePredicate(t Tuple, cond string, sessionVars map[string]any) bool 
 				return cmp > 0
 			case ">=":
 				return cmp >= 0
-			case " LIKE ":
+			case "LIKE":
 				return sqlutil.MatchLike(rightVal, leftStr, !isPostgresCompat(sessionVars))
 			}
-		}
 	}
 
 	// Standalone boolean expression (e.g. GREP(msg, 'err'))
@@ -487,6 +483,85 @@ func evalSinglePredicate(t Tuple, cond string, sessionVars map[string]any) bool 
 	}
 
 	return false
+}
+
+// findTopLevelComparisonOp finds the first top-level comparison operator outside
+// string literals, quoted/bracketed identifiers, comments, and parentheses.
+func findTopLevelComparisonOp(cond string) (string, int) {
+	inSingle, inDouble, inBracket := false, false, false
+	parenDepth := 0
+	for i := 0; i < len(cond); i++ {
+		c := cond[i]
+		if inSingle {
+			if c == '\'' {
+				if i+1 < len(cond) && cond[i+1] == '\'' {
+					i++
+				} else {
+					inSingle = false
+				}
+			}
+			continue
+		}
+		if inDouble {
+			if c == '"' {
+				if i+1 < len(cond) && cond[i+1] == '"' {
+					i++
+				} else {
+					inDouble = false
+				}
+			}
+			continue
+		}
+		if inBracket {
+			if c == ']' {
+				inBracket = false
+			}
+			continue
+		}
+		switch c {
+		case '\'':
+			inSingle = true
+		case '"':
+			inDouble = true
+		case '[':
+			inBracket = true
+		case '(':
+			parenDepth++
+		case ')':
+			if parenDepth > 0 {
+				parenDepth--
+			}
+		case '-', '/':
+			if c == '-' && i+1 < len(cond) && cond[i+1] == '-' {
+				for i < len(cond) && cond[i] != '\n' {
+					i++
+				}
+			} else if c == '/' && i+1 < len(cond) && cond[i+1] == '*' {
+				i += 2
+				for i+1 < len(cond) && !(cond[i] == '*' && cond[i+1] == '/') {
+					i++
+				}
+				i++
+			}
+		default:
+			if parenDepth != 0 {
+				continue
+			}
+			if i+1 < len(cond) {
+				two := cond[i : i+2]
+				if two == "!=" || two == "<>" || two == "<=" || two == ">=" {
+					return two, i
+				}
+			}
+			if c == '=' || c == '<' || c == '>' {
+				return cond[i : i+1], i
+			}
+		}
+	}
+	if idx := sqlutil.FindTopLevelKeyword(cond, "LIKE"); idx != -1 {
+		return "LIKE", idx
+	}
+	return "", -1
 }
 
 func lookupVal(t Tuple, col string) (any, bool) {

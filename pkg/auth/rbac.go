@@ -104,7 +104,10 @@ func (s *AuthService) CreateLogin(name, password string) (*Login, error) {
 		UpdatedAt:    now,
 	}
 	s.logins[norm] = l
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		delete(s.logins, norm)
+		return nil, err
+	}
 	return l, nil
 }
 
@@ -127,27 +130,54 @@ func (s *AuthService) AlterLoginPassword(name, newPassword string) error {
 	}
 	now := time.Now().UTC()
 
-	if IsBuiltinAdminLogin(norm) {
-		if s.defaultAdminEmail != "" {
-			if admin, exists := s.users[s.defaultAdminEmail]; exists {
-				admin.PasswordHash = pwHash
-				admin.UpdatedAt = now
-			}
+	var prevAdmin *Superuser
+	var prevAdminHash string
+	var prevAdminUpdated time.Time
+	if IsBuiltinAdminLogin(norm) && s.defaultAdminEmail != "" {
+		if admin, exists := s.users[s.defaultAdminEmail]; exists {
+			prevAdmin = admin
+			prevAdminHash = admin.PasswordHash
+			prevAdminUpdated = admin.UpdatedAt
+			admin.PasswordHash = pwHash
+			admin.UpdatedAt = now
 		}
 	}
 
 	l, exists := s.logins[norm]
+	var createdLogin bool
+	var prevLoginHash string
+	var prevLoginUpdated time.Time
 	if !exists {
 		if !IsBuiltinAdminLogin(norm) {
+			if prevAdmin != nil {
+				prevAdmin.PasswordHash = prevAdminHash
+				prevAdmin.UpdatedAt = prevAdminUpdated
+			}
 			return fmt.Errorf("%w: %s", ErrLoginNotFound, name)
 		}
 		l = &Login{Name: norm, IsDisabled: false, CreatedAt: now}
 		s.logins[norm] = l
+		createdLogin = true
+	} else {
+		prevLoginHash = l.PasswordHash
+		prevLoginUpdated = l.UpdatedAt
 	}
 
 	l.PasswordHash = pwHash
 	l.UpdatedAt = now
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		if prevAdmin != nil {
+			prevAdmin.PasswordHash = prevAdminHash
+			prevAdmin.UpdatedAt = prevAdminUpdated
+		}
+		if createdLogin {
+			delete(s.logins, norm)
+		} else {
+			l.PasswordHash = prevLoginHash
+			l.UpdatedAt = prevLoginUpdated
+		}
+		return err
+	}
 	return nil
 }
 
@@ -161,11 +191,15 @@ func (s *AuthService) DropLogin(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.logins[norm]; !exists {
+	prevLogin, exists := s.logins[norm]
+	if !exists {
 		return fmt.Errorf("%w: %s", ErrLoginNotFound, name)
 	}
 	delete(s.logins, norm)
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		s.logins[norm] = prevLogin
+		return err
+	}
 	return nil
 }
 
@@ -257,7 +291,10 @@ func (s *AuthService) CreateUser(name, loginName string, roles ...string) (*User
 		UpdatedAt: now,
 	}
 	s.dbUsers[normUser] = u
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		delete(s.dbUsers, normUser)
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -271,12 +308,20 @@ func (s *AuthService) DropUser(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.dbUsers[norm]; !exists {
+	prevUser, exists := s.dbUsers[norm]
+	if !exists {
 		return fmt.Errorf("%w: %s", ErrDBUserNotFound, name)
 	}
+	prevGrants, hadGrants := s.grants[norm]
 	delete(s.dbUsers, norm)
 	delete(s.grants, norm)
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		s.dbUsers[norm] = prevUser
+		if hadGrants {
+			s.grants[norm] = prevGrants
+		}
+		return err
+	}
 	return nil
 }
 
@@ -329,8 +374,16 @@ func (s *AuthService) GrantTable(user, table string, priv Privilege) error {
 		s.grants[normUser][normTable] = make(map[Privilege]GrantType)
 	}
 
+	prevGrant, hadGrant := s.grants[normUser][normTable][priv]
 	s.grants[normUser][normTable][priv] = GrantAllow
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		if hadGrant {
+			s.grants[normUser][normTable][priv] = prevGrant
+		} else {
+			delete(s.grants[normUser][normTable], priv)
+		}
+		return err
+	}
 	return nil
 }
 
@@ -355,8 +408,7 @@ func (s *AuthService) RevokeTable(user, table string, priv Privilege) error {
 			delete(s.grants[normUser][normTable], PrivAll)
 		}
 	}
-	_ = s.saveLocked()
-	return nil
+	return s.saveLocked()
 }
 
 // DenyTable explicitly denies a privilege on a table to a database user or assigned role.
@@ -378,8 +430,16 @@ func (s *AuthService) DenyTable(user, table string, priv Privilege) error {
 		s.grants[normUser][normTable] = make(map[Privilege]GrantType)
 	}
 
+	prevGrant, hadGrant := s.grants[normUser][normTable][priv]
 	s.grants[normUser][normTable][priv] = GrantDeny
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		if hadGrant {
+			s.grants[normUser][normTable][priv] = prevGrant
+		} else {
+			delete(s.grants[normUser][normTable], priv)
+		}
+		return err
+	}
 	return nil
 }
 
@@ -401,8 +461,7 @@ func (s *AuthService) RenameTable(oldTable, newTable string) error {
 			s.grants[subj] = tables
 		}
 	}
-	_ = s.saveLocked()
-	return nil
+	return s.saveLocked()
 }
 
 // HasTablePermission checks if a user has the specified privilege on a table.

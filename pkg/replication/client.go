@@ -60,18 +60,24 @@ func (c *ReplicationClient) SetClusterToken(token string) {
 
 // SetOnLSNProgress registers a callback triggered whenever a WAL record is successfully applied.
 func (c *ReplicationClient) SetOnLSNProgress(fn func(lsn int64)) {
+	c.mu.Lock()
 	c.onLSNProgress = fn
+	c.mu.Unlock()
 }
 
 // SetOnTermReceived registers a callback triggered whenever the primary's term is received.
 func (c *ReplicationClient) SetOnTermReceived(fn func(term int64)) {
+	c.mu.Lock()
 	c.onTermReceived = fn
+	c.mu.Unlock()
 }
 
 // SetHTTPClient sets a custom HTTP client (useful for hermetic tests with mock transports).
 func (c *ReplicationClient) SetHTTPClient(client *http.Client) {
 	if client != nil {
+		c.mu.Lock()
 		c.httpClient = client
+		c.mu.Unlock()
 	}
 }
 
@@ -97,7 +103,9 @@ func (c *ReplicationClient) ResetHeartbeat() {
 // Start launches the background replication loop.
 func (c *ReplicationClient) Start(ctx context.Context) {
 	loopCtx, cancel := context.WithCancel(ctx)
+	c.mu.Lock()
 	c.cancelFn = cancel
+	c.mu.Unlock()
 	c.wg.Add(1)
 	go c.runLoop(loopCtx)
 }
@@ -105,8 +113,11 @@ func (c *ReplicationClient) Start(ctx context.Context) {
 // Stop gracefully stops the replication client and instantly aborts active streams.
 func (c *ReplicationClient) Stop() {
 	if c.stopped.CompareAndSwap(false, true) {
-		if c.cancelFn != nil {
-			c.cancelFn()
+		c.mu.Lock()
+		cancel := c.cancelFn
+		c.mu.Unlock()
+		if cancel != nil {
+			cancel()
 		}
 		close(c.stopCh)
 		c.wg.Wait()
@@ -165,12 +176,13 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 	}
 	c.mu.Lock()
 	tok := c.clusterToken
+	httpClient := c.httpClient
 	c.mu.Unlock()
 	if tok != "" {
 		req.Header.Set("X-Cluster-Token", tok)
 	}
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -187,8 +199,13 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 
 	c.lastHeartbeat.Store(time.Now().UnixNano())
 	if termStr := resp.Header.Get("X-Replication-Term"); termStr != "" {
-		if term, err := strconv.ParseInt(termStr, 10, 64); err == nil && c.onTermReceived != nil {
-			c.onTermReceived(term)
+		if term, err := strconv.ParseInt(termStr, 10, 64); err == nil {
+			c.mu.Lock()
+			onTerm := c.onTermReceived
+			c.mu.Unlock()
+			if onTerm != nil {
+				onTerm(term)
+			}
 		}
 	}
 
@@ -218,8 +235,13 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 		if bytes.HasPrefix(line, []byte(":heartbeat")) {
 			if idx := bytes.Index(line, []byte("term=")); idx != -1 {
 				termStr := string(bytes.TrimSpace(line[idx+5:]))
-				if term, err := strconv.ParseInt(termStr, 10, 64); err == nil && c.onTermReceived != nil {
-					c.onTermReceived(term)
+				if term, err := strconv.ParseInt(termStr, 10, 64); err == nil {
+					c.mu.Lock()
+					onTerm := c.onTermReceived
+					c.mu.Unlock()
+					if onTerm != nil {
+						onTerm(term)
+					}
 				}
 			}
 			continue
@@ -251,8 +273,11 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 		}
 
 		c.lastLSN.Store(rec.LSN)
-		if c.onLSNProgress != nil {
-			c.onLSNProgress(rec.LSN)
+		c.mu.Lock()
+		onProgress := c.onLSNProgress
+		c.mu.Unlock()
+		if onProgress != nil {
+			onProgress(rec.LSN)
 		}
 	}
 }

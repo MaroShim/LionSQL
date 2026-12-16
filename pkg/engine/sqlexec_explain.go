@@ -1881,15 +1881,14 @@ func (s *Coordinator) execCTEOnce(query string, ctes []planner.CTEInfo, mainSQL 
 			recSQLWithWork := replaceIdentOutsideQuotes(recSQL, cte.Name, workTempName)
 			for iter := 0; ; iter++ {
 				if cs != nil {
-					if cs.CancelRequested {
+					if cs.IsCancelRequested() {
 						return nil, context.Canceled
 					}
-					if cs.QueryCtx != nil {
-						select {
-						case <-cs.QueryCtx.Done():
-							return nil, cs.QueryCtx.Err()
-						default:
-						}
+					qCtx := cs.GetQueryContext()
+					select {
+					case <-qCtx.Done():
+						return nil, qCtx.Err()
+					default:
 					}
 				}
 				if maxRecursion > 0 && iter >= maxRecursion {

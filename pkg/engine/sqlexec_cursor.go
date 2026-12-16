@@ -113,7 +113,10 @@ func advanceCursor(cur *SessionCursor, dir string, count int, isAll bool) []map[
 		if count <= 0 || cur.Pos >= total {
 			return []map[string]any{}
 		}
-		end := min(cur.Pos+count, total)
+		end := total
+		if count < total-cur.Pos {
+			end = cur.Pos + count
+		}
 		fetched = cur.Rows[cur.Pos:end]
 		cur.Pos = end
 
@@ -140,14 +143,15 @@ func advanceCursor(cur *SessionCursor, dir string, count int, isAll bool) []map[
 		}
 
 	case "BACKWARD":
+		end := min(cur.Pos, total)
 		if isAll {
-			count = cur.Pos
+			count = end
 		}
-		if count <= 0 || cur.Pos <= 0 {
+		if count <= 0 || end <= 0 {
 			return []map[string]any{}
 		}
-		start := max(cur.Pos-count, 0)
-		slice := cur.Rows[start:cur.Pos]
+		start := max(end-count, 0)
+		slice := cur.Rows[start:end]
 		fetched = make([]map[string]any, len(slice))
 		for i, r := range slice {
 			fetched[len(slice)-1-i] = r
@@ -180,6 +184,10 @@ func advanceCursor(cur *SessionCursor, dir string, count int, isAll bool) []map[
 				fetched = []map[string]any{cur.Rows[cur.Pos-1]}
 			}
 			return fetched
+		}
+		if count > 0 && count > total-cur.Pos {
+			cur.Pos = total + 1
+			return []map[string]any{}
 		}
 		target := cur.Pos + count
 		if target >= 1 && target <= total {
@@ -342,14 +350,14 @@ func (s *Coordinator) execOpenCursor(query string, start time.Time, cs *ClientSe
 		cs.Mu.Unlock()
 		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "cursor %q was deallocated while opening", target)
 	}
+	if cur.OpenGen != startGen {
+		cs.Mu.Unlock()
+		return nil, fmt.Errorf("cursor %q was closed while opening", target)
+	}
 	cur.IsOpening = false
 	if err != nil {
 		cs.Mu.Unlock()
 		return nil, fmt.Errorf("cursor query execution failed: %w", err)
-	}
-	if cur.OpenGen != startGen {
-		cs.Mu.Unlock()
-		return nil, fmt.Errorf("cursor %q was closed while opening", target)
 	}
 	cur.Columns = res.Columns
 	cur.Rows = res.Rows

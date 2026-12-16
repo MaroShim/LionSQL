@@ -44,10 +44,10 @@ func (s *SequenceDef) Next() (int64, error) {
 		return s.Current, nil
 	}
 
-	// Check overflow/bounds
+	// Check overflow/bounds using unsigned distance to prevent signed int64 overflow/underflow.
 	var nextVal int64
 	if s.Increment > 0 {
-		if s.Current > s.MaxValue-s.Increment {
+		if s.Current >= s.MaxValue || uint64(s.MaxValue)-uint64(s.Current) < uint64(s.Increment) {
 			if s.Cycle {
 				nextVal = s.MinValue
 			} else {
@@ -57,7 +57,7 @@ func (s *SequenceDef) Next() (int64, error) {
 			nextVal = s.Current + s.Increment
 		}
 	} else if s.Increment < 0 {
-		if s.Current < s.MinValue-s.Increment {
+		if s.Current <= s.MinValue || uint64(s.Current)-uint64(s.MinValue) < uint64(0)-uint64(s.Increment) {
 			if s.Cycle {
 				nextVal = s.MaxValue
 			} else {
@@ -105,6 +105,24 @@ func (s *SequenceDef) SetVal(val int64, isCalled bool) (int64, error) {
 	}
 	s.UpdatedAt = time.Now()
 	return val, nil
+}
+
+// Snapshot returns a race-free copy of the sequence definition.
+func (s *SequenceDef) Snapshot() *SequenceDef {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return &SequenceDef{
+		Name:      s.Name,
+		StartWith: s.StartWith,
+		Increment: s.Increment,
+		MinValue:  s.MinValue,
+		MaxValue:  s.MaxValue,
+		Cycle:     s.Cycle,
+		Current:   s.Current,
+		HasNext:   s.HasNext,
+		CreatedAt: s.CreatedAt,
+		UpdatedAt: s.UpdatedAt,
+	}
 }
 
 // CurrentVal returns the current value of the sequence.

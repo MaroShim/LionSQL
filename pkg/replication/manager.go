@@ -289,6 +289,12 @@ func (m *Manager) PromoteWithTerm(newTerm int64) error {
 	leaderURL := m.selfURL
 	peers := make([]string, len(m.peers))
 	copy(peers, m.peers)
+	clusterToken := m.clusterToken
+	ctx := m.ctx
+	canBroadcast := len(peers) > 0 && !m.closed
+	if canBroadcast {
+		m.failoverWg.Add(1)
+	}
 	m.mu.Unlock()
 
 	// 3. Stop client outside lock
@@ -297,8 +303,8 @@ func (m *Manager) PromoteWithTerm(newTerm int64) error {
 	}
 
 	// 3. Notify peers asynchronously
-	if len(peers) > 0 {
-		go m.broadcastLeaderAnnouncement(term, leaderID, leaderURL, peers)
+	if canBroadcast {
+		go m.broadcastLeaderAnnouncement(ctx, term, leaderID, leaderURL, peers, clusterToken)
 	}
 
 	return nil
@@ -311,6 +317,12 @@ func (m *Manager) Demote(newPrimaryURL string) error {
 
 // DemoteWithTerm demotes a primary node under an explicit term.
 func (m *Manager) DemoteWithTerm(newPrimaryURL string, newTerm int64) error {
+	var stopClient *ReplicationClient
+	defer func() {
+		if stopClient != nil {
+			stopClient.Stop()
+		}
+	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -338,7 +350,7 @@ func (m *Manager) DemoteWithTerm(newPrimaryURL string, newTerm int64) error {
 		m.broadcaster.DisconnectAllSubscribers()
 	}
 
-	m.restartClientLocked()
+	stopClient = m.restartClientLocked()
 
 	return nil
 }
@@ -390,19 +402,13 @@ func (m *Manager) LastHeartbeatTime() time.Time {
 	return time.Unix(0, nanos)
 }
 
-func (m *Manager) restartClientLocked() {
+// restartClientLocked detaches the previous client (caller must call Stop() outside m.mu)
+// and starts a new ReplicationClient when in replica mode.
+func (m *Manager) restartClientLocked() *ReplicationClient {
 	oldClient := m.client
 	m.client = nil
 
-	// Stop previous client synchronously before starting a new one so old and new clients
-	// never replay WAL concurrently into m.eng and initialLSN reflects all applied records.
-	if oldClient != nil {
-		m.mu.Unlock()
-		oldClient.Stop()
-		m.mu.Lock()
-	}
-
-	if m.primaryURL != "" && m.role == RoleReplica && !m.closed && m.client == nil {
+	if m.primaryURL != "" && m.role == RoleReplica && !m.closed {
 		var initialLSN int64
 		if m.eng != nil {
 			initialLSN = m.eng.CurrentLSN()
@@ -421,6 +427,7 @@ func (m *Manager) restartClientLocked() {
 		}
 		m.client.Start(ctx)
 	}
+	return oldClient
 }
 
 func (m *Manager) resetHeartbeatLocked() {

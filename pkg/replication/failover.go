@@ -240,6 +240,12 @@ func (m *Manager) becomeLeader(term int64) error {
 	candidateURL := m.selfURL
 	peers := make([]string, len(m.peers))
 	copy(peers, m.peers)
+	clusterToken := m.clusterToken
+	ctx := m.ctx
+	canBroadcast := len(peers) > 0 && !m.closed
+	if canBroadcast {
+		m.failoverWg.Add(1)
+	}
 	m.mu.Unlock()
 
 	// 3. Stop client outside the lock
@@ -248,8 +254,8 @@ func (m *Manager) becomeLeader(term int64) error {
 	}
 
 	// 4. Asynchronously broadcast leader announcement to all peers
-	if len(peers) > 0 {
-		go m.broadcastLeaderAnnouncement(term, m.nodeID, candidateURL, peers)
+	if canBroadcast {
+		go m.broadcastLeaderAnnouncement(ctx, term, m.nodeID, candidateURL, peers, clusterToken)
 	}
 
 	return nil
@@ -257,6 +263,12 @@ func (m *Manager) becomeLeader(term int64) error {
 
 // HandleVote evaluates a candidate's vote request and grants or denies the vote.
 func (m *Manager) HandleVote(req VoteRequest) VoteResponse {
+	var stopClient *ReplicationClient
+	defer func() {
+		if stopClient != nil {
+			stopClient.Stop()
+		}
+	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -278,7 +290,7 @@ func (m *Manager) HandleVote(req VoteRequest) VoteResponse {
 			// Fencing: demote old primary to replica to eliminate split-brain write skew
 			m.role = RoleReplica
 			m.primaryURL = req.CandidateURL
-			m.restartClientLocked()
+			stopClient = m.restartClientLocked()
 		}
 	}
 
@@ -321,6 +333,12 @@ func (m *Manager) HandleVote(req VoteRequest) VoteResponse {
 
 // HandleLeaderAnnouncement acknowledges a newly elected leader and synchronizes cluster topology.
 func (m *Manager) HandleLeaderAnnouncement(ann LeaderAnnouncement) error {
+	var stopClient *ReplicationClient
+	defer func() {
+		if stopClient != nil {
+			stopClient.Stop()
+		}
+	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -338,11 +356,11 @@ func (m *Manager) HandleLeaderAnnouncement(ann LeaderAnnouncement) error {
 	if m.role == RolePrimary && ann.LeaderID != m.nodeID {
 		m.role = RoleReplica
 		m.primaryURL = ann.LeaderURL
-		m.restartClientLocked()
+		stopClient = m.restartClientLocked()
 	} else if m.role == RoleReplica {
 		if ann.LeaderURL != "" && ann.LeaderURL != m.primaryURL {
 			m.primaryURL = ann.LeaderURL
-			m.restartClientLocked()
+			stopClient = m.restartClientLocked()
 		}
 	}
 
@@ -400,7 +418,8 @@ func (m *Manager) requestVote(ctx context.Context, peerURL string, req VoteReque
 	return &voteResp, nil
 }
 
-func (m *Manager) broadcastLeaderAnnouncement(term int64, leaderID, leaderURL string, peers []string) {
+func (m *Manager) broadcastLeaderAnnouncement(parentCtx context.Context, term int64, leaderID, leaderURL string, peers []string, clusterToken string) {
+	defer m.failoverWg.Done()
 	ann := LeaderAnnouncement{
 		Term:      term,
 		LeaderID:  leaderID,
@@ -411,7 +430,10 @@ func (m *Manager) broadcastLeaderAnnouncement(term int64, leaderID, leaderURL st
 		return
 	}
 
-	reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	reqCtx, cancel := context.WithTimeout(parentCtx, 2*time.Second)
 	defer cancel()
 	client := &http.Client{Timeout: 2 * time.Second}
 	var wg sync.WaitGroup
@@ -426,8 +448,8 @@ func (m *Manager) broadcastLeaderAnnouncement(term int64, leaderID, leaderURL st
 				return
 			}
 			req.Header.Set("Content-Type", "application/json")
-			if m.clusterToken != "" {
-				req.Header.Set("X-Cluster-Token", m.clusterToken)
+			if clusterToken != "" {
+				req.Header.Set("X-Cluster-Token", clusterToken)
 			}
 			resp, err := client.Do(req)
 			if err != nil {

@@ -158,6 +158,7 @@ type AggregateIterator struct {
 	arena         *storage.Arena
 	subqueryExec  proc.SubqueryExecutor
 	groupKeyIdx   []int
+	workMem       int64
 	needCounts    bool
 	needSums      bool
 	needMins      bool
@@ -365,6 +366,7 @@ func NewAggregateIteratorWithModifier(child Iterator, groupKeys []string, mod pr
 		groupKeys:   groupKeys,
 		groupByMod:  mod,
 		projections: projections,
+		workMem:     DefaultWorkMem,
 		havingCond:  strings.TrimSpace(havingCond),
 	}
 	a.parseFields()
@@ -1161,6 +1163,9 @@ func (a *AggregateIterator) tryScanAggregateFusion(ctx context.Context, orderedA
 				gk := gv.IVal
 				acc = intGroups[gk]
 				if acc == nil {
+					if err := a.checkGroupLimit(len(*orderedAccs)); err != nil {
+						return err
+					}
 					gVals := make([]any, numCols)
 					gVals[groupColIdx] = gk
 					acc = a.newGroupAccumulator(Tuple{Values: gVals, Index: colMap}, 1)
@@ -1541,6 +1546,10 @@ func (a *AggregateIterator) tryProbePartialAggJoin(ctx context.Context, orderedA
 			}
 			acc := keyAccMap[iKey]
 			if acc == nil {
+				if gErr := a.checkGroupLimit(len(orderKeys)); gErr != nil {
+					_ = a.child.Close()
+					return true, gErr
+				}
 				acc = a.newGroupAccumulator(t, 1)
 				keyAccMap[iKey] = acc
 				orderKeys = append(orderKeys, iKey)
@@ -1566,6 +1575,10 @@ func (a *AggregateIterator) tryProbePartialAggJoin(ctx context.Context, orderedA
 		}
 		dst := keyAccMap[iKey]
 		if dst == nil {
+			if gErr := a.checkGroupLimit(len(orderKeys)); gErr != nil {
+				_ = a.child.Close()
+				return true, gErr
+			}
 			dst = a.newGroupAccumulator(src.groupTuple, 1)
 			keyAccMap[iKey] = dst
 			orderKeys = append(orderKeys, iKey)
@@ -2241,6 +2254,11 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 				if iKey, isInt := extractIntKey(val); isInt {
 					acc, exists := intGroups[iKey]
 					if !exists {
+						if err := a.checkGroupLimit(len(orderedAccs)); err != nil {
+							_ = a.child.Close()
+							a.tuples = nil
+							return err
+						}
 						acc = a.newGroupAccumulator(tuple, 1)
 						intGroups[iKey] = acc
 						orderedAccs = append(orderedAccs, acc)
@@ -3092,7 +3110,10 @@ func (a *AggregateIterator) mergePartialAccumulatorSlotHash(src *groupAccumulato
 			}
 			slot = slot.next
 		}
-		dst := a.newGroupAccumulator(src.groupTuple, mask)
+		if err := a.checkGroupLimit(len(*orderedAccs)); err != nil {
+		return err
+	}
+	dst := a.newGroupAccumulator(src.groupTuple, mask)
 		if err := a.mergeGroupAccumulator(dst, src); err != nil {
 			return err
 		}
@@ -3101,12 +3122,30 @@ func (a *AggregateIterator) mergePartialAccumulatorSlotHash(src *groupAccumulato
 		return nil
 	}
 
+	if err := a.checkGroupLimit(len(*orderedAccs)); err != nil {
+		return err
+	}
 	dst := a.newGroupAccumulator(src.groupTuple, mask)
 	if err := a.mergeGroupAccumulator(dst, src); err != nil {
 		return err
 	}
 	slotMap[h] = &groupSlot{acc: dst, hash: h}
 	*orderedAccs = append(*orderedAccs, dst)
+	return nil
+}
+
+func (a *AggregateIterator) checkGroupLimit(currentGroups int) error {
+	wm := a.workMem
+	if wm <= 0 {
+		wm = DefaultWorkMem
+	}
+	limit := int(wm / 128)
+	if limit < 1 {
+		limit = 1
+	}
+	if currentGroups >= limit {
+		return fmt.Errorf("hash aggregation exceeded work_mem budget (%d bytes, max %d groups)", wm, limit)
+	}
 	return nil
 }
 
@@ -3127,6 +3166,9 @@ func (a *AggregateIterator) accumulateTupleSlotHash(tuple Tuple, mask uint64, sl
 			}
 			slot = slot.next
 		}
+		if err := a.checkGroupLimit(len(*orderedAccs)); err != nil {
+			return nil, err
+		}
 		acc := a.newGroupAccumulator(tuple, mask)
 		slot.next = &groupSlot{acc: acc, hash: h}
 		*orderedAccs = append(*orderedAccs, acc)
@@ -3136,6 +3178,9 @@ func (a *AggregateIterator) accumulateTupleSlotHash(tuple Tuple, mask uint64, sl
 		return acc, nil
 	}
 
+	if err := a.checkGroupLimit(len(*orderedAccs)); err != nil {
+		return nil, err
+	}
 	acc := a.newGroupAccumulator(tuple, mask)
 	slotMap[h] = &groupSlot{acc: acc, hash: h}
 	*orderedAccs = append(*orderedAccs, acc)

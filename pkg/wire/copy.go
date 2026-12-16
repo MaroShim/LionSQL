@@ -789,7 +789,9 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 			}
 			hdrBuf.WriteString(strings.Join(names, string(stmt.Delimiter)) + "\n")
 		}
-		_ = WriteCopyData(conn, hdrBuf.Bytes())
+		if err := WriteCopyData(conn, hdrBuf.Bytes()); err != nil {
+			return
+		}
 	}
 
 	// 6. Scan table rows and stream as CopyData
@@ -811,7 +813,9 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 	for cur.Next() {
 		rec, err := cur.Record()
 		if err != nil {
-			break
+			_ = WriteErrorFromErr(conn, fmt.Errorf("COPY TO record decode error: %w", err))
+			_ = s.writeReady(conn, sessID)
+			return
 		}
 
 		if stmt.Format == FormatCSV {
@@ -822,8 +826,17 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 					fields[i] = ""
 				}
 			}
-			_ = cw.Write(fields)
+			if err := cw.Write(fields); err != nil {
+				_ = WriteErrorFromErr(conn, fmt.Errorf("COPY TO CSV encode error: %w", err))
+				_ = s.writeReady(conn, sessID)
+				return
+			}
 			cw.Flush()
+			if err := cw.Error(); err != nil {
+				_ = WriteErrorFromErr(conn, fmt.Errorf("COPY TO CSV flush error: %w", err))
+				_ = s.writeReady(conn, sessID)
+				return
+			}
 		} else {
 			for i, c := range targetCols {
 				if val, exists := rec[c.Name]; exists && !val.IsNull {
@@ -839,7 +852,9 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 
 		// Send buffer in ~32KB chunks
 		if chunkBuf.Len() >= 32*1024 {
-			_ = WriteCopyData(conn, chunkBuf.Bytes())
+			if err := WriteCopyData(conn, chunkBuf.Bytes()); err != nil {
+				return
+			}
 			chunkBuf.Reset()
 		}
 	}
@@ -850,11 +865,15 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 	}
 
 	if chunkBuf.Len() > 0 {
-		_ = WriteCopyData(conn, chunkBuf.Bytes())
+		if err := WriteCopyData(conn, chunkBuf.Bytes()); err != nil {
+			return
+		}
 	}
 
 	// 7. Complete COPY TO STDOUT stream
-	_ = WriteCopyDone(conn)
+	if err := WriteCopyDone(conn); err != nil {
+		return
+	}
 	_ = WriteCommandComplete(conn, fmt.Sprintf("COPY %d", rowCount))
 	_ = s.writeReady(conn, sessID)
 }

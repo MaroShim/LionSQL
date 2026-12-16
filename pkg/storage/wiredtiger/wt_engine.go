@@ -843,16 +843,16 @@ func (e *Engine) saveLSN() error {
 
 // SetWALHook registers a callback that is synchronously invoked whenever a transaction commits or DDL executes.
 func (e *Engine) SetWALHook(fn func(rec memengine.WALRecord)) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.walOrderMu.Lock()
+	defer e.walOrderMu.Unlock()
 	e.walHook = fn
 	e.hasHook.Store(fn != nil)
 }
 
 // AddWALHook registers an additional callback invoked whenever a transaction commits or DDL executes.
 func (e *Engine) AddWALHook(fn func(rec memengine.WALRecord)) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.walOrderMu.Lock()
+	defer e.walOrderMu.Unlock()
 	prev := e.walHook
 	if prev == nil {
 		e.walHook = fn
