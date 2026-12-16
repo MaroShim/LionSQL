@@ -1776,7 +1776,7 @@ LionSQL은 모든 리스너(`:5433`, `:1433`, `:8090`)에서 **단일 통합 수
 | **`ORDER BY` 기본 `NULL` 정렬** | `ASC` ➔ `NULLS LAST`, `DESC` ➔ `NULLS FIRST` | `ASC` ➔ `NULLS FIRST`, `DESC` ➔ `NULLS LAST` |
 | **트랜잭션 오류 중단 정책** | 엄격한 `25P02` 상태 전이 (`ROLLBACK` 전까지 후속 쿼리 거부) | 문장 단위 오류 처리 (`SET XACT_ABORT ON` 시 배치 롤백) |
 
-전체 호환성 매트릭스와 예제는 [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md) 및 [SQL_COMPATIBILITY_GUIDE.ko.md](SQL_COMPATIBILITY_GUIDE.ko.md)를, 리스너별 방언 바인딩과 연산자 분기 세부 규격은 [internal/PROTOCOL_EMULATION_BOUNDARIES.md](internal/PROTOCOL_EMULATION_BOUNDARIES.md) (4.2절)를 참고하십시오.
+전체 호환성 매트릭스와 예제는 [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md) 및 [SQL_COMPATIBILITY_GUIDE.ko.md](SQL_COMPATIBILITY_GUIDE.ko.md)를, 리스너별 방언 바인딩과 연산자 분기 세부 규격은 [internal/PROTOCOL_EMULATION_BOUNDARIES.ko.md](internal/PROTOCOL_EMULATION_BOUNDARIES.ko.md) (4.2절)를 참고하십시오.
 
 #### 방언 바인딩 및 런타임 전환 (`SET DIALECT` / `SHOW dialect`)
 - **엔진 기본값**: 기본값은 T-SQL(`sqlserver`)이며, 기동 시 `-dialect-preference` / `-dialect` (`sqlserver` 또는 `postgres`), `LIONSQL_DIALECT_PREFERENCE` 환경 변수 또는 서버 설정으로 변경할 수 있습니다.
