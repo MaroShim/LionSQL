@@ -20,7 +20,7 @@
 ## 2. 지금 바로 안전하게 할 수 있는 범위 (Track 1)
 
 ### 2.1 Track 1-A: `pkg/wire/protocol.go` `WriteErrorFromErr` 도입 (최우선 추천)
-- **현황**: [protocol.go](../../pkg/wire/protocol.go#L515-L560)의 `WriteError(w, message string)`가 `error` 타입이 아닌 `string`만 받기 때문에 20여 개의 `strings.Contains(upper, ...)`로 PG SQLSTATE를 추정하고 있음.
+- **현황**: [protocol.go](../pkg/wire/protocol.go#L515-L560)의 `WriteError(w, message string)`가 `error` 타입이 아닌 `string`만 받기 때문에 20여 개의 `strings.Contains(upper, ...)`로 PG SQLSTATE를 추정하고 있음.
 - **개선 (완료)**:
   1. `[x]` `WriteErrorFromErr(w io.Writer, err error) error`를 추가하고, `pkg/wire/server.go`, `pkg/wire/copy.go`의 에러 전송 호출부에서 `err` 및 `%w` 래핑 에러를 직접 전달.
   2. `[x]` `errors.Is`로 `storage.ErrWriteConflict` (`40001`), `ErrCheckConstraintViolation` (`23514`), `ErrForeignKeyViolation` (`23503`), `ErrNullConstraintViolation` (`23502`), `ErrDivisionByZero` (`22012`), `ErrArithmeticOverflow` (`22008`), `ErrUniqueViolation` (`23505`), `ErrObjectAlreadyExists` (`42P07`), `context.DeadlineExceeded`/`Canceled` (`57014`) 등을 **1차로 정확히 매핑**.
