@@ -2,9 +2,12 @@ package migrate
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"lionsql/pkg/engine"
 )
 
 func TestMigrate_CreateLoadAndEdgeCases(t *testing.T) {
@@ -107,5 +110,66 @@ func TestMigrate_UpSQLFailureRollback(t *testing.T) {
 	applied, err := GetAppliedMigrations(ctx, coord)
 	if err != nil || len(applied) != 0 {
 		t.Fatalf("expected 0 applied migrations after failed Up, got %+v err=%v", applied, err)
+	}
+
+	// Create on a file path (not a dir) must fail
+	fileNotDir := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(fileNotDir, []byte("x"), 0644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	if _, err := Create(fileNotDir, "test_mig"); err == nil {
+		t.Fatalf("expected Create to fail when target dir is a file")
+	}
+
+	// Down when no migrations are applied returns nil/empty cleanly
+	if reverted, err := Down(ctx, coord, dir, 1); err != nil || len(reverted) != 0 {
+		t.Fatalf("expected 0 reverted on fresh DB, got %v err=%v", reverted, err)
+	}
+
+	// Down with invalid SQL in .down.sql must error
+	downDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(downDir, "20260101000003_ok.up.sql"), []byte("-- comment\nCREATE TABLE m_down_err (id INT PRIMARY KEY);"), 0644)
+	_ = os.WriteFile(filepath.Join(downDir, "20260101000003_ok.down.sql"), []byte("BAD DOWN SQL;;;"), 0644)
+	if _, err := Up(ctx, coord, downDir, 0); err != nil {
+		t.Fatalf("Up for down-err test failed: %v", err)
+	}
+	if _, err := Down(ctx, coord, downDir, 1); err == nil {
+		t.Fatalf("expected Down error on invalid down SQL")
+	}
+	// Down with steps <= 0 must error
+	if _, err := Down(ctx, coord, downDir, 0); err == nil {
+		t.Fatalf("expected error for Down steps <= 0")
+	}
+}
+
+type failingCoordinator struct {
+	engine.SQLCoordinator
+}
+
+func (f *failingCoordinator) ExecuteSessionSQL(sessionID, query string) (*engine.QueryResult, error) {
+	return nil, fmt.Errorf("injected coordinator error")
+}
+
+func (f *failingCoordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID, query string) (*engine.QueryResult, error) {
+	return nil, fmt.Errorf("injected coordinator error")
+}
+
+func TestMigrate_CoordinatorErrors(t *testing.T) {
+	ctx := context.Background()
+	fc := &failingCoordinator{}
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "20260101000004_x.up.sql"), []byte("CREATE TABLE t (id INT PRIMARY KEY);"), 0644)
+
+	if _, err := GetAppliedMigrations(ctx, fc); err == nil {
+		t.Fatalf("expected GetAppliedMigrations error")
+	}
+	if _, err := Up(ctx, fc, dir, 0); err == nil {
+		t.Fatalf("expected Up error on coordinator failure")
+	}
+	if _, err := Down(ctx, fc, dir, 1); err == nil {
+		t.Fatalf("expected Down error on coordinator failure")
+	}
+	if _, err := Status(ctx, fc, dir); err == nil {
+		t.Fatalf("expected Status error on coordinator failure")
 	}
 }

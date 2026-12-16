@@ -221,6 +221,39 @@ func TestConfig_ApplyEnvOverridesAndAutoDiscoverCwd(t *testing.T) {
 	if mMissing, err := ResolveExistingEngineManifest(emptyDir, "compact", false); err != nil || mMissing != nil {
 		t.Fatalf("expected nil, nil when manifest is missing, got m=%+v err=%v", mMissing, err)
 	}
+
+	// AutoDiscoverConfig from CWD ./lionsql.json
+	cwdDir := t.TempDir()
+	cwdCfgPath := filepath.Join(cwdDir, "lionsql.json")
+	cCWD := DefaultConfig()
+	cCWD.Server.Disk = "compact"
+	if err := WriteToFileAtomic(cCWD, cwdCfgPath); err != nil {
+		t.Fatalf("WriteToFileAtomic cwdCfgPath: %v", err)
+	}
+	t.Chdir(cwdDir)
+	gotCWD, usedCWD, err := AutoDiscoverConfig("", emptyDir)
+	if err != nil || usedCWD != "lionsql.json" || gotCWD.Server.GetDisk() != "compact" {
+		t.Fatalf("expected CWD lionsql.json discovery, got path=%q err=%v", usedCWD, err)
+	}
+
+	// WriteEngineManifestAtomic error when dataDir is a regular file
+	fileAsDir := filepath.Join(t.TempDir(), "not_a_dir")
+	if err := os.WriteFile(fileAsDir, []byte("x"), 0644); err != nil {
+		t.Fatalf("write fileAsDir: %v", err)
+	}
+	if err := WriteEngineManifestAtomic(fileAsDir, &EngineManifest{Disk: "compact"}); err == nil {
+		t.Fatalf("expected error writing manifest into file path")
+	}
+
+	// ResolveOrWriteEngineManifest adopts legacy WiredTiger.wt signature
+	legacyWT := t.TempDir()
+	if err := os.WriteFile(filepath.Join(legacyWT, "WiredTiger.wt"), []byte("wt"), 0644); err != nil {
+		t.Fatalf("write WiredTiger.wt: %v", err)
+	}
+	adopted, err := ResolveOrWriteEngineManifest(legacyWT, "wiredtiger", "compact", false, false)
+	if err != nil || adopted.Disk != "wiredtiger" {
+		t.Fatalf("expected legacy WT adoption, got %+v err=%v", adopted, err)
+	}
 }
 
 func TestVersion_ReadGitCommitFromDir(t *testing.T) {
