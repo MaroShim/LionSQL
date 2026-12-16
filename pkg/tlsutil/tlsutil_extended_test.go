@@ -7,6 +7,8 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
+	"io"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -92,5 +94,79 @@ func TestLoadTLSConfig_ValidAndErrorCases(t *testing.T) {
 	}
 	if _, err := LoadTLSConfig(corruptCert, keyPath); err == nil {
 		t.Fatalf("expected error for corrupt cert PEM")
+	}
+}
+
+type failAfterNReader struct {
+	remaining int
+}
+
+func (r *failAfterNReader) Read(p []byte) (int, error) {
+	if r.remaining <= 0 {
+		return 0, errors.New("injected rng failure")
+	}
+	n := len(p)
+	if n > r.remaining {
+		n = r.remaining
+	}
+	for i := 0; i < n; i++ {
+		p[i] = byte(i + 1)
+	}
+	r.remaining -= n
+	return n, nil
+}
+
+func TestGenerateSelfSignedCert_ErrorPathsAndHandshake(t *testing.T) {
+	// Key generation failure when rand.Reader fails immediately
+	if _, err := generateSelfSignedCert(&failAfterNReader{remaining: 0}, 2048); err == nil {
+		t.Fatalf("expected error when RNG fails during key generation")
+	}
+	// Serial / cert creation failure when RNG runs dry
+	if _, err := generateSelfSignedCert(io.LimitReader(rand.Reader, 128), 512); err == nil {
+		t.Fatalf("expected error when RNG runs dry mid-generation")
+	}
+
+	// Verify real TLS 1.2+ handshake using NewSelfSignedTLSConfig
+	srvCfg, err := NewSelfSignedTLSConfig()
+	if err != nil {
+		t.Fatalf("NewSelfSignedTLSConfig: %v", err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", srvCfg)
+	if err != nil {
+		t.Fatalf("tls.Listen: %v", err)
+	}
+	defer ln.Close()
+
+	done := make(chan error, 1)
+	go func() {
+		conn, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			done <- acceptErr
+			return
+		}
+		defer conn.Close()
+		buf := make([]byte, 4)
+		_, _ = io.ReadFull(conn, buf)
+		_, _ = conn.Write(buf)
+		done <- nil
+	}()
+
+	cliConn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatalf("tls.Dial: %v", err)
+	}
+	if _, err := cliConn.Write([]byte("ping")); err != nil {
+		t.Fatalf("cliConn.Write: %v", err)
+	}
+	resp := make([]byte, 4)
+	if _, err := io.ReadFull(cliConn, resp); err != nil {
+		t.Fatalf("io.ReadFull: %v", err)
+	}
+	_ = cliConn.Close()
+	if string(resp) != "ping" {
+		t.Fatalf("expected 'ping', got %q", string(resp))
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("server accept error: %v", err)
 	}
 }
