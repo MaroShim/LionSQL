@@ -277,7 +277,7 @@ psql "postgres://admin@127.0.0.1:5433/postgres?sslmode=disable"
 ```
 
 > [!TIP]
-> **Unified SQL Superset**: LionSQL executes queries within a single unified dialect superset. Inside your `psql` session, you can freely mix PostgreSQL syntax (`LIMIT`, `ILIKE`, `::type`, `->>`) and SQL Server syntax (`TOP`, `ISNULL()`, `@variables`, stored procedures). See the [Unified SQL Superset Guide](doc/UNIFIED_SQL_SUPERSET_GUIDE.ko.md) for full details.
+> **Unified SQL Superset**: LionSQL executes queries within a single unified dialect superset. Inside your `psql` session, you can freely mix PostgreSQL syntax (`LIMIT`, `ILIKE`, `::type`, `->>`) and SQL Server syntax (`TOP`, `ISNULL()`, `@variables`, stored procedures). See the [Unified SQL Superset Guide](doc/UNIFIED_SQL_SUPERSET_GUIDE.md) for full details.
 
 ```sql
 -- 1. Inspect tables and schema with native psql meta-commands

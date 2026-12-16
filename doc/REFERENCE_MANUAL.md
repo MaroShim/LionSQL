@@ -1776,7 +1776,7 @@ Protocol-dependent semantic dispatch occurs **strictly when PostgreSQL and T-SQL
 | **Default `ORDER BY` `NULL` Ordering** | `ASC` ➔ `NULLS LAST`, `DESC` ➔ `NULLS FIRST` | `ASC` ➔ `NULLS FIRST`, `DESC` ➔ `NULLS LAST` |
 | **Transaction Error Abort Policy** | Strict `25P02` aborted transaction block until `ROLLBACK` | Statement-level abort (or batch abort under `SET XACT_ABORT ON`) |
 
-For the complete compatibility matrix and examples, see [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md) and [SQL_COMPATIBILITY_GUIDE.md](SQL_COMPATIBILITY_GUIDE.md); for listener dialect binding and operator disambiguation details, see [internal/PROTOCOL_EMULATION_BOUNDARIES.md](internal/PROTOCOL_EMULATION_BOUNDARIES.md) (Section 4.2).
+For the complete compatibility matrix and examples, see [UNIFIED_SQL_SUPERSET_GUIDE.md](UNIFIED_SQL_SUPERSET_GUIDE.md) and [SQL_COMPATIBILITY_GUIDE.md](SQL_COMPATIBILITY_GUIDE.md); for listener dialect binding and operator disambiguation details, see [internal/PROTOCOL_EMULATION_BOUNDARIES.md](internal/PROTOCOL_EMULATION_BOUNDARIES.md) (Section 4.2).
 
 #### Dialect Binding & Runtime Switching (`SET DIALECT` / `SHOW dialect`)
 - **Engine Default**: Defaults to T-SQL (`sqlserver`), configurable at startup via `-dialect-preference` / `-dialect` (`sqlserver` or `postgres`), `LIONSQL_DIALECT_PREFERENCE`, or server config.
