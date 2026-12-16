@@ -286,11 +286,7 @@ func appendAnyToArrowBuilder(fb array.Builder, dt storage.DataType, val any) {
 			b.Append([]byte(fmt.Sprint(v)))
 		}
 	case *array.StringBuilder:
-		if dt == storage.TypeJSON || dt == storage.TypeDecimal || dt == storage.TypeUUID || dt == storage.TypeVarChar {
-			b.Append(fmt.Sprint(val))
-		} else {
-			b.Append(fmt.Sprint(val))
-		}
+		b.Append(fmt.Sprint(val))
 	default:
 		fb.AppendNull()
 	}

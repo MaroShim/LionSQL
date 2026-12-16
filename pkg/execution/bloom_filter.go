@@ -1,7 +1,6 @@
 package execution
 
 import (
-	"hash/fnv"
 	"strconv"
 	"strings"
 
@@ -76,14 +75,26 @@ func (bf *FastBloomFilter) MayContainInt(key int64) bool {
 	return (bf.bits[bit2/64] & (1 << (bit2 % 64))) != 0
 }
 
+// fnv64aString computes FNV-1a 64-bit hash over s without []byte or hash.Hash64 allocations.
+func fnv64aString(s string) uint64 {
+	const (
+		offset64 = 14695981039346656037
+		prime64  = 1099511628211
+	)
+	var h uint64 = offset64
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= prime64
+	}
+	return h
+}
+
 // AddString adds a string key into the filter.
 func (bf *FastBloomFilter) AddString(key string) {
 	if bf == nil || len(bf.bits) == 0 {
 		return
 	}
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(key))
-	h1 := h.Sum64()
+	h1 := fnv64aString(key)
 	h2 := splitmix64(h1 ^ 0x9e3779b97f4a7c15)
 
 	bit1 := h1 & bf.mask
@@ -98,9 +109,7 @@ func (bf *FastBloomFilter) MayContainString(key string) bool {
 	if bf == nil || len(bf.bits) == 0 {
 		return true // Fail-open
 	}
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(key))
-	h1 := h.Sum64()
+	h1 := fnv64aString(key)
 
 	bit1 := h1 & bf.mask
 	if (bf.bits[bit1/64] & (1 << (bit1 % 64))) == 0 {
