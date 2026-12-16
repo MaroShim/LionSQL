@@ -210,3 +210,18 @@ LionSQL은 `[RULE:RadicalKISS]` 원칙에 입각하여 다음 21개 항목을 �
 - **표준 대체안 (What We Do)**:
   1. **JSON 조회**: 표현식 B+Tree 인덱스(`CREATE INDEX ... ((data->>'key'))`)를 표준으로 사용합니다 ([`JSON_INDEXING_GUIDE.md`](JSON_INDEXING_GUIDE.md)).
   2. **PostgreSQL 전문 검색(`tsvector` / `tsquery`)**: `USING GIN` DDL 구문은 무해하게 수용하되, 검색은 사전 컴파일 캐시(`tsqCache`) + 0-alloc 스트리밍 스캔(`evalTSVector` / `TSRank`, [`FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md`](../notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md) 1a단계)으로 처리하며, 수십만 건 이상 대규모 검색은 외부 전용 검색 엔진(Meilisearch 등) 연동을 권장합니다.
+
+---
+
+### 26. LionSQL 코어 내 DuckDB 직접 임베딩 및 자동 하이브리드 라우팅 기각 (`ARCH-HTAP-WRAPPER-SPEC-OUT`)
+- **제안 내용**: [`UNIFIED_HTAP_ALL_IN_ONE_SOLUTION_PLAN.ko.md`](../notes/UNIFIED_HTAP_ALL_IN_ONE_SOLUTION_PLAN.ko.md) Phase 2~5에 해당하는 DuckDB 자식 프로세스 슈퍼바이저(`--analytics`), 단일 포트 OLTP/OLAP CBO 자동 분기 라우터, Wait-for-LSN 동기화 배리어, Web Studio 내장 HTAP 대시보드를 LionSQL 코어에 통합.
+- **기각 사유 (Why Not)**:
+  1. **OLTP/OLAP 워크로드 분리**: 실무에서 OLTP 애플리케이션과 분석/BI 도구는 접속 주체가 다르므로, 단일 포트 뒤에서 쿼리를 자동 분기할 실익이 작습니다.
+  2. **SQL 방언 불일치 리스크**: LionSQL(T-SQL/PG)과 DuckDB 간 함수·타입·`NULL` 처리 차이로 인해 자동 위임 시 미묘한 결과 불일치 및 디버깅 난이도가 급증합니다.
+  3. **과도한 코어 복잡도 (`[RULE:RadicalKISS]`, `[RULE:StaticBinary]`)**: 이미 비결합 Arrow CDC 스트리밍만으로 10만 건 동시 커밋 ➔ DuckDB 적재가 `0.68초` 만에 완료되므로, 코어에 무거운 슈퍼바이저·프록시·배리어를 얹을 필요가 없습니다.
+- **표준 대체안 (What We Do)**:
+  - **Apache Arrow IPC CDC 스트리밍**(`GET /api/cdc/stream?format=arrow`) + **독립 DuckDB 워커 & PGWire 포트 서버**를 표준 연동 모델로 채택합니다.
+  - 상세 아키텍처, 실행 명령 및 DBeaver / `psql` 접속 방법은 공식 가이드 및 스크립트를 참조하세요:
+    - 가이드 문서: [`doc/CDC_DUCKDB_INTEGRATION.ko.md`](CDC_DUCKDB_INTEGRATION.ko.md) (2.1절 Arrow 워커 & 2.2절 PGWire 포트 접속)
+    - Arrow CDC + PGWire 통합 워커: [`scripts/duckdb_arrow_worker.py`](../scripts/duckdb_arrow_worker.py) (`--pg-port 5435`)
+    - DuckDB 단독 PGWire 서버: [`scripts/duckdb_pg_server.py`](../scripts/duckdb_pg_server.py) (`--db analytics.duckdb --port 5435 --read-only`)

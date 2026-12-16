@@ -1,10 +1,10 @@
 # LionSQL ➔ Post-1.0 올인원 HTAP 솔루션 아키텍처 계획서 (LionSQL + DuckDB Unified Solution)
 
 > **문서 식별자**: `notes/UNIFIED_HTAP_ALL_IN_ONE_SOLUTION_PLAN.ko.md`  
-> **타겟 마일스톤**: `Post-1.0` (`v1.21.0+` Optional Enterprise HTAP Wrapper — Phase 1은 별도 독립 계획으로 분리)  
-> **우선순위**: P2 (Deferred / Optional) | **도메인**: Architecture / HTAP  
-> **관련 문서**: [`notes/LION_DUCKDB_ARROW_CDC_STREAMING_PLAN.ko.md`](LION_DUCKDB_ARROW_CDC_STREAMING_PLAN.ko.md) (선행 독립 Phase 1), [`doc/CDC_DUCKDB_INTEGRATION.ko.md`](../doc/CDC_DUCKDB_INTEGRATION.ko.md), [`doc/ADR.md`](../doc/ADR.md)  
-> **작성일**: 2026-11-25 | **최종 업데이트**: 2026-12-16 | **상태**: Deferred (Phase 1 독립 분리, Phase 2~5는 필요 시 착수)
+> **타겟 마일스톤**: `Spec-Out` (Phase 1은 독립 완료, Phase 2~5는 공식 Spec-Out — [`doc/SPEC_OUT_DECISIONS.ko.md`](../doc/SPEC_OUT_DECISIONS.ko.md) #26 참조)  
+> **우선순위**: Spec-Out | **도메인**: Architecture / HTAP  
+> **관련 문서**: [`notes/LION_DUCKDB_ARROW_CDC_STREAMING_PLAN.ko.md`](LION_DUCKDB_ARROW_CDC_STREAMING_PLAN.ko.md) (완료된 Phase 1), [`doc/CDC_DUCKDB_INTEGRATION.ko.md`](../doc/CDC_DUCKDB_INTEGRATION.ko.md) (공식 연동 가이드 & 스크립트 사용법), [`doc/ADR.md`](../doc/ADR.md)  
+> **작성일**: 2026-11-25 | **최종 업데이트**: 2026-12-16 | **상태**: Spec-Out (Arrow CDC + [`scripts/duckdb_arrow_worker.py`](../scripts/duckdb_arrow_worker.py) / [`scripts/duckdb_pg_server.py`](../scripts/duckdb_pg_server.py)로 대체)
 
 ---
 
