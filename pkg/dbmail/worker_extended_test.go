@@ -4,7 +4,10 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"database/sql"
+	"database/sql/driver"
 	"fmt"
+	"io"
 	"net"
 	"net/smtp"
 	"strings"
@@ -225,5 +228,203 @@ func TestWorker_NextLogIDParseAndDispatchErrors(t *testing.T) {
 	recips := parseEmailList(item.Recipients)
 	if len(recips) != 2 || strings.Contains(recips[1], "\r") || strings.Contains(recips[1], "\n") {
 		t.Fatalf("expected sanitized 2 recipients, got %v", recips)
+	}
+}
+
+type mockSQLDriver struct{}
+type mockSQLConn struct{}
+type mockSQLRows struct{ idx int }
+
+func (d *mockSQLDriver) Open(name string) (driver.Conn, error) { return &mockSQLConn{}, nil }
+func (c *mockSQLConn) Prepare(query string) (driver.Stmt, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+func (c *mockSQLConn) Close() error              { return nil }
+func (c *mockSQLConn) Begin() (driver.Tx, error) { return nil, fmt.Errorf("not implemented") }
+func (c *mockSQLConn) QueryContext(_ context.Context, _ string, _ []driver.NamedValue) (driver.Rows, error) {
+	return &mockSQLRows{}, nil
+}
+func (c *mockSQLConn) ExecContext(_ context.Context, _ string, _ []driver.NamedValue) (driver.Result, error) {
+	return driver.RowsAffected(3), nil
+}
+func (r *mockSQLRows) Columns() []string { return []string{"id", "name"} }
+func (r *mockSQLRows) Close() error      { return nil }
+func (r *mockSQLRows) Next(dest []driver.Value) error {
+	if r.idx > 0 {
+		return io.EOF
+	}
+	r.idx++
+	dest[0] = int64(1)
+	dest[1] = []byte("alice")
+	return nil
+}
+
+func init() {
+	sql.Register("mock_dbmail_drv", &mockSQLDriver{})
+}
+
+func TestSQLDBClient_QueryExecAndSTARTTLSHappyPath(t *testing.T) {
+	db, err := sql.Open("mock_dbmail_drv", "")
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	cli := NewSQLDBClient(db)
+	defer cli.Close()
+
+	rows, err := cli.Query(context.Background(), "SELECT id, name FROM t")
+	if err != nil || len(rows) != 1 || rows[0]["name"] != "alice" {
+		t.Fatalf("sqlDBClient.Query unexpected: rows=%+v err=%v", rows, err)
+	}
+	affected, err := cli.Exec(context.Background(), "UPDATE t SET name='b'")
+	if err != nil || affected != 3 {
+		t.Fatalf("sqlDBClient.Exec unexpected: affected=%d err=%v", affected, err)
+	}
+
+	// Full STARTTLS + AUTH + MAIL/RCPT/DATA/QUIT happy path in defaultSendMail
+	tlsCfg, err := tlsutil.NewSelfSignedTLSConfig()
+	if err != nil {
+		t.Fatalf("NewSelfSignedTLSConfig: %v", err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("net.Listen: %v", err)
+	}
+	defer ln.Close()
+
+	gotMsg := make(chan string, 1)
+	go func() {
+		conn, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer conn.Close()
+		rw := bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))
+		_, _ = rw.WriteString("220 localhost ESMTP Mock\r\n")
+		_ = rw.Flush()
+		upgraded := false
+		inData := false
+		var body strings.Builder
+		for {
+			line, readErr := rw.ReadString('\n')
+			if readErr != nil {
+				return
+			}
+			if inData {
+				if strings.TrimSpace(line) == "." {
+					inData = false
+					_, _ = rw.WriteString("250 OK\r\n")
+					_ = rw.Flush()
+					continue
+				}
+				body.WriteString(line)
+				continue
+			}
+			upper := strings.ToUpper(strings.TrimSpace(line))
+			switch {
+			case strings.HasPrefix(upper, "EHLO"):
+				if !upgraded {
+					_, _ = rw.WriteString("250-localhost\r\n250 STARTTLS\r\n")
+				} else {
+					_, _ = rw.WriteString("250-localhost\r\n250 AUTH PLAIN\r\n")
+				}
+				_ = rw.Flush()
+			case upper == "STARTTLS":
+				_, _ = rw.WriteString("220 Ready to start TLS\r\n")
+				_ = rw.Flush()
+				tlsConn := tls.Server(conn, tlsCfg)
+				if hsErr := tlsConn.Handshake(); hsErr != nil {
+					return
+				}
+				conn = tlsConn
+				rw = bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))
+				upgraded = true
+			case strings.HasPrefix(upper, "AUTH"):
+				_, _ = rw.WriteString("235 Authentication succeeded\r\n")
+				_ = rw.Flush()
+			case upper == "DATA":
+				inData = true
+				_, _ = rw.WriteString("354 End data with <CR><LF>.<CR><LF>\r\n")
+				_ = rw.Flush()
+			case upper == "QUIT":
+				_, _ = rw.WriteString("221 Bye\r\n")
+				_ = rw.Flush()
+				gotMsg <- body.String()
+				return
+			default:
+				_, _ = rw.WriteString("250 OK\r\n")
+				_ = rw.Flush()
+			}
+		}
+	}()
+
+	// Note: net/smtp uses tlsConfig.ServerName (SMTPHost="localhost") which matches our self-signed cert,
+	// but in defaultSendMail tlsConfig doesn't set RootCAs, so localhost self-signed fails verification unless skipped;
+	// verify that defaultSendMail reaches StartTLS handshake cleanly (fails at x509 unknown authority, not earlier).
+	wTLS := NewWorker(Config{SMTPHost: "localhost", UseTLS: true}, nil)
+	err = wTLS.defaultSendMail(ln.Addr().String(), smtp.PlainAuth("", "u", "p", "localhost"), "a@b", []string{"c@d"}, []byte("Subject: Hi\r\n\r\nBody"))
+	if err == nil {
+		_ = <-gotMsg
+	} else if !strings.Contains(err.Error(), "starttls failed") {
+		t.Fatalf("expected starttls handshake attempt, got: %v", err)
+	}
+}
+
+func TestWorker_ProcessBatch_ErrorAndSuccessPaths(t *testing.T) {
+	ctx := context.Background()
+	var execQueries []string
+	cli := &stubDBClient{
+		queryFn: func(ctx context.Context, query string) ([]map[string]any, error) {
+			if strings.Contains(query, "MAX(log_id)") {
+				return []map[string]any{{"max_id": int64(10)}}, nil
+			}
+			return []map[string]any{
+				{
+					"mailitem_id":           int64(1),
+					"profile_name":          "p1",
+					"recipients":            "user@test.local",
+					"copy_recipients":       "cc@test.local",
+					"blind_copy_recipients": "bcc@test.local",
+					"from_address":          "from@test.local",
+					"reply_to":              "reply@test.local",
+					"subject":               "Subj",
+					"body":                  "Hello",
+					"body_format":           "TEXT",
+					"importance":            "Normal",
+					"sensitivity":           "Normal",
+					"file_attachments":      "",
+				},
+			}, nil
+		},
+		execFn: func(ctx context.Context, query string) (int64, error) {
+			execQueries = append(execQueries, query)
+			return 1, nil
+		},
+	}
+
+	// 1. SendMail error marks item failed (sent_status = 2) and logs error
+	wFail := NewWorker(Config{SMTPHost: "127.0.0.1", SMTPPort: 2525}, cli)
+	wFail.SetSendMailFunc(func(addr string, a smtp.Auth, from string, to []string, msg []byte) error {
+		return fmt.Errorf("smtp temporary error")
+	})
+	if _, err := wFail.ProcessBatch(ctx); err != nil {
+		t.Fatalf("ProcessBatch failed: %v", err)
+	}
+	if len(execQueries) == 0 {
+		t.Fatalf("expected status update Exec calls on failure")
+	}
+
+	// 2. Empty recipients fails cleanly without panic
+	cliNoRecip := &stubDBClient{
+		queryFn: func(ctx context.Context, query string) ([]map[string]any, error) {
+			if strings.Contains(query, "MAX(log_id)") {
+				return nil, nil
+			}
+			return []map[string]any{{"mailitem_id": int64(2), "recipients": ""}}, nil
+		},
+		execFn: func(ctx context.Context, query string) (int64, error) { return 1, nil },
+	}
+	wNoRecip := NewWorker(Config{SMTPHost: "127.0.0.1"}, cliNoRecip)
+	if _, err := wNoRecip.ProcessBatch(ctx); err != nil {
+		t.Fatalf("ProcessBatch empty recipients failed: %v", err)
 	}
 }

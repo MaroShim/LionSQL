@@ -1,6 +1,7 @@
 package pathutil
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,5 +87,53 @@ func TestValidateRegularFile_SymlinkAndTypeChecks(t *testing.T) {
 	}
 	if err := ValidateRegularFile(missing, false); err != nil {
 		t.Fatalf("expected non-existent file in valid dir with mustExist=false to pass: %v", err)
+	}
+
+	// Non-existent dir with autoCreate=false must fail
+	if err := ValidateDir(filepath.Join(dir, "no_such_dir"), false); err == nil {
+		t.Fatalf("expected error for missing dir with autoCreate=false")
+	}
+
+	// Dangling symlink must fail in both ValidateDir and ValidateRegularFile
+	dangling := filepath.Join(dir, "dangling_link")
+	if err := os.Symlink(filepath.Join(dir, "nonexistent_target"), dangling); err != nil {
+		t.Fatalf("symlink dangling: %v", err)
+	}
+	if err := ValidateDir(dangling, false); err == nil {
+		t.Fatalf("expected error for dangling symlink in ValidateDir")
+	}
+	if err := ValidateRegularFile(dangling, true); err == nil {
+		t.Fatalf("expected error for dangling symlink in ValidateRegularFile")
+	}
+
+	// Unix domain socket must be rejected by both ValidateDir and ValidateRegularFile
+	sockDir, err := os.MkdirTemp("/tmp", "pu_")
+	if err != nil {
+		t.Fatalf("mkdirtemp: %v", err)
+	}
+	defer os.RemoveAll(sockDir)
+	sockPath := filepath.Join(sockDir, "t.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatalf("listen unix: %v", err)
+	}
+	defer ln.Close()
+	if err := ValidateDir(sockPath, false); err == nil || !strings.Contains(err.Error(), "socket") {
+		t.Fatalf("expected socket rejection in ValidateDir, got: %v", err)
+	}
+	if err := ValidateRegularFile(sockPath, true); err == nil || !strings.Contains(err.Error(), "socket") {
+		t.Fatalf("expected socket rejection in ValidateRegularFile, got: %v", err)
+	}
+
+	// Read-only dir writeability probe failure (skip if running as root)
+	if os.Geteuid() != 0 {
+		roDir := filepath.Join(dir, "ro_dir")
+		if err := os.Mkdir(roDir, 0555); err != nil {
+			t.Fatalf("mkdir ro_dir: %v", err)
+		}
+		defer func() { _ = os.Chmod(roDir, 0755) }()
+		if err := ValidateDir(roDir, false); err == nil || !strings.Contains(err.Error(), "not writeable") {
+			t.Fatalf("expected not writeable error for 0555 dir, got: %v", err)
+		}
 	}
 }

@@ -193,4 +193,38 @@ func TestManager_IntrospectionNestingAndErrorPaths(t *testing.T) {
 	if mgr.InTransaction() || mgr.IsInError() {
 		t.Fatalf("expected clean state after aborted Commit")
 	}
+
+	// Idle manager edge cases: Inc/DecNestLevel, ActiveStorageTx, Session
+	if mgr.IncNestLevel() != 0 || mgr.DecNestLevel() != 0 {
+		t.Fatalf("expected 0 nest level when no active transaction")
+	}
+	if mgr.ActiveStorageTx() != nil {
+		t.Fatalf("expected nil ActiveStorageTx when idle")
+	}
+	mgr.SetActiveStorageTx(nil)
+	if mgr.Session() == nil {
+		t.Fatalf("expected non-nil storage session")
+	}
+	mgr.SetSession(sess)
+
+	// Nil Context receiver safety
+	var nilCtx *Context
+	if nilCtx.IsXactAbort() || nilCtx.IsReadOnly() || nilCtx.Isolation() != ReadCommitted {
+		t.Fatalf("unexpected nil Context getter values")
+	}
+	nilCtx.SetXactAbort(true)
+	nilCtx.SetReadOnly(true)
+	nilCtx.SetIsolation(Serializable)
+
+	// SavepointStack Push & Clear
+	stack := NewSavepointStack()
+	stack.Push("a", 1)
+	stack.Push("b", 2)
+	if sp, err := stack.Peek("b"); err != nil || sp == nil || sp.DMLOffset != 2 {
+		t.Fatalf("expected Peek 'b' offset 2, got %+v err=%v", sp, err)
+	}
+	stack.Clear()
+	if _, err := stack.Peek("b"); err == nil {
+		t.Fatalf("expected error from Peek after Clear")
+	}
 }

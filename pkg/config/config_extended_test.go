@@ -190,4 +190,90 @@ func TestConfig_ApplyEnvOverridesAndAutoDiscoverCwd(t *testing.T) {
 	if err != nil || defCfg == nil || usedPath != "" {
 		t.Fatalf("expected default config with empty path, got path=%q err=%v", usedPath, err)
 	}
+
+	// AutoDiscoverConfig with lionsql.json inside dataDir
+	dataCfgDir := t.TempDir()
+	dataCfgPath := filepath.Join(dataCfgDir, "lionsql.json")
+	c2 := DefaultConfig()
+	c2.Server.Disk = "compact"
+	if err := WriteToFileAtomic(c2, dataCfgPath); err != nil {
+		t.Fatalf("WriteToFileAtomic dataCfgPath: %v", err)
+	}
+	loaded2, used2, err := AutoDiscoverConfig("", dataCfgDir)
+	if err != nil || used2 != dataCfgPath || loaded2.Server.GetDisk() != "compact" {
+		t.Fatalf("expected AutoDiscoverConfig to find dataDir/lionsql.json, got path=%q err=%v", used2, err)
+	}
+
+	// AutoDiscoverConfig with missing explicit path must error
+	if _, _, err := AutoDiscoverConfig(filepath.Join(emptyDir, "missing.json"), emptyDir); err == nil {
+		t.Fatalf("expected error for missing explicit config path")
+	}
+
+	// WriteToFileAtomic failing when targetPath is an existing directory
+	if err := WriteToFileAtomic(c2, emptyDir); err == nil {
+		t.Fatalf("expected error when WriteToFileAtomic targets an existing directory")
+	}
+
+	// NormalizeDiskBackend & ResolveExistingEngineManifest edge cases
+	if NormalizeDiskBackend("") != "" || NormalizeDiskBackend("custom_backend") != "custom_backend" {
+		t.Fatalf("unexpected NormalizeDiskBackend edge results")
+	}
+	if mMissing, err := ResolveExistingEngineManifest(emptyDir, "compact", false); err != nil || mMissing != nil {
+		t.Fatalf("expected nil, nil when manifest is missing, got m=%+v err=%v", mMissing, err)
+	}
+}
+
+func TestVersion_ReadGitCommitFromDir(t *testing.T) {
+	// 1. Detached HEAD SHA
+	dirDetached := t.TempDir()
+	gitDir1 := filepath.Join(dirDetached, ".git")
+	if err := os.MkdirAll(gitDir1, 0755); err != nil {
+		t.Fatalf("mkdir .git: %v", err)
+	}
+	sha := "abcdef0123456789abcdef0123456789abcdef01"
+	if err := os.WriteFile(filepath.Join(gitDir1, "HEAD"), []byte(sha+"\n"), 0644); err != nil {
+		t.Fatalf("write HEAD: %v", err)
+	}
+	if got := readGitCommitFromDir(gitDir1); got != sha[:12] {
+		t.Fatalf("expected detached SHA prefix %q, got %q", sha[:12], got)
+	}
+
+	// 2. Symbolic ref HEAD -> refs/heads/main
+	dirRef := t.TempDir()
+	refDir := filepath.Join(dirRef, ".git", "refs", "heads")
+	if err := os.MkdirAll(refDir, 0755); err != nil {
+		t.Fatalf("mkdir refs/heads: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dirRef, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
+		t.Fatalf("write ref HEAD: %v", err)
+	}
+	refSHA := "1234567890abcdef1234567890abcdef12345678"
+	if err := os.WriteFile(filepath.Join(refDir, "main"), []byte(refSHA+"\n"), 0644); err != nil {
+		t.Fatalf("write main ref: %v", err)
+	}
+	if got := readGitCommitFromDir(filepath.Join(dirRef, ".git")); got != refSHA[:12] {
+		t.Fatalf("expected ref SHA prefix %q, got %q", refSHA[:12], got)
+	}
+
+	// 3. packed-refs resolution
+	dirPacked := t.TempDir()
+	packedGit := filepath.Join(dirPacked, ".git")
+	if err := os.MkdirAll(packedGit, 0755); err != nil {
+		t.Fatalf("mkdir packedGit: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(packedGit, "HEAD"), []byte("ref: refs/heads/release\n"), 0644); err != nil {
+		t.Fatalf("write packed HEAD: %v", err)
+	}
+	packedSHA := "fedcba9876543210fedcba9876543210fedcba98"
+	if err := os.WriteFile(filepath.Join(packedGit, "packed-refs"), []byte("# comment\n"+packedSHA+" refs/heads/release\n"), 0644); err != nil {
+		t.Fatalf("write packed-refs: %v", err)
+	}
+	if got := readGitCommitFromDir(packedGit); got != packedSHA[:12] {
+		t.Fatalf("expected packed-refs SHA prefix %q, got %q", packedSHA[:12], got)
+	}
+
+	// 4. Missing .git returns empty string
+	if got := readGitCommitFromDir(t.TempDir()); got != "" {
+		t.Fatalf("expected empty commit for dir without .git, got %q", got)
+	}
 }
