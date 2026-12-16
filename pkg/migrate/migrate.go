@@ -444,16 +444,7 @@ func Status(ctx context.Context, coord engine.SQLCoordinator, dir string) ([]Mig
 }
 
 func cleanAndSplitSQL(content string) []string {
-	lines := strings.Split(content, "\n")
-	var cleaned []string
-	for _, l := range lines {
-		trimmed := strings.TrimSpace(l)
-		if strings.HasPrefix(trimmed, "--") {
-			continue
-		}
-		cleaned = append(cleaned, l)
-	}
-	rawStmts := engine.SplitStatements(strings.Join(cleaned, "\n"))
+	rawStmts := engine.SplitStatements(content)
 	var stmts []string
 	for _, s := range rawStmts {
 		t := strings.TrimSpace(s)

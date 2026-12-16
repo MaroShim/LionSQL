@@ -159,6 +159,8 @@ func (m *Mailer) Send(msg EmailMessage) error {
 	return nil
 }
 
+var mailerSMTPIOTimeout = 30 * time.Second
+
 func (m *Mailer) sendRealSMTP(cfg SMTPConfig, to string, payload []byte) error {
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
 
@@ -167,48 +169,57 @@ func (m *Mailer) sendRealSMTP(cfg SMTPConfig, to string, payload []byte) error {
 		auth = smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)
 	}
 
+	var conn net.Conn
+	var err error
 	if cfg.TLS {
 		tlsConfig := &tls.Config{
 			ServerName: cfg.Host,
 			MinVersion: tls.VersionTLS12,
 		}
-		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 15 * time.Second}, "tcp", addr, tlsConfig)
+		conn, err = tls.DialWithDialer(&net.Dialer{Timeout: 15 * time.Second}, "tcp", addr, tlsConfig)
 		if err != nil {
 			return fmt.Errorf("TLS dial failed: %w", err)
 		}
-		defer conn.Close()
-
-		client, err := smtp.NewClient(conn, cfg.Host)
+	} else {
+		conn, err = net.DialTimeout("tcp", addr, 15*time.Second)
 		if err != nil {
-			return fmt.Errorf("SMTP client initialization failed: %w", err)
+			return fmt.Errorf("SMTP dial failed: %w", err)
 		}
-		defer client.Quit()
+	}
+	defer conn.Close()
 
-		if auth != nil {
-			if ok, _ := client.Extension("AUTH"); ok {
-				if err = client.Auth(auth); err != nil {
-					return fmt.Errorf("SMTP authentication failed: %w", err)
-				}
-			}
-		}
-
-		if err = client.Mail(cfg.FromEmail); err != nil {
-			return fmt.Errorf("MAIL command failed: %w", err)
-		}
-		if err = client.Rcpt(to); err != nil {
-			return fmt.Errorf("RCPT command failed: %w", err)
-		}
-		w, err := client.Data()
-		if err != nil {
-			return fmt.Errorf("DATA command failed: %w", err)
-		}
-		if _, err = w.Write(payload); err != nil {
-			return err
-		}
-		return w.Close()
+	if err := conn.SetDeadline(time.Now().Add(mailerSMTPIOTimeout)); err != nil {
+		return fmt.Errorf("SMTP set deadline failed: %w", err)
 	}
 
-	return smtp.SendMail(addr, auth, cfg.FromEmail, []string{to}, payload)
+	client, err := smtp.NewClient(conn, cfg.Host)
+	if err != nil {
+		return fmt.Errorf("SMTP client initialization failed: %w", err)
+	}
+	defer client.Quit()
+
+	if auth != nil {
+		if ok, _ := client.Extension("AUTH"); ok {
+			if err = client.Auth(auth); err != nil {
+				return fmt.Errorf("SMTP authentication failed: %w", err)
+			}
+		}
+	}
+
+	if err = client.Mail(cfg.FromEmail); err != nil {
+		return fmt.Errorf("MAIL command failed: %w", err)
+	}
+	if err = client.Rcpt(to); err != nil {
+		return fmt.Errorf("RCPT command failed: %w", err)
+	}
+	w, err := client.Data()
+	if err != nil {
+		return fmt.Errorf("DATA command failed: %w", err)
+	}
+	if _, err = w.Write(payload); err != nil {
+		return err
+	}
+	return w.Close()
 }
 
 func (m *Mailer) recordLog(msg EmailMessage, success bool, errMsg string, durationMs int64) {

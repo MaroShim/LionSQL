@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 
@@ -225,7 +226,9 @@ func (s *Server) handleImportTable(w http.ResponseWriter, r *http.Request) {
 												}
 											}
 										}
-										_ = cur.Err()
+										if err := cur.Err(); err != nil {
+											log.Printf("[import] identity scan error on %q: %v", tableName, err)
+										}
 										cur.Close()
 									}
 									return scanMax
@@ -255,7 +258,17 @@ func (s *Server) handleImportTable(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 				}
-				if err := tx.Insert(tableName, rec); err != nil {
+				if s.rls != nil {
+			if ok, err := s.rls.CanCreate(tableName, recordToJSONMap(rec, schema), s.extractAuthContext(r)); err != nil || !ok {
+				if err == nil {
+					err = fmt.Errorf("row-level security policy denied insert into %q", tableName)
+				}
+				writeError(w, http.StatusForbidden, err)
+				return
+			}
+		}
+
+		if err := tx.Insert(tableName, rec); err != nil {
 					writeError(w, http.StatusBadRequest, fmt.Errorf("row %d insert error: %w", idx+1, err))
 					return
 				}
@@ -372,7 +385,9 @@ func (s *Server) handleImportTable(w http.ResponseWriter, r *http.Request) {
 										}
 									}
 								}
-								_ = cur.Err()
+								if err := cur.Err(); err != nil {
+									log.Printf("[import] identity scan error on %q: %v", tableName, err)
+								}
 								cur.Close()
 							}
 							return scanMax
@@ -384,6 +399,16 @@ func (s *Server) handleImportTable(w http.ResponseWriter, r *http.Request) {
 				}
 			} else if curPK.Type == storage.TypeInt && !curPK.IsNull && s.coordinator != nil {
 				s.coordinator.SetTableLastIdentity(tableName, curPK.IVal)
+			}
+		}
+
+		if s.rls != nil {
+			if ok, err := s.rls.CanCreate(tableName, recordToJSONMap(rec, schema), s.extractAuthContext(r)); err != nil || !ok {
+				if err == nil {
+					err = fmt.Errorf("row-level security policy denied insert into %q", tableName)
+				}
+				writeError(w, http.StatusForbidden, err)
+				return
 			}
 		}
 

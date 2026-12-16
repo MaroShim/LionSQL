@@ -94,7 +94,11 @@ func (s *Server) handleRunCronNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, _ := s.crons.GetJob(id)
+	job, ok := s.crons.GetJob(id)
+	if !ok || job == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("cron job %q not found", id))
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success":     job.LastStatus == "success",
 		"last_status": job.LastStatus,

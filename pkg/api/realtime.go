@@ -130,12 +130,19 @@ func (s *Server) handleRealtimeStream(w http.ResponseWriter, r *http.Request) {
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Time{})
 
+	var authCtx *AuthContext
+	if s.enableAuth && s.rls != nil {
+		authCtx = s.extractAuthContext(r)
+	}
+
 	// Send initial connection greeting
 	initMsg, _ := json.Marshal(map[string]any{
 		"status": "connected",
 		"time":   time.Now().UnixMilli(),
 	})
-	fmt.Fprintf(w, "event: connected\ndata: %s\n\n", initMsg)
+	if _, err := fmt.Fprintf(w, "event: connected\ndata: %s\n\n", initMsg); err != nil {
+		return
+	}
 	flusher.Flush()
 
 	events := s.broker.Subscribe()
@@ -152,17 +159,31 @@ func (s *Server) handleRealtimeStream(w http.ResponseWriter, r *http.Request) {
 		case <-notify:
 			return
 		case <-ticker.C:
-			fmt.Fprintf(w, ": heartbeat\n\n")
+			if _, err := fmt.Fprintf(w, ": heartbeat\n\n"); err != nil {
+				return
+			}
 			flusher.Flush()
 		case event, ok := <-events:
 			if !ok {
 				return
 			}
+			if s.enableAuth && s.rls != nil && event.Table != "" && (authCtx == nil || !authCtx.IsSuperuser) {
+				if event.Record != nil {
+					allowed, rlsErr := s.rls.CanView(event.Table, event.Record, authCtx)
+					if rlsErr != nil || !allowed {
+						continue
+					}
+				} else if rules, hasRules := s.rls.GetRules(event.Table); hasRules && rules.ViewRule != nil {
+					continue
+				}
+			}
 			payload, err := json.Marshal(event)
 			if err != nil {
 				continue
 			}
-			fmt.Fprintf(w, "event: record_change\ndata: %s\n\n", payload)
+			if _, err := fmt.Fprintf(w, "event: record_change\ndata: %s\n\n", payload); err != nil {
+				return
+			}
 			flusher.Flush()
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"lionsql/pkg/catalog"
 	"lionsql/pkg/engine"
 	"lionsql/pkg/proc"
+	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
 
@@ -30,15 +31,13 @@ func (s *Server) handleRegisterProc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	trimmed := strings.TrimSpace(req.Script)
-	upper := strings.ToUpper(trimmed)
 	var procName string
 	var paramDefs []catalog.ParamDef
 	var disasm string
 	var orAlter bool
 	var isAlter bool
 
-	if strings.HasPrefix(upper, "CREATE ") || strings.HasPrefix(upper, "ALTER ") {
+	if sqlutil.HasPrefixKeyword(req.Script, "CREATE") || sqlutil.HasPrefixKeyword(req.Script, "ALTER") {
 		plan, err := s.planCache.GetOrCompile(req.Script)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err)

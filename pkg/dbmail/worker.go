@@ -357,15 +357,17 @@ func (w *Worker) dispatchItem(sendFn SendMailFunc, item MailItem) error {
 	return sendFn(addr, auth, from, allDestinations, msgBuf.Bytes())
 }
 
-func (w *Worker) defaultSendMail(addr string, a smtp.Auth, from string, to []string, msg []byte) error {
-	if !w.cfg.UseTLS {
-		return smtp.SendMail(addr, a, from, to, msg)
-	}
+var smtpIOTimeout = 30 * time.Second
 
+func (w *Worker) defaultSendMail(addr string, a smtp.Auth, from string, to []string, msg []byte) error {
 	host := w.cfg.SMTPHost
 	conn, err := net.DialTimeout("tcp", addr, 15*time.Second)
 	if err != nil {
 		return fmt.Errorf("smtp dial failed: %w", err)
+	}
+	if err := conn.SetDeadline(time.Now().Add(smtpIOTimeout)); err != nil {
+		_ = conn.Close()
+		return fmt.Errorf("smtp set deadline failed: %w", err)
 	}
 	client, err := smtp.NewClient(conn, host)
 	if err != nil {
@@ -374,17 +376,18 @@ func (w *Worker) defaultSendMail(addr string, a smtp.Auth, from string, to []str
 	}
 	defer client.Close()
 
-	tlsConfig := &tls.Config{
-		ServerName: host,
-		MinVersion: tls.VersionTLS12,
-	}
-
-	ok, _ := client.Extension("STARTTLS")
-	if !ok {
-		return fmt.Errorf("smtp server %s does not support required STARTTLS", host)
-	}
-	if err := client.StartTLS(tlsConfig); err != nil {
-		return fmt.Errorf("starttls failed: %w", err)
+	if w.cfg.UseTLS {
+		tlsConfig := &tls.Config{
+			ServerName: host,
+			MinVersion: tls.VersionTLS12,
+		}
+		ok, _ := client.Extension("STARTTLS")
+		if !ok {
+			return fmt.Errorf("smtp server %s does not support required STARTTLS", host)
+		}
+		if err := client.StartTLS(tlsConfig); err != nil {
+			return fmt.Errorf("starttls failed: %w", err)
+		}
 	}
 
 	if a != nil {

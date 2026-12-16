@@ -97,7 +97,14 @@ func NewWebhookDispatcher() *WebhookDispatcher {
 func (d *WebhookDispatcher) SetTransport(tr http.RoundTripper) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.client.Transport = tr
+	timeout := 10 * time.Second
+	if d.client != nil && d.client.Timeout > 0 {
+		timeout = d.client.Timeout
+	}
+	d.client = &http.Client{
+		Timeout:   timeout,
+		Transport: tr,
+	}
 }
 
 // SetClient overrides the HTTP client instance.
@@ -410,7 +417,10 @@ retryLoop:
 			req.Header.Set(k, v)
 		}
 
-		resp, respErr := d.client.Do(req)
+		d.mu.RLock()
+		client := d.client
+		d.mu.RUnlock()
+		resp, respErr := client.Do(req)
 
 		if respErr == nil {
 			statusCode = resp.StatusCode

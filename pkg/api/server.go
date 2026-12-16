@@ -20,6 +20,7 @@ import (
 	_ "lionsql/pkg/proc/parser/antlr"
 	"lionsql/pkg/proc/runtime"
 	"lionsql/pkg/replication"
+	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 	"lionsql/pkg/ui"
 )
@@ -121,7 +122,7 @@ func NewServerWithCoordinator(cat *catalog.Catalog, eng storage.Engine, coord *e
 		query := cmd
 		if cmdType == "procedure" {
 			trimmed := strings.TrimSpace(cmd)
-			if !strings.HasPrefix(strings.ToUpper(trimmed), "EXEC") {
+			if !sqlutil.HasPrefixKeyword(trimmed, "EXEC") && !sqlutil.HasPrefixKeyword(trimmed, "EXECUTE") {
 				query = "EXEC " + trimmed
 			}
 		}
