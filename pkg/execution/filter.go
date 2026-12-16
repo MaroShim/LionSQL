@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"lionsql/pkg/planner"
 	"lionsql/pkg/proc"
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
@@ -80,7 +81,78 @@ func (f *FilterIterator) Open(ctx context.Context) error {
 	f.inChunk.Reset()
 	f.outChunk.Reset()
 	f.outIdx = 0
-	return f.child.Open(ctx)
+	if err := f.child.Open(ctx); err != nil {
+		return err
+	}
+	if f.hasParsed && f.parsed != nil {
+		f.parsed = bindFilterExprSlots(f.parsed, f.child.ColIndexMap(), 0)
+	}
+	return nil
+}
+
+// bindFilterExprSlots walks a parsed filter AST at Open() time and binds column references
+// to O(1) integer TupleSlot indices from the child's ColumnIndexMap.
+func bindFilterExprSlots(expr proc.Expr, cmap *ColumnIndexMap, depth int) proc.Expr {
+	if expr == nil || cmap == nil || depth > 128 {
+		return expr
+	}
+	nextDepth := depth + 1
+
+	switch e := expr.(type) {
+	case *proc.ColumnRefExpr:
+		if sqlutil.IsSubqueryHashSetToken(e.Name) {
+			return e
+		}
+		if slot := resolveColIndex(cmap, e.Name); slot >= 0 {
+			return &planner.BoundColumnRef{Name: e.Name, TupleSlot: slot}
+		}
+		return e
+	case *planner.BoundColumnRef:
+		if slot := resolveColIndex(cmap, e.Name); slot >= 0 {
+			e.TupleSlot = slot
+			return e
+		}
+		return &proc.ColumnRefExpr{Name: e.Name}
+	case *proc.UnaryExpr:
+		e.Expr = bindFilterExprSlots(e.Expr, cmap, nextDepth)
+	case *proc.BinaryExpr:
+		e.Left = bindFilterExprSlots(e.Left, cmap, nextDepth)
+		e.Right = bindFilterExprSlots(e.Right, cmap, nextDepth)
+	case *proc.BetweenExpr:
+		e.Expr = bindFilterExprSlots(e.Expr, cmap, nextDepth)
+		e.Low = bindFilterExprSlots(e.Low, cmap, nextDepth)
+		e.High = bindFilterExprSlots(e.High, cmap, nextDepth)
+	case *proc.InExpr:
+		e.Expr = bindFilterExprSlots(e.Expr, cmap, nextDepth)
+		for i := range e.List {
+			e.List[i] = bindFilterExprSlots(e.List[i], cmap, nextDepth)
+		}
+	case *proc.IsNullExpr:
+		e.Expr = bindFilterExprSlots(e.Expr, cmap, nextDepth)
+	case *proc.IsDistinctExpr:
+		e.Left = bindFilterExprSlots(e.Left, cmap, nextDepth)
+		e.Right = bindFilterExprSlots(e.Right, cmap, nextDepth)
+	case *proc.CastExpr:
+		e.Expr = bindFilterExprSlots(e.Expr, cmap, nextDepth)
+	case *proc.CollateExpr:
+		e.Expr = bindFilterExprSlots(e.Expr, cmap, nextDepth)
+	case *proc.LikeExpr:
+		e.Expr = bindFilterExprSlots(e.Expr, cmap, nextDepth)
+		e.Pattern = bindFilterExprSlots(e.Pattern, cmap, nextDepth)
+		e.Escape = bindFilterExprSlots(e.Escape, cmap, nextDepth)
+	case *proc.CaseExpr:
+		e.Operand = bindFilterExprSlots(e.Operand, cmap, nextDepth)
+		for i := range e.Whens {
+			e.Whens[i].Condition = bindFilterExprSlots(e.Whens[i].Condition, cmap, nextDepth)
+			e.Whens[i].Result = bindFilterExprSlots(e.Whens[i].Result, cmap, nextDepth)
+		}
+		e.Else = bindFilterExprSlots(e.Else, cmap, nextDepth)
+	case *proc.TupleExpr:
+		for i := range e.Elements {
+			e.Elements[i] = bindFilterExprSlots(e.Elements[i], cmap, nextDepth)
+		}
+	}
+	return expr
 }
 
 func (f *FilterIterator) NextChunk(ctx context.Context, dest *Chunk) error {
