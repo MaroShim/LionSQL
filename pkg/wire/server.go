@@ -3772,6 +3772,17 @@ func substituteParams(sql string, params []string, paramTypes []int32, paramValu
 	})
 }
 
+func unwrapBalancedCall(trimmed, upperRaw, fnPrefix string) (string, bool) {
+	if !strings.HasPrefix(upperRaw, fnPrefix) || !strings.HasSuffix(upperRaw, ")") {
+		return "", false
+	}
+	openIdx := len(fnPrefix) - 1
+	if sqlutil.FindMatchingParen(trimmed, openIdx) != len(trimmed)-1 {
+		return "", false
+	}
+	return trimmed[len(fnPrefix) : len(trimmed)-1], true
+}
+
 func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraTables []*storage.TableSchema, depth int) int32 {
 	if depth > 8 {
 		return 25
@@ -3870,8 +3881,7 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	}
 
 	for _, fnPrefix := range []string{"COALESCE(", "IFNULL(", "ISNULL(", "NULLIF("} {
-		if strings.HasPrefix(upperRaw, fnPrefix) && strings.HasSuffix(upperRaw, ")") {
-			inner := trimmed[len(fnPrefix) : len(trimmed)-1]
+		if inner, ok := unwrapBalancedCall(trimmed, upperRaw, fnPrefix); ok {
 			args := sqlutil.SplitTopLevel(inner, ',')
 			for _, arg := range args {
 				a := strings.TrimSpace(arg)
@@ -3901,8 +3911,8 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 		strings.HasPrefix(upperRaw, "JSON_OBJECT(") || strings.HasPrefix(upperRaw, "JSON_ARRAY(") {
 		return 114
 	}
-	if strings.HasPrefix(upperRaw, "ARRAY_AGG(") && strings.HasSuffix(upperRaw, ")") {
-		inner := strings.TrimSpace(trimmed[10 : len(trimmed)-1])
+	if inner, ok := unwrapBalancedCall(trimmed, upperRaw, "ARRAY_AGG("); ok {
+		inner = strings.TrimSpace(inner)
 		if orderIdx := sqlutil.FindTopLevelKeyword(inner, "ORDER"); orderIdx > 0 {
 			inner = strings.TrimSpace(inner[:orderIdx])
 		}
@@ -3952,13 +3962,15 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 			}
 		}
 	}
-	if (strings.HasPrefix(upperRaw, "MIN(") || strings.HasPrefix(upperRaw, "MAX(") || strings.HasPrefix(upperRaw, "ABS(")) && strings.HasSuffix(upperRaw, ")") {
-		inner := strings.TrimSpace(trimmed[4 : len(trimmed)-1])
-		innerOID := inferExprPgOID(inner, cleanColumnIdentifier(inner), tbl, extraTables, depth+1)
-		if strings.HasPrefix(upperRaw, "ABS(") && (innerOID == 700 || innerOID == 701) {
-			return 701
+	for _, fnPrefix := range []string{"MIN(", "MAX(", "ABS("} {
+		if inner, ok := unwrapBalancedCall(trimmed, upperRaw, fnPrefix); ok {
+			inner = strings.TrimSpace(inner)
+			innerOID := inferExprPgOID(inner, cleanColumnIdentifier(inner), tbl, extraTables, depth+1)
+			if fnPrefix == "ABS(" && (innerOID == 700 || innerOID == 701) {
+				return 701
+			}
+			return innerOID
 		}
-		return innerOID
 	}
 	if _, errInt := strconv.ParseInt(trimmed, 10, 64); errInt == nil {
 		return 23

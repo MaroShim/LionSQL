@@ -679,9 +679,9 @@ func ParseCTEs(query string) ([]CTEInfo, string) {
 		cteHeader := strings.TrimSpace(cur[:asIdx])
 		cteName := cteHeader
 		var cteCols []string
-		if pIdx := strings.Index(cteHeader, "("); pIdx != -1 {
+		if pIdx := sqlutil.FindTopLevelChar(cteHeader, '('); pIdx != -1 {
 			cteName = strings.TrimSpace(cteHeader[:pIdx])
-			if closeIdx := strings.LastIndex(cteHeader, ")"); closeIdx != -1 && closeIdx > pIdx {
+			if closeIdx := sqlutil.FindMatchingParen(cteHeader, pIdx); closeIdx > pIdx {
 				colsStr := cteHeader[pIdx+1 : closeIdx]
 				for _, c := range sqlutil.SplitTopLevel(colsStr, ',') {
 					cteCols = append(cteCols, strings.Trim(strings.TrimSpace(c), "\"`[]"))

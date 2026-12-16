@@ -65,9 +65,24 @@ type SetOpIterator struct {
 	leftDone bool
 	seen     map[string]struct{}
 	rightSet map[string]struct{}
+	workMem  int64
+	usedMem  int64
 
 	closeOnce sync.Once
 	closeErr  error
+}
+
+func trackHashSetMem(usedMem *int64, workMem int64, key, opName string) error {
+	budget := workMem
+	if budget <= 0 {
+		budget = DefaultWorkMem
+	}
+	cost := int64(len(key)) + 64
+	if *usedMem+cost > budget {
+		return fmt.Errorf("%s exceeded work_mem budget (%d bytes)", opName, budget)
+	}
+	*usedMem += cost
+	return nil
 }
 
 // NewSetOpIterator creates a new SetOpIterator combining left and right iterators.
@@ -82,6 +97,7 @@ func NewSetOpIterator(left, right Iterator, op SetOpType) *SetOpIterator {
 		op:          op,
 		schema:      cols,
 		colIndexMap: NewColumnIndexMapFromCols(cols),
+		workMem:     DefaultWorkMem,
 		seen:        make(map[string]struct{}),
 		rightSet:    make(map[string]struct{}),
 	}
@@ -139,6 +155,7 @@ func (s *SetOpIterator) Open(ctx context.Context) error {
 		}
 	}
 	s.leftDone = false
+	s.usedMem = 0
 	s.seen = make(map[string]struct{})
 	s.rightSet = make(map[string]struct{})
 
@@ -163,7 +180,14 @@ func (s *SetOpIterator) Open(ctx context.Context) error {
 				return fmt.Errorf("set operator right child materialization error: %w", err)
 			}
 			key := encodeTupleKey(&t)
-			s.rightSet[key] = struct{}{}
+			if _, exists := s.rightSet[key]; !exists {
+				if err := trackHashSetMem(&s.usedMem, s.workMem, key, "set operator"); err != nil {
+					_ = s.left.Close()
+					_ = s.right.Close()
+					return err
+				}
+				s.rightSet[key] = struct{}{}
+			}
 		}
 	}
 
@@ -219,6 +243,9 @@ func (s *SetOpIterator) nextUnion(ctx context.Context) (Tuple, error) {
 			if err == nil {
 				key := encodeTupleKey(&t)
 				if _, exists := s.seen[key]; !exists {
+					if err := trackHashSetMem(&s.usedMem, s.workMem, key, "UNION"); err != nil {
+						return Tuple{}, err
+					}
 					s.seen[key] = struct{}{}
 					t.Index = s.colIndexMap
 					return t, nil
@@ -237,6 +264,9 @@ func (s *SetOpIterator) nextUnion(ctx context.Context) (Tuple, error) {
 		}
 		key := encodeTupleKey(&t)
 		if _, exists := s.seen[key]; !exists {
+			if err := trackHashSetMem(&s.usedMem, s.workMem, key, "UNION"); err != nil {
+				return Tuple{}, err
+			}
 			s.seen[key] = struct{}{}
 			t.Index = s.colIndexMap
 			return t, nil
@@ -253,6 +283,9 @@ func (s *SetOpIterator) nextIntersect(ctx context.Context) (Tuple, error) {
 		key := encodeTupleKey(&t)
 		if _, inRight := s.rightSet[key]; inRight {
 			if _, emitted := s.seen[key]; !emitted {
+				if err := trackHashSetMem(&s.usedMem, s.workMem, key, "INTERSECT"); err != nil {
+					return Tuple{}, err
+				}
 				s.seen[key] = struct{}{}
 				t.Index = s.colIndexMap
 				return t, nil
@@ -270,6 +303,9 @@ func (s *SetOpIterator) nextExcept(ctx context.Context) (Tuple, error) {
 		key := encodeTupleKey(&t)
 		if _, inRight := s.rightSet[key]; !inRight {
 			if _, emitted := s.seen[key]; !emitted {
+				if err := trackHashSetMem(&s.usedMem, s.workMem, key, "EXCEPT"); err != nil {
+					return Tuple{}, err
+				}
 				s.seen[key] = struct{}{}
 				t.Index = s.colIndexMap
 				return t, nil

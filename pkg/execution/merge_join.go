@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 	"sync"
+
+	"lionsql/pkg/sqlutil"
 )
 
 // ErrMergeJoinWorkMemExceeded is returned when the buffered duplicate keys in MergeJoin exceed work_mem.
@@ -472,8 +474,8 @@ func compareJoinKeys(left Tuple, leftKey string, right Tuple, rightKey string) (
 		return CompareValues(vLeft, vRight), true, true
 	}
 
-	leftParts := strings.Split(leftKey, ",")
-	rightParts := strings.Split(rightKey, ",")
+	leftParts := sqlutil.SplitTopLevel(leftKey, ',')
+	rightParts := sqlutil.SplitTopLevel(rightKey, ',')
 	if len(leftParts) != len(rightParts) {
 		return 0, false, false
 	}
@@ -500,12 +502,12 @@ func compareJoinKeys(left Tuple, leftKey string, right Tuple, rightKey string) (
 }
 
 func sameJoinKey(t1, t2 Tuple, key string) bool {
-	if !strings.Contains(key, ",") {
+	if sqlutil.FindTopLevelChar(key, ',') == -1 {
 		v1, f1 := lookupVal(t1, key)
 		v2, f2 := lookupVal(t2, key)
 		return f1 && f2 && v1 != nil && v2 != nil && CompareValues(v1, v2) == 0
 	}
-	parts := strings.Split(key, ",")
+	parts := sqlutil.SplitTopLevel(key, ',')
 	for _, p := range parts {
 		col := strings.TrimSpace(p)
 		v1, f1 := lookupVal(t1, col)

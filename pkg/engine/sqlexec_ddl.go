@@ -1859,10 +1859,12 @@ func (s *Coordinator) execAlterTableAddColumns(tableName string, actions []proc.
 				return nil, fkErr
 			}
 			fk.ParentTable = resolvedParent
-			_ = s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
+			if fkAlterErr := s.alterTable(cs, tableName, func(sch *storage.TableSchema) error {
 				sch.ForeignKeys = append(sch.ForeignKeys, fk)
 				return nil
-			})
+			}); fkAlterErr != nil {
+				return nil, fkAlterErr
+			}
 		}
 		addedCols = append(addedCols, c.Name)
 		s.recordDDLDropAddedColumn(cs, tableName, c.Name)

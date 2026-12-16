@@ -73,6 +73,10 @@ func (s *Coordinator) execDeclareCursor(query string, start time.Time, cs *Clien
 	}
 
 	cs.Mu.Lock()
+	if _, exists := cs.Cursors[lookupKey]; exists {
+		cs.Mu.Unlock()
+		return nil, storage.ClassErrorf(storage.ErrObjectAlreadyExists, "cursor %q already exists", cursorName)
+	}
 	cs.Cursors[lookupKey] = &SessionCursor{
 		Name:       cursorName,
 		Query:      stmt.Query,
@@ -257,7 +261,9 @@ func (s *Coordinator) execFetchCursor(query string, start time.Time, cs *ClientS
 				if !ok {
 					val = firstRow[strings.ToLower(colName)]
 				}
-				_ = cs.CoerceAndSetVarLocked(varName, val)
+				if err := cs.CoerceAndSetVarLocked(varName, val); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}

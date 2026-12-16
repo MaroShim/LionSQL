@@ -2456,7 +2456,11 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 
 			prog, err := f.executor.Cache().GetOrCompile(batchStr)
 			if err != nil {
-				prog, _ = proc.Compile(batchStr)
+				var compileErr error
+				prog, compileErr = proc.Compile(batchStr)
+				if compileErr != nil {
+					return 0, fmt.Errorf("sp_prepare compile error: %w", compileErr)
+				}
 			}
 			paramNames := parseSpParamNames(paramDefStr)
 			handle := f.executor.allocPrepHandle()
@@ -4182,7 +4186,11 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 			}
 			prog, err := f.executor.Cache().GetOrCompile(batchStr)
 			if err != nil {
-				prog, _ = proc.Compile(batchStr)
+				var compileErr error
+				prog, compileErr = proc.Compile(batchStr)
+				if compileErr != nil {
+					return storage.NullValue(storage.TypeInt), fmt.Errorf("sp_prepare compile error: %w", compileErr)
+				}
 			}
 			paramNames := parseSpParamNames(paramDefStr)
 			handle := f.executor.allocPrepHandle()

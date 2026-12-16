@@ -2,7 +2,12 @@ package engine
 
 import (
 	"math"
+	"sync"
+	"sync/atomic"
 	"testing"
+
+	"lionsql/pkg/catalog"
+	"lionsql/pkg/storage/memengine"
 )
 
 func TestAdvanceCursor_PastEndBackwardAndOverflow(t *testing.T) {
@@ -47,4 +52,37 @@ func TestAdvanceCursor_PastEndBackwardAndOverflow(t *testing.T) {
 			t.Fatalf("expected Pos=%d, got %d", len(rows)+1, cur.Pos)
 		}
 	})
+}
+
+func TestCursor_ConcurrentDeclare_ExactlyOneSucceeds(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	sessID := "declare-toctou"
+	if _, err := coord.ExecuteSessionSQL(sessID, "CREATE TABLE decl_t (id INT PRIMARY KEY)"); err != nil {
+		t.Fatalf("CREATE TABLE: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "INSERT INTO decl_t VALUES (1)"); err != nil {
+		t.Fatalf("INSERT: %v", err)
+	}
+
+	var successes atomic.Int32
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := coord.ExecuteSessionSQL(sessID, "DECLARE c_dup CURSOR FOR SELECT id FROM decl_t"); err == nil {
+				successes.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if got := successes.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 DECLARE to succeed, got %d", got)
+	}
 }

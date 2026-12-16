@@ -17,6 +17,8 @@ type DistinctOnIterator struct {
 	parsedExprs []proc.Expr
 	sessionVars map[string]any
 	seen        map[string]struct{}
+	workMem     int64
+	usedMem     int64
 	inChunk     Chunk
 	inIdx       int
 }
@@ -28,6 +30,7 @@ func NewDistinctOnIterator(child Iterator, exprStrs []string, sessionVars map[st
 		exprStrs:    exprStrs,
 		parsedExprs: make([]proc.Expr, len(exprStrs)),
 		sessionVars: sessionVars,
+		workMem:     DefaultWorkMem,
 	}
 	for i, s := range exprStrs {
 		d.parsedExprs[i] = proc.ParseExprLowest(strings.TrimSpace(s))
@@ -40,6 +43,7 @@ func (d *DistinctOnIterator) Open(ctx context.Context) error {
 		return fmt.Errorf("distinct_on: child iterator is nil")
 	}
 	d.seen = make(map[string]struct{}, 64)
+	d.usedMem = 0
 	d.inChunk.Reset()
 	d.inIdx = 0
 	return d.child.Open(ctx)
@@ -90,6 +94,9 @@ func (d *DistinctOnIterator) Next(ctx context.Context) (Tuple, error) {
 		key := d.buildKey(t)
 		if _, exists := d.seen[key]; exists {
 			continue
+		}
+		if err := trackHashSetMem(&d.usedMem, d.workMem, key, "DISTINCT ON"); err != nil {
+			return Tuple{}, err
 		}
 		d.seen[key] = struct{}{}
 		return t, nil

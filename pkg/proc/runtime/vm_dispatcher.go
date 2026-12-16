@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"sort"
 	"strconv"
@@ -174,7 +175,9 @@ func (f *VMFrame) routeOutputRow(data *proc.DMLData, oldRec, newRec storage.Reco
 											}
 										}
 									}
-									_ = cur.Err()
+									if err := cur.Err(); err != nil {
+										log.Printf("[vm] identity scan error on %q: %v", targetPhys, err)
+									}
 									cur.Close()
 								}
 								return maxID, hasRows

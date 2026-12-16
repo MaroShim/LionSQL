@@ -29,6 +29,7 @@ type Streamer struct {
 	nextSubID    atomic.Uint64
 	snapshotGen  *SnapshotGenerator
 	checkpoints  CheckpointStore
+	subWg        sync.WaitGroup
 }
 
 type subscriber struct {
@@ -36,6 +37,7 @@ type subscriber struct {
 	ch           chan ChangeEvent
 	tableFilter  string
 	fromLSN      int64
+	cancel       context.CancelFunc
 	droppedCount atomic.Int64
 }
 
@@ -172,14 +174,16 @@ func (s *Streamer) Subscribe(ctx context.Context, fromLSN int64, tableFilter str
 			}
 		}
 	}
+	subCtx, subCancel := context.WithCancel(ctx)
+	sub.cancel = subCancel
 	s.subscribers[subID] = sub
 	s.mu.Unlock()
 
-	subCtx, subCancel := context.WithCancel(ctx)
-
 	// Lossless Bridge goroutine: guarantees strict FIFO ordering (Historical -> Live)
 	// and backpressure without silent drops ([RULE:ZeroOrphan], [P0-10]).
+	s.subWg.Add(1)
 	go func() {
+		defer s.subWg.Done()
 		defer close(outCh)
 
 		// 1. Replay all historical events first
@@ -341,10 +345,14 @@ func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-ticker.C:
 			// Keep-alive heartbeat
+			var pingErr error
 			if format == "sse" {
-				fmt.Fprintf(w, ": ping\n\n")
+				_, pingErr = fmt.Fprintf(w, ": ping\n\n")
 			} else {
-				fmt.Fprintf(w, "{\"type\":\"ping\"}\n")
+				_, pingErr = fmt.Fprintf(w, "{\"type\":\"ping\"}\n")
+			}
+			if pingErr != nil {
+				return
 			}
 			flusher.Flush()
 		case ev, ok := <-ch:
@@ -500,11 +508,15 @@ func (s *Streamer) Close() {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	for id, sub := range s.subscribers {
+		if sub.cancel != nil {
+			sub.cancel()
+		}
 		close(sub.ch)
 		delete(s.subscribers, id)
 	}
+	s.mu.Unlock()
+	s.subWg.Wait()
 }
 
 // IsClosed reports whether the streamer has been closed.

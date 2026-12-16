@@ -44,7 +44,7 @@ func ParseExplainOptions(query string) (opts ExplainOptions, innerSQL string, er
 
 	// 1. Check for parenthesized options: EXPLAIN (opt1, opt2, ...) ...
 	if strings.HasPrefix(rest, "(") {
-		closeIdx := strings.Index(rest, ")")
+		closeIdx := sqlutil.FindMatchingParen(rest, 0)
 		if closeIdx == -1 {
 			return opts, "", fmt.Errorf("unmatched parenthesis in EXPLAIN options")
 		}

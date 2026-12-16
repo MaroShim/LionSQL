@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -496,7 +497,9 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 											}
 										}
 									}
-									_ = cur.Err()
+									if err := cur.Err(); err != nil {
+										log.Printf("[merge] identity scan error on %q: %v", parsed.targetTable, err)
+									}
 									cur.Close()
 								}
 								return scanMax
@@ -727,7 +730,9 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 										}
 									}
 								}
-								_ = cur.Err()
+								if err := cur.Err(); err != nil {
+									log.Printf("[merge] identity scan error on %q: %v", parsed.targetTable, err)
+								}
 								cur.Close()
 							}
 							return scanMax

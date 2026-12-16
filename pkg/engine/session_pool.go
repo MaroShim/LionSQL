@@ -282,7 +282,11 @@ func (p *SessionPool) releaseSessionInternal(sess storage.Session, reset bool) {
 
 	if reset {
 		if r, ok := sess.(interface{ Reset() error }); ok {
-			_ = r.Reset()
+			if err := r.Reset(); err != nil {
+				_ = sess.Close()
+				<-p.semSessions
+				return
+			}
 		}
 	}
 

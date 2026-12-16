@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"sort"
 	"strconv"
@@ -385,7 +386,9 @@ func (t *Tuple) Materialize() {
 	}
 	if len(t.Raw) > 0 && t.Schema != nil && len(t.Values) < len(t.Schema.Columns) {
 		row, err := storage.DecodeTupleToRow(t.Schema, t.Raw)
-		if err == nil {
+		if err != nil {
+			log.Printf("[execution] tuple decode error: %v", err)
+		} else {
 			t.Values = make([]any, len(row.Values))
 			for i, v := range row.Values {
 				t.Values[i] = formatStorageVal(v)
@@ -394,7 +397,9 @@ func (t *Tuple) Materialize() {
 		}
 	}
 	if t.Lazy != nil {
-		_, _ = t.Lazy.MaterializeRow()
+		if _, err := t.Lazy.MaterializeRow(); err != nil {
+			log.Printf("[execution] lazy tuple materialize error: %v", err)
+		}
 		dec := t.Lazy.DecodedValues()
 		targetLen := len(t.Values)
 		if len(dec) > targetLen {
