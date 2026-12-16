@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"lionsql/pkg/auth"
 	"lionsql/pkg/catalog"
 	"lionsql/pkg/engine"
 	"lionsql/pkg/planner"
@@ -819,7 +820,11 @@ func (s *Server) handleConnection(conn net.Conn) {
 	_ = WriteParameterStatus(conn, "server_encoding", "UTF8")
 	_ = WriteParameterStatus(conn, "client_encoding", "UTF8")
 	_ = WriteParameterStatus(conn, "application_name", startupParams["application_name"])
-	_ = WriteParameterStatus(conn, "is_superuser", "on")
+	isSuper := "off"
+	if auth.IsBuiltinAdminLogin(username) {
+		isSuper = "on"
+	}
+	_ = WriteParameterStatus(conn, "is_superuser", isSuper)
 	_ = WriteParameterStatus(conn, "session_authorization", username)
 	_ = WriteParameterStatus(conn, "integer_datetimes", "on")
 	_ = WriteParameterStatus(conn, "DateStyle", "ISO, MDY")

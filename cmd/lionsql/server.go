@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -1032,7 +1033,7 @@ func runServer(args []string) error {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 
-	serverExitCode := 0
+	var serverExitCode atomic.Int32
 
 	go func() {
 		stats := server.Pool().Stats()
@@ -1073,7 +1074,7 @@ func runServer(args []string) error {
 				} else {
 					log.Printf("[LionSQL] HTTP server runtime error: %v", err)
 				}
-				serverExitCode = 1
+				serverExitCode.Store(1)
 				select {
 				case stop <- syscall.SIGTERM:
 				default:
@@ -1127,8 +1128,8 @@ func runServer(args []string) error {
 		log.Println("[LionSQL] Shutdown deadline reached; terminating remaining tasks.")
 	}
 
-	if serverExitCode != 0 {
-		os.Exit(serverExitCode)
+	if code := serverExitCode.Load(); code != 0 {
+		os.Exit(int(code))
 	}
 
 	return nil

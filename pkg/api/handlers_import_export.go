@@ -91,7 +91,9 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 		if rows == nil {
 			rows = []map[string]any{}
 		}
-		_ = json.NewEncoder(w).Encode(rows)
+		if err := json.NewEncoder(w).Encode(rows); err != nil {
+			log.Printf("[export] JSON encode error on %q: %v", tableName, err)
+		}
 		return
 	}
 
@@ -106,7 +108,10 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 	for i, col := range schema.Columns {
 		header[i] = col.Name
 	}
-	_ = csvWriter.Write(header)
+	if err := csvWriter.Write(header); err != nil {
+		log.Printf("[export] CSV header write error on %q: %v", tableName, err)
+		return
+	}
 
 	// Data rows
 	for cursor.Next() {
@@ -134,12 +139,19 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 				row[i] = v.String()
 			}
 		}
-		_ = csvWriter.Write(row)
+		if err := csvWriter.Write(row); err != nil {
+			log.Printf("[export] CSV row write error on %q: %v", tableName, err)
+			return
+		}
 	}
 	if err := cursor.Err(); err != nil {
 		csvWriter.Flush()
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	csvWriter.Flush()
+	if err := csvWriter.Error(); err != nil {
+		log.Printf("[export] CSV flush error on %q: %v", tableName, err)
 	}
 }
 

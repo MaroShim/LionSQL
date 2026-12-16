@@ -467,7 +467,9 @@ func (d *OutboxDispatcher) Stop() {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		for _, sink := range d.sinks {
-			_ = sink.Close()
+			if err := sink.Close(); err != nil {
+				log.Printf("[Outbox] warning: sink close error: %v", err)
+			}
 		}
 	})
 }

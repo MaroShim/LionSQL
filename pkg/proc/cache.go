@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 )
 
+const maxPlanCacheEntries = 4096
+
 // PlanCache caches parsed stored procedure ASTs to avoid recompilation overhead.
 type PlanCache struct {
 	mu     sync.RWMutex
@@ -38,7 +40,9 @@ func (c *PlanCache) GetOrCompile(script string) (*CreateProcStmt, error) {
 
 	// Parse procedure
 	lexer := NewLexer(script)
+	defer ReleaseLexer(lexer)
 	parser := NewParser(lexer)
+	defer ReleaseParser(parser)
 	plan, err := parser.ParseProcedure()
 	if err != nil {
 		if fb := GetProcedureFallback(); fb != nil {
@@ -53,6 +57,9 @@ func (c *PlanCache) GetOrCompile(script string) (*CreateProcStmt, error) {
 	}
 
 	c.mu.Lock()
+	if len(c.plans) >= maxPlanCacheEntries {
+		clear(c.plans)
+	}
 	c.plans[hash] = plan
 	// Also index by procedure name
 	c.plans[plan.Name] = plan

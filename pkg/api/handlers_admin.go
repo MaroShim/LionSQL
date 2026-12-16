@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -402,6 +405,10 @@ func validateAdminFilePath(raw string) error {
 			return fmt.Errorf("invalid file path %q: directory traversal ('..') is prohibited", raw)
 		}
 	}
+	cleaned := filepath.Clean(trimmed)
+	if info, err := os.Lstat(cleaned); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("invalid file path %q: symlinks are prohibited", raw)
+	}
 	return nil
 }
 
@@ -515,7 +522,9 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		filename := fmt.Sprintf("lionsql-backup-%s.tar.gz", time.Now().Format("20060102-150405"))
 		w.Header().Set("Content-Type", "application/gzip")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
-		_, _ = backup.CreateBackup(w, s.engine, s.catalog)
+		if _, err := backup.CreateBackup(w, s.engine, s.catalog); err != nil {
+			log.Printf("[backup] stream backup error: %v", err)
+		}
 		return
 	}
 
@@ -531,7 +540,9 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		filename := fmt.Sprintf("lionsql-backup-%s.tar.gz", time.Now().Format("20060102-150405"))
 		w.Header().Set("Content-Type", "application/gzip")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
-		_, _ = backup.CreateBackup(w, s.engine, s.catalog)
+		if _, err := backup.CreateBackup(w, s.engine, s.catalog); err != nil {
+			log.Printf("[backup] stream backup error: %v", err)
+		}
 		return
 	}
 

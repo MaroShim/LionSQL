@@ -552,7 +552,9 @@ func WriteToFileAtomic(cfg *Config, targetPath string) error {
 		_ = os.Remove(tmpPath)
 		return fmt.Errorf("failed to atomically rename config file: %w", err)
 	}
-	_ = os.Chmod(cleanPath, 0600)
+	if err := os.Chmod(cleanPath, 0600); err != nil {
+		return fmt.Errorf("failed to set config permissions: %w", err)
+	}
 
 	return nil
 }

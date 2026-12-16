@@ -81,10 +81,10 @@ func Create(dir, name string) (*MigrationFile, error) {
 	upContent := fmt.Sprintf("-- Migration: %s (Up)\n-- Created at: %s UTC\n\n", sanitizedName, time.Now().UTC().Format(time.RFC3339))
 	downContent := fmt.Sprintf("-- Migration: %s (Down)\n-- Created at: %s UTC\n\n", sanitizedName, time.Now().UTC().Format(time.RFC3339))
 
-	if err := os.WriteFile(upPath, []byte(upContent), 0644); err != nil {
+	if err := writeFileAtomic(upPath, []byte(upContent), 0644); err != nil {
 		return nil, fmt.Errorf("failed to create up migration file %q: %w", upPath, err)
 	}
-	if err := os.WriteFile(downPath, []byte(downContent), 0644); err != nil {
+	if err := writeFileAtomic(downPath, []byte(downContent), 0644); err != nil {
 		_ = os.Remove(upPath)
 		return nil, fmt.Errorf("failed to create down migration file %q: %w", downPath, err)
 	}
@@ -95,6 +95,36 @@ func Create(dir, name string) (*MigrationFile, error) {
 		UpPath:   upPath,
 		DownPath: downPath,
 	}, nil
+}
+
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".mig-tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // Load reads and parses all migration files in dir, sorting chronologically by version.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -425,10 +426,14 @@ func (s *Server) Close() error {
 			s.cdcStreamer.Close()
 		}
 		if s.replication != nil {
-			_ = s.replication.Close()
+			if err := s.replication.Close(); err != nil {
+				log.Printf("[api] replication close error: %v", err)
+			}
 		}
 		if s.webhooks != nil {
-			_ = s.webhooks.Close()
+			if err := s.webhooks.Close(); err != nil {
+				log.Printf("[api] webhooks close error: %v", err)
+			}
 		}
 		if s.broker != nil {
 			s.broker.Close()

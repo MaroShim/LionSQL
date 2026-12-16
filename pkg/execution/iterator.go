@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"lionsql/pkg/proc"
@@ -107,7 +108,12 @@ type colIndexCacheKey struct {
 	alias   string
 }
 
-var colIndexMapCache sync.Map // colIndexCacheKey -> *ColumnIndexMap
+const maxExecGlobalCacheEntries = 4096
+
+var (
+	colIndexMapCache      sync.Map // colIndexCacheKey -> *ColumnIndexMap
+	colIndexMapCacheCount atomic.Int64
+)
 
 // NewColumnIndexMap builds (or returns a cached immutable) ColumnIndexMap from a TableSchema and optional alias.
 func NewColumnIndexMap(schema *storage.TableSchema, alias string) *ColumnIndexMap {
@@ -213,7 +219,11 @@ func NewColumnIndexMap(schema *storage.TableSchema, alias string) *ColumnIndexMa
 			numCols: len(schema.Columns),
 			alias:   alias,
 		}
-		colIndexMapCache.Store(key, m)
+		if colIndexMapCacheCount.Load() < maxExecGlobalCacheEntries {
+			if _, loaded := colIndexMapCache.LoadOrStore(key, m); !loaded {
+				colIndexMapCacheCount.Add(1)
+			}
+		}
 	}
 	return m
 }
@@ -762,7 +772,10 @@ func FormatRecord(rec storage.Record, schema *storage.TableSchema, alias string,
 	return t
 }
 
-var computedExprCache sync.Map // map[string]proc.Expr
+var (
+	computedExprCache      sync.Map // map[string]proc.Expr
+	computedExprCacheCount atomic.Int64
+)
 
 func getOrParseComputedExpr(exprStr string) (proc.Expr, error) {
 	trimmed := strings.TrimSpace(exprStr)
@@ -772,12 +785,19 @@ func getOrParseComputedExpr(exprStr string) (proc.Expr, error) {
 	if v, ok := computedExprCache.Load(trimmed); ok {
 		return v.(proc.Expr), nil
 	}
-	p := proc.NewParser(proc.NewLexer(trimmed))
+	lex := proc.NewLexer(trimmed)
+	defer proc.ReleaseLexer(lex)
+	p := proc.NewParser(lex)
+	defer proc.ReleaseParser(p)
 	expr := p.ParseExpr()
 	if expr == nil {
 		return nil, fmt.Errorf("failed to parse computed expr %q", trimmed)
 	}
-	computedExprCache.Store(trimmed, expr)
+	if computedExprCacheCount.Load() < maxExecGlobalCacheEntries {
+		if _, loaded := computedExprCache.LoadOrStore(trimmed, expr); !loaded {
+			computedExprCacheCount.Add(1)
+		}
+	}
 	return expr, nil
 }
 

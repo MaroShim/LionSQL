@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"sync"
 )
@@ -256,19 +255,17 @@ func (m *RLSManager) EvaluateRule(ruleStr string, record map[string]any, auth *A
 	return true, nil
 }
 
-var authPlaceholderRe = regexp.MustCompile(`@auth\.([a-zA-Z0-9_]+)`)
-
-// SubstituteAuthTokens replaces @auth.<field> tokens in a rule string with escaped literal values.
+// SubstituteAuthTokens replaces @auth.<field> tokens outside single-quoted string literals
+// in a rule string with escaped literal values.
 func SubstituteAuthTokens(ruleStr string, auth *AuthContext) string {
 	if !strings.Contains(ruleStr, "@auth.") {
 		return ruleStr
 	}
 
-	return authPlaceholderRe.ReplaceAllStringFunc(ruleStr, func(match string) string {
-		field := strings.ToLower(match[6:]) // strip "@auth."
+	resolveField := func(field string) string {
 		var val string
 		if auth != nil {
-			switch field {
+			switch strings.ToLower(field) {
 			case "id":
 				val = auth.ID
 			case "email":
@@ -279,15 +276,53 @@ func SubstituteAuthTokens(ruleStr string, auth *AuthContext) string {
 				val = auth.TenantID
 			default:
 				if auth.Custom != nil {
-					val = auth.Custom[field]
+					val = auth.Custom[strings.ToLower(field)]
 				}
 			}
 		}
-
 		if val == "" {
 			return "''"
 		}
-		escaped := strings.ReplaceAll(val, "'", "''")
-		return fmt.Sprintf("'%s'", escaped)
-	})
+		return "'" + strings.ReplaceAll(val, "'", "''") + "'"
+	}
+
+	var sb strings.Builder
+	sb.Grow(len(ruleStr))
+	inSingle := false
+	for i := 0; i < len(ruleStr); {
+		c := ruleStr[i]
+		if inSingle {
+			sb.WriteByte(c)
+			if c == '\'' {
+				if i+1 < len(ruleStr) && ruleStr[i+1] == '\'' {
+					sb.WriteByte(ruleStr[i+1])
+					i += 2
+					continue
+				}
+				inSingle = false
+			}
+			i++
+			continue
+		}
+		if c == '\'' {
+			inSingle = true
+			sb.WriteByte(c)
+			i++
+			continue
+		}
+		if strings.HasPrefix(ruleStr[i:], "@auth.") {
+			j := i + 6
+			for j < len(ruleStr) && (ruleStr[j] == '_' || (ruleStr[j] >= 'a' && ruleStr[j] <= 'z') || (ruleStr[j] >= 'A' && ruleStr[j] <= 'Z') || (ruleStr[j] >= '0' && ruleStr[j] <= '9')) {
+				j++
+			}
+			if j > i+6 {
+				sb.WriteString(resolveField(ruleStr[i+6 : j]))
+				i = j
+				continue
+			}
+		}
+		sb.WriteByte(c)
+		i++
+	}
+	return sb.String()
 }

@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -295,10 +294,11 @@ func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPla
 		commitsAtStart = m.TransactionsCommit()
 	}
 
+	qCtx := cs.GetQueryContext()
 	var res *QueryResult
 	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
 		if attempt == 0 && hasLockKey {
-			tok, lockErr := s.rowLockQueue.AcquireProactive(context.Background(), plan.TableName, lockPKBytes, storage.DefaultRowLockTimeout)
+			tok, lockErr := s.rowLockQueue.AcquireProactive(qCtx, plan.TableName, lockPKBytes, storage.DefaultRowLockTimeout)
 			if lockErr != nil {
 				return nil, lockErr
 			}
@@ -308,7 +308,9 @@ func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPla
 			if s.Metrics() != nil {
 				s.Metrics().RecordConflictRetry()
 			}
-			_ = storage.WaitConflictRetryBackoff(context.Background(), heldLock, attempt)
+			if waitErr := storage.WaitConflictRetryBackoff(qCtx, heldLock, attempt); waitErr != nil {
+				return nil, waitErr
+			}
 		}
 
 		res, err = s.execPreparedDMLPlanOnce(cs, plan, paramVals, paramStrs)
@@ -322,7 +324,7 @@ func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPla
 			return nil, err
 		}
 		if attempt == 0 && !heldLock.Acquired() && hasLockKey {
-			tok, lockErr := s.rowLockQueue.Acquire(context.Background(), plan.TableName, lockPKBytes, storage.DefaultRowLockTimeout)
+			tok, lockErr := s.rowLockQueue.Acquire(qCtx, plan.TableName, lockPKBytes, storage.DefaultRowLockTimeout)
 			if lockErr != nil {
 				return nil, lockErr
 			}

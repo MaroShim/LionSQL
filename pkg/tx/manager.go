@@ -289,7 +289,9 @@ func (m *Manager) Commit(ctx context.Context) error {
 
 	txCtx := m.current
 	if txCtx.GetState() == StateInError {
-		_ = m.Rollback(ctx)
+		if rbErr := m.Rollback(ctx); rbErr != nil {
+			return errors.Join(ErrTxInError, rbErr)
+		}
 		return ErrTxInError
 	}
 

@@ -175,15 +175,25 @@ func (w *Worker) Start(ctx context.Context) error {
 		return fmt.Errorf("databasemail worker is already running")
 	}
 
+	w.mu.Lock()
+	stopCh := make(chan struct{})
+	w.stopCh = stopCh
+	w.mu.Unlock()
+
 	w.wg.Add(1)
-	go w.runLoop(ctx)
+	go w.runLoop(ctx, stopCh)
 	return nil
 }
 
 // Stop cleanly terminates the worker background loop.
 func (w *Worker) Stop() {
 	if w.running.CompareAndSwap(true, false) {
-		close(w.stopCh)
+		w.mu.Lock()
+		stopCh := w.stopCh
+		w.mu.Unlock()
+		if stopCh != nil {
+			close(stopCh)
+		}
 		w.wg.Wait()
 		if w.client != nil {
 			_ = w.client.Close()
@@ -191,7 +201,7 @@ func (w *Worker) Stop() {
 	}
 }
 
-func (w *Worker) runLoop(ctx context.Context) {
+func (w *Worker) runLoop(ctx context.Context, stopCh chan struct{}) {
 	defer w.wg.Done()
 
 	ticker := time.NewTicker(w.cfg.PollInterval)
@@ -201,7 +211,7 @@ func (w *Worker) runLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-w.stopCh:
+		case <-stopCh:
 			return
 		case <-ticker.C:
 			if _, err := w.ProcessBatch(ctx); err != nil {
@@ -424,7 +434,7 @@ func (w *Worker) defaultSendMail(addr string, a smtp.Auth, from string, to []str
 func (w *Worker) nextLogID(ctx context.Context) int64 {
 	if w.logIDCounter.Load() == 0 {
 		if rows, err := w.client.Query(ctx, "SELECT MAX(log_id) AS max_id FROM sysmail_log;"); err == nil && len(rows) > 0 {
-			w.logIDCounter.Store(toInt64(rows[0]["max_id"]))
+			w.logIDCounter.CompareAndSwap(0, toInt64(rows[0]["max_id"]))
 		} else if err != nil {
 			log.Printf("[DatabaseMail] Warning: Failed to query MAX(log_id) from sysmail_log: %v", err)
 		}
