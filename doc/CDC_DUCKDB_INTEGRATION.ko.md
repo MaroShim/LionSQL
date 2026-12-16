@@ -80,6 +80,31 @@ uv run --with duckdb --with pyarrow python scripts/duckdb_arrow_worker.py \
 - **100,000건 동시 커밋 ➔ DuckDB E2E 실측 (`TestE2E_DuckDB_ArrowHTAP_100K`)**:
   - 100K OLTP 동시 커밋(`267.68 ms`) + Arrow IPC 스트리밍 + DuckDB 적재 전체 완료 **`686.13 ms`** (`dropped=0`, `COUNT=100,000` 100% 일치)
 
+### 2.2 DuckDB를 TCP 포트(`:5435`)로 열어 DBeaver / `psql`에서 바로 접속하기
+
+DuckDB는 기본적으로 파일/인메모리 임베디드 DB여서 TCP 포트를 열지 않으며, 워커가 파일을 쓰는 도중 다른 프로세스가 같은 파일을 열면 파일 락 충돌이 발생할 수 있습니다. 이를 해결하기 위해 **PostgreSQL Wire Protocol v3(PGWire) 서버**([`scripts/duckdb_pg_server.py`](../scripts/duckdb_pg_server.py))를 제공합니다.
+
+1. **Arrow CDC 워커와 함께 PGWire 포트(`:5435`) 열기 (권장 — 락 충돌 없음)**:
+   ```bash
+   uv run --with duckdb --with pyarrow python scripts/duckdb_arrow_worker.py \
+     --base-url http://127.0.0.1:8090 \
+     --table orders \
+     --db analytics.duckdb \
+     --api-key "<YOUR_ADMIN_API_KEY>" \
+     --pg-port 5435
+   ```
+   *(기존 `analytics.duckdb` 파일만 단독으로 띄우려면 `uv run --with duckdb python scripts/duckdb_pg_server.py --db analytics.duckdb --port 5435 --read-only`를 실행합니다.)*
+
+2. **DBeaver에서 접속하기**:
+   - **새 데이터베이스 연결 ➔ PostgreSQL** 선택 (DuckDB 파일 경로 대신 네트워크 포트로 접속)
+   - **Host**: `127.0.0.1` | **Port**: `5435` | **Database**: `memory` (또는 임의 이름) | **Username**: `duckdb` (비밀번호 불필요)
+   - 연결 후 일반 SQL 편집기에서 `SELECT COUNT(*), SUM(amount) FROM orders;` 실행
+
+3. **`psql` / BI 툴에서 접속하기**:
+   ```bash
+   psql -h 127.0.0.1 -p 5435 -U duckdb -d memory -c "SELECT COUNT(*), SUM(amount) FROM orders;"
+   ```
+
 ### 이벤트 작업 유형 및 페이로드 규격
 
 스트림은 단조 증가하는 LSN 번호가 부여된 줄 단위 JSON(`ndjson`) 또는 Server-Sent Events(`sse`)로 전송됩니다:

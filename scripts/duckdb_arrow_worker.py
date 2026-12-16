@@ -199,6 +199,8 @@ def main() -> int:
     parser.add_argument("--api-key", default=os.environ.get("LIONSQL_API_KEY", ""), help="API key for LionSQL /api/cdc/stream")
     parser.add_argument("--token", default=os.environ.get("LIONSQL_TOKEN", ""), help="Bearer JWT token for LionSQL /api/cdc/stream")
     parser.add_argument("--http-port", type=int, default=0, help="Optional HTTP port to query DuckDB via GET /?sql=...")
+    parser.add_argument("--pg-host", default="127.0.0.1", help="Host for optional PGWire server")
+    parser.add_argument("--pg-port", type=int, default=0, help="Optional PostgreSQL Wire Protocol port (e.g. 5435) for DBeaver/psql")
     parser.add_argument("--expect-rows", type=int, default=0, help="Exit after ingesting at least N rows (for testing)")
     args = parser.parse_args()
 
@@ -215,6 +217,10 @@ def main() -> int:
     init_checkpoint_store(con)
     if args.http_port > 0:
         start_query_http_server(con, con_lock, args.table, args.http_port)
+    if args.pg_port > 0:
+        from duckdb_pg_server import start_pgwire_server
+        start_pgwire_server(con, con_lock, args.pg_host, args.pg_port)
+        print(f"[DuckDB PGWire] Listening on {args.pg_host}:{args.pg_port}", file=sys.stderr, flush=True)
 
     total_ingested = 0
     retry_delay = 1.0
