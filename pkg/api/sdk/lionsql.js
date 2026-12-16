@@ -194,17 +194,6 @@
     async me() {
       return this.client.send('/api/auth/me', { method: 'GET' });
     }
-
-    /**
-     * Request password reset email.
-     */
-    async requestPasswordReset(email) {
-      return this.client.send('/api/auth/request-password-reset', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
-    }
   }
 
   class RealtimeService {

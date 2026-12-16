@@ -567,9 +567,6 @@ Returns the recent email delivery ring buffer log.
 ### 10.5. `DELETE /api/mail/logs`
 Clears delivery log records.
 
-### 10.6. `POST /api/auth/request-password-reset`
-Dispatches a password reset link to the specified email address using the `password_reset` template.
-
 ---
 
 ## 11. Client SDK Static Distribution

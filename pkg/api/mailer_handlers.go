@@ -1,11 +1,8 @@
 package api
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -176,69 +173,4 @@ func (s *Server) handleGetDatabaseMailLogs(w http.ResponseWriter, r *http.Reques
 		"items": res.Rows,
 		"total": len(res.Rows),
 	})
-}
-
-func (s *Server) handleRequestPasswordReset(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Email string `json:"email"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Email == "" {
-		writeError(w, http.StatusBadRequest, fmt.Errorf("email address required"))
-		return
-	}
-
-	// Generate secure one-time reset token
-	tokenBytes := make([]byte, 16)
-	_, _ = rand.Read(tokenBytes)
-	resetToken := hex.EncodeToString(tokenBytes)
-
-	safeHost := sanitizeResetHost(r.Host)
-	actionURL := fmt.Sprintf("http://%s/reset-password?token=%s", safeHost, resetToken)
-
-	if s.coordinator != nil {
-		queueSQL := fmt.Sprintf(`EXEC msdb.dbo.sp_send_dbmail 
-			@recipients = '%s',
-			@subject = 'LionSQL Password Reset Request',
-			@body = 'Your password reset token is %s. Reset link: %s',
-			@body_format = 'TEXT';`,
-			strings.ReplaceAll(req.Email, "'", "''"),
-			resetToken,
-			strings.ReplaceAll(actionURL, "'", "''"),
-		)
-		if _, err := s.coordinator.ExecuteSQL(queueSQL); err != nil {
-			log.Printf("[api/mailer] failed to queue password reset email: %v", err)
-		}
-	} else if s.mailer != nil && s.mailer.GetConfig().Enabled {
-		if err := s.mailer.SendTemplate(req.Email, "password_reset", map[string]interface{}{
-			"Token":     resetToken,
-			"ActionURL": actionURL,
-			"AppName":   "LionSQL",
-		}); err != nil {
-			log.Printf("[api/mailer] failed to send password reset email: %v", err)
-		}
-	}
-
-	// Always return 200 OK to prevent email enumeration
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"success": true,
-		"message": "If the email is registered, a password reset link has been dispatched.",
-	})
-}
-
-// sanitizeResetHost validates an HTTP Host header before embedding it into a reset URL.
-// Rejects quotes, whitespace, control characters, and SQL metacharacters; falls back to "localhost".
-func sanitizeResetHost(host string) string {
-	h := strings.TrimSpace(host)
-	if h == "" || len(h) > 255 {
-		return "localhost"
-	}
-	for i := 0; i < len(h); i++ {
-		c := h[i]
-		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-		isHostPunct := c == '.' || c == '-' || c == ':' || c == '[' || c == ']'
-		if !isAlphaNum && !isHostPunct {
-			return "localhost"
-		}
-	}
-	return h
 }

@@ -59,7 +59,6 @@ export declare class AuthService {
   login(email: string, password: string): Promise<{ token: string; user: any }>;
   logout(): Promise<void>;
   me(): Promise<{ id: string; email: string; role: string }>;
-  requestPasswordReset(email: string): Promise<{ success: boolean; message: string }>;
 }
 
 export declare class RealtimeService {

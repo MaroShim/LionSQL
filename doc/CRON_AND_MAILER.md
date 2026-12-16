@@ -132,7 +132,6 @@ The `Mailer` (`pkg/api/mailer.go`) provides transactional email delivery using G
 | `POST` | `/api/settings/mail/test` | Dispatch an immediate test email to verify credentials |
 | `GET` | `/api/mail/logs` | Fetch recent email dispatch audit log |
 | `DELETE` | `/api/mail/logs` | Clear dispatch audit log |
-| `POST` | `/api/auth/request-password-reset` | Request password reset token and dispatch email |
 
 #### Example: Save SMTP Settings
 ```http

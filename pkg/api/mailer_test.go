@@ -145,17 +145,7 @@ func TestMailerAPI_Endpoints(t *testing.T) {
 		t.Fatalf("GET /api/mail/logs expected 200, got %d", w.Code)
 	}
 
-	// 5. Password Reset Request
-	resetReqBody, _ := json.Marshal(map[string]string{"email": "user@example.com"})
-	req = httptest.NewRequest("POST", "/api/auth/request-password-reset", bytes.NewReader(resetReqBody))
-	w = httptest.NewRecorder()
-	server.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("POST /api/auth/request-password-reset expected 200, got %d", w.Code)
-	}
-
-	// 6. DatabaseMail items and logs API
+	// 5. DatabaseMail items and logs API
 	req = httptest.NewRequest("GET", "/api/dbmail/items", nil)
 	w = httptest.NewRecorder()
 	server.ServeHTTP(w, req)

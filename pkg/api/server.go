@@ -841,7 +841,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/mail/logs", s.wrapSuperuser(s.handleDeleteMailLogs))
 	s.mux.HandleFunc("GET /api/dbmail/items", s.wrapSuperuser(s.handleGetDatabaseMailItems))
 	s.mux.HandleFunc("GET /api/dbmail/logs", s.wrapSuperuser(s.handleGetDatabaseMailLogs))
-	s.mux.HandleFunc("POST /api/auth/request-password-reset", s.handleRequestPasswordReset)
 
 	// HTTP API Request Activity Logs
 	s.mux.HandleFunc("GET /api/logs/requests", s.wrapSuperuser(s.handleGetRequestLogs))
