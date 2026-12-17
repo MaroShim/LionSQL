@@ -462,6 +462,7 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 			hasDec := false
 			hasInt := false
 			hasBool := false
+			hasDateTime := false
 			hasStr := false
 
 			for _, row := range innerRes.Rows {
@@ -479,6 +480,8 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 						hasInt = true
 					case bool:
 						hasBool = true
+					case time.Time:
+						hasDateTime = true
 					case string:
 						if _, err := storage.ParseDecimal(val); err == nil && strings.Contains(val, ".") {
 							hasDec = true
@@ -494,6 +497,8 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 			colType := storage.TypeVarChar
 			if hasStr {
 				colType = storage.TypeVarChar
+			} else if hasDateTime {
+				colType = storage.TypeDateTime
 			} else if hasFloat {
 				colType = storage.TypeFloat
 			} else if hasDec {

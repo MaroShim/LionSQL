@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"testing"
+	"time"
 
 	"lionsql/pkg/catalog"
 	"lionsql/pkg/engine"
@@ -105,5 +106,42 @@ func TestDerivedValues_Basic(t *testing.T) {
 	}
 	if res6.Rows[0]["sum_val"] != int64(3) || res6.Rows[0]["cast_val"] != int64(99) {
 		t.Fatalf("unexpected row 6: %+v", res6.Rows[0])
+	}
+}
+
+func TestDerivedTable_PreservesDateTimeType(t *testing.T) {
+	coord, cleanup := setupDerivedValuesCoord(t)
+	defer cleanup()
+
+	if _, err := coord.ExecuteSQL("CREATE TABLE dt_src (id INT PRIMARY KEY, ts DATETIME NOT NULL);"); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+	if _, err := coord.ExecuteSQL("INSERT INTO dt_src VALUES (1, '1753-01-01 00:00:00'), (2, '2026-01-01 12:30:00');"); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	directRes, err := coord.ExecuteSQL("SELECT id, ts FROM dt_src ORDER BY id ASC;")
+	if err != nil {
+		t.Fatalf("direct select: %v", err)
+	}
+	derivedRes, err := coord.ExecuteSQL("SELECT sub.id, sub.ts FROM (SELECT id, ts FROM dt_src) AS sub ORDER BY sub.id ASC;")
+	if err != nil {
+		t.Fatalf("derived select: %v", err)
+	}
+	if len(derivedRes.Rows) != len(directRes.Rows) {
+		t.Fatalf("row count mismatch: direct=%d derived=%d", len(directRes.Rows), len(derivedRes.Rows))
+	}
+	for i := range directRes.Rows {
+		dTime, okDirect := directRes.Rows[i]["ts"].(time.Time)
+		subTime, okDerived := derivedRes.Rows[i]["ts"].(time.Time)
+		if !okDirect {
+			t.Fatalf("row %d direct ts is %T (%v), expected time.Time", i, directRes.Rows[i]["ts"], directRes.Rows[i]["ts"])
+		}
+		if !okDerived {
+			t.Fatalf("row %d derived ts is %T (%v), expected time.Time", i, derivedRes.Rows[i]["ts"], derivedRes.Rows[i]["ts"])
+		}
+		if !dTime.Equal(subTime) {
+			t.Fatalf("row %d ts mismatch: direct=%v derived=%v", i, dTime, subTime)
+		}
 	}
 }
