@@ -150,6 +150,14 @@ func (e *Engine) DropTable(tableName string) error {
 	return fmt.Errorf("wiredtiger storage engine not enabled")
 }
 
+func (e *Engine) SchemaVersion() uint64 {
+	return 0
+}
+
+func (e *Engine) HasTable(tableName string) bool {
+	return false
+}
+
 func (e *Engine) GetTable(tableName string) (*storage.TableSchema, error) {
 	return nil, fmt.Errorf("wiredtiger storage engine not enabled")
 }

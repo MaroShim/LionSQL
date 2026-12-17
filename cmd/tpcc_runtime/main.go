@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"os/signal"
+	stdpprof "runtime/pprof"
 	"sort"
 	"strings"
 	"sync"
@@ -60,6 +61,8 @@ func main() {
 	numCustPerDist := flag.Int("customers", 300, "Customers per district (default 300 for fast setup, full spec: 3000)")
 	maxRetries := flag.Int("max-retries", 10, "Maximum transaction retries with exponential backoff on serialization conflict")
 	cacheSizeFlag := flag.String("cache-size", "1G", "WiredTiger heap cache allocation (e.g. 500M, 1G, 2G)")
+	cpuProfile := flag.String("cpuprofile", "", "Write CPU profile to file")
+	memProfile := flag.String("memprofile", "", "Write heap memory profile to file")
 	flag.Parse()
 	execution.InitRuntimeTuning(0, 0)
 
@@ -187,6 +190,12 @@ func main() {
 
 	executor := runtime.NewExecutor(cache)
 	executor.SetTableGetter(eng.GetTable)
+	if ht, ok := eng.(interface{ HasTable(string) bool }); ok {
+		executor.SetTableExists(ht.HasTable)
+	}
+	if sv, ok := eng.(interface{ SchemaVersion() uint64 }); ok {
+		executor.SetSchemaVersionGetter(sv.SchemaVersion)
+	}
 
 	// 5. Run Concurrent Benchmark
 	ctx, cancel := context.WithTimeout(context.Background(), *durationFlag)
@@ -210,6 +219,21 @@ func main() {
 
 	fmt.Println("--------------------------------------------------------------------------------")
 	fmt.Printf("Executing TPC-C workload across %d concurrent workers via VDBE Bytecode VM...\n", *numWorkers)
+	if *cpuProfile != "" {
+		cf, err := os.Create(*cpuProfile)
+		if err != nil {
+			fmt.Printf("Failed to create cpuprofile %s: %v\n", *cpuProfile, err)
+			os.Exit(1)
+		}
+		if err := stdpprof.StartCPUProfile(cf); err != nil {
+			fmt.Printf("Failed to start cpuprofile: %v\n", err)
+			os.Exit(1)
+		}
+		defer func() {
+			stdpprof.StopCPUProfile()
+			_ = cf.Close()
+		}()
+	}
 	benchStart := time.Now()
 
 	var wg sync.WaitGroup
@@ -298,6 +322,17 @@ func main() {
 
 	wg.Wait()
 	totalElapsed := time.Since(benchStart)
+	if *memProfile != "" {
+		mf, err := os.Create(*memProfile)
+		if err != nil {
+			fmt.Printf("Failed to create memprofile %s: %v\n", *memProfile, err)
+		} else {
+			if err := stdpprof.WriteHeapProfile(mf); err != nil {
+				fmt.Printf("Failed to write memprofile: %v\n", err)
+			}
+			_ = mf.Close()
+		}
+	}
 
 	// 6. Final Report
 	printTPCCReport(totalElapsed, &statsNewOrder, &statsPayment, &statsOrderStatus, &statsDelivery, &statsStockLevel)

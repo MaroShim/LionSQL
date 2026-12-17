@@ -550,6 +550,7 @@ type Engine struct {
 	homeDir         string
 	tables          map[string]*storage.TableSchema
 	tablesSnap      atomic.Pointer[[]*storage.TableSchema]
+	schemaVer       atomic.Uint64
 	schemaEpoch     atomic.Uint64
 	nextPhysicalGen atomic.Uint64
 	dropMu          sync.Mutex
@@ -2706,6 +2707,42 @@ func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, oldSchema, ne
 	return nil
 }
 
+func (e *Engine) findTableLocked(tableName string) (*storage.TableSchema, bool) {
+	t, exists := sqlutil.MapGetFold(e.tables, tableName)
+	if !exists {
+		cleanB := strings.Trim(strings.TrimSpace(tableName), "[]\"'`")
+		if idx := strings.LastIndex(cleanB, "."); idx != -1 {
+			cleanB = strings.Trim(cleanB[idx+1:], "[]\"'`")
+		}
+		for name, tbl := range e.tables {
+			cleanA := strings.Trim(strings.TrimSpace(name), "[]\"'`")
+			if idx := strings.LastIndex(cleanA, "."); idx != -1 {
+				cleanA = strings.Trim(cleanA[idx+1:], "[]\"'`")
+			}
+			if strings.EqualFold(cleanA, cleanB) {
+				return tbl, true
+			}
+		}
+	}
+	return t, exists
+}
+
+// SchemaVersion returns a monotonically increasing version bumped on every DDL mutation.
+func (e *Engine) SchemaVersion() uint64 {
+	return e.schemaVer.Load()
+}
+
+// HasTable reports whether tableName exists without cloning its TableSchema.
+func (e *Engine) HasTable(tableName string) bool {
+	if storage.IsTemporaryTable(tableName) {
+		return e.tempEng.HasTable(tableName)
+	}
+	e.mu.RLock()
+	_, exists := e.findTableLocked(tableName)
+	e.mu.RUnlock()
+	return exists
+}
+
 func (e *Engine) GetTable(tableName string) (*storage.TableSchema, error) {
 	if storage.IsTemporaryTable(tableName) {
 		return e.tempEng.GetTable(tableName)
@@ -2714,24 +2751,7 @@ func (e *Engine) GetTable(tableName string) (*storage.TableSchema, error) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 
-	t, exists := sqlutil.MapGetFold(e.tables, tableName)
-	if !exists {
-		for name, tbl := range e.tables {
-			cleanA := strings.Trim(strings.TrimSpace(name), "[]\"'`")
-			if idx := strings.LastIndex(cleanA, "."); idx != -1 {
-				cleanA = strings.Trim(cleanA[idx+1:], "[]\"'`")
-			}
-			cleanB := strings.Trim(strings.TrimSpace(tableName), "[]\"'`")
-			if idx := strings.LastIndex(cleanB, "."); idx != -1 {
-				cleanB = strings.Trim(cleanB[idx+1:], "[]\"'`")
-			}
-			if strings.EqualFold(cleanA, cleanB) {
-				t = tbl
-				exists = true
-				break
-			}
-		}
-	}
+	t, exists := e.findTableLocked(tableName)
 	if !exists {
 		return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
 	}
@@ -2751,6 +2771,7 @@ func (e *Engine) refreshTablesSnapLocked() {
 		return snap[i].Name < snap[j].Name
 	})
 	e.tablesSnap.Store(&snap)
+	e.schemaVer.Add(1)
 }
 
 func (e *Engine) ListTables() ([]*storage.TableSchema, error) {

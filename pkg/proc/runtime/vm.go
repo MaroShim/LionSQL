@@ -263,6 +263,11 @@ type Executor struct {
 	triggers               map[string]map[string][]*TriggerEntry // table (lower) -> event (upper) -> entries
 	framePool              sync.Pool
 	tableGetter            execution.TableGetter
+	tableExists            func(string) bool
+	schemaVerGetter        func() uint64
+	schemaCacheMu          sync.RWMutex
+	sharedSchemaVer        uint64
+	sharedSchemas          map[string]*storage.TableSchema
 	tableManager           TableManager
 	queryExecutor          QueryExecutor
 	viewRewriter           ViewRewriter
@@ -305,6 +310,8 @@ func NewExecutor(cache *PlanCache) *Executor {
 					evalCtx:         make(map[string]any, 32),
 					cursors:         make(map[string]*cursorState),
 					transientTables: make(map[string][]map[string]any),
+					schemaCache:     make(map[string]*storage.TableSchema, 16),
+					resolvedCache:   make(map[string]string, 16),
 					catchStack:      make([]int, 0, 8),
 					logs:            make([]string, 0, 8),
 				}
@@ -523,6 +530,61 @@ func (e *Executor) getTableGetter() execution.TableGetter {
 	return e.tableGetter
 }
 
+// SetTableExists configures a zero-allocation table existence check for resolveTable.
+func (e *Executor) SetTableExists(fn func(string) bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.tableExists = fn
+}
+
+func (e *Executor) getTableExists() func(string) bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.tableExists
+}
+
+// SetSchemaVersionGetter configures an atomic DDL version source for cross-frame schema caching.
+func (e *Executor) SetSchemaVersionGetter(fn func() uint64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.schemaVerGetter = fn
+}
+
+func (e *Executor) getSharedSchema(resolved string) (*storage.TableSchema, uint64, bool) {
+	if e == nil || e.schemaVerGetter == nil {
+		return nil, 0, false
+	}
+	ver := e.schemaVerGetter()
+	e.schemaCacheMu.RLock()
+	if e.sharedSchemaVer == ver && e.sharedSchemas != nil {
+		if s, ok := e.sharedSchemas[resolved]; ok && s != nil {
+			e.schemaCacheMu.RUnlock()
+			return s, ver, true
+		}
+	}
+	e.schemaCacheMu.RUnlock()
+	return nil, ver, false
+}
+
+func (e *Executor) putSharedSchema(resolved string, ver uint64, schema *storage.TableSchema) {
+	if e == nil || e.schemaVerGetter == nil || schema == nil {
+		return
+	}
+	// Only cache if ver is still current to avoid racing with concurrent DDL.
+	if e.schemaVerGetter() != ver {
+		return
+	}
+	e.schemaCacheMu.Lock()
+	if e.sharedSchemas == nil {
+		e.sharedSchemas = make(map[string]*storage.TableSchema, 32)
+	} else if e.sharedSchemaVer != ver {
+		clear(e.sharedSchemas)
+	}
+	e.sharedSchemaVer = ver
+	e.sharedSchemas[resolved] = schema
+	e.schemaCacheMu.Unlock()
+}
+
 // SetTableManager configures the physical table lifecycle manager for table variables.
 func (e *Executor) SetTableManager(tm TableManager) {
 	e.mu.Lock()
@@ -693,6 +755,8 @@ type VMFrame struct {
 	rowScratchMap   map[string]any // Reusable scratch map for per-row expression evaluation ([RULE:ZeroAllocation])
 	cursors         map[string]*cursorState
 	transientTables   map[string][]map[string]any
+	schemaCache       map[string]*storage.TableSchema
+	resolvedCache     map[string]string
 	tableVars         map[string]string
 	sessionTempTables map[string]string
 	skipRowMaps       bool
@@ -874,6 +938,20 @@ func (f *VMFrame) getStorageVarsMap() map[string]storage.Value {
 }
 
 func (f *VMFrame) resolveTable(name string) string {
+	if f.resolvedCache != nil {
+		if cached, ok := f.resolvedCache[name]; ok {
+			return cached
+		}
+	}
+	res := f.resolveTableUncached(name)
+	if f.resolvedCache == nil {
+		f.resolvedCache = make(map[string]string, 16)
+	}
+	f.resolvedCache[name] = res
+	return res
+}
+
+func (f *VMFrame) resolveTableUncached(name string) string {
 	raw := strings.TrimSpace(name)
 	lower := strings.ToLower(raw)
 	if f.tableVars != nil {
@@ -902,51 +980,130 @@ func (f *VMFrame) resolveTable(name string) string {
 		}
 	}
 	if resolver := TableResolverFromContext(f.ctx); resolver != nil {
-		if resolved := resolver(raw); resolved != "" {
-			if f.executor != nil {
-				if tg := f.executor.getTableGetter(); tg != nil {
-					if schema, err := tg(resolved); err == nil && schema != nil {
-						return resolved
-					}
-				}
-			}
+		if resolved := resolver(raw); resolved != "" && f.hasTable(resolved) {
+			return resolved
 		}
 	}
 	cleaned := proc.CleanSchemaPrefix(raw)
-	if f.executor != nil {
-		if tg := f.executor.getTableGetter(); tg != nil {
-			if schema, err := tg(cleaned); err == nil && schema != nil {
-				return cleaned
-			}
-		}
+	if f.hasTable(cleaned) {
+		return cleaned
 	}
 	return cleanSymbol(raw)
 }
 
+func (f *VMFrame) hasTable(candidate string) bool {
+	if f.schemaCache != nil {
+		if s, ok := f.schemaCache[candidate]; ok && s != nil {
+			return true
+		}
+	}
+	if f.tx != nil {
+		if ht, ok := f.tx.(interface{ HasTable(string) bool }); ok {
+			return ht.HasTable(candidate)
+		}
+	}
+	if f.session != nil {
+		if se, ok := f.session.(interface{ Engine() storage.Engine }); ok && se.Engine() != nil {
+			if ht, ok := se.Engine().(interface{ HasTable(string) bool }); ok {
+				return ht.HasTable(candidate)
+			}
+		}
+	}
+	if f.executor != nil {
+		if te := f.executor.getTableExists(); te != nil {
+			return te(candidate)
+		}
+		if tm := f.executor.getTableManager(); tm != nil {
+			if ht, ok := tm.(interface{ HasTable(string) bool }); ok {
+				return ht.HasTable(candidate)
+			}
+		}
+		if tg := f.executor.getTableGetter(); tg != nil {
+			if schema, err := tg(candidate); err == nil && schema != nil {
+				if f.schemaCache == nil {
+					f.schemaCache = make(map[string]*storage.TableSchema, 16)
+				}
+				f.schemaCache[candidate] = schema
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (f *VMFrame) invalidateSchemaCache() {
+	if len(f.schemaCache) > 0 {
+		clear(f.schemaCache)
+	}
+	if len(f.resolvedCache) > 0 {
+		clear(f.resolvedCache)
+	}
+}
+
 func (f *VMFrame) getTableSchema(tableName string) (*storage.TableSchema, error) {
+	if f.schemaCache != nil {
+		if schema, ok := f.schemaCache[tableName]; ok && schema != nil {
+			return schema, nil
+		}
+	}
 	resolved := f.resolveTable(tableName)
+	if f.schemaCache != nil {
+		if schema, ok := f.schemaCache[resolved]; ok && schema != nil {
+			f.schemaCache[tableName] = schema
+			return schema, nil
+		}
+	}
+	cacheSchema := func(schema *storage.TableSchema) *storage.TableSchema {
+		if f.schemaCache == nil {
+			f.schemaCache = make(map[string]*storage.TableSchema, 16)
+		}
+		f.schemaCache[tableName] = schema
+		if resolved != tableName {
+			f.schemaCache[resolved] = schema
+		}
+		return schema
+	}
+	canShare := f.executor != nil && !strings.HasPrefix(resolved, "#") && !strings.HasPrefix(resolved, "@") && !storage.IsTemporaryTable(resolved)
+	var shareVer uint64
+	if canShare {
+		if shared, ver, ok := f.executor.getSharedSchema(resolved); ok {
+			return cacheSchema(shared), nil
+		} else {
+			shareVer = ver
+		}
+	}
+	fetchAndCache := func(schema *storage.TableSchema) (*storage.TableSchema, error) {
+		if canShare {
+			f.executor.putSharedSchema(resolved, shareVer, schema)
+		}
+		return cacheSchema(schema), nil
+	}
 	if f.tx != nil {
 		if tg, ok := f.tx.(interface{ GetTable(string) (*storage.TableSchema, error) }); ok {
 			if schema, err := tg.GetTable(resolved); err == nil && schema != nil {
-				return schema, nil
+				return fetchAndCache(schema)
 			}
 		}
 	}
 	if f.session != nil {
 		if se, ok := f.session.(interface{ Engine() storage.Engine }); ok && se.Engine() != nil {
 			if schema, err := se.Engine().GetTable(resolved); err == nil && schema != nil {
-				return schema, nil
+				return fetchAndCache(schema)
 			}
 		}
 	}
 	if f.executor != nil {
 		if tm := f.executor.getTableManager(); tm != nil {
 			if schema, err := tm.GetTable(resolved); err == nil && schema != nil {
-				return schema, nil
+				return fetchAndCache(schema)
 			}
 		}
 		if tg := f.executor.getTableGetter(); tg != nil {
-			return tg(resolved)
+			schema, err := tg(resolved)
+			if err == nil && schema != nil {
+				return fetchAndCache(schema)
+			}
+			return schema, err
 		}
 	}
 	return nil, storage.ErrTableNotFound
@@ -1397,6 +1554,7 @@ func (e *Executor) newFrame(prog *proc.Program, tx storage.Transaction) *VMFrame
 	f.rowScratch = f.rowScratch[:0]
 	clear(f.cursors)
 	clear(f.transientTables)
+	f.invalidateSchemaCache()
 	if f.tableVars == nil {
 		f.tableVars = make(map[string]string)
 	} else {
@@ -1492,6 +1650,7 @@ func (f *VMFrame) resetForPool() {
 	// 3. Clean up open cursors and transient tables ([RULE:HandleHygiene])
 	clear(f.cursors)
 	clear(f.transientTables)
+	f.invalidateSchemaCache()
 
 	// Clean up table variables and drop physical tables ([RULE:CleanTeardown])
 	if len(f.tableVars) > 0 {
@@ -3573,15 +3732,13 @@ func extractSimpleEq(expr proc.Expr) (string, proc.Expr, bool) {
 
 func (f *VMFrame) isPKCol(tableName, colName string) bool {
 	clean := cleanSymbol(colName)
-	if tg := f.executor.getTableGetter(); tg != nil {
-		if schema, err := tg(tableName); err == nil && schema != nil {
-			if schema.IsCompositePK() {
-				return false
-			}
-			for _, c := range schema.Columns {
-				if c.PrimaryKey {
-					return strings.EqualFold(c.Name, clean)
-				}
+	if schema, err := f.getTableSchema(tableName); err == nil && schema != nil {
+		if schema.IsCompositePK() {
+			return false
+		}
+		for _, c := range schema.Columns {
+			if c.PrimaryKey {
+				return strings.EqualFold(c.Name, clean)
 			}
 		}
 	}
@@ -3592,11 +3749,9 @@ func (f *VMFrame) normalizePKVal(tableName string, pkVal storage.Value) storage.
 	if pkVal.IsNull || (pkVal.Type != storage.TypeVarChar && pkVal.Type != storage.TypeUUID) {
 		return pkVal
 	}
-	if tg := f.executor.getTableGetter(); tg != nil {
-		if schema, err := tg(tableName); err == nil && schema != nil && !schema.IsCompositePK() {
-			if pkCol, err := schema.PrimaryKeyColumn(); err == nil && pkCol != nil && pkCol.Type == storage.TypeUUID {
-				return storage.UUIDValue(pkVal.SVal)
-			}
+	if schema, err := f.getTableSchema(tableName); err == nil && schema != nil && !schema.IsCompositePK() {
+		if pkCol, err := schema.PrimaryKeyColumn(); err == nil && pkCol != nil && pkCol.Type == storage.TypeUUID {
+			return storage.UUIDValue(pkVal.SVal)
 		}
 	}
 	return pkVal

@@ -12,6 +12,7 @@ import (
 func (e *Engine) CreateTable(schema *storage.TableSchema) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	defer e.schemaVer.Add(1)
 
 	if len(schema.Columns) > storage.MaxColumnsPerTable {
 		return fmt.Errorf("%w: table %q has %d columns (max %d)", storage.ErrTooManyColumns, schema.Name, len(schema.Columns), storage.MaxColumnsPerTable)
@@ -110,6 +111,7 @@ func (e *Engine) CreateTable(schema *storage.TableSchema) error {
 func (e *Engine) CreateIndex(index *storage.IndexSchema) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	defer e.schemaVer.Add(1)
 
 	td, exists := e.tables[index.TableName]
 	if !exists {
@@ -237,6 +239,7 @@ func (e *Engine) CreateIndex(index *storage.IndexSchema) error {
 func (e *Engine) DropIndex(tableName, indexName string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	defer e.schemaVer.Add(1)
 
 	td, exists := sqlutil.MapGetFold(e.tables, tableName)
 	if !exists {
@@ -410,6 +413,7 @@ func rowMatchesFK(schema *storage.TableSchema, row storage.Row, cols []string, v
 func (e *Engine) DropTable(tableName string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	defer e.schemaVer.Add(1)
 
 	targetName := tableName
 	td, exists := sqlutil.MapGetFold(e.tables, targetName)
@@ -548,6 +552,7 @@ func (e *Engine) TruncateTable(tableName string) error {
 func (e *Engine) DropPartition(tableName, partitionName string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	defer e.schemaVer.Add(1)
 
 	td, exists := sqlutil.MapGetFold(e.tables, tableName)
 	if !exists {
@@ -629,20 +634,37 @@ func (e *Engine) GetPartitions(tableName string) ([]storage.PartitionInfo, error
 	return res, nil
 }
 
+func (e *Engine) findTableLocked(tableName string) (*TableData, bool) {
+	td, exists := sqlutil.MapGetFold(e.tables, tableName)
+	if !exists {
+		cleanTarget := cleanTablePrefix(tableName)
+		for name, t := range e.tables {
+			if strings.EqualFold(cleanTablePrefix(name), cleanTarget) {
+				return t, true
+			}
+		}
+	}
+	return td, exists
+}
+
+// SchemaVersion returns a monotonically increasing version bumped on every DDL mutation.
+func (e *Engine) SchemaVersion() uint64 {
+	return e.schemaVer.Load()
+}
+
+// HasTable reports whether tableName exists without cloning its TableSchema.
+func (e *Engine) HasTable(tableName string) bool {
+	e.mu.RLock()
+	_, exists := e.findTableLocked(tableName)
+	e.mu.RUnlock()
+	return exists
+}
+
 func (e *Engine) GetTable(tableName string) (*storage.TableSchema, error) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 
-	td, exists := sqlutil.MapGetFold(e.tables, tableName)
-	if !exists {
-		for name, t := range e.tables {
-			if strings.EqualFold(cleanTablePrefix(name), cleanTablePrefix(tableName)) {
-				td = t
-				exists = true
-				break
-			}
-		}
-	}
+	td, exists := e.findTableLocked(tableName)
 	if !exists {
 		return nil, fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
 	}
@@ -672,6 +694,7 @@ func (e *Engine) ListTables() ([]*storage.TableSchema, error) {
 func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	defer e.schemaVer.Add(1)
 
 	td, exists := sqlutil.MapGetFold(e.tables, tableName)
 	if !exists {
@@ -696,6 +719,7 @@ func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
 func (e *Engine) RenameTable(oldName, newName string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	defer e.schemaVer.Add(1)
 
 	targetOld := oldName
 	td, exists := sqlutil.MapGetFold(e.tables, targetOld)
@@ -774,6 +798,7 @@ func (e *Engine) RenameTable(oldName, newName string) error {
 func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.TableSchema) error) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	defer e.schemaVer.Add(1)
 
 	td, exists := sqlutil.MapGetFold(e.tables, tableName)
 	if !exists {

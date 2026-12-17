@@ -1223,6 +1223,7 @@ vmLoop:
 
 // --- Storage DML ---
 	case proc.OpDeclareTable:
+		f.invalidateSchemaCache()
 		data, ok := f.aux(&inst).(*proc.TableVarData)
 		if !ok || data == nil {
 			return nil, fmt.Errorf("invalid OpDeclareTable metadata")
@@ -1287,6 +1288,7 @@ vmLoop:
 		f.tableVars[varName] = physTable
 
 	case proc.OpCreateTable:
+		f.invalidateSchemaCache()
 		stmt, ok := f.aux(&inst).(*proc.CreateTableStmt)
 		if !ok || stmt == nil {
 			return nil, fmt.Errorf("invalid OpCreateTable metadata")
@@ -1351,6 +1353,7 @@ vmLoop:
 		}
 
 	case proc.OpDropTable:
+		f.invalidateSchemaCache()
 		stmt, ok := f.aux(&inst).(*proc.DropTableStmt)
 		if !ok || stmt == nil {
 			return nil, fmt.Errorf("invalid OpDropTable metadata")
@@ -1379,6 +1382,7 @@ vmLoop:
 		}
 
 	case proc.OpCreateIndex:
+		f.invalidateSchemaCache()
 		stmt, ok := f.aux(&inst).(*proc.CreateIndexStmt)
 		if !ok || stmt == nil {
 			return nil, fmt.Errorf("invalid OpCreateIndex metadata")
@@ -1411,6 +1415,7 @@ vmLoop:
 		}
 
 	case proc.OpDropIndex:
+		f.invalidateSchemaCache()
 		stmt, ok := f.aux(&inst).(*proc.DropIndexStmt)
 		if !ok || stmt == nil {
 			return nil, fmt.Errorf("invalid OpDropIndex metadata")
@@ -1432,6 +1437,7 @@ vmLoop:
 		}
 
 	case proc.OpAlterTable:
+		f.invalidateSchemaCache()
 		stmt, ok := f.aux(&inst).(*proc.AlterTableStmt)
 		if !ok || stmt == nil {
 			return nil, fmt.Errorf("invalid OpAlterTable metadata")
@@ -1544,20 +1550,19 @@ vmLoop:
 		cols := data.Columns
 		var tableSchema *storage.TableSchema
 		var identityCol *storage.Column
-		if tg := f.executor.getTableGetter(); tg != nil {
-			if schema, err := tg(targetTable); err == nil && schema != nil {
-				tableSchema = schema
-				for idx := range schema.Columns {
-					if schema.Columns[idx].Identity {
-						identityCol = &schema.Columns[idx]
-						break
-					}
+		if schema, err := f.getTableSchema(targetTable); err == nil && schema != nil {
+			tableSchema = schema
+			for idx := range schema.Columns {
+				if schema.Columns[idx].Identity {
+					identityCol = &schema.Columns[idx]
+					break
 				}
+			}
 
-				identityInsertAllowed := false
-				if val, ok := f.vars["identity_insert_table"]; ok && val.Type == storage.TypeVarChar {
-					if strings.EqualFold(val.SVal, targetTable) || strings.EqualFold(val.SVal, data.Table) {
-						identityInsertAllowed = true
+			identityInsertAllowed := false
+			if val, ok := f.vars["identity_insert_table"]; ok && val.Type == storage.TypeVarChar {
+				if strings.EqualFold(val.SVal, targetTable) || strings.EqualFold(val.SVal, data.Table) {
+					identityInsertAllowed = true
 					}
 				}
 				if val, ok := f.vars["identity_insert_all"]; ok && val.Type == storage.TypeBool && val.BVal {
@@ -1585,7 +1590,6 @@ vmLoop:
 					}
 				}
 			}
-		}
 
 		if len(cols) > 0 {
 			if len(data.ValExprs) > len(cols) {
@@ -1901,10 +1905,8 @@ vmLoop:
 		}
 
 		var tableSchema *storage.TableSchema
-		if tg := f.executor.getTableGetter(); tg != nil {
-			if schema, err := tg(targetTable); err == nil && schema != nil {
-				tableSchema = schema
-			}
+		if schema, err := f.getTableSchema(targetTable); err == nil && schema != nil {
+			tableSchema = schema
 		}
 
 		if tableSchema != nil {
@@ -2728,6 +2730,7 @@ vmLoop:
 		f.regs[inst.A] = res
 
 	case proc.OpCallProc:
+		f.invalidateSchemaCache()
 		callData, ok := f.aux(&inst).(*proc.CallData)
 		if !ok || callData == nil {
 			return nil, fmt.Errorf("invalid OpCallProc metadata")
@@ -2745,6 +2748,7 @@ vmLoop:
 		}
 
 	case proc.OpExecDynamic:
+		f.invalidateSchemaCache()
 		val := f.regs[inst.A]
 		sqlStr := val.String()
 		if val.Type == storage.TypeVarChar {

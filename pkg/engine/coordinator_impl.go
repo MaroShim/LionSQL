@@ -224,6 +224,12 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 	coord.maxConflictSpinRetries.Store(int32(maxSpinRetries))
 	executor.SetMaxConflictSpinRetries(maxSpinRetries)
 	executor.SetRowLockQueue(coord.rowLockQueue)
+	if ht, ok := eng.(interface{ HasTable(string) bool }); ok {
+		executor.SetTableExists(ht.HasTable)
+	}
+	if sv, ok := eng.(interface{ SchemaVersion() uint64 }); ok {
+		executor.SetSchemaVersionGetter(sv.SchemaVersion)
+	}
 	executor.SetConflictRetryHook(func(ev runtime.ConflictRetryEvent) {
 		if coord.metrics == nil {
 			return
