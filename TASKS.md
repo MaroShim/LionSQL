@@ -33,6 +33,7 @@
 | `DONE` | **`ARCH-LOGICAL-NAMESPACE-1`** | `v1.10.0` | ENGINE | P2 | 프리픽스 기반 논리적 네임스페이스 및 USE <dbname> 물리 매핑 아키텍처 | [`notes/plans/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md`](notes/plans/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-PARALLEL-SCAN-1`** | `v0.95.0` | Engine | P1 | Intra-Query 멀티코어 병렬 쿼리 실행기 (ParallelSeqScan & Gather Merge) | [`notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `PENDING` | **`ARCH-PLAN-CACHE-PARAMETERIZATION-1`** | `v1.99.0` | Planner | P3 | 정규화된 플랜 캐시 및 파라미터화 (Plan Cache Parameterization & Normalization) | [`notes/plans/SQL_COMPREHENSIVE_INTEGRITY_AND_SEMANTIC_PLAN.ko.md`](notes/plans/SQL_COMPREHENSIVE_INTEGRITY_AND_SEMANTIC_PLAN.ko.md) |  |
+| `PENDING` | **`ARCH-POST10-CORE-CONSOLIDATION-1`** |  | Engine | P2 | Post-1.0: 파싱·Validation·Tx·Storage 6대 구조 통합 개선 (dml_parser 통합·Binder·TOAST·IndexOnlyScan) | [`notes/POST_1_0_CORE_HARDENING_AND_CONSOLIDATION_PLAN.ko.md`](notes/POST_1_0_CORE_HARDENING_AND_CONSOLIDATION_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-PRED`** |  | Ecosystem | P3 | & `ARCH-RULE-SLUG`) |  |  |
 | `DONE` | **`ARCH-SAME-ROW-LOCK-QUEUE-1`** | `1.0-GA` | Engine | P2 | 1.0 Spec: Fixed-Stripe FIFO Lock Queue exclusively for same-row modifications (Lock-before-BeginTx & deadlock timeout) | [`notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md`](notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md) |  |
 | `COMPLETED` | **`ARCH-SEMANTIC-VALIDATOR-GATEKEEPER-1`** | `v0.95.0` | Architecture | P1 | 단일 시맨틱 검증 게이트웨이(Scope Gatekeeper & DML Contract) 아키텍처 구축 | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
@@ -341,7 +342,7 @@
 | `PENDING` | **`FEAT-MATVIEW-ALIAS-1`** | `v1.20.0` | FEAT | P2 | Materialized View Virtual Alias & Tolerant Refresh (Mattermost/Enterprise) | [`notes/plans/MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md`](notes/plans/MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-OPENJSON-TVF-1`** | `v0.94.0` | Engine | P2 | T-SQL OPENJSON Table-Valued Function (TVF) 파싱 및 가상 테이블 스캔 엔진 구현 | [`notes/plans/PARSER_ENHANCEMENT_V2_PLAN.ko.md`](notes/plans/PARSER_ENHANCEMENT_V2_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-AGG-FILTER-CLAUSE-1`** | `v1.10.0` | Engine | P2 | 집계 함수 FILTER (WHERE ...) 구문 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
-| `PENDING` | **`FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1`** | `v1.2.0` | Engine | P2 | 배열 인덱싱 arr[1], 겹침(&&), 일반 ANY()/ALL() 보강 (ARRAY[]/UNNEST 기구현) | [`notes/archive/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/archive/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `DONE` | **`FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1`** | `v1.2.0` | Engine | P2 | 배열 인덱싱 arr[1], 겹침(&&), 일반 ANY()/ALL() 보강 (ARRAY[]/UNNEST 기구현) | [`notes/archive/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/archive/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-CATALOG-FUNCTIONS-1`** | `v1.2.0` | Catalog | P2 | format_type(), pg_get_expr(), pg_get_constraintdef() 등 메타 함수 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-COMPAT-5`** | `v0.96.0` | Engine | P2 | Implement PG compat 5 items: FROM current_schema/to_regclass, IS DISTINCT FROM, typed literals, EXTRACT FROM, pg_typeof |  |  |
 | `DONE` | **`FEAT-PG-DISCARD-COMMANDS-1`** | `v0.95.0` | Wire | P2 | 커넥션 풀러용 DISCARD ALL / PLANS / SEQUENCES / TEMP 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
@@ -350,6 +351,7 @@
 | `DONE` | **`FEAT-PG-E2E-TOOLING-VALIDATION-1`** | `1.0-GA` | Test | P2 | psql, Prisma, GORM, DBeaver PGWire E2E 통합 테스트 스위트 구축 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `COMPLETED` | **`FEAT-PG-ILIKE-AND-REGEX-OPS-1`** | `v0.97.0` | Engine | P2 | ILIKE, NOT ILIKE 및 POSIX 정규식 연산자 (~, !~, ~*, !~*) 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-JSONB-OPERATORS-1`** | `v1.2.0` | Engine | P2 | JSONB 탐색 연산자 (->, ->>, #>, ?) 및 빌더 함수 지원 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
+| `PENDING` | **`FEAT-PG-ORM-COMPAT-ARCH-1`** |  | Engine | P2 | Post-1.0: PostgreSQL / ORM 4단계 근본 호환성 구조 개선 (가상카탈로그 정규화·파서·트랜잭션DDL) | [`notes/PG_ORM_COMPAT_ARCHITECTURE_PLAN.ko.md`](notes/PG_ORM_COMPAT_ARCHITECTURE_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-SEQUENCE-FUNCS-1`** | `v0.97.0` | Engine | P2 | nextval(), currval(), setval() 시퀀스 함수 및 SERIAL 연동 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `COMPLETED` | **`FEAT-PG-SEQUENCE-OBJECTS-1`** | `v0.97.0` | Catalog | P2 | CREATE/ALTER/DROP SEQUENCE DDL 및 원자적 카운터 엔진 | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-PG-SESSION-SETTINGS-PARITY-1`** | `v0.96.0` | Wire | P2 | SET/SHOW search_path, timezone, current_setting(), set_config() | [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md) |  |
@@ -964,6 +966,12 @@
 - **Domain**: Planner | **Priority**: P3 | **Updated**: 2026-11-24 08:17:07
 - **Milestone**: `v1.99.0`
 - **Plan Doc**: [`notes/plans/SQL_COMPREHENSIVE_INTEGRITY_AND_SEMANTIC_PLAN.ko.md`](notes/plans/SQL_COMPREHENSIVE_INTEGRITY_AND_SEMANTIC_PLAN.ko.md)
+
+---
+
+### [PENDING] Post-1.0: 파싱·Validation·Tx·Storage 6대 구조 통합 개선 (dml_parser 통합·Binder·TOAST·IndexOnlyScan) `ARCH-POST10-CORE-CONSOLIDATION-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-17 03:43:14
+- **Plan Doc**: [`notes/POST_1_0_CORE_HARDENING_AND_CONSOLIDATION_PLAN.ko.md`](notes/POST_1_0_CORE_HARDENING_AND_CONSOLIDATION_PLAN.ko.md)
 
 ---
 
@@ -3893,8 +3901,8 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
-### [PENDING] 배열 인덱싱 arr[1], 겹침(&&), 일반 ANY()/ALL() 보강 (ARRAY[]/UNNEST 기구현) `FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-15 01:25:34
+### [DONE] 배열 인덱싱 arr[1], 겹침(&&), 일반 ANY()/ALL() 보강 (ARRAY[]/UNNEST 기구현) `FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-17 03:18:13
 - **Milestone**: `v1.2.0`
 - **Plan Doc**: [`notes/archive/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/archive/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
 
@@ -3952,6 +3960,12 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 - **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-14 06:44:36
 - **Milestone**: `v1.2.0`
 - **Plan Doc**: [`notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`](notes/plans/POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md)
+
+---
+
+### [PENDING] Post-1.0: PostgreSQL / ORM 4단계 근본 호환성 구조 개선 (가상카탈로그 정규화·파서·트랜잭션DDL) `FEAT-PG-ORM-COMPAT-ARCH-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-17 03:18:07
+- **Plan Doc**: [`notes/PG_ORM_COMPAT_ARCHITECTURE_PLAN.ko.md`](notes/PG_ORM_COMPAT_ARCHITECTURE_PLAN.ko.md)
 
 ---
 

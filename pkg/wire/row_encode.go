@@ -314,6 +314,21 @@ func appendStorageValueBinary(dst []byte, v storage.Value, oid int32) ([]byte, b
 			return append(dst, v.BinVal...), true, false
 		}
 		return dst, false, false
+	case storage.TypeDate:
+		if oid == 1082 {
+			pgEpoch := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+			tUTC := time.Date(v.TVal.Year(), v.TVal.Month(), v.TVal.Day(), 0, 0, 0, 0, time.UTC)
+			days := int32(tUTC.Sub(pgEpoch) / (24 * time.Hour))
+			return binary.BigEndian.AppendUint32(dst, uint32(days)), true, false
+		}
+		return dst, false, false
+	case storage.TypeDateTime:
+		if oid == 1114 || oid == 1184 {
+			pgEpoch := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+			micros := v.TVal.UTC().UnixMicro() - pgEpoch.UnixMicro()
+			return binary.BigEndian.AppendUint64(dst, uint64(micros)), true, false
+		}
+		return dst, false, false
 	default:
 		return dst, false, false
 	}

@@ -439,6 +439,11 @@ func restorePITRCore(baseBackupPath string, archiveDir string, eng storage.Engin
 			}
 
 			// Strict LSN Continuity / Gap Detection
+			if lastAppliedLSN == 0 && baseLSN == 0 && rec.LSN > 1 {
+				stopped = true
+				return fmt.Errorf("%w: expected initial WAL LSN 1, got %d (missing leading LSNs 1..%d)",
+					ErrPITRLSNGapDetected, rec.LSN, rec.LSN-1)
+			}
 			if lastAppliedLSN > 0 && rec.LSN != lastAppliedLSN+1 {
 				stopped = true
 				return fmt.Errorf("%w: expected contiguous LSN %d, got %d (missing LSNs %d..%d)",

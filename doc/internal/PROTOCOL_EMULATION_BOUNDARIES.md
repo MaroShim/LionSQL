@@ -134,7 +134,7 @@ To preserve architectural purity, PostgreSQL support shall halt after implementi
    - Normalize `col::text`, `col::int4`, `col::bigint` in the expression parser to standard `CAST(col AS type)`.
 3. **Explicitly Spec-Out / Deferred (Do Not Implement)**:
    - PL/pgSQL procedural grammar and language extensions.
-   - Complex geometric, network (`cidr`, `inet`), and multidimensional array slicing operators (`&&`).
+   - Complex geometric, network (`cidr`, `inet`), and postfix/multidimensional array subscripting/slicing (`arr[1]`, `arr[1:2]`).
    - Large Objects API (`lo_create`, `lo_open`).
 
 ### 4.4. Engine-Level Storage & Encoding Boundaries (T-SQL / MSSQL)

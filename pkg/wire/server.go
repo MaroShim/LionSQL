@@ -1259,7 +1259,11 @@ func (s *Server) handleBind(conn net.Conn, payload []byte, statements *PreparedS
 				pType = stmt.ParamTypes[i]
 			}
 			if isBinary || !utf8.Valid(valBytes) {
-				stVal := decodeBinaryParamValue(valBytes, pType)
+				stVal, err := decodeBinaryParamValueChecked(valBytes, pType)
+				if err != nil {
+					_ = WriteError(conn, err.Error())
+					return
+				}
 				paramStorageVals[i] = stVal
 				paramVals[i] = formatParamString(stVal)
 			} else {
@@ -1312,66 +1316,80 @@ func (s *Server) handleBind(conn net.Conn, payload []byte, statements *PreparedS
 }
 
 func decodeBinaryParamValue(b []byte, oid int32) storage.Value {
+	v, _ := decodeBinaryParamValueChecked(b, oid)
+	return v
+}
+
+func decodeBinaryParamValueChecked(b []byte, oid int32) (storage.Value, error) {
 	switch oid {
 	case 23: // INT4
 		if len(b) >= 4 {
-			return storage.IntValue(int64(int32(binary.BigEndian.Uint32(b))))
+			return storage.IntValue(int64(int32(binary.BigEndian.Uint32(b)))), nil
 		}
+		return storage.Value{}, fmt.Errorf("invalid binary INT4 length %d", len(b))
 	case 20: // INT8
 		if len(b) >= 8 {
-			return storage.IntValue(int64(binary.BigEndian.Uint64(b)))
+			return storage.IntValue(int64(binary.BigEndian.Uint64(b))), nil
 		}
+		return storage.Value{}, fmt.Errorf("invalid binary INT8 length %d", len(b))
 	case 21: // INT2
 		if len(b) >= 2 {
-			return storage.IntValue(int64(int16(binary.BigEndian.Uint16(b))))
+			return storage.IntValue(int64(int16(binary.BigEndian.Uint16(b)))), nil
 		}
+		return storage.Value{}, fmt.Errorf("invalid binary INT2 length %d", len(b))
 	case 16: // BOOL
 		if len(b) >= 1 {
-			return storage.BoolValue(b[0] != 0)
+			return storage.BoolValue(b[0] != 0), nil
 		}
+		return storage.Value{}, fmt.Errorf("invalid binary BOOL length %d", len(b))
 	case 701: // FLOAT8
 		if len(b) >= 8 {
 			bits := binary.BigEndian.Uint64(b)
-			return storage.FloatValue(math.Float64frombits(bits))
+			return storage.FloatValue(math.Float64frombits(bits)), nil
 		}
+		return storage.Value{}, fmt.Errorf("invalid binary FLOAT8 length %d", len(b))
 	case 700: // FLOAT4
 		if len(b) >= 4 {
 			bits := binary.BigEndian.Uint32(b)
-			return storage.FloatValue(float64(math.Float32frombits(bits)))
+			return storage.FloatValue(float64(math.Float32frombits(bits))), nil
 		}
+		return storage.Value{}, fmt.Errorf("invalid binary FLOAT4 length %d", len(b))
 	case 1114, 1184: // TIMESTAMP / TIMESTAMPTZ
 		if len(b) >= 8 {
 			micros := int64(binary.BigEndian.Uint64(b))
 			pgEpoch := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 			t := time.UnixMicro(pgEpoch.UnixMicro() + micros).UTC()
-			return storage.DateTimeValue(t)
+			return storage.DateTimeValue(t), nil
 		}
+		return storage.Value{}, fmt.Errorf("invalid binary TIMESTAMP length %d", len(b))
 	case 1082: // DATE
 		if len(b) >= 4 {
 			days := int32(binary.BigEndian.Uint32(b))
 			pgEpoch := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 			t := pgEpoch.AddDate(0, 0, int(days))
-			return storage.DateValue(t)
+			return storage.DateValue(t), nil
 		}
+		return storage.Value{}, fmt.Errorf("invalid binary DATE length %d", len(b))
 	case 17: // BYTEA
-		return storage.BinaryValue(b)
+		return storage.BinaryValue(b), nil
 	case 25, 1043: // TEXT, VARCHAR
-		return storage.StringValue(string(b))
+		return storage.StringValue(string(b)), nil
 	case 2950: // UUID
 		if len(b) == 16 {
-			return storage.UUIDValue(fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]))
+			return storage.UUIDValue(fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])), nil
 		}
+		return storage.Value{}, fmt.Errorf("invalid binary UUID length %d", len(b))
 	case 1700: // NUMERIC / DECIMAL
-		if dec, err := decodePgBinaryNumeric(b); err == nil {
-			return storage.DecimalValueFromDecimal(dec)
+		dec, err := decodePgBinaryNumeric(b)
+		if err != nil {
+			return storage.Value{}, err
 		}
-		return storage.BinaryValue(b)
+		return storage.DecimalValueFromDecimal(dec), nil
 	case 1009, 1015, 1002, 1028, 1007, 1005, 1016, 1000, 1021, 1022, 1231, 2951: // array types: _text, _varchar, _char, _oid, _int4, _int2, _int8, _bool, _float4, _float8, _numeric, _uuid
-		return storage.StringValue(decodeBinaryArray(b, oid))
+		return storage.StringValue(decodeBinaryArray(b, oid)), nil
 	default:
-		return storage.BinaryValue(b)
+		return storage.BinaryValue(b), nil
 	}
-	return storage.BinaryValue(b)
 }
 
 func decodeTextParamValue(s string, oid int32) storage.Value {
@@ -1854,7 +1872,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 }
 
 	if sqlutil.HasPrefixKeyword(query, "SHOW") {
-		if res, err := s.coordinator.ExecuteSessionSQL("default", query); err == nil && len(res.Columns) > 0 {
+		if res, err := s.coordinator.ExecuteSessionSQL(sessID, query); err == nil && len(res.Columns) > 0 {
 			cols := make([]ColumnMeta, len(res.Columns))
 			for i, c := range res.Columns {
 				cols[i] = ColumnMeta{Name: c, DataType: 25}
@@ -2113,6 +2131,9 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			}
 			portal.Statement.Plan = nil
 			portal.Statement.Program = nil
+			portal.Statement.ColumnOIDs = nil
+			portal.Statement.ColumnNames = nil
+			portal.Statement.NoData = false
 			if s.coordinator != nil {
 				portal.Statement.Plan = s.coordinator.PrepareQueryPlanForSession(sessID, portal.Statement.Query, engine.DialectPostgres)
 				if portal.Statement.Plan != nil {
@@ -2278,6 +2299,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 				return
 			}
 			_ = WriteCommandComplete(conn, "BEGIN")
+			portal.Result = &engine.QueryResult{Success: true, Command: "BEGIN"}
 			portal.Executed = true
 			return
 
@@ -2287,6 +2309,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 				return
 			}
 			_ = WriteCommandComplete(conn, "COMMIT")
+			portal.Result = &engine.QueryResult{Success: true, Command: "COMMIT"}
 			portal.Executed = true
 			return
 
@@ -2296,6 +2319,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 				return
 			}
 			_ = WriteCommandComplete(conn, "ROLLBACK")
+			portal.Result = &engine.QueryResult{Success: true, Command: "ROLLBACK"}
 			portal.Executed = true
 			return
 		}
@@ -2468,7 +2492,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			if len(cur.Rows) > 0 {
 				curSampleRow = cur.Rows[0]
 			}
-			curOIDs := s.resolveColumnOIDs(queryForOIDs, cur.Columns, curSampleRow)
+			curOIDs := s.resolveColumnOIDsForSession(sessID, queryForOIDs, cur.Columns, curSampleRow)
 			curCols := make([]ColumnMeta, len(cur.Columns))
 			for i, c := range cur.Columns {
 				fmtCode := int16(0)

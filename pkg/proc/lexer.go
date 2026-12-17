@@ -233,7 +233,7 @@ func (l *Lexer) scanToken(tokLine, tokCol int) Token {
 		if l.peekChar() == '&' {
 			l.readChar()
 			l.readChar()
-			return Token{Type: TokenAnd, Literal: "&&", Line: tokLine, Col: tokCol}
+			return Token{Type: TokenOverlap, Literal: "&&", Line: tokLine, Col: tokCol}
 		} else if l.peekChar() == '=' {
 			l.readChar()
 			l.readChar()

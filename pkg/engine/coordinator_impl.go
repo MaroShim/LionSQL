@@ -87,6 +87,8 @@ type Coordinator struct {
 	lastGlobalScopeIdentity atomic.Int64
 	schemaVersion           atomic.Uint64
 	autoAnalyzer         *AutoAnalyzer
+	hasWALHook           bool
+	ttlCompactDeletes    sync.Map // lowerTableName -> *atomic.Int64
 	startTime            time.Time
 	tolerantDDL          atomic.Bool
 	devMode              atomic.Bool
@@ -424,6 +426,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 	}
 	if wha, ok := eng.(walHookAdder); ok {
 		wha.AddWALHook(coord.autoAnalyzer.OnWALRecord)
+		coord.hasWALHook = true
 	}
 
 	return coord
@@ -1367,6 +1370,14 @@ func (c *Coordinator) GetActiveQueries() []ActiveQueryInfo {
 // AutoAnalyzer returns the background auto-analyze daemon instance.
 func (c *Coordinator) AutoAnalyzer() *AutoAnalyzer {
 	return c.autoAnalyzer
+}
+
+// RecordNonWALMutation notifies AutoAnalyzer for engines without memengine WAL hooks (e.g., WiredTiger).
+func (c *Coordinator) RecordNonWALMutation(table string, count int64) {
+	if c == nil || c.hasWALHook || c.autoAnalyzer == nil || count <= 0 {
+		return
+	}
+	c.autoAnalyzer.RecordMutation(table, count)
 }
 
 // Close gracefully closes the coordinator, session pool, and active sessions.

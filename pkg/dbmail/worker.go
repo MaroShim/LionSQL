@@ -370,7 +370,10 @@ func (w *Worker) dispatchItem(sendFn SendMailFunc, item MailItem) error {
 var smtpIOTimeout = 30 * time.Second
 
 func (w *Worker) defaultSendMail(addr string, a smtp.Auth, from string, to []string, msg []byte) error {
-	host := w.cfg.SMTPHost
+	host := strings.TrimSpace(w.cfg.SMTPHost)
+	if host == "" {
+		return fmt.Errorf("smtp host is empty")
+	}
 	conn, err := net.DialTimeout("tcp", addr, 15*time.Second)
 	if err != nil {
 		return fmt.Errorf("smtp dial failed: %w", err)

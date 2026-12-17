@@ -687,6 +687,7 @@ func newSpillDecoder(r io.Reader) *spillDecoder {
 }
 
 func encodeSpillTuple(w *bufio.Writer, t Tuple, buf []byte) error {
+	t.Materialize()
 	colCount := len(t.Values)
 	binary.LittleEndian.PutUint32(buf[:4], uint32(colCount))
 	if _, err := w.Write(buf[:4]); err != nil {

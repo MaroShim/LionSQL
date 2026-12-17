@@ -139,7 +139,7 @@ PostgreSQL 생태계의 다양한 도구와 마이그레이션 수요를 수용�
 | `FEAT-PG-STAT-ACTIVITY-AND-SETTINGS-1` | Catalog | P2 | `v1.2.0` | TODO | `pg_stat_activity`, `pg_settings` 가상 뷰 확충 |
 | `FEAT-PG-CATALOG-FUNCTIONS-1` | Catalog | P2 | `v1.2.0` | TODO | `format_type()`, `pg_get_expr()`, `pg_get_constraintdef()` 등 메타 함수 |
 | `FEAT-PG-E2E-TOOLING-VALIDATION-1` | Test | P1 | `v1.2.0` | TODO | psql, Prisma, GORM, DBeaver PGWire E2E 통합 테스트 스위트 구축 |
-| `FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1` | Engine | P2 | `v1.2.0` | PARTIAL | `ARRAY[...]`/`UNNEST()` 기구현(`v0.97.0`); `arr[1]` 인덱싱, `&&`, 일반 `ANY()/ALL()` 보강 예정 |
+| `FEAT-PG-ARRAY-OPERATORS-AND-UNNEST-1` | Engine | P2 | `v1.2.0` | DONE (Scope Reduced) | `ARRAY[...]`/`UNNEST()`(`v0.97.0`), `&&` (overlap) 및 일반 `ANY()/ALL()` 배열 비교 구현 완료 (`arr[1]` 후위 인덱싱은 Spec-Out) |
 | `FEAT-PG-DISTINCT-ON-1` | Engine | P3 | - | SPEC-OUT | `SELECT DISTINCT ON` (표준 ROW_NUMBER()로 대체, 영구 제외) |
 | `FEAT-PG-AGG-FILTER-CLAUSE-1` | Engine | P3 | - | SPEC-OUT | `AGG(...) FILTER (WHERE ...)` (표준 CASE-WHEN 대체, 영구 제외) |
 

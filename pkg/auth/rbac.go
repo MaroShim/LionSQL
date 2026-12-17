@@ -235,6 +235,9 @@ func (s *AuthService) AuthenticateLogin(name, password string) (*Login, error) {
 					return nil, ErrInvalidCredentials
 				}
 				l, exists := s.logins[norm]
+				if exists && l != nil && l.IsDisabled {
+					return nil, ErrInvalidCredentials
+				}
 				if !exists {
 					now := time.Now().UTC()
 					return &Login{Name: norm, IsDisabled: false, CreatedAt: now, UpdatedAt: now}, nil
@@ -399,7 +402,14 @@ func (s *AuthService) RevokeTable(user, table string, priv Privilege) error {
 		return fmt.Errorf("%w: %s", ErrDBUserNotFound, user)
 	}
 
+	var prevTablePerms map[Privilege]GrantType
+	hadTablePerms := false
 	if s.grants[normUser] != nil && s.grants[normUser][normTable] != nil {
+		hadTablePerms = true
+		prevTablePerms = make(map[Privilege]GrantType, len(s.grants[normUser][normTable]))
+		for k, v := range s.grants[normUser][normTable] {
+			prevTablePerms[k] = v
+		}
 		if priv == PrivAll {
 			delete(s.grants[normUser], normTable)
 		} else {
@@ -408,7 +418,16 @@ func (s *AuthService) RevokeTable(user, table string, priv Privilege) error {
 			delete(s.grants[normUser][normTable], PrivAll)
 		}
 	}
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		if hadTablePerms {
+			if s.grants[normUser] == nil {
+				s.grants[normUser] = make(map[string]map[Privilege]GrantType)
+			}
+			s.grants[normUser][normTable] = prevTablePerms
+		}
+		return err
+	}
+	return nil
 }
 
 // DenyTable explicitly denies a privilege on a table to a database user or assigned role.
@@ -454,14 +473,25 @@ func (s *AuthService) RenameTable(oldTable, newTable string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	var renamedSubjs []string
 	for subj, tables := range s.grants {
 		if perms, exists := tables[normOld]; exists {
 			tables[normNew] = perms
 			delete(tables, normOld)
 			s.grants[subj] = tables
+			renamedSubjs = append(renamedSubjs, subj)
 		}
 	}
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		for _, subj := range renamedSubjs {
+			if tables := s.grants[subj]; tables != nil {
+				tables[normOld] = tables[normNew]
+				delete(tables, normNew)
+			}
+		}
+		return err
+	}
+	return nil
 }
 
 // HasTablePermission checks if a user has the specified privilege on a table.

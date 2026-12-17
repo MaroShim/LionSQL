@@ -204,11 +204,13 @@ func evalDateDiff(part string, t1, t2 time.Time) storage.Value {
 		s2 := time.Date(t2.Year(), t2.Month(), t2.Day(), t2.Hour(), t2.Minute(), t2.Second(), 0, time.UTC)
 		return storage.IntValue(int64(s2.Sub(s1) / time.Second))
 	case "millisecond":
-		diff := t2.Sub(t1)
-		return storage.IntValue(diff.Milliseconds())
+		secDiff := t2.Unix() - t1.Unix()
+		nsDiff := int64(t2.Nanosecond() - t1.Nanosecond())
+		return storage.IntValue(secDiff*1000 + nsDiff/1_000_000)
 	case "microsecond":
-		diff := t2.Sub(t1)
-		return storage.IntValue(diff.Microseconds())
+		secDiff := t2.Unix() - t1.Unix()
+		nsDiff := int64(t2.Nanosecond() - t1.Nanosecond())
+		return storage.IntValue(secDiff*1_000_000 + nsDiff/1_000)
 	case "nanosecond":
 		diff := t2.Sub(t1)
 		return storage.IntValue(diff.Nanoseconds())
@@ -237,6 +239,20 @@ func addMonthsClamped(t time.Time, months int) time.Time {
 	return time.Date(targetYear, m, day, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
 }
 
+func bucketTimeBySeconds(t, origin time.Time, width, unitSec int64) time.Time {
+	const maxInt64 = int64(^uint64(0) >> 1)
+	if width <= 0 || unitSec <= 0 || width > maxInt64/unitSec {
+		return origin
+	}
+	diffSec := int64(t.Sub(origin).Seconds())
+	bucketWidthSec := width * unitSec
+	bucketIdx := diffSec / bucketWidthSec
+	if diffSec < 0 && diffSec%bucketWidthSec != 0 {
+		bucketIdx--
+	}
+	return origin.Add(time.Duration(bucketIdx*bucketWidthSec) * time.Second)
+}
+
 func evalDateAdd(part string, n int64, t time.Time) (time.Time, bool) {
 	switch part {
 	case "year":
@@ -257,6 +273,10 @@ func evalDateAdd(part string, n int64, t time.Time) (time.Time, bool) {
 		return t.Add(time.Duration(n) * time.Second), true
 	case "millisecond":
 		return t.Add(time.Duration(n) * time.Millisecond), true
+	case "microsecond":
+		return t.Add(time.Duration(n) * time.Microsecond), true
+	case "nanosecond":
+		return t.Add(time.Duration(n) * time.Nanosecond), true
 	default:
 		return t, false
 	}
@@ -362,37 +382,13 @@ func evalDateBucket(part string, width int64, t time.Time, origin time.Time, has
 		totalMonths := bucketIdx * width
 		return origin.AddDate(0, int(totalMonths), 0)
 	case "week":
-		diffSec := int64(t.Sub(origin).Seconds())
-		bucketWidthSec := width * (7 * 24 * 3600)
-		bucketIdx := diffSec / bucketWidthSec
-		if diffSec < 0 && diffSec%bucketWidthSec != 0 {
-			bucketIdx--
-		}
-		return origin.Add(time.Duration(bucketIdx*bucketWidthSec) * time.Second)
+		return bucketTimeBySeconds(t, origin, width, 7*24*3600)
 	case "day":
-		diffSec := int64(t.Sub(origin).Seconds())
-		bucketWidthSec := width * (24 * 3600)
-		bucketIdx := diffSec / bucketWidthSec
-		if diffSec < 0 && diffSec%bucketWidthSec != 0 {
-			bucketIdx--
-		}
-		return origin.Add(time.Duration(bucketIdx*bucketWidthSec) * time.Second)
+		return bucketTimeBySeconds(t, origin, width, 24*3600)
 	case "hour":
-		diffSec := int64(t.Sub(origin).Seconds())
-		bucketWidthSec := width * 3600
-		bucketIdx := diffSec / bucketWidthSec
-		if diffSec < 0 && diffSec%bucketWidthSec != 0 {
-			bucketIdx--
-		}
-		return origin.Add(time.Duration(bucketIdx*bucketWidthSec) * time.Second)
+		return bucketTimeBySeconds(t, origin, width, 3600)
 	case "minute":
-		diffSec := int64(t.Sub(origin).Seconds())
-		bucketWidthSec := width * 60
-		bucketIdx := diffSec / bucketWidthSec
-		if diffSec < 0 && diffSec%bucketWidthSec != 0 {
-			bucketIdx--
-		}
-		return origin.Add(time.Duration(bucketIdx*bucketWidthSec) * time.Second)
+		return bucketTimeBySeconds(t, origin, width, 60)
 	case "second":
 		diffSec := int64(t.Sub(origin).Seconds())
 		bucketIdx := diffSec / width

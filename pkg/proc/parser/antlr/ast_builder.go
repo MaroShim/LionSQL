@@ -107,7 +107,7 @@ func (b *ASTBuilder) VisitCreate_or_alter_procedure(ctx *Create_or_alter_procedu
 	var procName string
 	if ctx.Func_proc_name_schema() != nil {
 		raw := ctx.Func_proc_name_schema().GetText()
-		parts := strings.Split(raw, ".")
+		parts := sqlutil.SplitTopLevel(raw, '.')
 		procName = sqlutil.CleanIdentifier(parts[len(parts)-1])
 	}
 

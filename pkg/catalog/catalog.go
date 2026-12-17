@@ -144,9 +144,15 @@ func (c *Catalog) RegisterProcedure(proc *Procedure) error {
 		proc.CreatedAt = now
 		proc.UpdatedAt = now
 	}
+	prevProc, hadPrevProc := c.procedures[key]
 	c.procedures[key] = proc
 	if c.persistenceDir != "" {
 		if err := c.persistObjectsLocked(); err != nil {
+			if hadPrevProc {
+				c.procedures[key] = prevProc
+			} else {
+				delete(c.procedures, key)
+			}
 			return err
 		}
 	}
@@ -215,6 +221,9 @@ func (c *Catalog) GetProcedure(name string) (*Procedure, error) {
 		return nil, fmt.Errorf("%w: %s", ErrProcNotFound, name)
 	}
 	cp := *proc
+	if len(proc.Params) > 0 {
+		cp.Params = append([]ParamDef(nil), proc.Params...)
+	}
 	return &cp, nil
 }
 
@@ -268,9 +277,15 @@ func (c *Catalog) RegisterFunction(fn *Function) error {
 		fn.CreatedAt = now
 		fn.UpdatedAt = now
 	}
+	prevFn, hadPrevFn := c.functions[key]
 	c.functions[key] = fn
 	if c.persistenceDir != "" {
 		if err := c.persistObjectsLocked(); err != nil {
+			if hadPrevFn {
+				c.functions[key] = prevFn
+			} else {
+				delete(c.functions, key)
+			}
 			return err
 		}
 	}
@@ -337,6 +352,12 @@ func (c *Catalog) GetFunction(name string) (*Function, error) {
 		return nil, fmt.Errorf("%w: %s", ErrFuncNotFound, name)
 	}
 	cp := *fn
+	if len(fn.Params) > 0 {
+		cp.Params = append([]ParamDef(nil), fn.Params...)
+	}
+	if len(fn.TableColumns) > 0 {
+		cp.TableColumns = append([]storage.Column(nil), fn.TableColumns...)
+	}
 	return &cp, nil
 }
 
@@ -390,9 +411,15 @@ func (c *Catalog) RegisterTrigger(trg *Trigger) error {
 		trg.CreatedAt = now
 		trg.UpdatedAt = now
 	}
+	prevTrg, hadPrevTrg := c.triggers[key]
 	c.triggers[key] = trg
 	if c.persistenceDir != "" {
 		if err := c.persistObjectsLocked(); err != nil {
+			if hadPrevTrg {
+				c.triggers[key] = prevTrg
+			} else {
+				delete(c.triggers, key)
+			}
 			return err
 		}
 	}
@@ -459,6 +486,9 @@ func (c *Catalog) GetTrigger(name string) (*Trigger, error) {
 		return nil, fmt.Errorf("%w: %s", ErrTriggerNotFound, name)
 	}
 	cp := *trg
+	if len(trg.Events) > 0 {
+		cp.Events = append([]string(nil), trg.Events...)
+	}
 	return &cp, nil
 }
 

@@ -53,6 +53,76 @@ var scanJobPool = sync.Pool{
 // high-cardinality queries exceeding this bound spill remaining rows to chunkCh ([RULE:BoundedBuffers]).
 const MaxWorkerLocalGroupByKeys = 8192
 
+var (
+	olapWorkerSemMu sync.Mutex
+	olapWorkerSem   = make(chan struct{}, defaultMaxParallelOLAPWorkers())
+)
+
+func defaultMaxParallelOLAPWorkers() int {
+	n := runtime.NumCPU() * 2
+	if n < 2 {
+		n = 2
+	}
+	return n
+}
+
+// SetMaxParallelOLAPWorkers configures the global parallel OLAP worker cap
+// (typically 50-70% of SessionPool.MaxWorkers) so parallel scans cannot starve single-row OLTP queries.
+func SetMaxParallelOLAPWorkers(maxWorkers int) {
+	if maxWorkers < 2 {
+		maxWorkers = 2
+	}
+	olapWorkerSemMu.Lock()
+	defer olapWorkerSemMu.Unlock()
+	if cap(olapWorkerSem) != maxWorkers {
+		olapWorkerSem = make(chan struct{}, maxWorkers)
+	}
+}
+
+// MaxParallelOLAPWorkers returns the current global parallel OLAP worker semaphore capacity.
+func MaxParallelOLAPWorkers() int {
+	olapWorkerSemMu.Lock()
+	defer olapWorkerSemMu.Unlock()
+	return cap(olapWorkerSem)
+}
+
+// AcquireParallelOLAPWorkers reserves 1..requested worker slots from the shared OLAP semaphore.
+// The first slot blocks until available or ctx is cancelled; additional slots are acquired opportunistically.
+func AcquireParallelOLAPWorkers(ctx context.Context, requested int) (int, func(), error) {
+	if requested < 1 {
+		requested = 1
+	}
+	olapWorkerSemMu.Lock()
+	sem := olapWorkerSem
+	olapWorkerSemMu.Unlock()
+
+	select {
+	case sem <- struct{}{}:
+	case <-ctx.Done():
+		return 0, nil, ctx.Err()
+	}
+
+	acquired := 1
+	for acquired < requested {
+		select {
+		case sem <- struct{}{}:
+			acquired++
+		default:
+			goto done
+		}
+	}
+done:
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			for i := 0; i < acquired; i++ {
+				<-sem
+			}
+		})
+	}
+	return acquired, release, nil
+}
+
 type GatherIterator struct {
 	tx           storage.Transaction
 	tableName    string
@@ -75,9 +145,10 @@ type GatherIterator struct {
 	chunkCh   chan *Chunk
 	errCh     chan error
 	curChunk  *Chunk
-	curIdx    int
-	eof       bool
-	closeOnce sync.Once
+	curIdx         int
+	eof            bool
+	closeOnce      sync.Once
+	releaseWorkers func()
 }
 
 // NewGatherIterator creates a new parallel GatherIterator.
@@ -201,7 +272,13 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 	g.partialAggResults = nil
 	g.partialAggMu.Unlock()
 
-	workers := g.EffectiveDOP()
+	requested := g.EffectiveDOP()
+	workers, releaseWorkers, acqErr := AcquireParallelOLAPWorkers(ctx, requested)
+	if acqErr != nil {
+		return acqErr
+	}
+	g.releaseWorkers = releaseWorkers
+
 	workerCtx, cancel := context.WithCancel(ctx)
 	g.cancel = cancel
 
@@ -211,6 +288,10 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 	cursor, err := g.tx.Scan(g.tableName)
 	if err != nil {
 		cancel()
+		if g.releaseWorkers != nil {
+			g.releaseWorkers()
+			g.releaseWorkers = nil
+		}
 		return fmt.Errorf("gather scan on %q: %w", g.tableName, err)
 	}
 
@@ -283,10 +364,17 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 							batchCount++
 						}
 					} else {
-						if row, rErr := cursor.Row(); rErr == nil {
-							job.rows = append(job.rows, row)
-							batchCount++
+						row, rErr := cursor.Row()
+						if rErr != nil {
+							select {
+							case g.errCh <- rErr:
+							default:
+							}
+							eof = true
+							break
 						}
+						job.rows = append(job.rows, row)
+						batchCount++
 					}
 				}
 			}
@@ -529,6 +617,7 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 									chunk = GetChunk()
 								case <-workerCtx.Done():
 									PutChunk(chunk)
+									scanJobPool.Put(job)
 									return
 								}
 							}
@@ -635,6 +724,7 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 	// 3. Collector Sentinel: Closes chunkCh when all workers finish ([RULE:ZeroOrphan])
 	go func() {
 		g.wg.Wait()
+		releaseWorkers()
 		close(g.chunkCh)
 	}()
 
@@ -705,6 +795,9 @@ func (g *GatherIterator) Close() error {
 			g.cancel()
 		}
 		g.wg.Wait()
+		if g.releaseWorkers != nil {
+			g.releaseWorkers()
+		}
 		if g.curChunk != nil {
 			PutChunk(g.curChunk)
 			g.curChunk = nil

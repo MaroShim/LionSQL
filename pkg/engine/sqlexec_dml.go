@@ -2189,7 +2189,7 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 	// Primary Fast-Path: Unified VDBE Virtual Machine execution (bypass if OUTPUT, RETURNING, or subquery present)
 	hasOutput := sqlutil.ContainsKeyword(cleaned, "OUTPUT", false) || sqlutil.ContainsKeyword(cleaned, "RETURNING", false)
 	hasSubquery := sqlutil.ContainsKeyword(cleaned, "SELECT", true) || sqlutil.ContainsKeyword(cleaned, "EXISTS", true)
-	if s.activeLogicalDB(cs) == "" && !hasOutput && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "UPDATE") {
+	if s.activeLogicalDB(cs) == "" && !hasOutput && !hasSubquery && !s.hasBeforePGTrigger(cleanIdentifier(dml.Table), "DELETE") {
 		if res, err := s.execVBDEDML("DELETE", cleaned, start, cs); err == nil {
 			return res, nil
 		} else if isRuntimeDMLError(err) {

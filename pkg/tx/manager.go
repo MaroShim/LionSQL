@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -388,10 +389,16 @@ func (m *Manager) Savepoint(name string) error {
 			return err
 		}
 	}
-	m.current.mu.RLock()
+	m.current.mu.Lock()
 	defOffset := len(m.current.DeferredActions)
 	rbOffset := len(m.current.RollbackActions)
-	m.current.mu.RUnlock()
+	if m.current.ShadowCatalog != nil {
+		if m.current.ShadowSnapshots == nil {
+			m.current.ShadowSnapshots = make(map[string]ShadowSnapshot)
+		}
+		m.current.ShadowSnapshots[strings.ToLower(name)] = m.current.ShadowCatalog.Snapshot()
+	}
+	m.current.mu.Unlock()
 	m.current.Savepoints.PushWithOffsets(name, 0, defOffset, rbOffset)
 	return nil
 }
@@ -443,6 +450,11 @@ func (m *Manager) RollbackTo(name string) error {
 	}
 	if sp.RollbackOffset <= len(m.current.RollbackActions) {
 		m.current.RollbackActions = m.current.RollbackActions[:sp.RollbackOffset]
+	}
+	if m.current.ShadowCatalog != nil && m.current.ShadowSnapshots != nil {
+		if snap, ok := m.current.ShadowSnapshots[strings.ToLower(name)]; ok {
+			m.current.ShadowCatalog.Restore(snap)
+		}
 	}
 	m.current.mu.Unlock()
 

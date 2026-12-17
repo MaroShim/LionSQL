@@ -28,6 +28,65 @@ func BuildWiredTigerOpenConfig(cacheSize string, sessionMax int) string {
 	return cfg
 }
 
+// ResolveAutoWTCacheSize computes WiredTiger cache_size (~35% of physical RAM, bounded to [500M, 64G]).
+func ResolveAutoWTCacheSize(physMemBytes int64) string {
+	if physMemBytes <= 0 {
+		return "500M"
+	}
+	mb := (physMemBytes * 35 / 100) / (1024 * 1024)
+	if mb < 500 {
+		mb = 500
+	}
+	if mb > 65536 {
+		mb = 65536
+	}
+	if mb%1024 == 0 {
+		return fmt.Sprintf("%dG", mb/1024)
+	}
+	return fmt.Sprintf("%dM", mb)
+}
+
+// ResolveAutoEvictionThreads scales WiredTiger eviction thread bounds based on host CPU count.
+func ResolveAutoEvictionThreads(numCPU int) (int, int) {
+	if numCPU <= 4 {
+		return 2, 4
+	}
+	if numCPU <= 8 {
+		return 4, 8
+	}
+	minT := numCPU / 4
+	if minT < 4 {
+		minT = 4
+	}
+	if minT > 16 {
+		minT = 16
+	}
+	maxT := numCPU / 2
+	if maxT < 8 {
+		maxT = 8
+	}
+	if maxT > 32 {
+		maxT = 32
+	}
+	return minT, maxT
+}
+
+// BuildWiredTigerAutoOpenConfig builds a wiredtiger_open config with automatic cache_size and eviction thread scaling.
+func BuildWiredTigerAutoOpenConfig(cacheSize string, sessionMax int, physMemBytes int64, numCPU int) string {
+	if cacheSize == "" || strings.EqualFold(cacheSize, "auto") {
+		cacheSize = ResolveAutoWTCacheSize(physMemBytes)
+	}
+	if sessionMax <= 0 {
+		sessionMax = 2000
+	}
+	evMin, evMax := ResolveAutoEvictionThreads(numCPU)
+	cfg := fmt.Sprintf("create,cache_size=%s,session_max=%d,eviction=(threads_min=%d,threads_max=%d),eviction_dirty_target=80,eviction_dirty_trigger=95,checkpoint=(wait=60),log=(enabled=true)", cacheSize, sessionMax, evMin, evMax)
+	if strings.Contains(cfg, "transaction_sync") {
+		panic("ILLEGAL WIREDTIGER CONFIG: 'transaction_sync' is strictly prohibited in LionSQL")
+	}
+	return cfg
+}
+
 // Engine is a stub implementation when WiredTiger is not compiled in.
 type Engine struct{}
 
@@ -36,6 +95,12 @@ func (e *Engine) SetCacheSize(sz string) {}
 
 // SetSessionMax sets the maximum concurrent internal sessions allocated by WiredTiger.
 func (e *Engine) SetSessionMax(max int) {}
+
+// SetEvictionThreads sets the WiredTiger eviction thread bounds before Open().
+func (e *Engine) SetEvictionThreads(minThreads, maxThreads int) {}
+
+// CompactTable is a no-op in the stub WiredTiger build.
+func (e *Engine) CompactTable(tableName string) error { return nil }
 
 // New creates a new WiredTiger engine stub.
 func New() *Engine {

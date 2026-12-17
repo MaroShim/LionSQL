@@ -1715,6 +1715,12 @@ type Session interface {
 	Close() error
 }
 
+// TableCompactor is an optional interface implemented by disk-backed engines (such as WiredTiger)
+// to reclaim fragmented B-Tree pages online via WT_SESSION.compact.
+type TableCompactor interface {
+	CompactTable(tableName string) error
+}
+
 // Engine is the top-level contract for the database storage layer.
 type Engine interface {
 	Type() string

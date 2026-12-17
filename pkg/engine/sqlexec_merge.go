@@ -434,7 +434,10 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 							val := evalMergeExpr(pair.expr, matchedEvalMap, col.Type)
 							updatedRec[col.Name] = val
 						}
-						if err := tx.Update(parsed.targetTable, pkVal, updatedRec); err != nil {
+						if err := proc.ValidateRecordChecks(targetSchema, updatedRec); err != nil {
+	return nil, err
+}
+if err := tx.Update(parsed.targetTable, pkVal, updatedRec); err != nil {
 							return nil, fmt.Errorf("MERGE UPDATE failed: %w", err)
 						}
 						if hasUpdTriggers {
@@ -518,7 +521,10 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 						}
 					}
 
-					if err := tx.Insert(parsed.targetTable, newRec); err != nil {
+					if err := proc.ValidateRecordChecks(targetSchema, newRec); err != nil {
+	return nil, err
+}
+if err := tx.Insert(parsed.targetTable, newRec); err != nil {
 						return nil, fmt.Errorf("MERGE INSERT failed: %w", err)
 					}
 					if hasInsTriggers {
@@ -661,7 +667,10 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 						val := evalMergeExpr(pair.expr, matchedEvalMap, col.Type)
 						updatedRec[col.Name] = val
 					}
-					if err := tx.Update(parsed.targetTable, pkVal, updatedRec); err != nil {
+					if err := proc.ValidateRecordChecks(targetSchema, updatedRec); err != nil {
+	return nil, err
+}
+if err := tx.Update(parsed.targetTable, pkVal, updatedRec); err != nil {
 						return nil, fmt.Errorf("MERGE UPDATE failed: %w", err)
 					}
 					if hasUpdTriggers {
@@ -751,7 +760,10 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 					}
 				}
 
-				if err := tx.Insert(parsed.targetTable, newRec); err != nil {
+				if err := proc.ValidateRecordChecks(targetSchema, newRec); err != nil {
+	return nil, err
+}
+if err := tx.Insert(parsed.targetTable, newRec); err != nil {
 					return nil, fmt.Errorf("MERGE INSERT failed: %w", err)
 				}
 				if hasInsTriggers {
@@ -809,7 +821,10 @@ func (s *Coordinator) execMerge(query string, start time.Time, cs *ClientSession
 					val := evalMergeExpr(pair.expr, evalMap, col.Type)
 					updatedRec[col.Name] = val
 				}
-				if err := tx.Update(parsed.targetTable, pkVal, updatedRec); err != nil {
+				if err := proc.ValidateRecordChecks(targetSchema, updatedRec); err != nil {
+	return nil, err
+}
+if err := tx.Update(parsed.targetTable, pkVal, updatedRec); err != nil {
 					return nil, fmt.Errorf("MERGE UPDATE (BY SOURCE) failed: %w", err)
 				}
 				if hasUpdTriggers {

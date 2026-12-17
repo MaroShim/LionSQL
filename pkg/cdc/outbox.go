@@ -181,6 +181,7 @@ func (d *OutboxDispatcher) Start(parentCtx context.Context) error {
 		return fmt.Errorf("outbox dispatcher already started")
 	}
 	if d.streamer == nil {
+		d.started.Store(false)
 		return fmt.Errorf("cdc streamer is nil")
 	}
 
@@ -193,6 +194,7 @@ func (d *OutboxDispatcher) Start(parentCtx context.Context) error {
 	ch, cancelSub, err := d.streamer.Subscribe(d.ctx, fromLSN, d.config.TableFilter, d.config.BatchSize)
 	if err != nil {
 		d.cancel()
+		d.started.Store(false)
 		return fmt.Errorf("failed to subscribe to cdc streamer: %w", err)
 	}
 

@@ -1648,16 +1648,20 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 
 		if spName != "" {
 			cs.Mu.Lock()
-			defer cs.Mu.Unlock()
-			if cs.Tx() == nil {
+			txMgr := cs.TxMgr
+			rawTx := cs.Tx()
+			if rawTx == nil {
+				cs.Mu.Unlock()
 				return nil, storage.ClassErrorf(storage.ErrNoActiveTx, "no active transaction to rollback on session %s", cs.ID)
 			}
-			if cs.TxMgr != nil {
-				if err := cs.TxMgr.RollbackTo(spName); err != nil {
+			// Release cs.Mu before RollbackTo so #temp DDL rollback actions can safely lock cs.Mu ([RULE:LockHierarchy]).
+			cs.Mu.Unlock()
+			if txMgr != nil {
+				if err := txMgr.RollbackTo(spName); err != nil {
 					return nil, fmt.Errorf("rollback to savepoint error: %w", err)
 				}
 			} else {
-				if err := cs.Tx().RollbackTo(spName); err != nil {
+				if err := rawTx.RollbackTo(spName); err != nil {
 					return nil, fmt.Errorf("rollback to savepoint error: %w", err)
 				}
 			}

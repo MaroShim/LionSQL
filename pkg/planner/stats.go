@@ -171,7 +171,7 @@ func (cs *ColumnStats) EstimateBetweenSelectivity(lowStr, highStr string) float6
 	low := parseStorageVal(lowStr, cs.Type)
 	high := parseStorageVal(highStr, cs.Type)
 	if low.Compare(high) > 0 {
-		low, high = high, low
+		return 0.0001
 	}
 
 	var mcvFreqSum float64
@@ -1109,7 +1109,7 @@ func (cs *ColumnStats) interpolateRange(valStr string, isLess bool) float64 {
 		low := cs.Histogram[bucketIdx].IVal
 		high := cs.Histogram[bucketIdx+1].IVal
 		if high > low {
-			innerFraction = float64(target.IVal-low) / float64(high-low)
+			innerFraction = (float64(target.IVal) - float64(low)) / (float64(high) - float64(low))
 		}
 	} else if cs.Type == storage.TypeFloat {
 		low := cs.Histogram[bucketIdx].FVal

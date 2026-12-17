@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
 
@@ -102,7 +103,7 @@ func FormatIdentPath(name string) string {
 	if name == "" || name == "*" {
 		return name
 	}
-	parts := strings.Split(name, ".")
+	parts := sqlutil.SplitTopLevel(name, '.')
 	changed := false
 	for i, seg := range parts {
 		if seg == "" || seg == "*" {
@@ -148,7 +149,7 @@ func binaryPrecedence(op TokenType) int {
 		return 4
 	case TokenNot:
 		return 5
-	case TokenEq, TokenNeq, TokenLt, TokenLte, TokenGt, TokenGte, TokenLike:
+	case TokenEq, TokenNeq, TokenLt, TokenLte, TokenGt, TokenGte, TokenLike, TokenOverlap:
 		return 6
 	case TokenPlus, TokenMinus:
 		return 7

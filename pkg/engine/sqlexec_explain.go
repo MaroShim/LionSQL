@@ -801,20 +801,31 @@ func (s *Coordinator) execAnalyze(query string, start time.Time, cs *ClientSessi
 	}, nil
 }
 
-// execVacuum handles PostgreSQL VACUUM statements, optionally triggering ANALYZE if specified.
+// execVacuum handles PostgreSQL VACUUM statements, optionally triggering online compaction and ANALYZE.
 func (s *Coordinator) execVacuum(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	upper := strings.ToUpper(query)
-	if strings.Contains(upper, "ANALYZE") {
-		fields := strings.Fields(query)
-		var targetTable string
-		for i := 1; i < len(fields); i++ {
-			f := strings.ToUpper(strings.Trim(fields[i], "();,"))
-			if f == "FULL" || f == "FREEZE" || f == "VERBOSE" || f == "ANALYZE" || strings.HasPrefix(f, "(") {
-				continue
-			}
-			targetTable = fields[i]
-			break
+	fields := strings.Fields(query)
+	var targetTable string
+	for i := 1; i < len(fields); i++ {
+		f := strings.ToUpper(strings.Trim(fields[i], "();,"))
+		if f == "FULL" || f == "FREEZE" || f == "VERBOSE" || f == "ANALYZE" || strings.HasPrefix(f, "(") {
+			continue
 		}
+		targetTable = sqlutil.CleanIdentifier(fields[i])
+		break
+	}
+	if compactor, ok := s.engine.(storage.TableCompactor); ok {
+		if targetTable != "" {
+			if err := compactor.CompactTable(targetTable); err != nil {
+				return nil, err
+			}
+		} else if tables, err := s.engine.ListTables(); err == nil {
+			for _, tbl := range tables {
+				_ = compactor.CompactTable(tbl.Name)
+			}
+		}
+	}
+	if strings.Contains(upper, "ANALYZE") {
 		if targetTable != "" {
 			_, _ = s.execAnalyze("ANALYZE "+targetTable, start, cs)
 		} else {

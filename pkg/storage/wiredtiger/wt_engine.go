@@ -143,6 +143,13 @@ static int go_wt_session_checkpoint(WT_SESSION *session) {
     return session->checkpoint(session, NULL);
 }
 
+static int go_wt_session_compact(WT_SESSION *session, const char *uri, const char *config) {
+    if (session == NULL || uri == NULL) {
+        return 0;
+    }
+    return session->compact(session, uri, config);
+}
+
 static int go_wt_session_begin(WT_SESSION *session, const char *config) {
     if (config == NULL || config[0] == '\0') {
         config = "isolation=snapshot";
@@ -578,6 +585,8 @@ type Engine struct {
 	taintErr    error
 	cacheSize    string
 	sessionMax   int
+	evictionMin  int
+	evictionMax  int
 	maxDataBytes atomic.Int64
 }
 
@@ -909,6 +918,66 @@ func BuildWiredTigerOpenConfig(cacheSize string, sessionMax int) string {
 	return cfg
 }
 
+// ResolveAutoWTCacheSize computes WiredTiger cache_size (~35% of physical RAM, bounded to [500M, 64G])
+// so Go GOMEMLIMIT (65%) + WiredTiger C cache remain safely within host memory.
+func ResolveAutoWTCacheSize(physMemBytes int64) string {
+	if physMemBytes <= 0 {
+		return "500M"
+	}
+	mb := (physMemBytes * 35 / 100) / (1024 * 1024)
+	if mb < 500 {
+		mb = 500
+	}
+	if mb > 65536 {
+		mb = 65536
+	}
+	if mb%1024 == 0 {
+		return fmt.Sprintf("%dG", mb/1024)
+	}
+	return fmt.Sprintf("%dM", mb)
+}
+
+// ResolveAutoEvictionThreads scales WiredTiger eviction thread bounds based on host CPU count.
+func ResolveAutoEvictionThreads(numCPU int) (int, int) {
+	if numCPU <= 4 {
+		return 2, 4
+	}
+	if numCPU <= 8 {
+		return 4, 8
+	}
+	minT := numCPU / 4
+	if minT < 4 {
+		minT = 4
+	}
+	if minT > 16 {
+		minT = 16
+	}
+	maxT := numCPU / 2
+	if maxT < 8 {
+		maxT = 8
+	}
+	if maxT > 32 {
+		maxT = 32
+	}
+	return minT, maxT
+}
+
+// BuildWiredTigerAutoOpenConfig builds a wiredtiger_open config with automatic cache_size and eviction thread scaling.
+func BuildWiredTigerAutoOpenConfig(cacheSize string, sessionMax int, physMemBytes int64, numCPU int) string {
+	if cacheSize == "" || strings.EqualFold(cacheSize, "auto") {
+		cacheSize = ResolveAutoWTCacheSize(physMemBytes)
+	}
+	if sessionMax <= 0 {
+		sessionMax = 2000
+	}
+	evMin, evMax := ResolveAutoEvictionThreads(numCPU)
+	cfg := fmt.Sprintf("create,cache_size=%s,session_max=%d,eviction=(threads_min=%d,threads_max=%d),eviction_dirty_target=80,eviction_dirty_trigger=95,checkpoint=(wait=60),log=(enabled=true)", cacheSize, sessionMax, evMin, evMax)
+	if strings.Contains(cfg, "transaction_sync") {
+		panic("ILLEGAL WIREDTIGER CONFIG: 'transaction_sync' is strictly prohibited in LionSQL (causes 96% concurrency throughput collapse)")
+	}
+	return cfg
+}
+
 // SetCacheSize sets the WiredTiger heap cache allocation before Open().
 func (e *Engine) SetCacheSize(sz string) {
 	e.mu.Lock()
@@ -923,6 +992,60 @@ func (e *Engine) SetSessionMax(max int) {
 	e.sessionMax = max
 }
 
+// SetEvictionThreads sets the WiredTiger eviction thread bounds before Open().
+func (e *Engine) SetEvictionThreads(minThreads, maxThreads int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.evictionMin = minThreads
+	e.evictionMax = maxThreads
+}
+
+// CompactTable reclaims free B-Tree disk pages online via WT_SESSION.compact.
+func (e *Engine) CompactTable(tableName string) error {
+	if e.connClosed.Load() {
+		return fmt.Errorf("wiredtiger engine is closed")
+	}
+	e.mu.RLock()
+	conn := e.conn
+	if e.closed || conn == nil {
+		e.mu.RUnlock()
+		return fmt.Errorf("wiredtiger engine is closed")
+	}
+	physName := tableName
+	hasIndexFile := false
+	if e.tables != nil {
+		if schema, ok := e.tables[strings.ToLower(tableName)]; ok && schema != nil {
+			if schema.PhysicalName != "" {
+				physName = schema.PhysicalName
+			}
+			hasIndexFile = len(schema.Indexes) > 0
+		}
+	}
+	e.mu.RUnlock()
+
+	var sess *C.WT_SESSION
+	if ret := C.go_wt_open_session(conn, &sess); ret != 0 {
+		return fmt.Errorf("wiredtiger open session for compact failed: %s", C.GoString(C.go_wt_strerror(ret)))
+	}
+	defer C.go_wt_session_close(sess)
+
+	cCfg := C.CString("timeout=10")
+	defer C.free(unsafe.Pointer(cCfg))
+
+	cURI := C.CString("table:" + physName)
+	defer C.free(unsafe.Pointer(cURI))
+	if ret := C.go_wt_session_compact(sess, cURI, cCfg); ret != 0 {
+		return fmt.Errorf("wiredtiger compact %q failed: %s", physName, C.GoString(C.go_wt_strerror(ret)))
+	}
+
+	if hasIndexFile {
+		cIdxURI := C.CString("table:_idx_" + physName)
+		defer C.free(unsafe.Pointer(cIdxURI))
+		_ = C.go_wt_session_compact(sess, cIdxURI, cCfg)
+	}
+	return nil
+}
+
 func (e *Engine) Open(dir string) error {
 	if err := EnsureWiredTigerDLL(); err != nil {
 		return fmt.Errorf("failed to initialize wiredtiger dll: %w", err)
@@ -932,7 +1055,17 @@ func (e *Engine) Open(dir string) error {
 	defer e.mu.Unlock()
 
 	cfgStr := WiredTigerOpenConfig
-	if e.cacheSize != "" || e.sessionMax > 0 {
+	if e.evictionMin > 0 && e.evictionMax >= e.evictionMin {
+		cs := e.cacheSize
+		if cs == "" || strings.EqualFold(cs, "auto") {
+			cs = "500M"
+		}
+		sm := e.sessionMax
+		if sm <= 0 {
+			sm = 2000
+		}
+		cfgStr = fmt.Sprintf("create,cache_size=%s,session_max=%d,eviction=(threads_min=%d,threads_max=%d),eviction_dirty_target=80,eviction_dirty_trigger=95,checkpoint=(wait=60),log=(enabled=true)", cs, sm, e.evictionMin, e.evictionMax)
+	} else if e.cacheSize != "" || e.sessionMax > 0 {
 		cfgStr = BuildWiredTigerOpenConfig(e.cacheSize, e.sessionMax)
 	}
 
@@ -2405,13 +2538,23 @@ func (e *Engine) AlterTableInTx(tx storage.Transaction, tableName string, mutato
 	// Empty tables (0 rows) and small tables (< MaxDropColumnReencodeRows) allow dropping
 	// columns at any position via tuple re-encoding. Tables with >= MaxDropColumnReencodeRows
 	// fail-closed immediately before scanning to prevent long locks and memory spikes.
-	if len(trialSchema.Columns) < len(t.Columns) {
+	needsReencode := len(trialSchema.Columns) < len(t.Columns)
+	if needsReencode {
 		if rowCnt := e.getRowCountAtomicLocked(t.Name).Load(); rowCnt >= storage.MaxDropColumnReencodeRows {
 			return fmt.Errorf("%w (table %q has %d rows, limit %d)", storage.ErrDropColumnTooManyRows, tableName, rowCnt, storage.MaxDropColumnReencodeRows)
 		}
+	} else {
+		for i := 0; i < len(t.Columns) && i < len(trialSchema.Columns); i++ {
+			if !strings.EqualFold(trialSchema.Columns[i].Name, t.Columns[i].Name) || trialSchema.Columns[i].Type != t.Columns[i].Type {
+				needsReencode = true
+				break
+			}
+		}
+	}
+	if needsReencode {
 		if activeSess != nil || e.tableHasRowsLocked(t) {
 			if err := e.reencodeTableRowsLocked(activeSess, t, &trialSchema); err != nil {
-				return fmt.Errorf("failed to re-encode rows on DROP COLUMN: %w", err)
+				return fmt.Errorf("failed to re-encode rows on ALTER TABLE: %w", err)
 			}
 		}
 	}
@@ -2515,6 +2658,13 @@ func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, oldSchema, ne
 
 		if len(updates)+1 >= storage.MaxDropColumnReencodeRows {
 			return fmt.Errorf("%w (table %q reached %d rows)", storage.ErrDropColumnTooManyRows, oldSchema.Name, storage.MaxDropColumnReencodeRows)
+		}
+		for _, col := range newSchema.Columns {
+			if v, ok := rec[col.Name]; ok && !v.IsNull && v.Type != col.Type {
+				if converted, cErr := storage.ConvertValueToColumn(v, col); cErr == nil {
+					rec[col.Name] = converted
+				}
+			}
 		}
 		newBytes, err := storage.EncodeTuple(newSchema, rec)
 		if err != nil {

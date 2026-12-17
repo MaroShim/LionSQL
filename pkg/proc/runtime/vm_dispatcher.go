@@ -373,96 +373,136 @@ vmLoop:
 		continue vmLoop
 
 	case proc.OpJumpIfLtInt:
+		target := int(inst.C)
+		if target < 0 || target >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.C, len(instructions))
+		}
 		va, vb := f.regs[inst.A], f.regs[inst.B]
 		if va.IsNull || vb.IsNull {
-			pc = int(inst.C)
+			pc = target
 		} else if va.Type == storage.TypeInt && vb.Type == storage.TypeInt {
 			if va.IVal < vb.IVal {
-				pc = int(inst.C)
+				pc = target
 			}
 		} else if storageLt(va, vb) {
-			pc = int(inst.C)
+			pc = target
 		}
 		continue vmLoop
 
 	case proc.OpJumpIfLteInt:
+		target := int(inst.C)
+		if target < 0 || target >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.C, len(instructions))
+		}
 		va, vb := f.regs[inst.A], f.regs[inst.B]
 		if va.IsNull || vb.IsNull {
-			pc = int(inst.C)
+			pc = target
 		} else if va.Type == storage.TypeInt && vb.Type == storage.TypeInt {
 			if va.IVal <= vb.IVal {
-				pc = int(inst.C)
+				pc = target
 			}
 		} else if storageLte(va, vb) {
-			pc = int(inst.C)
+			pc = target
 		}
 		continue vmLoop
 
 	case proc.OpJumpIfGtInt:
+		target := int(inst.C)
+		if target < 0 || target >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.C, len(instructions))
+		}
 		va, vb := f.regs[inst.A], f.regs[inst.B]
 		if va.IsNull || vb.IsNull {
-			pc = int(inst.C)
+			pc = target
 		} else if va.Type == storage.TypeInt && vb.Type == storage.TypeInt {
 			if va.IVal > vb.IVal {
-				pc = int(inst.C)
+				pc = target
 			}
 		} else if storageGt(va, vb) {
-			pc = int(inst.C)
+			pc = target
 		}
 		continue vmLoop
 
 	case proc.OpJumpIfGteInt:
+		target := int(inst.C)
+		if target < 0 || target >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.C, len(instructions))
+		}
 		va, vb := f.regs[inst.A], f.regs[inst.B]
 		if va.IsNull || vb.IsNull {
-			pc = int(inst.C)
+			pc = target
 		} else if va.Type == storage.TypeInt && vb.Type == storage.TypeInt {
 			if va.IVal >= vb.IVal {
-				pc = int(inst.C)
+				pc = target
 			}
 		} else if storageGte(va, vb) {
-			pc = int(inst.C)
+			pc = target
 		}
 		continue vmLoop
 
 	case proc.OpJumpIfEq:
+		target := int(inst.C)
+		if target < 0 || target >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.C, len(instructions))
+		}
 		va, vb := f.regs[inst.A], f.regs[inst.B]
 		if va.IsNull || vb.IsNull || storageEq(va, vb) {
-			pc = int(inst.C)
+			pc = target
 		}
 		continue vmLoop
 
 	case proc.OpJumpIfNeq:
+		target := int(inst.C)
+		if target < 0 || target >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.C, len(instructions))
+		}
 		va, vb := f.regs[inst.A], f.regs[inst.B]
 		if va.IsNull || vb.IsNull || !storageEq(va, vb) {
-			pc = int(inst.C)
+			pc = target
 		}
 		continue vmLoop
 
 	case proc.OpJumpIfLt:
+		target := int(inst.C)
+		if target < 0 || target >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.C, len(instructions))
+		}
 		va, vb := f.regs[inst.A], f.regs[inst.B]
 		if va.IsNull || vb.IsNull || storageLt(va, vb) {
-			pc = int(inst.C)
+			pc = target
 		}
 		continue vmLoop
 
 	case proc.OpJumpIfLte:
+		target := int(inst.C)
+		if target < 0 || target >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.C, len(instructions))
+		}
 		va, vb := f.regs[inst.A], f.regs[inst.B]
 		if va.IsNull || vb.IsNull || storageLte(va, vb) {
-			pc = int(inst.C)
+			pc = target
 		}
 		continue vmLoop
 
 	case proc.OpJumpIfGt:
+		target := int(inst.C)
+		if target < 0 || target >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.C, len(instructions))
+		}
 		va, vb := f.regs[inst.A], f.regs[inst.B]
 		if va.IsNull || vb.IsNull || storageGt(va, vb) {
-			pc = int(inst.C)
+			pc = target
 		}
 		continue vmLoop
 
 	case proc.OpJumpIfGte:
+		target := int(inst.C)
+		if target < 0 || target >= len(instructions) {
+			return nil, fmt.Errorf("invalid jump target %d (instructions count %d)", inst.C, len(instructions))
+		}
 		va, vb := f.regs[inst.A], f.regs[inst.B]
 		if va.IsNull || vb.IsNull || storageGte(va, vb) {
-			pc = int(inst.C)
+			pc = target
 		}
 		continue vmLoop
 

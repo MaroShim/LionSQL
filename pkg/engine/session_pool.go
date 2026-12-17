@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"lionsql/pkg/execution"
 	"lionsql/pkg/storage"
 )
 
@@ -132,6 +133,13 @@ func NewSessionPool(eng storage.Engine, cfg PoolConfig) *SessionPool {
 		}
 	}
 
+	// Reserve at least 40% of MaxWorkers for single-row OLTP by capping parallel OLAP workers at 60%.
+	olapCap := (cfg.MaxWorkers * 60) / 100
+	if olapCap < 2 {
+		olapCap = 2
+	}
+	execution.SetMaxParallelOLAPWorkers(olapCap)
+
 	p := &SessionPool{
 		engine:      eng,
 		config:      cfg,
@@ -147,6 +155,9 @@ func NewSessionPool(eng storage.Engine, cfg PoolConfig) *SessionPool {
 
 // AcquireWorker acquires a slot in the concurrent execution worker pool with backpressure.
 func (p *SessionPool) AcquireWorker(ctx context.Context) error {
+	if p.closed.Load() {
+		return ErrPoolClosed
+	}
 	atomic.AddInt64(&p.queuedRequests, 1)
 	defer atomic.AddInt64(&p.queuedRequests, -1)
 
@@ -163,6 +174,8 @@ func (p *SessionPool) AcquireWorker(ctx context.Context) error {
 	}
 
 	select {
+	case <-p.stopCh:
+		return ErrPoolClosed
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-timeoutCh:
@@ -284,7 +297,10 @@ func (p *SessionPool) releaseSessionInternal(sess storage.Session, reset bool) {
 		if r, ok := sess.(interface{ Reset() error }); ok {
 			if err := r.Reset(); err != nil {
 				_ = sess.Close()
-				<-p.semSessions
+				select {
+				case <-p.semSessions:
+				default:
+				}
 				return
 			}
 		}
@@ -292,7 +308,10 @@ func (p *SessionPool) releaseSessionInternal(sess storage.Session, reset bool) {
 
 	if p.closed.Load() {
 		_ = sess.Close()
-		<-p.semSessions
+		select {
+		case <-p.semSessions:
+		default:
+		}
 		return
 	}
 
@@ -305,6 +324,14 @@ func (p *SessionPool) releaseSessionInternal(sess storage.Session, reset bool) {
 
 	select {
 	case p.idleCh <- item:
+		// If Close() raced concurrently and already drained idleCh, reclaim and close immediately.
+		if p.closed.Load() {
+			select {
+			case leaked := <-p.idleCh:
+				_ = leaked.sess.Close()
+			default:
+			}
+		}
 	default:
 		_ = sess.Close()
 	}

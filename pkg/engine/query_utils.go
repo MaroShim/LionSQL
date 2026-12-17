@@ -547,9 +547,10 @@ func ConvertValue(v any, targetType storage.DataType) storage.Value {
 			if num == "" {
 				return storage.NullValue(targetType)
 			}
-			var i int64
-			fmt.Sscanf(num, "%d", &i)
-			return storage.IntValue(i)
+			if i, err := strconv.ParseInt(strings.TrimSpace(num), 10, 64); err == nil {
+				return storage.IntValue(i)
+			}
+			return storage.StringValue(num)
 		}
 	case storage.TypeVarChar:
 		return storage.StringValue(fmt.Sprintf("%v", v))
@@ -569,8 +570,10 @@ func ConvertValue(v any, targetType storage.DataType) storage.Value {
 			if num == "" {
 				return storage.NullValue(targetType)
 			}
-			f, _ := strconv.ParseFloat(num, 32)
-			return storage.RealValue(float32(f))
+			if f, err := strconv.ParseFloat(strings.TrimSpace(num), 32); err == nil {
+				return storage.RealValue(float32(f))
+			}
+			return storage.StringValue(num)
 		}
 	case storage.TypeFloat:
 		switch num := v.(type) {

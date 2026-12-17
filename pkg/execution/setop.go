@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -100,6 +101,13 @@ func NewSetOpIterator(left, right Iterator, op SetOpType) *SetOpIterator {
 		workMem:     DefaultWorkMem,
 		seen:        make(map[string]struct{}),
 		rightSet:    make(map[string]struct{}),
+	}
+}
+
+// SetWorkMem overrides the memory limit for SetOpIterator deduplication buffers.
+func (s *SetOpIterator) SetWorkMem(bytes int64) {
+	if bytes > 0 {
+		s.workMem = bytes
 	}
 }
 
@@ -383,9 +391,24 @@ func encodeTupleKey(t *Tuple) string {
 		case uint:
 			sb.WriteString(fmt.Sprintf("I:%d", val))
 		case float64:
-			sb.WriteString(fmt.Sprintf("F:%v", val))
+			if val == 0 {
+				val = 0
+			}
+			if math.Trunc(val) == val && val >= float64(math.MinInt64) && val < float64(math.MaxInt64) {
+				sb.WriteString(fmt.Sprintf("I:%d", int64(val)))
+			} else {
+				sb.WriteString(fmt.Sprintf("F:%v", val))
+			}
 		case float32:
-			sb.WriteString(fmt.Sprintf("F:%v", val))
+			f := float64(val)
+			if f == 0 {
+				f = 0
+			}
+			if math.Trunc(f) == f && f >= float64(math.MinInt64) && f < float64(math.MaxInt64) {
+				sb.WriteString(fmt.Sprintf("I:%d", int64(f)))
+			} else {
+				sb.WriteString(fmt.Sprintf("F:%v", f))
+			}
 		case string:
 			sb.WriteString("S:")
 			sb.WriteString(val)

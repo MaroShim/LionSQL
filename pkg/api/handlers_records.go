@@ -244,8 +244,8 @@ func (s *Server) handleGetRecords(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 
-			totalItems++
 			if len(records) < maxRecordsScanLimit {
+				totalItems++
 				records = append(records, row)
 			}
 		}

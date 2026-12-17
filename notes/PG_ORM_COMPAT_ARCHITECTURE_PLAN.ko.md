@@ -76,5 +76,6 @@ LionSQL은 다수의 오픈소스 애플리케이션(Outline, Plane, Docmost, n8
 ---
 
 ## 4. 진행 원칙 및 착수 시점
-- **착수 시점**: 현재 진행 중인 **n8n 연동 마무리(구동, 브라우저 E2E 검증, 회귀 테스트, 가이드 작성 및 커밋)** 완료 직후 Phase 1부터 순차 착수한다.
+- **백로그 등록**: **Post-1.0 (`v1.10.0+`)** 과제([`FEAT-PG-ORM-COMPAT-ARCH-1`](../TASKS.md))로 등록됨.
+  - Phase 1(`pkg/engine/orm_compat_matrix_test.go`) 및 Phase 4(`ShadowCatalog` 기반)는 부분 선행 구현되었으며, Phase 2(`pg_catalog`/`interceptor.go` 정규화)·Phase 3(PG DML/DDL 파서 갭 정비) 및 잔여 보강은 1.0 LTS 이후 점진적으로 진행한다.
 - **검증 규율**: 각 Phase 완료 시 `[RULE:PipelineVerification]` 3단계(`go build`, `go test -race ./...`, Conventional Commits)를 준수한다.

@@ -273,7 +273,7 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 		// Prevent path traversal ([RULE:PathSecurity])
 		cleanName := filepath.Clean(hdr.Name)
 		if strings.HasPrefix(cleanName, "..") || filepath.IsAbs(cleanName) {
-			continue
+			return nil, fmt.Errorf("unsafe archive entry path traversal: %q", hdr.Name)
 		}
 
 		targetPath := filepath.Join(tmpDir, cleanName)
@@ -340,6 +340,7 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 	tables = TopologicalSortTables(tables)
 
 	if opts.DropExisting {
+		clearCatalogSafely(cat)
 		// Drop existing tables in reverse topological order (children before parents)
 		if existingList, err := eng.ListTables(); err == nil && len(existingList) > 0 {
 			sortedExisting := TopologicalSortTables(existingList)

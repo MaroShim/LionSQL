@@ -49,7 +49,15 @@ func PrunePartitions(schema *storage.TableSchema, conds []string, availableParti
 			case proc.TokenEq, proc.TokenAssign:
 				foundPartitionFilter = true
 				if pKey, err := schema.ComputePartitionKeyFromValue(storage.StringValue(val)); err == nil {
-					exactPartitions = map[string]bool{pKey: true}
+					if exactPartitions == nil {
+						exactPartitions = map[string]bool{pKey: true}
+					} else {
+						intersect := make(map[string]bool)
+						if exactPartitions[pKey] {
+							intersect[pKey] = true
+						}
+						exactPartitions = intersect
+					}
 				}
 			case proc.TokenGte, proc.TokenGt:
 				foundPartitionFilter = true
@@ -86,12 +94,23 @@ func PrunePartitions(schema *storage.TableSchema, conds []string, availableParti
 			col := strings.ToLower(extractCol(rawCol))
 			if col == partCol {
 				foundPartitionFilter = true
-				exactPartitions = make(map[string]bool)
+				nextSet := make(map[string]bool)
 				for _, item := range e.List {
 					cleaned := strings.Trim(strings.TrimSpace(extractExprRawVal(item)), `'" `)
 					if pKey, err := schema.ComputePartitionKeyFromValue(storage.StringValue(cleaned)); err == nil {
-						exactPartitions[pKey] = true
+						nextSet[pKey] = true
 					}
+				}
+				if exactPartitions == nil {
+					exactPartitions = nextSet
+				} else {
+					intersect := make(map[string]bool)
+					for k := range nextSet {
+						if exactPartitions[k] {
+							intersect[k] = true
+						}
+					}
+					exactPartitions = intersect
 				}
 			}
 
@@ -143,6 +162,9 @@ func PrunePartitions(schema *storage.TableSchema, conds []string, availableParti
 	}
 
 	sort.Strings(selected)
+	if len(selected) == 0 {
+		return []string{}
+	}
 	return selected
 }
 

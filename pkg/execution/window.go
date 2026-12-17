@@ -95,7 +95,11 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 
 	w.rows = nil
 	w.accumMemory = 0
+	w.evalErr = nil
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		t, err := w.child.Next(ctx)
 		if err == io.EOF {
 			break

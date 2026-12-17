@@ -778,6 +778,9 @@ func writeColumnValue(buf *bytes.Buffer, col ColumnInfo, val any) {
 		if col.IsPLP || col.Size == -1 {
 			writePLPValue(buf, raw)
 		} else {
+			if len(raw) > 0xFFFE {
+				raw = raw[:0xFFFE]
+			}
 			var b [2]byte
 			binary.LittleEndian.PutUint16(b[:], uint16(len(raw)))
 			buf.Write(b[:])

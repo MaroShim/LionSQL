@@ -152,11 +152,12 @@ When concurrent transactions attempt to modify the same record:
 
 | Domain | Issue / Feature | Workaround | Target Milestone |
 | :---: | :--- | :--- | :---: |
-| **PostgreSQL** | Universal `expr::type` cast | Use standard `CAST(expr AS type)` | `v1.10.0` |
-| **PostgreSQL** | `SELECT DISTINCT ON (...)` | Use `ROW_NUMBER() OVER (PARTITION BY ...)` | `v1.10.0` |
-| **PostgreSQL** | `FILTER (WHERE ...)` aggregate clause | Use `CASE WHEN ... THEN val END` | `v1.10.0` |
-| **PostgreSQL** | `ILIKE` and POSIX regex (`~`, `!~`) | Use `LOWER(col) LIKE LOWER(pattern)` | `v1.10.0` |
-| **PostgreSQL** | `CREATE SEQUENCE` and `SERIAL` | Fully supported via `INT IDENTITY(1,1)` | `v1.10.0` |
+| **PostgreSQL** | Universal `expr::type` cast | **Implemented** (`v0.95.0+`, including `::regclass`/`::regtype`/`::regnamespace`) | Done |
+| **PostgreSQL** | `SELECT DISTINCT ON (...)` | **Spec-Out**. Use `ROW_NUMBER() OVER (PARTITION BY ...)` | - |
+| **PostgreSQL** | `FILTER (WHERE ...)` aggregate clause | **Spec-Out**. Use `CASE WHEN ... THEN val END` | - |
+| **PostgreSQL** | `ILIKE` and POSIX regex (`~`, `!~`, `~*`, `!~*`) | **Implemented** (`v0.96.0+`) | Done |
+| **PostgreSQL** | `CREATE SEQUENCE`, `SERIAL`, `nextval()`/`currval()`/`setval()` | **Implemented** (`v0.96.0+`) | Done |
+| **PostgreSQL** | Postfix array subscripting/slicing (`arr[1]`, `arr[1:2]`) | **Spec-Out** (`ARRAY[...]`, `UNNEST()`, `&&`, general `ANY()/ALL()` implemented) | - |
 | **Storage** | `ALTER COLUMN` online variable-length expansion | Use Copy-and-Switch pattern | `v1.10.0` |
 | **Concurrency** | `WITH (UPDLOCK)` 2PL lock-wait queue manager | Currently operates in fail-fast mode | `v1.10.0` |
 | **Performance** | Unified Tuple Protocol (`ARCH-UNIFIED-TUPLE-PROTOCOL-1`) | Eliminates `map[string]any` across VM and Wire (100k TPS) | `v1.10.0` |

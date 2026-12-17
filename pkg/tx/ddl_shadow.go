@@ -122,6 +122,70 @@ func (s *ShadowCatalog) MarkTableAltered(sch *storage.TableSchema) {
 	s.alteredTables[lower] = &cloned
 }
 
+// ShadowSnapshot captures the full transactional DDL overlay state at a savepoint.
+type ShadowSnapshot struct {
+	droppedTables map[string]bool
+	createdTables map[string]*storage.TableSchema
+	alteredTables map[string]*storage.TableSchema
+}
+
+// Snapshot returns a deep copy of the current ShadowCatalog state.
+func (s *ShadowCatalog) Snapshot() ShadowSnapshot {
+	if s == nil {
+		return ShadowSnapshot{}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	snap := ShadowSnapshot{
+		droppedTables: make(map[string]bool, len(s.droppedTables)),
+		createdTables: make(map[string]*storage.TableSchema, len(s.createdTables)),
+		alteredTables: make(map[string]*storage.TableSchema, len(s.alteredTables)),
+	}
+	for k, v := range s.droppedTables {
+		snap.droppedTables[k] = v
+	}
+	for k, v := range s.createdTables {
+		if v != nil {
+			c := v.Clone()
+			snap.createdTables[k] = &c
+		}
+	}
+	for k, v := range s.alteredTables {
+		if v != nil {
+			c := v.Clone()
+			snap.alteredTables[k] = &c
+		}
+	}
+	return snap
+}
+
+// Restore reverts the ShadowCatalog to a previously captured savepoint snapshot.
+func (s *ShadowCatalog) Restore(snap ShadowSnapshot) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.droppedTables = make(map[string]bool, len(snap.droppedTables))
+	s.createdTables = make(map[string]*storage.TableSchema, len(snap.createdTables))
+	s.alteredTables = make(map[string]*storage.TableSchema, len(snap.alteredTables))
+	for k, v := range snap.droppedTables {
+		s.droppedTables[k] = v
+	}
+	for k, v := range snap.createdTables {
+		if v != nil {
+			c := v.Clone()
+			s.createdTables[k] = &c
+		}
+	}
+	for k, v := range snap.alteredTables {
+		if v != nil {
+			c := v.Clone()
+			s.alteredTables[k] = &c
+		}
+	}
+}
+
 // Clear discards all overlay entries in this shadow catalog.
 func (s *ShadowCatalog) Clear() {
 	if s == nil {

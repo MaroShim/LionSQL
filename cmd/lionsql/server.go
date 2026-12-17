@@ -12,7 +12,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -582,9 +584,13 @@ func runServer(args []string) error {
 			log.Fatalf("[LionSQL] Failed to create data directory: %v", err)
 		}
 		wtEng := wiredtiger.New()
-		if cfg.Resources.WTCacheSize != "" {
-			wtEng.SetCacheSize(cfg.Resources.WTCacheSize)
+		resolvedCache := cfg.Resources.WTCacheSize
+		if resolvedCache == "" || strings.EqualFold(resolvedCache, "auto") {
+			resolvedCache = wiredtiger.ResolveAutoWTCacheSize(execution.GetPhysicalMemory())
 		}
+		wtEng.SetCacheSize(resolvedCache)
+		evMin, evMax := wiredtiger.ResolveAutoEvictionThreads(runtime.NumCPU())
+		wtEng.SetEvictionThreads(evMin, evMax)
 		if cfg.Resources.WTSessionMax > 0 {
 			wtEng.SetSessionMax(cfg.Resources.WTSessionMax)
 		} else {
@@ -623,7 +629,13 @@ func runServer(args []string) error {
 	default:
 		log.Fatalf("[LionSQL] Unknown storage engine: %s (supported: compact, wiredtiger)", resolvedDisk)
 	}
-	defer eng.Close()
+	var engCloseOnce sync.Once
+	closeEngine := func() {
+		engCloseOnce.Do(func() {
+			_ = eng.Close()
+		})
+	}
+	defer closeEngine()
 
 	// 6. Initialize System Catalog
 	cat := catalog.New(eng)
@@ -1116,7 +1128,7 @@ func runServer(args []string) error {
 			}
 		}
 		_ = server.Close()
-		_ = eng.Close()
+		closeEngine()
 		cleanupPlatformTimer()
 		close(shutdownDone)
 	}()

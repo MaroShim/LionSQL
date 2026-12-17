@@ -32,8 +32,11 @@ func (s *Server) handleCreateCron(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-
-	writeJSON(w, http.StatusCreated, req)
+	respJob := &req
+	if copied, ok := s.crons.GetJob(req.ID); ok {
+		respJob = copied
+	}
+	writeJSON(w, http.StatusCreated, respJob)
 }
 
 func (s *Server) handleUpdateCron(w http.ResponseWriter, r *http.Request) {

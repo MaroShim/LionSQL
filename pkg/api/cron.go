@@ -245,6 +245,16 @@ func (cs *CronScheduler) UpdateJob(job *CronJob) error {
 	if job == nil || job.ID == "" {
 		return fmt.Errorf("job ID required")
 	}
+	if strings.TrimSpace(job.Name) == "" {
+		return fmt.Errorf("job name required")
+	}
+	cmdType := strings.ToLower(strings.TrimSpace(job.CommandType))
+	if cmdType != "sql" && cmdType != "procedure" {
+		return fmt.Errorf("invalid command_type %q (must be 'sql' or 'procedure')", job.CommandType)
+	}
+	if strings.TrimSpace(job.Command) == "" {
+		return fmt.Errorf("command required")
+	}
 	if err := validateCronExpression(job.Schedule); err != nil {
 		return fmt.Errorf("invalid cron schedule: %w", err)
 	}

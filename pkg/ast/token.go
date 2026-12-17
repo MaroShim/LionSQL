@@ -89,6 +89,7 @@ const (
 	TokenExec
 	TokenAnd
 	TokenOr
+	TokenOverlap
 	TokenNot
 	TokenTry
 	TokenCatch
@@ -376,6 +377,8 @@ func (t TokenType) String() string {
 		return ")"
 	case TokenAnd:
 		return "AND"
+	case TokenOverlap:
+		return "&&"
 	case TokenOr:
 		return "OR"
 	case TokenNot:

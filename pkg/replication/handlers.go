@@ -29,8 +29,8 @@ func (m *Manager) isAuthorized(r *http.Request) bool {
 	validator := m.authValidator
 	m.mu.RUnlock()
 
-	// If no cluster token is configured, allow requests in permissive mode.
-	if token == "" {
+	// Allow unauthenticated requests only when neither clusterToken nor authValidator is configured.
+	if token == "" && validator == nil {
 		return true
 	}
 

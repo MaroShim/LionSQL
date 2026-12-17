@@ -1016,22 +1016,10 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 			}
 		}
 
-		if (e.Quantifier == TokenAny || e.Quantifier == TokenSome) && len(targetVals) == 1 {
-			if sVal, ok := targetVals[0].(string); ok {
-				trimmed := strings.TrimSpace(sVal)
-				if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "'{") ||
-					strings.HasPrefix(strings.ToUpper(trimmed), "ARRAY[") {
-					return evalRowAnyComparison(e.Op, val, sVal)
-				}
-			}
-		} else if e.Quantifier == TokenAll && len(targetVals) == 1 {
-			if sVal, ok := targetVals[0].(string); ok {
-				trimmed := strings.TrimSpace(sVal)
-				if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "'{") ||
-					strings.HasPrefix(strings.ToUpper(trimmed), "ARRAY[") {
-					return evalRowAllComparison(e.Op, val, sVal)
-				}
-			}
+		if (e.Quantifier == TokenAny || e.Quantifier == TokenSome) && len(targetVals) == 1 && isArrayValue(targetVals[0]) {
+			return evalRowAnyComparison(e.Op, val, targetVals[0])
+		} else if e.Quantifier == TokenAll && len(targetVals) == 1 && isArrayValue(targetVals[0]) {
+			return evalRowAllComparison(e.Op, val, targetVals[0])
 		}
 
 		if len(targetVals) == 0 {
@@ -1088,7 +1076,74 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 	return nil, fmt.Errorf("unsupported AST expression: %T", expr)
 }
 
+func isArrayValue(v any) bool {
+	if isNullVal(v) {
+		return false
+	}
+	if sv, ok := v.(storage.Value); ok {
+		v = sv.Interface()
+	}
+	switch val := v.(type) {
+	case []string, []any:
+		return true
+	case string:
+		trimmed := strings.TrimSpace(val)
+		return strings.HasPrefix(trimmed, "{") ||
+			strings.HasPrefix(trimmed, "'{") ||
+			strings.HasPrefix(trimmed, "[") ||
+			strings.HasPrefix(strings.ToUpper(trimmed), "ARRAY[")
+	default:
+		return false
+	}
+}
+
+// EvalArrayOverlapOp evaluates PostgreSQL array overlap (&&).
+// Falls back to boolean AND when neither operand is an array value.
+func EvalArrayOverlapOp(left, right any) (any, bool) {
+	if isArrayValue(left) || isArrayValue(right) {
+		if isNullVal(left) || isNullVal(right) {
+			return nil, true
+		}
+		leftElems := extractArrayElements(left)
+		rightElems := extractArrayElements(right)
+		if len(leftElems) == 0 || len(rightElems) == 0 {
+			return false, true
+		}
+		rightSet := make(map[string]struct{}, len(rightElems))
+		for _, re := range rightElems {
+			if !strings.EqualFold(re, "NULL") {
+				rightSet[re] = struct{}{}
+			}
+		}
+		for _, le := range leftElems {
+			if strings.EqualFold(le, "NULL") {
+				continue
+			}
+			if _, ok := rightSet[le]; ok {
+				return true, true
+			}
+		}
+		return false, true
+	}
+	if isNullVal(left) || isNullVal(right) {
+		if !isNullVal(left) && !isTruthyValue(left) {
+			return false, true
+		}
+		if !isNullVal(right) && !isTruthyValue(right) {
+			return false, true
+		}
+		return nil, true
+	}
+	return isTruthyValue(left) && isTruthyValue(right), true
+}
+
 func extractArrayElements(rightVal any) []string {
+	if sv, ok := rightVal.(storage.Value); ok {
+		if sv.IsNull {
+			return nil
+		}
+		rightVal = sv.Interface()
+	}
 	var elements []string
 	switch arr := rightVal.(type) {
 	case []string:
@@ -1104,13 +1159,23 @@ func extractArrayElements(rightVal any) []string {
 			}
 		}
 	default:
-		raw := fmt.Sprintf("%v", rightVal)
-		if sv, ok := rightVal.(storage.Value); ok {
-			raw = fmt.Sprintf("%v", sv.Interface())
+		raw := strings.TrimSpace(fmt.Sprintf("%v", rightVal))
+		if strings.HasPrefix(raw, "[") && strings.HasSuffix(raw, "]") {
+			var jsonArr []any
+			if err := json.Unmarshal([]byte(raw), &jsonArr); err == nil {
+				for _, item := range jsonArr {
+					if item == nil {
+						elements = append(elements, "NULL")
+					} else {
+						elements = append(elements, fmt.Sprintf("%v", item))
+					}
+				}
+				return elements
+			}
 		}
-		raw = strings.TrimSpace(raw)
 		raw = strings.TrimPrefix(raw, "ARRAY[")
 		raw = strings.TrimPrefix(raw, "array[")
+		raw = strings.TrimPrefix(raw, "[")
 		raw = strings.TrimSuffix(raw, "]")
 		raw = strings.Trim(raw, "'\"")
 		raw = strings.TrimPrefix(raw, "{")
@@ -1175,51 +1240,38 @@ func areCaseTypesCompatible(t1, t2 storage.DataType) bool {
 	return false
 }
 
-func evalRowAnyComparison(op TokenType, leftVal, rightVal any) (any, error) {
-	if leftVal == nil || isNullVal(leftVal) || rightVal == nil || isNullVal(rightVal) {
-		return nil, nil
-	}
-	leftStr := fmt.Sprintf("%v", leftVal)
+func coerceQuantifiedPair(leftVal any, elem string) (any, any) {
+	lv := leftVal
 	if sv, ok := leftVal.(storage.Value); ok {
-		leftStr = fmt.Sprintf("%v", sv.Interface())
+		lv = sv.Interface()
 	}
-	elements := extractArrayElements(rightVal)
-
-	hasUnknown := false
-	for _, elem := range elements {
-		if strings.EqualFold(elem, "NULL") {
-			hasUnknown = true
-			continue
+	switch lv.(type) {
+	case int, int32, int64:
+		if iv, err := strconv.ParseInt(elem, 10, 64); err == nil {
+			return lv, iv
 		}
-		cmp, err := evalRowBinaryOp(op, leftStr, elem)
-		if err != nil {
-			return nil, err
+		if fv, err := strconv.ParseFloat(elem, 64); err == nil {
+			return lv, fv
 		}
-		if isNullVal(cmp) {
-			hasUnknown = true
-			continue
+	case float32, float64:
+		if fv, err := strconv.ParseFloat(elem, 64); err == nil {
+			return lv, fv
 		}
-		if isTruthyValue(cmp) {
-			return true, nil
+	case bool:
+		if bv, err := strconv.ParseBool(elem); err == nil {
+			return lv, bv
 		}
 	}
-	if hasUnknown {
-		return nil, nil
-	}
-	return false, nil
+	return fmt.Sprintf("%v", lv), elem
 }
 
-func evalRowAllComparison(op TokenType, leftVal, rightVal any) (any, error) {
+func evalRowQuantifiedComparison(op TokenType, leftVal, rightVal any, isAll bool) (any, error) {
 	if leftVal == nil || isNullVal(leftVal) || rightVal == nil || isNullVal(rightVal) {
 		return nil, nil
-	}
-	leftStr := fmt.Sprintf("%v", leftVal)
-	if sv, ok := leftVal.(storage.Value); ok {
-		leftStr = fmt.Sprintf("%v", sv.Interface())
 	}
 	elements := extractArrayElements(rightVal)
 	if len(elements) == 0 {
-		return true, nil
+		return isAll, nil
 	}
 
 	hasUnknown := false
@@ -1228,7 +1280,8 @@ func evalRowAllComparison(op TokenType, leftVal, rightVal any) (any, error) {
 			hasUnknown = true
 			continue
 		}
-		cmp, err := evalRowBinaryOp(op, leftStr, elem)
+		lhs, rhs := coerceQuantifiedPair(leftVal, elem)
+		cmp, err := evalRowBinaryOp(op, lhs, rhs)
 		if err != nil {
 			return nil, err
 		}
@@ -1236,14 +1289,26 @@ func evalRowAllComparison(op TokenType, leftVal, rightVal any) (any, error) {
 			hasUnknown = true
 			continue
 		}
-		if !isTruthyValue(cmp) {
+		truth := isTruthyValue(cmp)
+		if !isAll && truth {
+			return true, nil
+		}
+		if isAll && !truth {
 			return false, nil
 		}
 	}
 	if hasUnknown {
 		return nil, nil
 	}
-	return true, nil
+	return isAll, nil
+}
+
+func evalRowAnyComparison(op TokenType, leftVal, rightVal any) (any, error) {
+	return evalRowQuantifiedComparison(op, leftVal, rightVal, false)
+}
+
+func evalRowAllComparison(op TokenType, leftVal, rightVal any) (any, error) {
+	return evalRowQuantifiedComparison(op, leftVal, rightVal, true)
 }
 
 // IsNullVal reports whether an arbitrary SQL evaluation value is nil or a NULL storage.Value.
@@ -1875,6 +1940,10 @@ func evalRowBinaryOpWithContext(op TokenType, left, right any, isPostgres bool, 
 			return i1 % i2, nil
 		}
 		return nil, fmt.Errorf("conversion failed when converting varchar value to numeric: invalid input syntax")
+
+	case TokenOverlap:
+		val, _ := EvalArrayOverlapOp(left, right)
+		return val, nil
 
 	case TokenJSONExtract, TokenJSONExtractText, TokenJSONPath, TokenJSONPathText,
 		TokenJSONContains, TokenJSONContained,
@@ -2750,6 +2819,9 @@ func EvalCast(v storage.Value, targetType storage.DataType, prec, scale, style i
 		case storage.TypeInt:
 			i = v.IVal
 		case storage.TypeFloat:
+			if math.IsNaN(v.FVal) || math.IsInf(v.FVal, 0) || v.FVal < -9223372036854775808.0 || v.FVal >= 9223372036854775808.0 {
+				return fail(storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error converting float to data type bigint"))
+			}
 			i = int64(v.FVal)
 		case storage.TypeBool:
 			if v.BVal {

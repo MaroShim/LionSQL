@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"lionsql/pkg/replication"
@@ -12,6 +13,7 @@ import (
 const (
 	defaultTTLSweepInterval = 5 * time.Second
 	defaultTTLSweepBatch    = 1000
+	ttlCompactThreshold     = int64(10000)
 )
 
 type ttlSessionWrapper struct {
@@ -253,9 +255,28 @@ func (c *Coordinator) SweepExpiredRows(nowUTC time.Time, batchLimit int) (int, e
 			return totalDeleted, commitErr
 		}
 		totalDeleted += deletedInTable
+		c.RecordNonWALMutation(sch.Name, int64(deletedInTable))
+		c.recordTTLDeletesForCompact(sch.Name, int64(deletedInTable))
 	}
 
 	return totalDeleted, nil
+}
+
+func (c *Coordinator) recordTTLDeletesForCompact(tableName string, deleted int64) {
+	if c == nil || deleted <= 0 {
+		return
+	}
+	compactor, ok := c.engine.(storage.TableCompactor)
+	if !ok {
+		return
+	}
+	key := strings.ToLower(tableName)
+	val, _ := c.ttlCompactDeletes.LoadOrStore(key, &atomic.Int64{})
+	counter := val.(*atomic.Int64)
+	if counter.Add(deleted) >= ttlCompactThreshold {
+		counter.Store(0)
+		_ = compactor.CompactTable(tableName)
+	}
 }
 
 func (c *Coordinator) ttlSweepLoop(interval time.Duration) {

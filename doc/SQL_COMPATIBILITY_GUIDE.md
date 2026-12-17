@@ -127,6 +127,14 @@ SELECT item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshol
 FROM upd_inv;
 ```
 
+### 4.1. PostgreSQL Array Literals, `UNNEST()`, Overlap (`&&`), and `ANY()` / `ALL()`
+
+LionSQL supports practical PostgreSQL 1-D array workflows without introducing a heavy multidimensional array storage subsystem:
+- **`ARRAY[...]` & `FROM UNNEST(...)`**: Bracket array literals (`ARRAY['go', 'rust']`, `ARRAY[1, 2, 10]`) and multi-array `UNNEST(arr1, arr2, ...)` table-valued functions (including `WITH ORDINALITY` and `AS t(col1, ...)`).
+- **Array Overlap (`&&`)**: Checks whether two arrays (`ARRAY[...]`, PostgreSQL text `{a,b}`, JSON `[...]`, or bound slice columns) share at least one non-NULL element (`NULL` elements never match in `&&`). Non-array operands retain boolean `&&` compatibility.
+- **Quantified `ANY()` / `ALL()`**: Supports scalar-to-array comparisons (`2 = ANY(ARRAY[1, 2, 3])`, `20 > ALL(ARRAY[1, 2, 10])`) with typed numeric/boolean coercion and SQL 3-valued `NULL` (`UNKNOWN`) semantics.
+- **Scope Boundary**: Postfix array subscripting/slicing (`arr[1]`, `arr[1:2]`) and multidimensional arrays are intentionally excluded (`Spec-Out`).
+
 ---
 
 ## 5. Lightweight Ergonomics & External DB (MySQL, etc.) Compatibility/Spec-Out Boundaries

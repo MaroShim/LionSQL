@@ -2273,7 +2273,7 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 					slotMap = make(map[uint64]*groupSlot, len(orderedAccs)+16)
 					for _, existingAcc := range orderedAccs {
 						h := a.computeTupleGroupHash(existingAcc.groupTuple, 1)
-						slotMap[h] = &groupSlot{acc: existingAcc, hash: h}
+						slotMap[h] = &groupSlot{acc: existingAcc, hash: h, next: slotMap[h]}
 					}
 					if _, err := a.accumulateTupleSlotHash(tuple, 1, slotMap, &orderedAccs); err != nil {
 						_ = a.child.Close()

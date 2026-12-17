@@ -197,7 +197,8 @@ func (h *HashJoinIterator) evalJoinFilter(merged Tuple) bool {
 		return true
 	}
 	if h.parsedJoinFilter != nil {
-		return EvalTupleBoolExprWithContext(merged, h.parsedJoinFilter, nil, h.sessionVars)
+		matched, _ := EvalTupleBoolExprWithContextErr(merged, h.parsedJoinFilter, nil, h.sessionVars)
+		return matched
 	}
 	return EvalConditionTupleWithContext(merged, h.joinFilter, nil, h.sessionVars)
 }
@@ -284,6 +285,13 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 	} else {
 		h.leftKeyIdx = resolveColIndex(h.left.ColIndexMap(), h.leftKey)
 	}
+
+	h.hasIntZoneMap = false
+	h.minIntKey = 0
+	h.maxIntKey = 0
+	h.hasStrZoneMap = false
+	h.minStrKey = ""
+	h.maxStrKey = ""
 
 	if h.arena == nil {
 		h.ownedArena = storage.GetArena()
@@ -647,6 +655,11 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 
 	// 2. Probe phase: open probe child
 	if err := probeIter.Open(ctx); err != nil {
+		if h.ownedArena != nil {
+			storage.PutArena(h.ownedArena)
+			h.ownedArena = nil
+			h.arena = nil
+		}
 		return fmt.Errorf("hash join probe open error: %w", err)
 	}
 

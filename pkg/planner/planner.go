@@ -3457,7 +3457,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 
 	var nextNode *PlanNode
 	// CBO Decision: Compare Hash Join vs Index Nested Loop Join vs Sort-Merge Join
-	isOuterUnmatched := sqlutil.HasAnyPrefixKeyword(join.Type, "FULL", "RIGHT")
+	isOuterUnmatched := sqlutil.HasAnyPrefixKeyword(join.Type, "FULL", "RIGHT") || strings.EqualFold(strings.TrimSpace(join.Type), "ANTI_NULL_AWARE")
 
 	forceHashJoin := hasQueryHint(queryHints, "HASH JOIN") || strings.Contains(strings.ToUpper(join.Type), "HASH")
 	forceLoopJoin := hasQueryHint(queryHints, "LOOP JOIN") || strings.Contains(strings.ToUpper(join.Type), "LOOP")

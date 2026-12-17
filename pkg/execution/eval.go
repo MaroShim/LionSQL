@@ -1380,6 +1380,10 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 	case proc.TokenBitwiseNot, proc.TokenRegexMatch, proc.TokenRegexMatchCI,
 		proc.TokenNotRegexMatch, proc.TokenNotRegexMatchCI:
 		return proc.EvalPOSIXRegexOp(e.Op, left, right)
+
+	// 5. PostgreSQL Array Overlap Operator (&&)
+	case proc.TokenOverlap:
+		return proc.EvalArrayOverlapOp(left, right)
 	}
 
 	return nil, false

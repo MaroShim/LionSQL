@@ -301,7 +301,7 @@ func evalSysBuiltinWithErrAndSession(upper string, args []storage.Value, sessID 
 		if len(args) >= 1 && !args[0].IsNull {
 			algo := strings.ToUpper(strings.TrimSpace(valToString(args[0])))
 			switch algo {
-			case "MD2", "MD4", "MD5", "SHA", "SHA1", "SHA2_256", "SHA2_512":
+			case "MD5", "SHA", "SHA1", "SHA2_256", "SHA2_512":
 			default:
 				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("Msg 8116, Level 16, State 1: The algorithm argument '%s' is invalid for function hashbytes.", algo)
 			}

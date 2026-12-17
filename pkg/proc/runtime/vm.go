@@ -1435,7 +1435,10 @@ func (e *Executor) newFrame(prog *proc.Program, tx storage.Transaction) *VMFrame
 
 // ensureReg ensures that f.regs has capacity to index idx, dynamically expanding if needed ([RULE:DefensiveIndexing]).
 func (f *VMFrame) ensureReg(idx int) {
-	if idx >= len(f.regs) && idx < MaxRegistersPerFrame {
+	if idx < 0 || idx >= MaxRegistersPerFrame {
+		return
+	}
+	if idx >= len(f.regs) {
 		newCap := idx + 8
 		if newCap > MaxRegistersPerFrame {
 			newCap = MaxRegistersPerFrame
@@ -2289,7 +2292,11 @@ func (f *VMFrame) execInsertSelect(data *proc.DMLData) (int64, error) {
 							}
 						}
 					}
-					_ = cur.Err()
+					if cErr := cur.Err(); cErr != nil {
+						// Fail-closed visibility on cursor iteration error ([RULE:ExplicitError])
+						maxID = 0
+						hasRows = false
+					}
 					cur.Close()
 				}
 				return maxID, hasRows
@@ -2622,7 +2629,11 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 							}
 						}
 					}
-					_ = cur.Err()
+					if cErr := cur.Err(); cErr != nil {
+						// Fail-closed visibility on cursor iteration error ([RULE:ExplicitError])
+						maxID = 0
+						hasRows = false
+					}
 					cur.Close()
 				}
 				return maxID, hasRows

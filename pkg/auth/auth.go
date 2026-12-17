@@ -130,7 +130,10 @@ func NewAuthService(cfg Config) *AuthService {
 	defer svc.mu.Unlock()
 
 	// 1. Try restoring existing credentials from auth.json ([RULE:AtomicSaves])
-	restored, _ := svc.loadLocked()
+	restored, loadErr := svc.loadLocked()
+	if loadErr != nil {
+		log.Printf("[auth] CRITICAL: failed to load existing auth store (%v); preserving file on disk without overwrite", loadErr)
+	}
 
 	// 2. Ensure built-in administrative principals always exist
 	now := time.Now().UTC()
@@ -153,8 +156,8 @@ func NewAuthService(cfg Config) *AuthService {
 		svc.dbUsers["postgres"] = &User{Name: "postgres", LoginName: "postgres", Roles: []string{"db_owner"}, CreatedAt: now, UpdatedAt: now}
 	}
 
-	// 3. If freshly created, persist initial state to disk
-	if !restored && dataFile != "" {
+	// 3. If freshly created (and no existing file failed to load), persist initial state to disk
+	if !restored && loadErr == nil && dataFile != "" {
 		if err := svc.saveLocked(); err != nil {
 			log.Printf("[auth] warning: failed to persist initial auth state: %v", err)
 		}
@@ -220,7 +223,10 @@ func VerifyPassword(password, storedHash string) bool {
 
 func generateRandomKey(byteLen int) string {
 	b := make([]byte, byteLen)
-	_, _ = rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		log.Printf("[auth] CRITICAL: crypto/rand.Read failed: %v", err)
+		return ""
+	}
 	return hex.EncodeToString(b)
 }
 
@@ -365,16 +371,15 @@ func (s *AuthService) ValidateToken(tokenStr string) (*Superuser, error) {
 
 	s.mu.RLock()
 	u, exists := s.usersByID[claims.ID]
+	var tokenKey string
+	if exists && u != nil {
+		tokenKey = u.TokenKey
+	}
 	s.mu.RUnlock()
 
-	if !exists {
+	if !exists || u == nil {
 		return nil, ErrUserNotFound
 	}
-
-	// Verify token key (immediate revocation guard)
-	s.mu.RLock()
-	tokenKey := u.TokenKey
-	s.mu.RUnlock()
 
 	if tokenKey != claims.TokenKey {
 		return nil, ErrTokenRevoked

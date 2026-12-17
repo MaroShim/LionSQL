@@ -1061,7 +1061,13 @@ func (s *Server) handleLogin7(conn net.Conn, pkt *Packet, sess *ConnectionSessio
 			return false
 		}
 	}
-	s.parseLogin7(pkt.Payload, sess)
+	if err := s.parseLogin7(pkt.Payload, sess); err != nil {
+		var errResp bytes.Buffer
+		errResp.Write(BuildError(18456, 1, 14, err.Error(), "LionSQL", "", 1))
+		errResp.Write(BuildDone(TokenDone, DoneFinal|DoneError, 0, 0))
+		_ = sess.writePacket(conn, PacketTabular, errResp.Bytes())
+		return false
+	}
 	if sess.UserName == "" {
 		sess.UserName = "sa"
 	}
@@ -1139,9 +1145,9 @@ func (s *Server) handleLogin7(conn net.Conn, pkt *Packet, sess *ConnectionSessio
 	return true
 }
 
-func (s *Server) parseLogin7(payload []byte, sess *ConnectionSession) {
+func (s *Server) parseLogin7(payload []byte, sess *ConnectionSession) error {
 	if len(payload) < 94 {
-		return
+		return fmt.Errorf("truncated Login7 packet (length %d < 94)", len(payload))
 	}
 
 	// TDS Version negotiated by client (offset 4..8, DWORD Big-Endian per MS-TDS 2.2.6.4)
@@ -1166,6 +1172,7 @@ func (s *Server) parseLogin7(payload []byte, sess *ConnectionSession) {
 		sess.Database = dbName
 		sess.LoginDatabase = dbName
 	}
+	return nil
 }
 
 func (s *Server) resetTDSSession(sess *ConnectionSession, opts engine.SessionResetOptions) {
@@ -1288,8 +1295,14 @@ func extractSQLBatchQuery(payload []byte) string {
 func (s *Server) handleRPC(conn net.Conn, pkt *Packet, sess *ConnectionSession, ctx context.Context) {
 	rpc, err := parseRPCRequest(pkt.Payload)
 	if err != nil || rpc == nil {
-		done := BuildDone(TokenDone, DoneFinal, 0, 0)
-		_ = sess.writePacket(conn, PacketTabular, done)
+		errMsg := "invalid or truncated TDS RPC request"
+		if err != nil {
+			errMsg = err.Error()
+		}
+		var errResp bytes.Buffer
+		errResp.Write(BuildError(102, 1, 15, errMsg, "LionSQL", "", 1))
+		errResp.Write(BuildDone(TokenDone, DoneFinal|DoneError, 0, 0))
+		_ = sess.writePacket(conn, PacketTabular, errResp.Bytes())
 		return
 	}
 
@@ -2369,7 +2382,7 @@ func parseRPCRequest(payload []byte) (*parsedRPC, error) {
 	for r.Len() > 0 {
 		param, err := readRPCParam(r)
 		if err != nil {
-			break
+			return nil, err
 		}
 		res.Params = append(res.Params, *param)
 	}
@@ -2460,8 +2473,10 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 			return v, err
 		default:
 			buf := make([]byte, actualLen)
-			_, err := io.ReadFull(r, buf)
-			return nil, err
+			if _, err := io.ReadFull(r, buf); err != nil {
+				return nil, err
+			}
+			return nil, fmt.Errorf("invalid TDS variable length %d", actualLen)
 		}
 
 	case TypeBit:
@@ -2509,8 +2524,10 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 			return v, err
 		default:
 			buf := make([]byte, actualLen)
-			_, err := io.ReadFull(r, buf)
-			return nil, err
+			if _, err := io.ReadFull(r, buf); err != nil {
+				return nil, err
+			}
+			return nil, fmt.Errorf("invalid TDS variable length %d", actualLen)
 		}
 
 	case TypeVarChar: // 0xA7 (also TypeBigVarChar)

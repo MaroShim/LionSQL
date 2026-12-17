@@ -67,6 +67,12 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 			}
 		case TypeDecimal:
 			i = val.Decimal().Int64()
+		case TypeVarChar:
+			parsed, err := strconv.ParseInt(strings.TrimSpace(val.SVal), 10, 64)
+			if err != nil {
+				return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type integer: %q (table %q, column %q)", val.SVal, tableName, col.Name)
+			}
+			i = parsed
 		default:
 			return val, nil
 		}

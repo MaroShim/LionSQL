@@ -246,9 +246,12 @@ func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	snapshotMode := r.URL.Query().Get("snapshot") // "auto" (default if from_lsn <= 0), "never", "always"
 	var fromLSN int64
 	if fromLSNStr != "" {
-		if parsed, err := strconv.ParseInt(fromLSNStr, 10, 64); err == nil {
-			fromLSN = parsed
+		parsed, err := strconv.ParseInt(fromLSNStr, 10, 64)
+		if err != nil || parsed < 0 {
+			http.Error(w, fmt.Sprintf("invalid from_lsn %q: must be a non-negative integer", fromLSNStr), http.StatusBadRequest)
+			return
 		}
+		fromLSN = parsed
 	}
 	tableFilter := r.URL.Query().Get("table")
 	format := strings.ToLower(r.URL.Query().Get("format"))
@@ -317,10 +320,14 @@ func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 1. Initial baseline snapshot if requested or on fresh start (fromLSN <= 0 and snapshot != "never")
 	snapGen := s.SnapshotGenerator()
 	if snapGen != nil && tableFilter != "" && snapshotMode != "never" && (fromLSN <= 0 || snapshotMode == "always") {
-		snapLSN, _, err := snapGen.GenerateTableSnapshot(r.Context(), tableFilter, func(ev ChangeEvent) error {
+		snapLSN, _, snapErr := snapGen.GenerateTableSnapshot(r.Context(), tableFilter, func(ev ChangeEvent) error {
 			return writeEvent(ev)
 		})
-		if err == nil && snapLSN > fromLSN {
+		if snapErr != nil {
+			log.Printf("[cdc/streamer] snapshot generation failed for %q: %v", tableFilter, snapErr)
+			return
+		}
+		if snapLSN > fromLSN {
 			fromLSN = snapLSN
 			if consumerID != "" && cpStore != nil {
 				if cpErr := cpStore.SaveCheckpoint(consumerID, tableFilter, snapLSN); cpErr != nil {
@@ -363,7 +370,7 @@ func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if consumerID != "" && cpStore != nil && ev.LSN > 0 {
-				if cpErr := cpStore.SaveCheckpoint(consumerID, ev.Table, ev.LSN); cpErr != nil {
+				if cpErr := cpStore.SaveCheckpoint(consumerID, tableFilter, ev.LSN); cpErr != nil {
 					log.Printf("[cdc/streamer] failed to save stream checkpoint for %q: %v", consumerID, cpErr)
 				}
 			}
@@ -447,8 +454,11 @@ func (s *Streamer) serveArrowHTTP(
 			}
 			return nil
 		})
-		if snapErr == nil {
-			if snapLSN > lastFlushedLSN {
+		if snapErr != nil {
+			log.Printf("[cdc/streamer] arrow snapshot generation failed for %q: %v", tableFilter, snapErr)
+			return
+		}
+		if snapLSN > lastFlushedLSN {
 				lastFlushedLSN = snapLSN
 			}
 			if err := flushBatch(); err != nil {
@@ -457,7 +467,6 @@ func (s *Streamer) serveArrowHTTP(
 			if snapLSN > fromLSN {
 				fromLSN = snapLSN
 			}
-		}
 	}
 
 	ch, cancel, err := s.Subscribe(r.Context(), fromLSN, tableFilter, 131072)

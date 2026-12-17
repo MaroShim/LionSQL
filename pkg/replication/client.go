@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -166,9 +168,47 @@ func (c *ReplicationClient) StreamOnceForTest(ctx context.Context) error {
 	return c.streamOnce(ctx)
 }
 
+func (c *ReplicationClient) sendAck(ctx context.Context, lsn int64) error {
+	if c == nil || c.primaryURL == "" || c.replicaID == "" {
+		return nil
+	}
+	payload, err := json.Marshal(struct {
+		ReplicaID string `json:"replica_id"`
+		LSN       int64  `json:"lsn"`
+	}{
+		ReplicaID: c.replicaID,
+		LSN:       lsn,
+	})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.primaryURL+"/api/replication/ack", bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	c.mu.Lock()
+	tok := c.clusterToken
+	httpClient := c.httpClient
+	c.mu.Unlock()
+	if tok != "" {
+		req.Header.Set("X-Cluster-Token", tok)
+	}
+	if httpClient == nil {
+		httpClient = http.DefaultClient
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	_ = resp.Body.Close()
+	return nil
+}
+
 func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 	fromLSN := c.lastLSN.Load()
-	streamURL := fmt.Sprintf("%s/api/replication/stream?from_lsn=%d&replica_id=%s", c.primaryURL, fromLSN, c.replicaID)
+	streamURL := fmt.Sprintf("%s/api/replication/stream?from_lsn=%d&replica_id=%s", c.primaryURL, fromLSN, url.QueryEscape(c.replicaID))
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, streamURL, nil)
 	if err != nil {
@@ -209,6 +249,7 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 		}
 	}
 
+	lastAckTime := time.Now()
 	reader := bufio.NewReader(resp.Body)
 	for {
 		select {
@@ -226,6 +267,10 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 
 		line = bytes.TrimSpace(line)
 		if len(line) == 0 {
+			if lsn := c.lastLSN.Load(); lsn > 0 && time.Since(lastAckTime) >= 500*time.Millisecond {
+				_ = c.sendAck(ctx, lsn)
+				lastAckTime = time.Now()
+			}
 			continue
 		}
 
@@ -244,6 +289,10 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 					}
 				}
 			}
+			if lsn := c.lastLSN.Load(); lsn > 0 && time.Since(lastAckTime) >= 500*time.Millisecond {
+				_ = c.sendAck(ctx, lsn)
+				lastAckTime = time.Now()
+			}
 			continue
 		}
 
@@ -255,7 +304,11 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 		currentLSN := c.lastLSN.Load()
 		if currentLSN > 0 {
 			if rec.LSN <= currentLSN {
-				continue // Duplicate frame already applied
+				if lsn := c.lastLSN.Load(); lsn > 0 && time.Since(lastAckTime) >= 500*time.Millisecond {
+				_ = c.sendAck(ctx, lsn)
+				lastAckTime = time.Now()
+			}
+			continue // Duplicate frame already applied
 			}
 			if rec.LSN > currentLSN+1 {
 				return fmt.Errorf("replication gap detected: expected monotonic LSN %d, received LSN %d", currentLSN+1, rec.LSN)
@@ -273,6 +326,10 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 		}
 
 		c.lastLSN.Store(rec.LSN)
+		if time.Since(lastAckTime) >= 500*time.Millisecond {
+			_ = c.sendAck(ctx, rec.LSN)
+			lastAckTime = time.Now()
+		}
 		c.mu.Lock()
 		onProgress := c.onLSNProgress
 		c.mu.Unlock()

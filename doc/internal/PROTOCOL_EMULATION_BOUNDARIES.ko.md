@@ -135,7 +135,7 @@ LionSQL을 PostgreSQL이나 MySQL의 100% 복제본으로 만드는 것은 명�
    - 표현식 파서에서 `col::text`, `col::int4`, `col::bigint`를 표준 `CAST(col AS type)`로 정규화.
 3. **명시적 Spec-Out / 보류 항목 (구현 금지)**:
    - PL/pgSQL 절차적 문법 및 언어 확장.
-   - 복잡한 기하(geometric), 네트워크(`cidr`, `inet`), 다차원 배열 슬라이싱 연산자(`&&`).
+   - 복잡한 기하(geometric), 네트워크(`cidr`, `inet`), 후위 배열 인덱싱/다차원 슬라이싱(`arr[1]`, `arr[1:2]`).
    - Large Objects API (`lo_create`, `lo_open`).
 
 ### 4.4. 엔진 수준 저장소 & 인코딩 경계 (T-SQL / MSSQL)

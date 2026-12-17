@@ -579,7 +579,7 @@ func readBCPColumnValue(r *bytes.Reader, col storage.Column) (storage.Value, err
 		if _, err := io.ReadFull(r, buf); err != nil {
 			return storage.Value{}, err
 		}
-		return storage.DateTimeValue(time.Now()), nil
+		return storage.Value{}, fmt.Errorf("invalid BCP DateTime length %d", actualLen)
 
 	default:
 		// Fallback as string
@@ -637,10 +637,10 @@ func skipColMetaDataToken(r *bytes.Reader) error {
 		}
 
 		switch typeByte {
-		case TypeInt1, TypeInt2, TypeInt4, TypeInt8, TypeBit, TypeFlt4, TypeFlt8:
-			// Fixed size, no extra info
-		case TypeIntN, TypeBitN, TypeFltN:
-			if _, err := r.ReadByte(); err != nil { // maxLen
+		case TypeInt1, TypeInt2, TypeInt4, TypeInt8, TypeBit, TypeFlt4, TypeFlt8, TypeDateN:
+			// Fixed size or date-only (0x28), no extra metadata bytes
+		case TypeIntN, TypeBitN, TypeFltN, TypeGuid, TypeDateTimeN, TypeTimeN, TypeDateTime2N, TypeDateTimeOffsetN:
+			if _, err := r.ReadByte(); err != nil { // maxLen or scale
 				return err
 			}
 		case TypeVarChar, TypeNVarChar:
@@ -650,6 +650,11 @@ func skipColMetaDataToken(r *bytes.Reader) error {
 			}
 			var collation [5]byte
 			if _, err := io.ReadFull(r, collation[:]); err != nil {
+				return err
+			}
+		case TypeBigVarBin:
+			var maxLen uint16
+			if err := binary.Read(r, binary.LittleEndian, &maxLen); err != nil {
 				return err
 			}
 		case TypeDecimalN, TypeNumericN:

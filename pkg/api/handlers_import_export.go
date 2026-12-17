@@ -146,7 +146,7 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := cursor.Err(); err != nil {
 		csvWriter.Flush()
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		log.Printf("[export] CSV cursor error on %q: %v", tableName, err)
 		return
 	}
 	csvWriter.Flush()

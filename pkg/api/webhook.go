@@ -153,10 +153,12 @@ func (d *WebhookDispatcher) Close() error {
 	}
 	d.closed = true
 	d.cancel()
+	broker := d.broker
+	brokerSub := d.brokerSub
 	d.mu.Unlock()
 
-	if d.broker != nil && d.brokerSub != nil {
-		d.broker.Unsubscribe(d.brokerSub)
+	if broker != nil && brokerSub != nil {
+		broker.Unsubscribe(brokerSub)
 	}
 
 	d.wg.Wait()

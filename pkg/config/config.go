@@ -305,7 +305,7 @@ func DefaultConfig() *Config {
 			MaxIdleSessions: 64,
 			WorkMem:         "64MB",
 			GCPercent:       200,
-			WTCacheSize:     "500M",
+			WTCacheSize:     "auto",
 			WTSessionMax:    2000,
 		},
 		Logging: LoggingConfig{

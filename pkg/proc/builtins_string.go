@@ -472,7 +472,8 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeVarChar)
 		}
 		runes := []rune(valToString(args[0]))
-		n := int(args[1].IVal)
+		iv, _ := toIntNum(args[1])
+		n := int(iv)
 		if n <= 0 {
 			return storage.StringValue("")
 		}
@@ -486,7 +487,8 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeVarChar)
 		}
 		runes := []rune(valToString(args[0]))
-		n := int(args[1].IVal)
+		iv, _ := toIntNum(args[1])
+		n := int(iv)
 		if n <= 0 {
 			return storage.StringValue("")
 		}
@@ -503,7 +505,8 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeVarChar)
 		}
 		isBin := args[0].Type == storage.TypeBinary
-		rawStart := int(args[1].IVal) // 1-indexed
+		ivStart, _ := toIntNum(args[1])
+		rawStart := int(ivStart) // 1-indexed
 		if isBin {
 			b := args[0].Bytes()
 			if len(args) == 2 {
@@ -518,7 +521,8 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 				cp := append([]byte(nil), b[start:]...)
 				return storage.BinaryValue(cp)
 			}
-			length := int(args[2].IVal)
+			ivLen, _ := toIntNum(args[2])
+			length := int(ivLen)
 			if length <= 0 || rawStart+length-1 < 1 {
 				return storage.BinaryValue(nil)
 			}
@@ -551,7 +555,8 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 			}
 			return storage.StringValue(string(runes[start:]))
 		}
-		length := int(args[2].IVal)
+		ivLen2, _ := toIntNum(args[2])
+		length := int(ivLen2)
 		if length <= 0 || rawStart+length-1 < 1 {
 			return storage.StringValue("")
 		}

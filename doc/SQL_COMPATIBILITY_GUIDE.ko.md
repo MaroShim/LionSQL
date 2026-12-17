@@ -127,6 +127,14 @@ SELECT item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshol
 FROM upd_inv;
 ```
 
+### 4.1. PostgreSQL 배열 리터럴, `UNNEST()`, Overlap(`&&`) 및 `ANY()` / `ALL()`
+
+LionSQL은 무거운 다차원 배열 저장소 서브시스템 없이 실무에서 자주 쓰이는 1차원 PostgreSQL 배열 워크플로우를 지원합니다:
+- **`ARRAY[...]` 및 `FROM UNNEST(...)`**: 대괄호 배열 리터럴(`ARRAY['go', 'rust']`, `ARRAY[1, 2, 10]`)과 다중 배열 `UNNEST(arr1, arr2, ...)` 테이블 반환 함수(`WITH ORDINALITY`, `AS t(col1, ...)` 포함).
+- **배열 Overlap (`&&`)**: 두 배열(`ARRAY[...]`, PostgreSQL 텍스트 `{a,b}`, JSON `[...]`, 바인드 슬라이스 컬럼) 간 공통 비-NULL 원소 존재 여부를 판별합니다(`NULL` 원소는 `&&` 매칭에서 제외). 양쪽 피연산자가 배열이 아닌 경우 기존 논리 `&&` 호환을 유지합니다.
+- **일반 `ANY()` / `ALL()` 비교**: 스칼라 대 배열 비교(`2 = ANY(ARRAY[1, 2, 3])`, `20 > ALL(ARRAY[1, 2, 10])`)를 좌변 타입에 맞춘 숫자/불리언 변환 및 SQL 3VL `NULL`(`UNKNOWN`) 의미론으로 평가합니다.
+- **지원 경계 (`Spec-Out`)**: 후위 배열 인덱싱/슬라이싱(`arr[1]`, `arr[1:2]`)과 다차원 배열은 의도적으로 제외됩니다.
+
 ---
 
 ## 5. 경량 편의 문법 및 타 DB(MySQL 등) 호환성/기각 명세

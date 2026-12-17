@@ -74,7 +74,8 @@ type Context struct {
 	RollbackActions []func() error
 
 	// ShadowCatalog overlay for transactional DDL
-	ShadowCatalog *ShadowCatalog
+	ShadowCatalog   *ShadowCatalog
+	ShadowSnapshots map[string]ShadowSnapshot
 
 	// Error that placed the transaction into StateInError
 	Err error

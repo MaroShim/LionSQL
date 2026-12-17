@@ -169,11 +169,12 @@ LionSQL의 v0.94.0 및 1.0-GA 이후 단계적으로 해소될 알려진 호환�
 
 | 구분 | 과제 내용 | 현재 상태 및 회피책(Workaround) | 계획 마일스톤 |
 | :---: | :--- | :--- | :---: |
-| **PostgreSQL** | `expr::type` 캐스팅 전면 지원 | 일부 위치(WHERE/SELECT) 지원, `CAST(expr AS type)` 표준 구문 사용 권장 | `v1.10.0` |
-| **PostgreSQL** | `SELECT DISTINCT ON (...)` 구문 | 미지원. `ROW_NUMBER() OVER (PARTITION BY ...)`로 우회 가능 | `v1.10.0` |
-| **PostgreSQL** | `FILTER (WHERE ...)` 집계 절 | 미지원. `CASE WHEN ... THEN val END` 집계로 우회 가능 | `v1.10.0` |
-| **PostgreSQL** | `ILIKE` 및 POSIX 정규식 연산자 (`~`, `!~`) | 미지원. `LOWER(col) LIKE LOWER(pattern)` 사용 권장 | `v1.10.0` |
-| **PostgreSQL** | `CREATE SEQUENCE` 및 `SERIAL` | `INT IDENTITY(1,1)` T-SQL 표준 시퀀스로 완벽 대체 지원 | `v1.10.0` |
+| **PostgreSQL** | `expr::type` 캐스팅 전면 지원 | **구현 완료** (`v0.95.0+`, `::regclass`/`::regtype`/`::regnamespace` 포함) | 완료 |
+| **PostgreSQL** | `SELECT DISTINCT ON (...)` 구문 | **Spec-Out** (영구 제외). `ROW_NUMBER() OVER (PARTITION BY ...)` 사용 | - |
+| **PostgreSQL** | `FILTER (WHERE ...)` 집계 절 | **Spec-Out** (영구 제외). `CASE WHEN ... THEN val END` 집계 사용 | - |
+| **PostgreSQL** | `ILIKE` 및 POSIX 정규식 연산자 (`~`, `!~`, `~*`, `!~*`) | **구현 완료** (`v0.96.0+`) | 완료 |
+| **PostgreSQL** | `CREATE SEQUENCE`, `SERIAL`, `nextval()`/`currval()`/`setval()` | **구현 완료** (`v0.96.0+`) | 완료 |
+| **PostgreSQL** | 후위 배열 인덱싱/슬라이싱 (`arr[1]`, `arr[1:2]`) | **Spec-Out** (`ARRAY[...]`, `UNNEST()`, `&&`, 일반 `ANY()/ALL()`은 구현 완료) | - |
 | **스토리지** | `ALTER COLUMN` 가변길이 온라인 확장 | 현재 새 테이블 생성 후 이관(Copy-and-Switch) 권장 | `v1.10.0` |
 | **동시성** | `WITH (UPDLOCK)` 2PL 행 잠금 대기 매니저 | 현재 즉시 충돌 감지(Fast-Fail) 방식 동작 | `v1.10.0` |
 | **성능** | 타입 타워 3중화 해소 (`ARCH-UNIFIED-TUPLE-PROTOCOL-1`) | `storage.Row` 포지셔널 슬라이스 직결 (100k TPS 목표) | `v1.10.0` |

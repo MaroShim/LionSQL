@@ -90,6 +90,7 @@ const (
 	TokenExec = ast.TokenExec
 	TokenAnd = ast.TokenAnd
 	TokenOr = ast.TokenOr
+	TokenOverlap = ast.TokenOverlap
 	TokenNot = ast.TokenNot
 	TokenTry = ast.TokenTry
 	TokenCatch = ast.TokenCatch

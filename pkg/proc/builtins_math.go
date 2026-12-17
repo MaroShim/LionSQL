@@ -53,6 +53,18 @@ func evalMathBuiltinWithErr(upper string, args []storage.Value) (storage.Value, 
 				return storage.NullValue(storage.TypeInt), storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered (%w)", storage.ErrDivisionByZero)
 			}
 		}
+	case "COT":
+		if len(args) > 0 && !args[0].IsNull {
+			if n, ok := toFloatNum(args[0]); ok && math.Tan(n) == 0 {
+				return storage.NullValue(storage.TypeFloat), storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero in COT(%v) (%w)", n, storage.ErrDivisionByZero)
+			}
+		}
+	case "ASIN", "ACOS":
+		if len(args) > 0 && !args[0].IsNull {
+			if n, ok := toFloatNum(args[0]); ok && (n < -1 || n > 1) {
+				return storage.NullValue(storage.TypeFloat), fmt.Errorf("Msg 3623, Level 16, State 1: An invalid floating point operation occurred.")
+			}
+		}
 	}
 	return evalMathBuiltin(upper, args), nil
 }
@@ -66,6 +78,9 @@ func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeFloat)
 		}
 		if args[0].Type == storage.TypeInt {
+			if args[0].IVal == math.MinInt64 {
+				return storage.FloatValue(math.Abs(float64(args[0].IVal)))
+			}
 			if args[0].IVal < 0 {
 				return storage.IntValue(-args[0].IVal)
 			}

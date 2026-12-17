@@ -1509,6 +1509,7 @@ func (tx *Transaction) deleteLocked(tableName string, pk storage.Value, depth in
 			local:       cloneLocalMap(tx.local),
 			baseVers:    cloneBaseVersMap(tx.baseVers),
 			deleted:     cloneDeletedMap(tx.deleted),
+			localUnique: cloneLocalUniqueMap(tx.localUnique),
 			changes:     cloneChangesMap(tx.changes),
 			numLocks:    len(tx.acquiredLocks),
 			numRefLocks: len(tx.acquiredRefLocks),
@@ -1519,6 +1520,7 @@ func (tx *Transaction) deleteLocked(tableName string, pk storage.Value, depth in
 			tx.local = preCascadeState.local
 			tx.baseVers = preCascadeState.baseVers
 			tx.deleted = preCascadeState.deleted
+			tx.localUnique = preCascadeState.localUnique
 			tx.changes = preCascadeState.changes
 			if tx.readCache != nil {
 				tx.readCache.Clear()
