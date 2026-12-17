@@ -192,15 +192,14 @@ func (h *HashJoinIterator) SetSessionVars(vars map[string]any) {
 	h.sessionVars = vars
 }
 
-func (h *HashJoinIterator) evalJoinFilter(merged Tuple) bool {
+func (h *HashJoinIterator) evalJoinFilter(merged Tuple) (bool, error) {
 	if !h.hasJoinFilter {
-		return true
+		return true, nil
 	}
 	if h.parsedJoinFilter != nil {
-		matched, _ := EvalTupleBoolExprWithContextErr(merged, h.parsedJoinFilter, nil, h.sessionVars)
-		return matched
+		return EvalTupleBoolExprWithContextErr(merged, h.parsedJoinFilter, nil, h.sessionVars)
 	}
-	return EvalConditionTupleWithContext(merged, h.joinFilter, nil, h.sessionVars)
+	return EvalConditionTupleWithContext(merged, h.joinFilter, nil, h.sessionVars), nil
 }
 
 func (h *HashJoinIterator) Open(ctx context.Context) error {
@@ -902,7 +901,11 @@ func (h *HashJoinIterator) nextTuple(ctx context.Context) (Tuple, error) {
 				m := h.currentMatches[h.matchIdx]
 				h.matchIdx++
 				merged := h.mergeProbeAndMatch(h.currentProbe, m.tuple)
-				if h.evalJoinFilter(merged) {
+				okFilter, fErr := h.evalJoinFilter(merged)
+				if fErr != nil {
+					return Tuple{}, fErr
+				}
+				if okFilter {
 					h.emittedAny = true
 					if trackRight && m.idx >= 0 && m.idx < len(h.matchedRight) {
 						h.matchedRight[m.idx] = true
@@ -1045,7 +1048,11 @@ func (h *HashJoinIterator) nextTuple(ctx context.Context) (Tuple, error) {
 			if hasMatch {
 				for _, m := range h.currentMatches {
 					merged := h.mergeProbeAndMatch(probeTuple, m.tuple)
-					if h.evalJoinFilter(merged) {
+					okFilter, fErr := h.evalJoinFilter(merged)
+				if fErr != nil {
+					return Tuple{}, fErr
+				}
+				if okFilter {
 						h.currentProbe = Tuple{}
 						return probeTuple, nil
 					}
@@ -1062,7 +1069,11 @@ func (h *HashJoinIterator) nextTuple(ctx context.Context) (Tuple, error) {
 			matchedAny := false
 			for _, m := range h.currentMatches {
 				merged := h.mergeProbeAndMatch(probeTuple, m.tuple)
-				if h.evalJoinFilter(merged) {
+				okFilter, fErr := h.evalJoinFilter(merged)
+				if fErr != nil {
+					return Tuple{}, fErr
+				}
+				if okFilter {
 					matchedAny = true
 					break
 				}
@@ -1090,7 +1101,11 @@ func (h *HashJoinIterator) nextTuple(ctx context.Context) (Tuple, error) {
 			matchedAny := false
 			for _, m := range h.currentMatches {
 				merged := h.mergeProbeAndMatch(probeTuple, m.tuple)
-				if h.evalJoinFilter(merged) {
+				okFilter, fErr := h.evalJoinFilter(merged)
+				if fErr != nil {
+					return Tuple{}, fErr
+				}
+				if okFilter {
 					matchedAny = true
 					break
 				}
@@ -1106,7 +1121,11 @@ func (h *HashJoinIterator) nextTuple(ctx context.Context) (Tuple, error) {
 			m := h.currentMatches[h.matchIdx]
 			h.matchIdx++
 			merged := h.mergeProbeAndMatch(h.currentProbe, m.tuple)
-			if h.evalJoinFilter(merged) {
+			okFilter, fErr := h.evalJoinFilter(merged)
+			if fErr != nil {
+				return Tuple{}, fErr
+			}
+			if okFilter {
 				h.emittedAny = true
 				if trackRight && m.idx >= 0 && m.idx < len(h.matchedRight) {
 					h.matchedRight[m.idx] = true

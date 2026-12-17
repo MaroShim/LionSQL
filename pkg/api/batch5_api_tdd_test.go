@@ -40,7 +40,7 @@ func TestBatch5_API_QueryTokenAuthContextAndProtectedEndpoints(t *testing.T) {
 		t.Fatalf("expected ?token= JWT to populate AuthContext.IsSuperuser=true, got %+v", actx)
 	}
 
-	for _, ep := range []string{"/api/pool/stats", "/metrics"} {
+	for _, ep := range []string{"/api/realtime", "/api/cdc/stream"} {
 		r := httptest.NewRequest(http.MethodGet, ep, nil)
 		rec := httptest.NewRecorder()
 		srv.mux.ServeHTTP(rec, r)

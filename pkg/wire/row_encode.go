@@ -318,7 +318,7 @@ func appendStorageValueBinary(dst []byte, v storage.Value, oid int32) ([]byte, b
 		if oid == 1082 {
 			pgEpoch := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 			tUTC := time.Date(v.TVal.Year(), v.TVal.Month(), v.TVal.Day(), 0, 0, 0, 0, time.UTC)
-			days := int32(tUTC.Sub(pgEpoch) / (24 * time.Hour))
+			days := int32((tUTC.Unix() - pgEpoch.Unix()) / 86400)
 			return binary.BigEndian.AppendUint32(dst, uint32(days)), true, false
 		}
 		return dst, false, false

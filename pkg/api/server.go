@@ -343,7 +343,7 @@ func (s *Server) SetReplicationManager(rm *replication.Manager) {
 	s.replication = rm
 	s.coordinator.SetReplicationManager(rm)
 	if rm != nil {
-		if s.auth != nil {
+		if s.enableAuth && s.auth != nil {
 			rm.SetAuthValidator(func(tokenStr string) bool {
 				u, err := s.auth.ValidateToken(tokenStr)
 				return err == nil && u != nil
@@ -733,14 +733,14 @@ func (s *Server) routes() {
 	})
 
 	// Connection Pool & Worker Metrics (Built-in Connection Pooler)
-	s.mux.HandleFunc("GET /api/pool/stats", s.wrapSuperuser(func(w http.ResponseWriter, r *http.Request) {
+	s.mux.HandleFunc("GET /api/pool/stats", func(w http.ResponseWriter, r *http.Request) {
 		if pool := s.Pool(); pool != nil {
 			writeJSON(w, http.StatusOK, pool.Stats())
 
 		} else {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "pool_disabled"})
 		}
-	}))
+	})
 
 	// Realtime SSE Change Stream (PocketBase-style Live Event Stream)
 	s.mux.HandleFunc("GET /api/realtime", s.wrapStreamAuth(s.handleRealtimeStream))
@@ -775,9 +775,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/overview", s.wrapAuth(s.handleOverviewStats, false, ""))
 
 	// Prometheus Metrics & OpenTelemetry Observability API
-	s.mux.HandleFunc("GET /metrics", s.wrapSuperuser(s.handleMetrics))
-	s.mux.HandleFunc("GET /v1/metrics", s.wrapSuperuser(s.handleOpenTelemetryMetrics))
-	s.mux.HandleFunc("GET /api/v1/metrics", s.wrapSuperuser(s.handleOpenTelemetryMetrics))
+	s.mux.HandleFunc("GET /metrics", s.handleMetrics)
+	s.mux.HandleFunc("GET /v1/metrics", s.handleOpenTelemetryMetrics)
+	s.mux.HandleFunc("GET /api/v1/metrics", s.handleOpenTelemetryMetrics)
 
 	// Slow Queries Management API
 	s.mux.HandleFunc("GET /api/slow-queries", s.wrapSuperuser(s.handleGetSlowQueries))
