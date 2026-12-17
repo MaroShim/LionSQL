@@ -238,6 +238,71 @@ func parseDerivedTableAlias(afterClose string) (string, []string, int) {
 	return ident, colNames, consumed
 }
 
+func inferFallbackColumnType(rows []map[string]any, keys ...string) storage.DataType {
+	hasFloat := false
+	hasDec := false
+	hasInt := false
+	hasBool := false
+	hasDateTime := false
+	hasStr := false
+
+	for _, row := range rows {
+		var v any
+		var ok bool
+		for _, k := range keys {
+			if k == "" {
+				continue
+			}
+			if v, ok = row[k]; ok {
+				break
+			}
+		}
+		if !ok || v == nil {
+			continue
+		}
+		switch val := v.(type) {
+		case float32, float64:
+			hasFloat = true
+		case storage.Decimal:
+			hasDec = true
+		case int, int64, int32, int16, int8, uint, uint64, uint32, uint16, uint8:
+			hasInt = true
+		case bool:
+			hasBool = true
+		case time.Time:
+			hasDateTime = true
+		case string:
+			if _, err := storage.ParseDecimal(val); err == nil && strings.Contains(val, ".") {
+				hasDec = true
+			} else {
+				hasStr = true
+			}
+		default:
+			hasStr = true
+		}
+	}
+
+	if hasStr {
+		return storage.TypeVarChar
+	}
+	if hasDateTime {
+		return storage.TypeDateTime
+	}
+	if hasFloat {
+		return storage.TypeFloat
+	}
+	if hasDec {
+		return storage.TypeDecimal
+	}
+	if hasInt {
+		return storage.TypeInt
+	}
+	if hasBool {
+		return storage.TypeBool
+	}
+	return storage.TypeVarChar
+}
+
 func parseIdentifierToken(s string) (string, int) {
 	if s == "" {
 		return "", 0
@@ -463,56 +528,7 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 				colType = innerRes.ColumnTypes[colIdx]
 			}
 			if colType == storage.TypeUnknown {
-				hasFloat := false
-				hasDec := false
-				hasInt := false
-				hasBool := false
-				hasDateTime := false
-				hasStr := false
-
-				for _, row := range innerRes.Rows {
-					v, ok := row[rawCol]
-					if !ok {
-						v, ok = row[leafName]
-					}
-					if ok && v != nil {
-						switch val := v.(type) {
-						case float32, float64:
-							hasFloat = true
-						case storage.Decimal:
-							hasDec = true
-						case int, int64, int32, int16, int8, uint, uint64, uint32, uint16, uint8:
-							hasInt = true
-						case bool:
-							hasBool = true
-						case time.Time:
-							hasDateTime = true
-						case string:
-							if _, err := storage.ParseDecimal(val); err == nil && strings.Contains(val, ".") {
-								hasDec = true
-							} else {
-								hasStr = true
-							}
-						default:
-							hasStr = true
-						}
-					}
-				}
-
-				colType = storage.TypeVarChar
-				if hasStr {
-					colType = storage.TypeVarChar
-				} else if hasDateTime {
-					colType = storage.TypeDateTime
-				} else if hasFloat {
-					colType = storage.TypeFloat
-				} else if hasDec {
-					colType = storage.TypeDecimal
-				} else if hasInt {
-					colType = storage.TypeInt
-				} else if hasBool {
-					colType = storage.TypeBool
-				}
+				colType = inferFallbackColumnType(innerRes.Rows, rawCol, leafName)
 			}
 			schema.Columns = append(schema.Columns, storage.Column{
 				Name:       leafName,

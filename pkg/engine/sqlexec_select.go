@@ -2090,27 +2090,18 @@ func (s *Coordinator) execSelectInto(targetTable, projections, fromClause string
 		schema.Columns = append(schema.Columns, storage.NewSyntheticPKColumn(storage.SyntheticPKRowID))
 	}
 
-	for _, colName := range selRes.Columns {
-		colType := storage.TypeVarChar
-		if srcSchema != nil {
+	for colIdx, colName := range selRes.Columns {
+		colType := storage.TypeUnknown
+		if colIdx < len(selRes.ColumnTypes) {
+			colType = selRes.ColumnTypes[colIdx]
+		}
+		if colType == storage.TypeUnknown && srcSchema != nil {
 			if c, _, found := srcSchema.FindColumn(colName); found {
 				colType = c.Type
 			}
 		}
-		if colType == storage.TypeVarChar && len(selRes.Rows) > 0 {
-			for _, row := range selRes.Rows {
-				if v, ok := row[colName]; ok && v != nil {
-					switch v.(type) {
-					case int, int64:
-						colType = storage.TypeInt
-					case float64:
-						colType = storage.TypeFloat
-					case bool:
-						colType = storage.TypeBool
-					}
-					break
-				}
-			}
+		if colType == storage.TypeUnknown {
+			colType = inferFallbackColumnType(selRes.Rows, colName)
 		}
 
 		schema.Columns = append(schema.Columns, storage.Column{

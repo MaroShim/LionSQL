@@ -565,6 +565,7 @@
 | `DONE` | **`INTEG-VIKUNJA-1`** |  | Durability | P2 | Vikunja (프로젝트 칸반 & To-Do) | [`notes/plans/WOODPECKER_AND_VIKUNJA_INTEGRATION_PLAN.ko.md`](notes/plans/WOODPECKER_AND_VIKUNJA_INTEGRATION_PLAN.ko.md) |  |
 | `DONE` | **`INTEG-WIKIJS-1`** | `1.0-GA` | Ecosystem | P2 | Wiki.js (Node.js/Knex 기반 위키 및 문서 플랫폼) 스키마 마이그레이션 및 쿼리 호환성 검증 | [`notes/plans/EXTERNAL_APP_COMPATIBILITY_EXPLORATION_PLAN.ko.md`](notes/plans/EXTERNAL_APP_COMPATIBILITY_EXPLORATION_PLAN.ko.md) |  |
 | `DONE` | **`INTEG-WOODPECKER-1`** |  | Durability | P2 | Woodpecker CI (CI/CD 엔진) | [`notes/plans/WOODPECKER_AND_VIKUNJA_INTEGRATION_PLAN.ko.md`](notes/plans/WOODPECKER_AND_VIKUNJA_INTEGRATION_PLAN.ko.md) |  |
+| `PENDING` | **`LEGACY-AGG-TYPE-CLEANUP-1`** |  | Engine | P2 | 레거시 GROUP BY SUM/AVG 문자열 Decimal 추론 제거 (Post-1.0) | [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md) |  |
 | `DONE` | **`LIMITS-IDENTIFIER-LENGTH-GUARD-1`** | `v0.94.0` | Engine | P1 | 식별자 최대 길이(128자) DDL 파서 및 카탈로그 가드 | [`doc/internal/LIONSQL_LIMITS_AND_QUOTAS_SPEC.ko.md`](doc/internal/LIONSQL_LIMITS_AND_QUOTAS_SPEC.ko.md) |  |
 | `DONE` | **`LIMITS-IDLE-IN-TX-SESSION-ISOLATION-1`** | `v0.94.0` | Engine | P1 | idle_in_transaction_session_timeout 세션별 격리 및 활성 트랜잭션 바인딩 | [`doc/internal/LIONSQL_LIMITS_AND_QUOTAS_SPEC.ko.md`](doc/internal/LIONSQL_LIMITS_AND_QUOTAS_SPEC.ko.md) |  |
 | `DONE` | **`LIMITS-INDEX-KEY-AND-COLUMNS-GUARD-1`** | `v0.94.0` | Storage | P1 | 인덱스 키 최대 바이트(1,700B) 및 인덱스당 컬럼(32개) 상한 DDL 가드 | [`doc/internal/LIONSQL_LIMITS_AND_QUOTAS_SPEC.ko.md`](doc/internal/LIONSQL_LIMITS_AND_QUOTAS_SPEC.ko.md) |  |
@@ -684,6 +685,7 @@
 | `DONE` | **`PKG-OS-NATIVE-DISTRIBUTION-1`** | `v1.10.0` | Ecosystem | P2 | OS 네이티브 패키징 및 배포 인프라 구축 (Debian/Ubuntu .deb & macOS Homebrew) | [`notes/OS_NATIVE_PACKAGING_AND_DISTRIBUTION_PLAN.ko.md`](notes/OS_NATIVE_PACKAGING_AND_DISTRIBUTION_PLAN.ko.md) |  |
 | `DONE` | **`PLAN-SPEC-DRIVEN-TEST-DISCOVERY-METHODOLOGY-1`** | `1.0-GA` | Test | P1 | 스펙 기반 쿼리 생성, 차등 오라클 불일치 발견, RCA 및 TDD Red 등록 방법론 | [`notes/SPEC_DRIVEN_TEST_DISCOVERY_AND_TDD_METHODOLOGY_PLAN.ko.md`](notes/SPEC_DRIVEN_TEST_DISCOVERY_AND_TDD_METHODOLOGY_PLAN.ko.md) |  |
 | `PENDING` | **`PLAN-WINDOWS-CGO-STANDALONE-ECOSYSTEM-1`** | `Post-1.0` | Storage | P2 | Windows Cgo Standalone Ecosystem Packages & LionSQL Org Migration Plan | [`notes/plans/WINDOWS_CGO_STANDALONE_ECOSYSTEM_PLAN.ko.md`](notes/plans/WINDOWS_CGO_STANDALONE_ECOSYSTEM_PLAN.ko.md) |  |
+| `PENDING` | **`PLANNER-EXPR-COLTYPES-1`** |  | Planner | P2 | 계산식/VALUES 결과 ColumnTypes 정적 전파로 폴백 추론 완전 제거 (Post-1.0) | [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md) |  |
 | `DONE` | **`PLANNER-SLIM-1`** |  | Durability | P2 | & `PLANNER-AST-1~3` 플래너·엔진 정규식 완전 제거 및 순수 AST 전환 | [`notes/plans/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md`](notes/plans/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md) |  |
 | `PENDING` | **`POST-1.0-HA-SYNC-SEED-1`** |  | Replication | P2 | [Post-1.0] Implement Always On HA synchronous/semi-sync commit (RPO=0) and automatic snapshot seeding for replicas | [`notes/POST_1.0_ALWAYS_ON_HA_PLAN.ko.md`](notes/POST_1.0_ALWAYS_ON_HA_PLAN.ko.md) |  |
 | `PENDING` | **`POST-1.0-OBSERVABILITY-1`** |  | Observability | P2 | [Post-1.0] Enhance 1.x operational observability: EXPLAIN ANALYZE actuals, RowLockQueue contention hotspots, replication lag_ms, and WT cache pressure diagnostics | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
@@ -5476,6 +5478,12 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
+### [PENDING] 레거시 GROUP BY SUM/AVG 문자열 Decimal 추론 제거 (Post-1.0) `LEGACY-AGG-TYPE-CLEANUP-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-17 10:57:53
+- **Plan Doc**: [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md)
+
+---
+
 ### [DONE] 식별자 최대 길이(128자) DDL 파서 및 카탈로그 가드 `LIMITS-IDENTIFIER-LENGTH-GUARD-1`
 - **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-19 07:41:32
 - **Milestone**: `v0.94.0`
@@ -6383,6 +6391,12 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 - **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-11-21 12:16:57
 - **Milestone**: `Post-1.0`
 - **Plan Doc**: [`notes/plans/WINDOWS_CGO_STANDALONE_ECOSYSTEM_PLAN.ko.md`](notes/plans/WINDOWS_CGO_STANDALONE_ECOSYSTEM_PLAN.ko.md)
+
+---
+
+### [PENDING] 계산식/VALUES 결과 ColumnTypes 정적 전파로 폴백 추론 완전 제거 (Post-1.0) `PLANNER-EXPR-COLTYPES-1`
+- **Domain**: Planner | **Priority**: P2 | **Updated**: 2026-12-17 10:57:53
+- **Plan Doc**: [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md)
 
 ---
 

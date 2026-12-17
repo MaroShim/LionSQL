@@ -18,7 +18,8 @@
    - `pk_bypass` (`pkg/engine/pk_bypass.go`): `resolveTableProjectionTypes(plan.Schema, plan.ResultColumns)`로 `ColumnTypes`를 채움.
 2. **파생 테이블 구체화 시 스키마 타입 우선 사용**:
    - `resolveDerivedTables` (`pkg/engine/sqlexec_derived.go`): `i < len(innerRes.ColumnTypes) && innerRes.ColumnTypes[i] != storage.TypeUnknown`이면 값 기반 역추론을 건너뛰고 `innerRes.ColumnTypes[i]`를 그대로 사용.
-   - 계산식(`COUNT(*)`, `a + b`)이나 `VALUES` 등 `TypeUnknown`인 경우에만 기존 값 기반 추론(수정된 `time.Time` → `TypeDateTime` 포함)으로 폴백.
+   - `SELECT ... INTO` (`pkg/engine/sqlexec_select.go`): `selRes.ColumnTypes`를 우선 사용하고, `TypeUnknown` 폴백 추론은 `sqlexec_derived.go`와 공통 헬퍼(`inferFallbackColumnType`)로 통합해 `time.Time`/`Decimal` 누락 제거.
+   - 계산식(`COUNT(*)`, `a + b`)이나 `VALUES` 등 `TypeUnknown`인 경우에만 공통 헬퍼로 폴백.
 3. **TDD 검증 목표**:
    - 전 행이 `NULL`인 `DATETIME` 컬럼을 포함한 파생 테이블에서도 `TypeDateTime` 유지.
    - `'1.23'` 문자열이 담긴 `VARCHAR` 컬럼을 포함한 파생 테이블에서도 `TypeDecimal` 오추론 없이 `TypeVarChar` 유지.
@@ -35,3 +36,7 @@
 3. **3번: 타입 변환 단일화 + 전 타입 라운드트립 테스트 (`TYPE-CODEC-CONSOLIDATE-1`)**:
    - `formatStorageValue`(`sqlexec_eval.go`), `formatStorageVal`(`iterator.go`), `Value.Interface()`(`storage/engine.go`)를 단일 canonical 변환기로 통합.
    - 모든 `storage.DataType` × (직접 SELECT / 파생 테이블 / CTE / JOIN / PGWire / TDS) 전수 라운드트립 테스트 추가.
+4. **레거시 `GROUP BY` `SUM`/`AVG` 문자열 추론 제거 (`LEGACY-AGG-TYPE-CLEANUP-1`)**:
+   - `sqlexec_select.go` 레거시 `GROUP BY` 폴백의 `fmt.Sprintf("%v")` + `strings.Contains(".")` 기반 `Decimal`/`int` 추론을 제거하고 스키마/타입 기반 집계로 정리.
+5. **Planner 식(`VALUES`/계산식) 결과 타입 전파 (`PLANNER-EXPR-COLTYPES-1`)**:
+   - `a + b`, `COALESCE(...)`, `VALUES (...)` 등 파생 식의 정적 반환 타입을 `QueryResult.ColumnTypes`로 전파해 `inferFallbackColumnType` 폴백 자체를 완전 제거.

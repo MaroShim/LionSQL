@@ -188,3 +188,39 @@ func TestDerivedTable_PreservesColumnTypesOnAllNullAndDecimalString(t *testing.T
 		t.Fatalf("derived num_str=%q (%T), want %q", got, got, "001.230")
 	}
 }
+
+func TestSelectInto_PreservesColumnTypesOnAliasedDateTimeAndDecimalString(t *testing.T) {
+	coord, cleanup := setupDerivedValuesCoord(t)
+	defer cleanup()
+
+	if _, err := coord.ExecuteSQL("CREATE TABLE into_src (id INT PRIMARY KEY, ts DATETIME, num_str VARCHAR(50));"); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+	if _, err := coord.ExecuteSQL("INSERT INTO into_src VALUES (1, '1753-01-01 00:00:00', '001.230');"); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	if _, err := coord.ExecuteSQL("SELECT id, ts AS ts_alias, num_str AS str_alias INTO #tmp_into_types FROM into_src;"); err != nil {
+		t.Fatalf("select into: %v", err)
+	}
+
+	res, err := coord.ExecuteSQL("SELECT id, ts_alias, str_alias FROM #tmp_into_types ORDER BY id ASC;")
+	if err != nil {
+		t.Fatalf("select from temp: %v", err)
+	}
+	wantTypes := []storage.DataType{storage.TypeInt, storage.TypeDateTime, storage.TypeVarChar}
+	if len(res.ColumnTypes) != len(wantTypes) {
+		t.Fatalf("temp ColumnTypes len=%d, want %d (%v)", len(res.ColumnTypes), len(wantTypes), res.ColumnTypes)
+	}
+	for i, wt := range wantTypes {
+		if res.ColumnTypes[i] != wt {
+			t.Fatalf("temp ColumnTypes[%d]=%v, want %v", i, res.ColumnTypes[i], wt)
+		}
+	}
+	if _, ok := res.Rows[0]["ts_alias"].(time.Time); !ok {
+		t.Fatalf("temp ts_alias is %T (%v), expected time.Time", res.Rows[0]["ts_alias"], res.Rows[0]["ts_alias"])
+	}
+	if got := res.Rows[0]["str_alias"]; got != "001.230" {
+		t.Fatalf("temp str_alias=%q (%T), want %q", got, got, "001.230")
+	}
+}
