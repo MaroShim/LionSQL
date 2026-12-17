@@ -446,7 +446,7 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 
 		rawColMap := make(map[string]string, len(innerRes.Columns))
 		usedNames := make(map[string]bool, len(innerRes.Columns))
-		for _, rawCol := range innerRes.Columns {
+		for colIdx, rawCol := range innerRes.Columns {
 			leafName := rawCol
 			if _, ident, ok := proc.ParseQualifiedIdent(rawCol); ok {
 				leafName = ident
@@ -458,55 +458,61 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 			usedNames[strings.ToLower(leafName)] = true
 			rawColMap[leafName] = rawCol
 
-			hasFloat := false
-			hasDec := false
-			hasInt := false
-			hasBool := false
-			hasDateTime := false
-			hasStr := false
+			colType := storage.TypeUnknown
+			if colIdx < len(innerRes.ColumnTypes) {
+				colType = innerRes.ColumnTypes[colIdx]
+			}
+			if colType == storage.TypeUnknown {
+				hasFloat := false
+				hasDec := false
+				hasInt := false
+				hasBool := false
+				hasDateTime := false
+				hasStr := false
 
-			for _, row := range innerRes.Rows {
-				v, ok := row[rawCol]
-				if !ok {
-					v, ok = row[leafName]
-				}
-				if ok && v != nil {
-					switch val := v.(type) {
-					case float32, float64:
-						hasFloat = true
-					case storage.Decimal:
-						hasDec = true
-					case int, int64, int32, int16, int8, uint, uint64, uint32, uint16, uint8:
-						hasInt = true
-					case bool:
-						hasBool = true
-					case time.Time:
-						hasDateTime = true
-					case string:
-						if _, err := storage.ParseDecimal(val); err == nil && strings.Contains(val, ".") {
+				for _, row := range innerRes.Rows {
+					v, ok := row[rawCol]
+					if !ok {
+						v, ok = row[leafName]
+					}
+					if ok && v != nil {
+						switch val := v.(type) {
+						case float32, float64:
+							hasFloat = true
+						case storage.Decimal:
 							hasDec = true
-						} else {
+						case int, int64, int32, int16, int8, uint, uint64, uint32, uint16, uint8:
+							hasInt = true
+						case bool:
+							hasBool = true
+						case time.Time:
+							hasDateTime = true
+						case string:
+							if _, err := storage.ParseDecimal(val); err == nil && strings.Contains(val, ".") {
+								hasDec = true
+							} else {
+								hasStr = true
+							}
+						default:
 							hasStr = true
 						}
-					default:
-						hasStr = true
 					}
 				}
-			}
 
-			colType := storage.TypeVarChar
-			if hasStr {
 				colType = storage.TypeVarChar
-			} else if hasDateTime {
-				colType = storage.TypeDateTime
-			} else if hasFloat {
-				colType = storage.TypeFloat
-			} else if hasDec {
-				colType = storage.TypeDecimal
-			} else if hasInt {
-				colType = storage.TypeInt
-			} else if hasBool {
-				colType = storage.TypeBool
+				if hasStr {
+					colType = storage.TypeVarChar
+				} else if hasDateTime {
+					colType = storage.TypeDateTime
+				} else if hasFloat {
+					colType = storage.TypeFloat
+				} else if hasDec {
+					colType = storage.TypeDecimal
+				} else if hasInt {
+					colType = storage.TypeInt
+				} else if hasBool {
+					colType = storage.TypeBool
+				}
 			}
 			schema.Columns = append(schema.Columns, storage.Column{
 				Name:       leafName,

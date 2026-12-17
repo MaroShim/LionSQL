@@ -6,6 +6,7 @@ import (
 
 	"lionsql/pkg/catalog"
 	"lionsql/pkg/engine"
+	"lionsql/pkg/storage"
 	"lionsql/pkg/storage/memengine"
 )
 
@@ -143,5 +144,47 @@ func TestDerivedTable_PreservesDateTimeType(t *testing.T) {
 		if !dTime.Equal(subTime) {
 			t.Fatalf("row %d ts mismatch: direct=%v derived=%v", i, dTime, subTime)
 		}
+	}
+}
+
+func TestDerivedTable_PreservesColumnTypesOnAllNullAndDecimalString(t *testing.T) {
+	coord, cleanup := setupDerivedValuesCoord(t)
+	defer cleanup()
+
+	if _, err := coord.ExecuteSQL("CREATE TABLE coltype_src (id INT PRIMARY KEY, ts DATETIME, num_str VARCHAR(50));"); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+	if _, err := coord.ExecuteSQL("INSERT INTO coltype_src VALUES (1, NULL, '001.230');"); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	directRes, err := coord.ExecuteSQL("SELECT id, ts, num_str FROM coltype_src ORDER BY id ASC;")
+	if err != nil {
+		t.Fatalf("direct select: %v", err)
+	}
+	wantTypes := []storage.DataType{storage.TypeInt, storage.TypeDateTime, storage.TypeVarChar}
+	if len(directRes.ColumnTypes) != len(wantTypes) {
+		t.Fatalf("direct ColumnTypes len=%d, want %d (%v)", len(directRes.ColumnTypes), len(wantTypes), directRes.ColumnTypes)
+	}
+	for i, wt := range wantTypes {
+		if directRes.ColumnTypes[i] != wt {
+			t.Fatalf("direct ColumnTypes[%d]=%v, want %v", i, directRes.ColumnTypes[i], wt)
+		}
+	}
+
+	derivedRes, err := coord.ExecuteSQL("SELECT sub.id, sub.ts, sub.num_str FROM (SELECT id, ts, num_str FROM coltype_src) AS sub ORDER BY sub.id ASC;")
+	if err != nil {
+		t.Fatalf("derived select: %v", err)
+	}
+	if len(derivedRes.ColumnTypes) != len(wantTypes) {
+		t.Fatalf("derived ColumnTypes len=%d, want %d (%v)", len(derivedRes.ColumnTypes), len(wantTypes), derivedRes.ColumnTypes)
+	}
+	for i, wt := range wantTypes {
+		if derivedRes.ColumnTypes[i] != wt {
+			t.Fatalf("derived ColumnTypes[%d]=%v, want %v", i, derivedRes.ColumnTypes[i], wt)
+		}
+	}
+	if got := derivedRes.Rows[0]["num_str"]; got != "001.230" {
+		t.Fatalf("derived num_str=%q (%T), want %q", got, got, "001.230")
 	}
 }

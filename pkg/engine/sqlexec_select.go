@@ -376,11 +376,127 @@ func (s *Coordinator) runVolcanoPlan(ctx context.Context, plan *planner.PlanNode
 		Success:      true,
 		Command:      "SELECT",
 		Columns:      cols,
+		ColumnTypes:  s.resolvePlanColumnTypes(plan, qInfo, cols, cs),
 		Rows:         rows,
 		Values:       values,
 		RowsAffected: int64(rowCount),
 		DurationUS:   time.Since(start).Microseconds(),
 	}, nil
+}
+
+func (s *Coordinator) resolvePlanColumnTypes(plan *planner.PlanNode, qInfo *planner.QueryInfo, cols []string, cs *ClientSession) []storage.DataType {
+	if len(cols) == 0 || plan == nil {
+		return nil
+	}
+	getter := s.getTableGetter(cs)
+	if getter == nil {
+		return nil
+	}
+
+	var schemas []*storage.TableSchema
+	schemaByRef := make(map[string]*storage.TableSchema)
+	var walk func(n *planner.PlanNode)
+	walk = func(n *planner.PlanNode) {
+		if n == nil {
+			return
+		}
+		if n.Relation != "" {
+			if sch, err := getter(n.Relation); err == nil && sch != nil {
+				schemas = append(schemas, sch)
+				schemaByRef[strings.ToLower(n.Relation)] = sch
+				schemaByRef[strings.ToLower(sqlutil.CleanIdentifier(n.Relation))] = sch
+				if n.Alias != "" {
+					schemaByRef[strings.ToLower(sqlutil.CleanIdentifier(n.Alias))] = sch
+				}
+			}
+		}
+		for _, ch := range n.Children {
+			walk(ch)
+		}
+	}
+	walk(plan)
+	var projs []string
+	if qInfo != nil {
+		projs = qInfo.Projections
+	}
+	return resolveColumnTypesFromSchemas(schemas, schemaByRef, projs, cols)
+}
+
+func (s *Coordinator) resolveVDBESelectColumnTypes(cleaned string, cols []string, cs *ClientSession) []storage.DataType {
+	if len(cols) == 0 {
+		return nil
+	}
+	qInfo, err := planner.NewPlanner().ParseSelect(cleaned)
+	if err != nil || qInfo == nil || qInfo.TableName == "" {
+		return nil
+	}
+	tbl := cleanIdentifier(qInfo.TableName)
+	sch, err := s.getTable(cs, tbl)
+	if err != nil || sch == nil {
+		return nil
+	}
+	schemaByRef := map[string]*storage.TableSchema{
+		strings.ToLower(qInfo.TableName): sch,
+		strings.ToLower(tbl):             sch,
+	}
+	if qInfo.TableAlias != "" {
+		schemaByRef[strings.ToLower(cleanIdentifier(qInfo.TableAlias))] = sch
+	}
+	return resolveColumnTypesFromSchemas([]*storage.TableSchema{sch}, schemaByRef, qInfo.Projections, cols)
+}
+
+func resolveColumnTypesFromSchemas(schemas []*storage.TableSchema, schemaByRef map[string]*storage.TableSchema, projections []string, cols []string) []storage.DataType {
+	if len(schemas) == 0 || len(cols) == 0 {
+		return nil
+	}
+	out := make([]storage.DataType, len(cols))
+	resolvedAny := false
+	for i, col := range cols {
+		ref := col
+		if len(projections) == len(cols) {
+			projTrim := strings.TrimSpace(projections[i])
+			if expr, alias, hasAs := sqlutil.SplitAsAlias(projTrim); hasAs && strings.EqualFold(sqlutil.CleanIdentifier(alias), sqlutil.CleanIdentifier(col)) {
+				ref = strings.TrimSpace(expr)
+			} else if projTrim != "*" && !strings.HasSuffix(projTrim, ".*") {
+				ref = projTrim
+			}
+		}
+
+		if tblRef, colName, ok := proc.ParseQualifiedIdent(ref); ok {
+			if sch, found := schemaByRef[strings.ToLower(sqlutil.CleanIdentifier(tblRef))]; found {
+				if colDef, _, ok := sch.FindColumn(sqlutil.CleanIdentifier(colName)); ok {
+					out[i] = colDef.Type
+					resolvedAny = true
+					continue
+				}
+			}
+		}
+
+		cleanCol := sqlutil.CleanIdentifier(ref)
+		if cleanCol == "" {
+			continue
+		}
+		var matchedType storage.DataType
+		ambiguous := false
+		for _, sch := range schemas {
+			if colDef, _, ok := sch.FindColumn(cleanCol); ok {
+				if matchedType == storage.TypeUnknown {
+					matchedType = colDef.Type
+				} else if matchedType != colDef.Type {
+					ambiguous = true
+					break
+				}
+			}
+		}
+		if !ambiguous && matchedType != storage.TypeUnknown {
+			out[i] = matchedType
+			resolvedAny = true
+		}
+	}
+	if !resolvedAny {
+		return nil
+	}
+	return out
 }
 
 
@@ -2302,6 +2418,7 @@ func (s *Coordinator) execVDBESelect(cleaned string, start time.Time, cs *Client
 		Success:      true,
 		Command:      "SELECT",
 		Columns:      execRes.Columns,
+		ColumnTypes:  s.resolveVDBESelectColumnTypes(cleaned, execRes.Columns, cs),
 		Rows:         execRes.Rows,
 		Values:       execRes.Values,
 		RowsAffected: rc,

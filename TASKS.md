@@ -712,6 +712,7 @@
 | `DONE` | **`REFACTOR-TSQL-SESSION-VARS-VDBE-1`** | `v0.94.0` | Engine | P1 | sqlexec 텍스트 치환 전면 폐지 및 T-SQL 세션 변수 VDBE AST/레지스터 바인딩 일원화 | [`notes/plans/REFACTOR_TSQL_SESSION_VARS_VDBE_PLAN.ko.md`](notes/plans/REFACTOR_TSQL_SESSION_VARS_VDBE_PLAN.ko.md) |  |
 | `DONE` | **`REFACTOR-VIRTUAL-CATALOG-1`** | `1.0-GA` | Catalog | P2 | 가상 카탈로그(pkg/catalog/virtual & sqlexec_dbcc) 구조 통합 및 보일러플레이트 리팩토링 | [`notes/plans/VIRTUAL_CATALOG_REFACTORING_PLAN.ko.md`](notes/plans/VIRTUAL_CATALOG_REFACTORING_PLAN.ko.md) |  |
 | `PENDING` | **`REPL-STREAM-BIN-1`** | `v1.60.0` | Replication | P2 | Replication 네트워크 Length-Prefixed Binary Frame Zero-Copy 스트리밍 |  |  |
+| `DONE` | **`RES-COLTYPES-PARITY-1`** |  | Engine | P1 | QueryResult.ColumnTypes 기반 파생 테이블 스키마 타입 보존 (경량 1번) | [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md) |  |
 | `DONE` | **`RESEARCH-INPROCESS-REBOOT-USE`** | `Spec-Out` | Research | P3 | [Post-1.0 초안] In-Process Graceful Reboot 기반 물리 서브폴더 USE DB 전환 아키텍처 연구 | [`notes/plans/IN_PROCESS_REBOOT_MULTI_DATABASE_PLAN.ko.md`](notes/plans/IN_PROCESS_REBOOT_MULTI_DATABASE_PLAN.ko.md) |  |
 | `DONE` | **`ROUTING-AST-CATALOG-1`** |  | Durability | P2 | 심볼 테이블 & AST 기반 쿼리 라우팅 리팩토링 | [`notes/plans/AST_CATALOG_ROUTING_REFACTORING_PLAN.ko.md`](notes/plans/AST_CATALOG_ROUTING_REFACTORING_PLAN.ko.md) |  |
 | `DONE` | **`S-SYNTAX-EMPTY-PARENS`** | `v1.10.0` | Engine | P3 | 빈 괄호 IN () 문법 평가 정책 (미결 검토) | [`notes/plans/EMPTY_IN_PREDICATE_EVALUATION_PLAN.ko.md`](notes/plans/EMPTY_IN_PREDICATE_EVALUATION_PLAN.ko.md) |  |
@@ -777,6 +778,8 @@
 | `DONE` | **`TX-SAVEPOINT-BOUND-1`** | `v0.95.0` | Transaction | P1 | 세이브포인트 스택 무제한 누적 방어 상한선 가드 (Max 128) | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `COMPLETED` | **`TX-SAVEPOINT-MULTI-UNDO-FAULT-1`** | `v0.97.0` | Transaction | P2 | 다중 DDL Undo 실패 시 Fail-Closed 예외 전파 및 롤백 무결성 검증 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`TX-SESSION-TIMEOUT-1`** | `v0.95.0` | Session | P1 | 세션 비정상 단절 시 1.5초 롤백 타임아웃 강제 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
+| `PENDING` | **`TYPE-CODEC-CONSOLIDATE-1`** |  | Engine | P2 | storage.Value 변환 함수 단일화 및 전 타입 라운드트립 테스트 (Post-1.0) | [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md) |  |
+| `PENDING` | **`TYPE-SWITCH-EXHAUSTIVE-1`** |  | Engine | P2 | DataType 변환 default 폴백 제거 및 exhaustive 정적 검사 (Post-1.0) | [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md) |  |
 | `PENDING` | **`VDBE-EVALROWEXPR-ELIM-1`** | `Post-1.0` | Runtime | P2 | [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) | [`notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md`](notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md) |  |
 | `PENDING` | **`VDBE-VAR-SLOTS-1`** | `Post-1.0` | Runtime | P2 | [v0.97/v0.98] Replace string-keyed f.vars map (getVar/setVar) with compile-time integer variable slot array in VMFrame |  |  |
 | `DONE` | **`WAL-DELTA-1`** | `Spec-Out` | Engine | P2 | Partial / Delta WAL 로깅 (UPDATE 컬럼 차분 비트마스킹) |  |  |
@@ -6584,6 +6587,12 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
+### [DONE] QueryResult.ColumnTypes 기반 파생 테이블 스키마 타입 보존 (경량 1번) `RES-COLTYPES-PARITY-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-12-17 10:53:45
+- **Plan Doc**: [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md)
+
+---
+
 ### [DONE] [Post-1.0 초안] In-Process Graceful Reboot 기반 물리 서브폴더 USE DB 전환 아키텍처 연구 `RESEARCH-INPROCESS-REBOOT-USE`
 - **Domain**: Research | **Priority**: P3 | **Updated**: 2026-11-16 14:21:04
 - **Milestone**: `Spec-Out`
@@ -7106,6 +7115,18 @@ SQL Server 호환성 매트릭스 §9.9 잔여 항목(Post-1.0). 클라이언트
 - **Domain**: Session | **Priority**: P1 | **Updated**: 2026-11-29 00:59:59
 - **Milestone**: `v0.95.0`
 - **Plan Doc**: [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md)
+
+---
+
+### [PENDING] storage.Value 변환 함수 단일화 및 전 타입 라운드트립 테스트 (Post-1.0) `TYPE-CODEC-CONSOLIDATE-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-17 10:51:33
+- **Plan Doc**: [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md)
+
+---
+
+### [PENDING] DataType 변환 default 폴백 제거 및 exhaustive 정적 검사 (Post-1.0) `TYPE-SWITCH-EXHAUSTIVE-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-17 10:51:33
+- **Plan Doc**: [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md)
 
 ---
 

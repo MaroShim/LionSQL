@@ -26,6 +26,7 @@ type PKLookupPlan struct {
 	PKColType     storage.DataType
 	IsSelectAll   bool
 	ResultColumns []string
+	ColumnTypes   []storage.DataType
 	SchemaVersion uint64
 }
 
@@ -409,6 +410,7 @@ func (s *Coordinator) tryPKLookupBypass(query string, start time.Time, cs *Clien
 			PKColType:     pkCol.Type,
 			IsSelectAll:   pq.isSelectAll,
 			ResultColumns: resultCols,
+			ColumnTypes:   resolveTableProjectionTypes(schema, resultCols),
 			SchemaVersion: currSchemaVer,
 		}
 
@@ -472,6 +474,7 @@ func (s *Coordinator) tryPKLookupBypass(query string, start time.Time, cs *Clien
 				Success:      true,
 				Command:      "SELECT",
 				Columns:      plan.ResultColumns,
+				ColumnTypes:  plan.ColumnTypes,
 				Rows:         []map[string]any{},
 				RowsAffected: 0,
 				DurationUS:   time.Since(start).Microseconds(),
@@ -498,6 +501,7 @@ func (s *Coordinator) tryPKLookupBypass(query string, start time.Time, cs *Clien
 		Success:      true,
 		Command:      "SELECT",
 		Columns:      plan.ResultColumns,
+		ColumnTypes:  plan.ColumnTypes,
 		Rows:         []map[string]any{row},
 		RowsAffected: 1,
 		DurationUS:   time.Since(start).Microseconds(),
