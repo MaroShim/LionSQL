@@ -23,11 +23,13 @@ import (
 // ProtocolHarness hosts ephemeral PGWire and TDS servers backed by a shared Coordinator
 // so queries can be cross-checked across in-process, PGWire, and TDS paths.
 type ProtocolHarness struct {
-	pgSrv     *wire.Server
-	tdsSrv    *tds.Server
-	pgDB      *sql.DB
-	tdsDB     *sql.DB
-	closeOnce sync.Once
+	coord        *engine.Coordinator
+	pgInProcSess string
+	pgSrv        *wire.Server
+	tdsSrv       *tds.Server
+	pgDB         *sql.DB
+	tdsDB        *sql.DB
+	closeOnce    sync.Once
 }
 
 // NewProtocolHarness starts ephemeral PGWire and TDS listeners on 127.0.0.1:0
@@ -65,11 +67,23 @@ func NewProtocolHarness(cat *catalog.Catalog, eng storage.Engine, coord *engine.
 	}
 	tdsDB.SetMaxOpenConns(2)
 
+	pgInProcSess := fmt.Sprintf("proto_pg_%d", pgPort)
+	if _, err := coord.GetOrCreateSession(pgInProcSess); err != nil {
+		_ = tdsDB.Close()
+		_ = pgDB.Close()
+		_ = tdsSrv.Close()
+		_ = pgSrv.Close()
+		return nil, fmt.Errorf("create pg in-proc session: %w", err)
+	}
+	coord.SetSessionDialect(pgInProcSess, engine.DialectPostgres)
+
 	h := &ProtocolHarness{
-		pgSrv:  pgSrv,
-		tdsSrv: tdsSrv,
-		pgDB:   pgDB,
-		tdsDB:  tdsDB,
+		coord:        coord,
+		pgInProcSess: pgInProcSess,
+		pgSrv:        pgSrv,
+		tdsSrv:       tdsSrv,
+		pgDB:         pgDB,
+		tdsDB:        tdsDB,
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -91,6 +105,9 @@ func (h *ProtocolHarness) Close() {
 		return
 	}
 	h.closeOnce.Do(func() {
+		if h.coord != nil && h.pgInProcSess != "" {
+			h.coord.CloseSession(h.pgInProcSess)
+		}
 		if h.pgDB != nil {
 			_ = h.pgDB.Close()
 		}
@@ -152,7 +169,8 @@ func CheckProtocolParity(
 		return nil, nil
 	}
 
-	baseRes, baseErr := coord.ExecuteSessionSQL(sessID, query.SQL)
+	baseTSQLRes, baseTSQLErr := coord.ExecuteSessionSQL(sessID, query.SQL)
+	basePGRes, basePGErr := coord.ExecuteSessionSQL(h.pgInProcSess, query.SQL)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -160,10 +178,10 @@ func CheckProtocolParity(
 	pgRes, pgErr := queryWireDB(ctx, h.pgDB, query.SQL)
 	tdsRes, tdsErr := queryWireDB(ctx, h.tdsDB, query.SQL)
 
-	if disc := compareWirePath("InProcess", baseRes, baseErr, "PGWire", pgRes, pgErr, query, tableDDL, insertDMLs); disc != nil {
+	if disc := compareWirePath("InProcess(PG)", basePGRes, basePGErr, "PGWire", pgRes, pgErr, query, tableDDL, insertDMLs); disc != nil {
 		return disc, nil
 	}
-	if disc := compareWirePath("InProcess", baseRes, baseErr, "TDS", tdsRes, tdsErr, query, tableDDL, insertDMLs); disc != nil {
+	if disc := compareWirePath("InProcess(TSQL)", baseTSQLRes, baseTSQLErr, "TDS", tdsRes, tdsErr, query, tableDDL, insertDMLs); disc != nil {
 		return disc, nil
 	}
 	return nil, nil
