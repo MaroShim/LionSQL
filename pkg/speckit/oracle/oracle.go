@@ -18,6 +18,7 @@ const (
 	DiscrepancyTLP        DiscrepancyType = "TLP"
 	DiscrepancyPQS        DiscrepancyType = "PQS"
 	DiscrepancyAlgebraic  DiscrepancyType = "Algebraic"
+	DiscrepancyProtocol   DiscrepancyType = "ProtocolParity"
 )
 
 // Discrepancy represents a detected behavioral anomaly between expected and actual results.

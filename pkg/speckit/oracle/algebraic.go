@@ -73,8 +73,8 @@ func CheckAlgebraic(
 		}
 
 		for _, col := range colsToCompare {
-			valA, isNullA := normalizeVal(rowA[col])
-			valB, isNullB := normalizeVal(rowB[col])
+			valA, isNullA := NormalizeValue(rowA[col])
+			valB, isNullB := NormalizeValue(rowB[col])
 			if isNullA != isNullB {
 				return &Discrepancy{
 					Type:            DiscrepancyAlgebraic,

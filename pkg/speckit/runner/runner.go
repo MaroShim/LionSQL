@@ -22,15 +22,19 @@ import (
 
 // Config configures the Spec Discovery Runner.
 type Config struct {
-	Duration        time.Duration
-	Workers         int
-	MaxDepth        int
-	OracleType      string  // "norec", "dualengine", "all"
-	OutputDir       string  // Directory to write TDD Red test files (e.g. "test/spec_defects")
-	Verbose         bool
-	Hardcore        bool    // Enables heterogeneous engines, multi-table joins, subqueries, adversarial types, transaction chaos
-	MutationRatio   float64 // Frequency of interleaved DML and transaction rollbacks (e.g. 0.20)
-	AsymmetricIndex bool    // Asymmetrically build secondary indexes on engine 2
+	Duration         time.Duration
+	Workers          int
+	MaxDepth         int
+	OracleType       string        // "norec", "dualengine", "protocol", "all"
+	OutputDir        string        // Directory to write TDD Red test files (e.g. "test/spec_defects")
+	Verbose          bool
+	Hardcore         bool          // Enables heterogeneous engines, multi-table joins, subqueries, adversarial types, transaction chaos
+	MutationRatio    float64       // Frequency of interleaved DML and transaction rollbacks (e.g. 0.20)
+	AsymmetricIndex  bool          // Asymmetrically build secondary indexes on engine 2
+	Seed             int64         // Base PRNG seed for deterministic replay (0 = auto)
+	ProtocolParity   bool          // Enable PGWire/TDS vs In-Process protocol parity checks
+	MaxDiscrepancies int           // Stop early after recording N discrepancies (0 = unlimited)
+	ReportInterval   time.Duration // Periodic progress log interval (0 = disabled)
 }
 
 // Result summarizes the discovery run.
@@ -41,6 +45,7 @@ type Result struct {
 	TDDTestFiles    []string
 	ElapsedDuration time.Duration
 	OracleExecuted  oracle.DiscrepancyType
+	Seed            int64
 }
 
 // Run executes the autonomous discovery loop.
@@ -58,10 +63,17 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 		_ = os.MkdirAll(cfg.OutputDir, 0755)
 	}
 
-	res := &Result{}
+	baseSeed := cfg.Seed
+	if baseSeed == 0 {
+		baseSeed = time.Now().UnixNano()
+	}
+
+	res := &Result{Seed: baseSeed}
 	switch strings.ToLower(cfg.OracleType) {
 	case "dualengine":
 		res.OracleExecuted = oracle.DiscrepancyDualEngine
+	case "protocol":
+		res.OracleExecuted = oracle.DiscrepancyProtocol
 	case "tlp":
 		res.OracleExecuted = oracle.DiscrepancyTLP
 	case "pqs":
@@ -83,11 +95,36 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 	var wg sync.WaitGroup
 	start := time.Now()
 
+	if cfg.ReportInterval > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ticker := time.NewTicker(cfg.ReportInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					elapsed := time.Since(start)
+					q := queryCount.Load()
+					t := tableCount.Load()
+					discMu.Lock()
+					d := len(res.Discrepancies)
+					discMu.Unlock()
+					qps := float64(q) / elapsed.Seconds()
+					fmt.Printf("[PROGRESS] elapsed=%s tables=%d queries=%d qps=%.1f discrepancies=%d seed=%d\n",
+						elapsed.Round(time.Second), t, q, qps, d, baseSeed)
+				}
+			}
+		}()
+	}
+
 	for workerID := 0; workerID < cfg.Workers; workerID++ {
 		wg.Add(1)
 		go func(wid int) {
 			defer wg.Done()
-			rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(wid*1000)))
+			rng := rand.New(rand.NewSource(baseSeed + int64(wid)*1000003))
 
 			// Primary Engine: In-Memory OCC
 			eng := memengine.New()
@@ -96,6 +133,19 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 			cat := catalog.New(eng)
 			coord := engine.NewCoordinator(cat, eng, engine.Config{})
 			defer coord.Close()
+
+			var protoH *oracle.ProtocolHarness
+			if cfg.ProtocolParity || strings.EqualFold(cfg.OracleType, "protocol") {
+				var protoErr error
+				protoH, protoErr = oracle.NewProtocolHarness(cat, eng, coord)
+				if protoErr != nil {
+					if cfg.Verbose {
+						fmt.Printf("[WARN] Worker %d protocol harness unavailable: %v\n", wid, protoErr)
+					}
+				} else {
+					defer protoH.Close()
+				}
+			}
 
 			sessID := fmt.Sprintf("spec_runner_worker_%d", wid)
 			_, _ = coord.GetOrCreateSession(sessID)
@@ -898,9 +948,12 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 					}
 
 					if disc == nil {
-						mode := cfg.OracleType
+						mode := strings.ToLower(cfg.OracleType)
 						if mode == "all" {
 							modes := []string{"norec", "tlp", "pqs", "dualengine", "algebraic"}
+							if protoH != nil {
+								modes = append(modes, "protocol")
+							}
 							mode = modes[rng.Intn(len(modes))]
 						}
 
@@ -977,22 +1030,16 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 								disc, err = oracle.CheckNoREC(coord, sessID, pair, strings.Join(allDDLs, "\n"), allDMLs)
 							}
 						case "dualengine":
-							var q grammar.SelectQuery
-							if isMultiTable {
-								if rng.Float64() < 0.6 {
-									q = grammar.GenerateJoinQuery(rng, multi, cfg.MaxDepth)
-								} else {
-									q = grammar.GenerateSubquery(rng, multi)
-								}
-							} else if cfg.Hardcore && rng.Float64() < 0.35 {
-								q = grammar.GenerateAggregateQuery(rng, table)
-							} else {
-								q = grammar.GenerateSelectQuery(rng, table, cfg.MaxDepth)
-							}
-
+							q := generateSelectForParity(rng, cfg, isMultiTable, multi, table)
 							queryCount.Add(2)
 							if coord2 != nil {
 								disc, err = oracle.CheckDualEngine(coord, sessID, engine1Name, coord2, sessID2, engine2Name, q, strings.Join(allDDLs, "\n"), allDMLs, eng2IndexDDL, eng1IndexDDL)
+							}
+						case "protocol":
+							if protoH != nil {
+								q := generateSelectForParity(rng, cfg, isMultiTable, multi, table)
+								queryCount.Add(3)
+								disc, err = oracle.CheckProtocolParity(coord, sessID, protoH, q, strings.Join(allDDLs, "\n"), allDMLs)
 							}
 						case "tlp":
 							pair := grammar.GenerateTLPPair(rng, table, cfg.MaxDepth)
@@ -1082,10 +1129,14 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 							_ = os.WriteFile(filePath, []byte(content), 0644)
 							res.TDDTestFiles = append(res.TDDTestFiles, filePath)
 						}
+						reachedLimit := cfg.MaxDiscrepancies > 0 && defectNum >= cfg.MaxDiscrepancies
 						discMu.Unlock()
 
 						if cfg.Verbose {
 							fmt.Printf("[DISCOVERY] Worker %d found discrepancy #%d (%s): %s\n", wid, defectNum, disc.Type, disc.Details)
+						}
+						if reachedLimit {
+							cancel()
 						}
 					}
 				}
@@ -1111,4 +1162,17 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 	res.TotalTables = tableCount.Load()
 
 	return res, nil
+}
+
+func generateSelectForParity(rng *rand.Rand, cfg Config, isMultiTable bool, multi grammar.MultiTableSchema, table grammar.TableSchema) grammar.SelectQuery {
+	if isMultiTable {
+		if rng.Float64() < 0.6 {
+			return grammar.GenerateJoinQuery(rng, multi, cfg.MaxDepth)
+		}
+		return grammar.GenerateSubquery(rng, multi)
+	}
+	if cfg.Hardcore && rng.Float64() < 0.35 {
+		return grammar.GenerateAggregateQuery(rng, table)
+	}
+	return grammar.GenerateSelectQuery(rng, table, cfg.MaxDepth)
 }

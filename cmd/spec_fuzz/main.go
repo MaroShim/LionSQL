@@ -16,12 +16,16 @@ func main() {
 	durationFlag := flag.Duration("duration", 5*time.Second, "Discovery run duration (e.g. 5s, 30s, 1m)")
 	workersFlag := flag.Int("workers", 4, "Number of concurrent fuzzer workers")
 	depthFlag := flag.Int("depth", 3, "Maximum predicate AST recursion depth")
-	oracleFlag := flag.String("oracle", "norec", "Oracle type: norec, dualengine, or all")
+	oracleFlag := flag.String("oracle", "norec", "Oracle type: norec, dualengine, protocol, or all")
 	outputFlag := flag.String("output", "test/spec_defects", "Output directory for generated TDD Red test files")
 	verboseFlag := flag.Bool("v", true, "Verbose logging of discovery events")
 	hardcoreFlag := flag.Bool("hardcore", true, "Enable extreme hardcore fuzzing (joins, subqueries, hostile types, mutation chaos)")
 	mutationsFlag := flag.Float64("mutations", 0.15, "Transactional mutation chaos ratio")
 	asymmetricIndexFlag := flag.Bool("idx", true, "Asymmetrically build secondary indexes on secondary engine")
+	seedFlag := flag.Int64("seed", 0, "Base PRNG seed for reproducible sweeps (0 = auto)")
+	protocolFlag := flag.Bool("protocol", false, "Enable PGWire/TDS vs In-Process protocol parity oracle")
+	maxDiscFlag := flag.Int("max-discrepancies", 0, "Stop early after N discrepancies (0 = unlimited)")
+	reportIntervalFlag := flag.Duration("report-interval", 0, "Periodic progress log interval (e.g. 1m)")
 	flag.Parse()
 
 	fmt.Println("================================================================================")
@@ -34,6 +38,8 @@ func main() {
 	fmt.Printf(" [Hardcore]  %v (joins, subqueries, hostile types, chaos)\n", *hardcoreFlag)
 	fmt.Printf(" [Mutations] %.1f%%\n", *mutationsFlag*100)
 	fmt.Printf(" [Asymm Idx] %v\n", *asymmetricIndexFlag)
+	fmt.Printf(" [Protocol]  %v\n", *protocolFlag)
+	fmt.Printf(" [Seed]      %d (0=auto)\n", *seedFlag)
 	fmt.Printf(" [Output]    %s\n", *outputFlag)
 	fmt.Println("--------------------------------------------------------------------------------")
 	fmt.Println("Starting autonomous specification exploration...")
@@ -42,15 +48,19 @@ func main() {
 	defer stop()
 
 	cfg := runner.Config{
-		Duration:        *durationFlag,
-		Workers:         *workersFlag,
-		MaxDepth:        *depthFlag,
-		OracleType:      *oracleFlag,
-		OutputDir:       *outputFlag,
-		Verbose:         *verboseFlag,
-		Hardcore:        *hardcoreFlag,
-		MutationRatio:   *mutationsFlag,
-		AsymmetricIndex: *asymmetricIndexFlag,
+		Duration:         *durationFlag,
+		Workers:          *workersFlag,
+		MaxDepth:         *depthFlag,
+		OracleType:       *oracleFlag,
+		OutputDir:        *outputFlag,
+		Verbose:          *verboseFlag,
+		Hardcore:         *hardcoreFlag,
+		MutationRatio:    *mutationsFlag,
+		AsymmetricIndex:  *asymmetricIndexFlag,
+		Seed:             *seedFlag,
+		ProtocolParity:   *protocolFlag,
+		MaxDiscrepancies: *maxDiscFlag,
+		ReportInterval:   *reportIntervalFlag,
 	}
 
 	res, err := runner.Run(ctx, cfg)
@@ -63,6 +73,7 @@ func main() {
 	fmt.Println("  Exploration Summary")
 	fmt.Println("--------------------------------------------------------------------------------")
 	fmt.Printf("  Elapsed Time:       %v\n", res.ElapsedDuration.Round(time.Millisecond))
+	fmt.Printf("  Effective Seed:     %d\n", res.Seed)
 	fmt.Printf("  Tables Fuzzed:      %d\n", res.TotalTables)
 	fmt.Printf("  Queries Evaluated:  %d (%.1f QPS)\n", res.TotalQueries, float64(res.TotalQueries)/res.ElapsedDuration.Seconds())
 	fmt.Printf("  Discrepancies:      %d detected\n", len(res.Discrepancies))

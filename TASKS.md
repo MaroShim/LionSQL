@@ -281,6 +281,7 @@
 | `DONE` | **`CBO-STATS-HISTOGRAM-1`** | `v0.95.0` | Planner | P1 | CBO 64-버킷 등고선 히스토그램 및 MCV 카디널리티 엔진 | [`--priority`](--priority) |  |
 | `DONE` | **`CFG-MEMORY-COMPACT-DEFAULT-1`** |  | STORAGE | P1 | 인메모리 컴팩트(compact) 모드 4대 게이트 검증 및 기본값 공식 승격 | [`notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md`](notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md) |  |
 | `DONE` | **`CFG-STORAGE-OPT-1`** |  | CONFIG | P1 | 스토리지 옵션 계층 분리(--disk/--memory) 및 하위 호환성 매핑 | [`notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md`](notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md) |  |
+| `PENDING` | **`CHAOS-INVARIANT-AUDIT-1`** |  | Test | P1 | -race 기반 DML+DDL+Index+Savepoint+Compact 혼합 카오스 및 전수 감사 | [`notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md`](notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md) |  |
 | `COMPLETED` | **`CHAOS-TIERED-INTEGRATION-EXPANSION-1`** | `v0.97.0` | Test | P2 | 카오스 테스트 3-Tier 분류체계 및 WiredTiger 실제 크래시 복구 통합 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`CI-RELEASE-MULTI-OS-WT-1`** | `v0.94.0` | CI/CD | P1 | GitHub Actions Multi-OS (macOS/Linux/Windows) Native WiredTiger Release Workflow | [`.github/workflows/release.yml`](.github/workflows/release.yml) |  |
 | `DONE` | **`COMPAT-BABELFISH-CALIBRATION-86`** | `v0.94.0` | Compatibility | P2 | Babelfish 잔여 86개 오라클 스위트 Microsoft SQL Server 2022 실측 정답지 전수 캘리브레이션 | [`notes/plans/BABELFISH_SQLSERVER_CALIBRATION_PLAN.ko.md`](notes/plans/BABELFISH_SQLSERVER_CALIBRATION_PLAN.ko.md) |  |
@@ -535,6 +536,7 @@
 | `DONE` | **`FRIENDLY-SQL`** |  | Ecosystem | P3 | DuckDB-Style Friendly SQL 문법 지원 | [`notes/plans/DUCKDB_STYLE_FRIENDLY_SQL_ERGONOMICS_PLAN.ko.md`](notes/plans/DUCKDB_STYLE_FRIENDLY_SQL_ERGONOMICS_PLAN.ko.md) |  |
 | `PENDING` | **`FTS-GIN-MULTILINGUAL-POST10-1`** |  | Execution | P2 | Post-1.0: FTS 1b 할당 최적화, USING GIN 역인덱스, 다국어/근접 연산 | [`notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md`](notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`FTS-STREAMING-OPT-1`** |  | Execution | P2 | FTS 1단계(1a): tsquery AST 캐시 및 제로 할당 스트리밍 스캐너 | [`notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md`](notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md) |  |
+| `IN_PROGRESS` | **`FUZZ-LONG-HORIZON-PARITY-1`** |  | Test | P1 | 장시간 Differential/Metamorphic 및 Wire Protocol 대칭성 퍼징 (12~24h) | [`notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md`](notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md) |  |
 | `DONE` | **`GA-REGEX-FINAL-2`** |  | Engine | P2 | CBO Planner 및 VDBE 잔여 정규식 100% 완전 제거 | [`notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md`](notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md) |  |
 | `DONE` | **`GA-REGEX-FINAL-3`** |  | Engine | P2 | 쿼리 실행 런타임 LIKE 정규식 100% 완전 제거 | [`notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md`](notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md) |  |
 | `PENDING` | **`GA-RELEASE-AUDIT-1`** | `1.0-GA` | Durability | P2 | 1.0 GA 직전 릴리스 게이트 (Dual-AI Audit Diff 점검, Version SSOT 동기화, release.sh 태깅) | [`doc/RELEASE_AUDIT_PROTOCOL.ko.md`](doc/RELEASE_AUDIT_PROTOCOL.ko.md) |  |
@@ -3387,6 +3389,12 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
+### [PENDING] -race 기반 DML+DDL+Index+Savepoint+Compact 혼합 카오스 및 전수 감사 `CHAOS-INVARIANT-AUDIT-1`
+- **Domain**: Test | **Priority**: P1 | **Updated**: 2026-12-17 09:57:22
+- **Plan Doc**: [`notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md`](notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md)
+
+---
+
 ### [COMPLETED] 카오스 테스트 3-Tier 분류체계 및 WiredTiger 실제 크래시 복구 통합 `CHAOS-TIERED-INTEGRATION-EXPANSION-1`
 - **Domain**: Test | **Priority**: P2 | **Updated**: 2026-11-30 03:24:05
 - **Milestone**: `v0.97.0`
@@ -5197,6 +5205,12 @@ MemoryCompact 기본값 전환(af21018)에 따른 2단계 Audit 결함 수정 (�
 ### [DONE] FTS 1단계(1a): tsquery AST 캐시 및 제로 할당 스트리밍 스캐너 `FTS-STREAMING-OPT-1`
 - **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-12-08 12:01:38
 - **Plan Doc**: [`notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md`](notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md)
+
+---
+
+### [IN_PROGRESS] 장시간 Differential/Metamorphic 및 Wire Protocol 대칭성 퍼징 (12~24h) `FUZZ-LONG-HORIZON-PARITY-1`
+- **Domain**: Test | **Priority**: P1 | **Updated**: 2026-12-17 09:57:22
+- **Plan Doc**: [`notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md`](notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md)
 
 ---
 

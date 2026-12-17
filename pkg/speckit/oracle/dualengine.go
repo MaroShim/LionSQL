@@ -3,6 +3,8 @@ package oracle
 import (
 	"fmt"
 	"strings"
+	"time"
+
 	"lionsql/pkg/engine"
 	"lionsql/pkg/speckit/grammar"
 )
@@ -34,7 +36,7 @@ func CheckDualEngine(
 		// ANSI SQL / SQL Server evaluation order exception:
 		// When one engine prunes non-matching rows using an index scan, runtime arithmetic errors
 		// (e.g. overflow, divide-by-zero) on unvisited rows are legitimately avoided.
-		if isArithmeticError(err1) || isArithmeticError(err2) {
+		if IsArithmeticError(err1) || IsArithmeticError(err2) {
 			return nil, nil
 		}
 		return &Discrepancy{
@@ -92,8 +94,8 @@ func CheckDualEngine(
 		}
 
 		for _, col := range colsToCompare {
-			val1, isNull1 := normalizeVal(row1[col])
-			val2, isNull2 := normalizeVal(row2[col])
+			val1, isNull1 := NormalizeValue(row1[col])
+			val2, isNull2 := NormalizeValue(row2[col])
 			if isNull1 != isNull2 {
 				return &Discrepancy{
 					Type:       DiscrepancyDualEngine,
@@ -132,11 +134,16 @@ func CheckDualEngine(
 	return nil, nil
 }
 
-func normalizeVal(v any) (string, bool) {
+// NormalizeValue formats a cell value canonically and reports whether it is SQL NULL.
+func NormalizeValue(v any) (string, bool) {
 	if v == nil {
 		return "<SQL_NULL>", true
 	}
 	switch val := v.(type) {
+	case []byte:
+		return string(val), false
+	case time.Time:
+		return val.UTC().Format(time.RFC3339Nano), false
 	case float64:
 		if val == 0.0 {
 			return "0", false
@@ -154,7 +161,9 @@ func normalizeVal(v any) (string, bool) {
 	return fmt.Sprintf("%v", v), false
 }
 
-func isArithmeticError(err error) bool {
+// IsArithmeticError reports whether err is a runtime arithmetic/range error
+// whose evaluation order may differ legitimately across execution plans.
+func IsArithmeticError(err error) bool {
 	if err == nil {
 		return false
 	}
