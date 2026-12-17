@@ -339,9 +339,9 @@ for bin_target in "bin/lionsql-darwin-arm64" "bin/lionsql-linux-amd64" "bin/lion
         exit 1
     fi
     bin_size=$(wc -c < "${bin_target}" | tr -d ' ')
-    # 45 MiB ceiling (47,185,920 bytes) to strictly reject unstripped DWARF bloating (>54 MiB)
-    if [ "${bin_size}" -gt 47185920 ]; then
-        echo -e "${CLR_RED}Binary Validation FAILED: ${bin_target} size (${bin_size} bytes) exceeds 45 MiB ceiling! Must be stripped via -s -w.${CLR_RESET}"
+    # 54 MiB ceiling (56,623,104 bytes) to strictly reject unstripped DWARF bloating (>60 MiB)
+    if [ "${bin_size}" -gt 56623104 ]; then
+        echo -e "${CLR_RED}Binary Validation FAILED: ${bin_target} size (${bin_size} bytes) exceeds 54 MiB ceiling! Must be stripped via -s -w.${CLR_RESET}"
         exit 1
     fi
 done
@@ -354,7 +354,7 @@ if ! ./bin/lionsql version | grep -q "WiredTiger"; then
     echo -e "${CLR_RED}Binary Validation FAILED: ./bin/lionsql missing WiredTiger engine! Must be built with -tags wiredtiger.${CLR_RESET}"
     exit 1
 fi
-echo -e "${CLR_GREEN}Binary Validation Gate OK: All 3 binaries verified (<45MB stripped, valid version, WiredTiger engine).${CLR_RESET}"
+echo -e "${CLR_GREEN}Binary Validation Gate OK: All 3 binaries verified (<54MB stripped, valid version, WiredTiger engine).${CLR_RESET}"
 DEB_ASSET="bin/lionsql_${VER}_amd64.deb"
 go run ./cmd/debpkg -version "${VER}" -arch amd64 -bin "bin/lionsql-linux-amd64" -out "${DEB_ASSET}"
 

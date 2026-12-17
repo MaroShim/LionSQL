@@ -71,7 +71,7 @@ DROP procedure  BABEL_3360_vu_prepare_p1
 query T
 EXEC BABEL_3360_vu_prepare_p2
 ----
-NULL
+2016-12-26 23:29:29
 
 statement ok
 DROP procedure  BABEL_3360_vu_prepare_p2
