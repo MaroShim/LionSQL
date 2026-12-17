@@ -65,10 +65,16 @@ v1.0 GA 진입 전에 단순 생존성을 넘어 **소스코드의 논리적 엄
 
 ## 4. 후속 / Post-1.0 확장 트랙 (참고 및 선별 조기 적용 후보)
 
-1. **Track 3: 정적 아키텍처 테스트 (`ARCH-STATIC-LINT-1`, `go/ast` / `go/analysis` 기반) — 기본 Post-1.0 (1.0 이전 조기 편입 가능)**
-   - **목적**: 런타임 장시간 테스트가 아닌 1초 이내 정적 전수 검사를 통해 모듈 간 의존 방향과 아키텍처 헌법(`GEMINI.md`) 준수를 강제.
-   - **검증 대상**: `pkg/sqlutil`을 우회하는 SQL 경로의 raw `strings.*` / `regexp.*` 사용 금지, 패키지 계층 역참조 금지, 프로토콜별 에러 매핑 누락 차단.
-   - **일정 정책**: 기본 일정은 **1.0 이후(Post-1.0)**로 두되, 구현 공수가 작고 회귀 방지 효과가 커서 필요 시 **v1.0 이전으로 앞당겨 적용**할 수 있음.
+1. **Track 3: 정적 아키텍처 테스트 (`ARCH-STATIC-LINT-1`, `go/ast` 기반) — v1.0 조기 편입 완료 (`test/arch_static_test.go`)**
+   - **목적**: 런타임 장시간 테스트가 아닌 수 초 이내 정적 전수 검사를 통해 모듈 간 의존 방향과 아키텍처 헌법(`GEMINI.md`) 준수를 강제.
+   - **검증 대상 (6종)**:
+     - `TestArch_LayerDependencies`: `pkg/ast`, `pkg/sqlutil`, `pkg/storage`, `pkg/proc`, `pkg/catalog`, `pkg/planner`, `pkg/execution` 계층 간 역참조 차단
+     - `TestArch_NoRegexpInCoreSQLPackages`: Invariant 7 (`regexp` 임포트 금지)
+     - `TestArch_TDSWindowsParityGuard`: Invariant 11 (`runtime.GOOS` / `"macOS"` 금지)
+     - `TestArch_WiredTigerNoTransactionSyncConfig`: Invariant 10 (`transaction_sync=` 설정 금지)
+     - `TestArch_NoShellExec`: `[RULE:ExecveSafety]` (`sh -c` / `bash -c` 호출 금지)
+     - `TestArch_ErrorCodeMappingParity`: `storage.ErrorCodeMappings` PGWire/TDS 대칭성 검증
+   - **일정 정책**: v1.0 일정으로 앞당겨 구현 및 `-race` 검증 완료.
 
 2. **Track 4: Deterministic Simulation Testing (`DST-SIMULATOR-1`) — Post-1.0 전용**
    - **목적**: 시간(`clock`), 난수(`rand`), 디스크 I/O 지연/실패, 네트워크, 고루틴 스케줄링을 결정론적 시드로 제어해 12~24시간 시뮬레이션 중 발견된 버그를 시드 하나로 100% 동일 재현.

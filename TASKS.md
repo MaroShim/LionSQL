@@ -38,6 +38,7 @@
 | `DONE` | **`ARCH-SAME-ROW-LOCK-QUEUE-1`** | `1.0-GA` | Engine | P2 | 1.0 Spec: Fixed-Stripe FIFO Lock Queue exclusively for same-row modifications (Lock-before-BeginTx & deadlock timeout) | [`notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md`](notes/SAME_ROW_LOCK_QUEUE_PLAN.ko.md) |  |
 | `COMPLETED` | **`ARCH-SEMANTIC-VALIDATOR-GATEKEEPER-1`** | `v0.95.0` | Architecture | P1 | 단일 시맨틱 검증 게이트웨이(Scope Gatekeeper & DML Contract) 아키텍처 구축 | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
 | `PENDING` | **`ARCH-STANDALONE-OUTBOX-CDC-STREAMING-1`** | `Post-1.0` | ARCHITECTURE | P2 | Decouple Outbox Dispatcher into Standalone Subsystem Worker via CDC Streaming Socket | [`notes/plans/STANDALONE_OUTBOX_WORKER_CDC_STREAMING_PLAN.ko.md`](notes/plans/STANDALONE_OUTBOX_WORKER_CDC_STREAMING_PLAN.ko.md) |  |
+| `DONE` | **`ARCH-STATIC-LINT-1`** |  | Test | P1 | go/ast 기반 레포 전역 정적 아키텍처 테스트 6종 (Track 3) | [`notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md`](notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-TOAST-OUT-OF-ROW-CHUNKS-1`** | `v0.95.0` | Storage | P2 | TOAST (Out-of-Row LOB) 청크 아키텍처 기반 설계 및 8,060B 분리 | [`notes/plans/v0.95.0_PLAN.ko.md`](notes/plans/v0.95.0_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-TRUE-SESSION-POOLING-10K-1`** | `v0.96.0` | Engine | P1 | 진정한 내장 트랜잭션/스테이트먼트 세션 풀링 (10,000+ 연결 -> <=256 WT 세션 멀티플렉싱, -31802 근절) | [`notes/TRUE_SESSION_POOLING_10K_PLAN.ko.md`](notes/TRUE_SESSION_POOLING_10K_PLAN.ko.md) |  |
 | `SPEC_OUT` | **`ARCH-UNIFIED-TUPLE-PROTOCOL-1`** | `Post-1.0` | Architecture | P2 | 타입 타워 3중화 해소: storage.Row 기반 Positional Tuple 결과셋 및 Wire 직결 | [`notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md`](notes/plans/FULL_CODEBASE_MODULAR_REFACTORING_PLAN.ko.md) |  |
@@ -1014,6 +1015,12 @@
 - **Domain**: ARCHITECTURE | **Priority**: P2 | **Updated**: 2026-11-26 02:07:57
 - **Milestone**: `Post-1.0`
 - **Plan Doc**: [`notes/plans/STANDALONE_OUTBOX_WORKER_CDC_STREAMING_PLAN.ko.md`](notes/plans/STANDALONE_OUTBOX_WORKER_CDC_STREAMING_PLAN.ko.md)
+
+---
+
+### [DONE] go/ast 기반 레포 전역 정적 아키텍처 테스트 6종 (Track 3) `ARCH-STATIC-LINT-1`
+- **Domain**: Test | **Priority**: P1 | **Updated**: 2026-12-17 11:41:54
+- **Plan Doc**: [`notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md`](notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md)
 
 ---
 
