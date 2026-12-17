@@ -4393,59 +4393,13 @@ func extractTdsErrorInfo(err error) (int32, byte, byte, string) {
 		return num, state, sev, err.Error()
 	}
 
-	// 1. Primary Key constraint violation -> Msg 2627, Level 14, State 1
-	if errors.Is(err, storage.ErrKeyExists) {
-		return 2627, 1, 14, err.Error()
+	if spec, ok := storage.LookupErrorCode(err); ok {
+		return spec.MSSQLNumber, spec.MSSQLState, spec.MSSQLClass, err.Error()
 	}
 
-	// 2. Unique index constraint violation -> Msg 2601, Level 14, State 1
-	if errors.Is(err, storage.ErrUniqueViolation) {
-		return 2601, 1, 14, err.Error()
-	}
-
-	// 3. Foreign Key / Check constraint violation -> Msg 547, Level 16, State 0
-	if errors.Is(err, storage.ErrForeignKeyViolation) || errors.Is(err, storage.ErrCheckViolation) {
-		return 547, 0, 16, err.Error()
-	}
-
-	// 4. NOT NULL constraint violation -> Msg 515, Level 16, State 2
-	if errors.Is(err, storage.ErrNotNullViolation) {
-		return 515, 2, 16, err.Error()
-	}
-
-	// 5. Table / Object not found -> Msg 208, Level 16, State 1
-	if errors.Is(err, storage.ErrTableNotFound) {
-		return 208, 1, 16, err.Error()
-	}
-
-	// 6. Column not found -> Msg 207, Level 16, State 1
-	if errors.Is(err, storage.ErrColumnNotFound) {
-		return 207, 1, 16, err.Error()
-	}
-
-	// 7. Table already exists -> Msg 2714, Level 16, State 6
-	if errors.Is(err, storage.ErrTableExists) {
-		return 2714, 6, 16, err.Error()
-	}
-
-	// 8. Index already exists -> Msg 1913, Level 16, State 1
-	if errors.Is(err, storage.ErrIndexExists) {
-		return 1913, 1, 16, err.Error()
-	}
-
-	// 9. Cannot drop object due to dependencies -> Msg 3726, Level 16, State 1
-	if errors.Is(err, storage.ErrDependentObjectsExist) {
-		return 3726, 1, 16, err.Error()
-	}
-
-	// 10. Deadlock / Serialization failure / Concurrent update conflict -> Msg 1205, Level 13, State 51
-	if storage.IsWriteConflict(err) || errors.Is(err, storage.ErrSerializationFailure) {
+	// Deadlock / Serialization failure / Concurrent update conflict -> Msg 1205, Level 13, State 51
+	if storage.IsWriteConflict(err) {
 		return 1205, 51, 13, err.Error()
-	}
-
-	// 11. Read-only transaction / replica -> Msg 3906, Level 16, State 1
-	if errors.Is(err, storage.ErrReadOnlyTransaction) || errors.Is(err, storage.ErrReadOnlyReplica) {
-		return 3906, 1, 16, err.Error()
 	}
 
 	// Fallback heuristic based on error message substrings for unwrapped errors or engine messages:
