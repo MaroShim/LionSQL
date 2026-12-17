@@ -2,8 +2,8 @@
 `doc/LIMITATIONS.md`
 
 > - **Initial Date**: 2026-11-22
-> - **Last Updated**: 2026-12-02
-> - **Target Version**: LionSQL v0.94.0+ / 1.0-GA
+> - **Last Updated**: 2026-12-17
+> - **Target Version**: LionSQL v0.98.0+ / 1.0-GA
 > - **Purpose**: To provide engineering teams with an unvarnished, authoritative reference on physical/logical quotas, unsupported SQL constructs, concurrency trade-offs, engine constraints, and roadmap items for evaluating production adoption.
 > - **Cross-Reference**: For supported unified SQL syntax and dialect coverage, see [Unified Superset SQL Compatibility Guide (`SQL_COMPATIBILITY_GUIDE.md`)](SQL_COMPATIBILITY_GUIDE.md).
 > - **Linked Invariants**: `GEMINI.md` [Invariant 2, 3, 4, 5, 7, 10, 13, 15] and `doc/SPEC_OUT_DECISIONS.ko.md`
@@ -35,7 +35,7 @@ To preserve deterministic latency and lock-free read paths inside a single stati
 | Dialect | Intentionally Unsupported Area | Architectural Rationale & Alternative |
 | :--- | :--- | :--- |
 | **PostgreSQL** | **PL/pgSQL procedural interpreter** (`CREATE FUNCTION ... LANGUAGE plpgsql`, `DO $$ ... $$`) | Procedure execution is unified onto the high-speed T-SQL VDBE VM. Implement procedural logic in **T-SQL stored procedures (`CREATE PROCEDURE`)** or application code. |
-| **PostgreSQL** | **Arbitrary C extension `.so` dynamic loading, logical decoding slots, tablespaces / `VACUUM` tuning** | Single static binary principle (`Invariant 4`); OCC/MVCC eliminates background tuple vacuum daemons. |
+| **PostgreSQL** | **Arbitrary C extension `.so` dynamic loading, logical decoding slots, tablespaces / autovacuum tuning** | Single static binary principle (`Invariant 4`); OCC/MVCC avoids dead-tuple autovacuum (`VACUUM [table]` triggers online WiredTiger `compact`). |
 | **SQL Server** | **MSSQL CLR (.NET assembly stored procedures/UDFs/UDTs)** | Excludes external .NET runtime embedding; use native T-SQL VDBE and Go built-in functions. |
 | **SQL Server** | **Service Broker, Linked Servers, Distributed 2PC (MSDTC), XML DML/XQuery** | Scale-up single-node OLTP priority (`Invariant 5`); avoids distributed 2PC overhead and legacy XML engines. |
 | **Common** | **Distributed multi-master sharding, `READ UNCOMMITTED` (dirty reads), online middle-column `DROP COLUMN`** | Enforces Non-Blocking Snapshot Isolation (`Invariant 3`) and V2 tuple codec (`Invariant 13`). |
@@ -153,8 +153,8 @@ When concurrent transactions attempt to modify the same record:
 | Domain | Issue / Feature | Workaround | Target Milestone |
 | :---: | :--- | :--- | :---: |
 | **PostgreSQL** | Universal `expr::type` cast | **Implemented** (`v0.95.0+`, including `::regclass`/`::regtype`/`::regnamespace`) | Done |
-| **PostgreSQL** | `SELECT DISTINCT ON (...)` | **Spec-Out**. Use `ROW_NUMBER() OVER (PARTITION BY ...)` | - |
-| **PostgreSQL** | `FILTER (WHERE ...)` aggregate clause | **Spec-Out**. Use `CASE WHEN ... THEN val END` | - |
+| **PostgreSQL** | `SELECT DISTINCT ON (...)` | **Implemented** (`v0.97.0+`, including alias & `ORDER BY` alignment) | Done |
+| **PostgreSQL** | `FILTER (WHERE ...)` aggregate & window clause | **Implemented** (`v0.97.0+`, aggregates & window functions) | Done |
 | **PostgreSQL** | `ILIKE` and POSIX regex (`~`, `!~`, `~*`, `!~*`) | **Implemented** (`v0.96.0+`) | Done |
 | **PostgreSQL** | `CREATE SEQUENCE`, `SERIAL`, `nextval()`/`currval()`/`setval()` | **Implemented** (`v0.96.0+`) | Done |
 | **PostgreSQL** | Postfix array subscripting/slicing (`arr[1]`, `arr[1:2]`) | **Spec-Out** (`ARRAY[...]`, `UNNEST()`, `&&`, general `ANY()/ALL()` implemented) | - |

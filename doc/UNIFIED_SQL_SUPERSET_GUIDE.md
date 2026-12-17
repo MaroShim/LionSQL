@@ -1,7 +1,7 @@
 # LionSQL Unified SQL Superset Guide (`doc/UNIFIED_SQL_SUPERSET_GUIDE.md`)
 
 > - **Created**: 2026-10-25
-> - **Last Updated**: 2026-11-19
+> - **Last Updated**: 2026-12-17
 > - **Status**: Official Guide & Unified Superset Semantic Principles
 > - **Korean Version**: [`UNIFIED_SQL_SUPERSET_GUIDE.ko.md`](UNIFIED_SQL_SUPERSET_GUIDE.ko.md)
 > - **Summary**: Regardless of whether you connect to LionSQL via a PostgreSQL or SQL Server client, you can freely mix the idiomatic syntax of both databases. When semantic conflicts arise, LionSQL resolves them consistently via per-port default dialect binding (`:5433` PG / `:1433` T-SQL), server `dialect_preference`, and `SET DIALECT`.
