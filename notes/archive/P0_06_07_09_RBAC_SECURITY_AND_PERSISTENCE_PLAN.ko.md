@@ -1,5 +1,6 @@
 # LionSQL P0-06, P0-07, P0-09 RBAC 보안 거버넌스 및 메타데이터 원자적 영속화 사후 설계서 (`notes/P0_06_07_09_RBAC_SECURITY_AND_PERSISTENCE_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **과제 식별 코드**: `P0-06`, `P0-07`, `P0-09` (Security & RBAC 거버넌스 하위)
 > - **참조 원천 SSOT**: `notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md`

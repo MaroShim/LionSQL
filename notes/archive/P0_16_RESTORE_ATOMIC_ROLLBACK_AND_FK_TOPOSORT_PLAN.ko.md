@@ -1,5 +1,6 @@
 # LionSQL P0-16/17: 백업 복원 원자적 롤백 및 외래키 Kahn 위상 정렬 아키텍처 (`notes/P0_16_RESTORE_ATOMIC_ROLLBACK_AND_FK_TOPOSORT_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **도메인**: 데이터베이스 복원(Restore), 장애 복구(Disaster Recovery), 참조 무결성(FK Constraints), 위상 정렬(Topological Sort)
 > - **참조 규칙**: `[RULE:AtomicSaves]`, `[RULE:ExplicitError]`, `[RULE:RadicalKISS]`

@@ -1,5 +1,6 @@
 # LionSQL P0-10 & P0-34 CDC 및 복제 브로드캐스터 무손실 스트리밍 사후 설계서 (`notes/P0_10_34_REPLICATION_CDC_LOSSLESS_STREAMING_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **과제 식별 코드**: `P0-10`, `P0-34` (CDC & 1-Writer Multi-Reader 복제 스트리밍 하위)
 > - **참조 원천 SSOT**: `notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md`

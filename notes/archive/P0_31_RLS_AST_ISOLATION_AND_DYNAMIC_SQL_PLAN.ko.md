@@ -1,5 +1,6 @@
 # LionSQL P0-31: RLS AST 격리 결합 및 sp_executesql Single-Pass 매개변수 치환 아키텍처 (`notes/P0_31_RLS_AST_ISOLATION_AND_DYNAMIC_SQL_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **도메인**: RLS (Row-Level Security), 동적 SQL (`sp_executesql`), 쿼리 파서(AST Parser), 테넌트 격리(Multi-Tenancy)
 > - **참조 규칙**: `[RULE:ExecveSafety]`, `[RULE:LexicalSafety]`, `[RULE:RadicalKISS]`

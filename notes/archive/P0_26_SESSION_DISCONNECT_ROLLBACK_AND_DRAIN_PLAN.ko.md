@@ -1,5 +1,6 @@
 # LionSQL P0-26: 네트워크 단절 시 트랜잭션 최우선 롤백 및 DDL 데드락 방지 세션 드레인 아키텍처 (`notes/P0_26_SESSION_DISCONNECT_ROLLBACK_AND_DRAIN_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **도메인**: 세션 라이프사이클(Session Lifecycle), 네트워크 연결 해제(Client Disconnect), 데드락 방지(Deadlock Prevention), ACID 원자성
 > - **참조 규칙**: `[RULE:CleanTeardown]`, `[RULE:LockHierarchy]`, `[RULE:AtomicSaves]`

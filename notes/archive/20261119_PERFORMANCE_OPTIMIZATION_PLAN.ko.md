@@ -1,5 +1,7 @@
 # LionSQL 저비용 고효율 성능 최적화 계획 (Performance Optimization Plan)
 
+> - **Status**: DONE (Implemented & Verified)
+
 - **작성일**: 2026-11-19
 - **대상**: LionSQL 실행 엔진 (`pkg/execution`, `pkg/engine`, `pkg/wire`, `pkg/proc`)
 - **목표**: 아키텍처 대규모 개편 없이, 핫 패스(Hot Path)에 남아 있는 불필요한 힙 할당, 강제 디코딩, 반복 조회를 국소 수정으로 제거하여 OLTP/OLAP 처리량과 GC 지연을 즉시 개선한다.

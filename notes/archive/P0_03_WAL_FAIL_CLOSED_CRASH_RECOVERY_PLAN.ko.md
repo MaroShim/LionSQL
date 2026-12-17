@@ -1,5 +1,6 @@
 # LionSQL P0-03: WAL 비정상 절삭 방지 및 4-State MECE Fail-Closed 복구 아키텍처 (`notes/P0_03_WAL_FAIL_CLOSED_CRASH_RECOVERY_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **도메인**: WAL (Write-Ahead Logging), 크래시 복구(Crash Recovery), 데이터 내구성(Durability, ACID)
 > - **참조 불변식**: `[Invariant 9]` (WAL Crash Recovery & Zero-Truncate Invariant)

@@ -1,5 +1,7 @@
 # 비상관 IN (SELECT) 서브쿼리 In-Memory HashSet 구체화 아키텍처 설계서 (`notes/20261118_SUBQUERY_HASHSET_MATERIALIZATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified)
+
 ## 1. 개요 및 배경
 - **태스크 ID**: `OPT-SUBQUERY-HASHSET-MATERIALIZATION-1`
 - **목적**: `WHERE col IN (SELECT ...)` 및 `WHERE col NOT IN (SELECT ...)` 비상관 서브쿼리 실행 시, 기존의 $O(N \times M)$ 문자열 직렬화 및 선형 풀스캔 병목을 제거하고, **1회 In-Memory HashSet 구체화 + $O(1)$ 상수 시간 조회**로 전환하여 서브쿼리 실행 속도를 수백~수천 배 가속.

@@ -1,5 +1,6 @@
 # LionSQL P0-32: 중첩 트랜잭션 조기 물리 커밋 방지 및 ACID 원자성 수호 아키텍처 (`notes/P0_32_NESTED_TRANSACTION_ACID_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **도메인**: 트랜잭션 매니저(Transaction Manager), T-SQL 중첩 트랜잭션(Nested Transactions), ACID 원자성(Atomicity), `@@TRANCOUNT`
 > - **참조 불변식**: `[Invariant 6]` (Benchmark & Transaction Modeling Integrity, ACID Atomicity)

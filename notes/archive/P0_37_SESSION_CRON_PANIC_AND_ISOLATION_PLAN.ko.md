@@ -1,5 +1,6 @@
 # P0-37 전사 세션 패닉 방어 및 크론 격리 실행 아키텍처 설계서
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **상태**: 승인 대기 / TDD 착수 예정
 > - **대상 결함**: `P0-37` (`pkg/api/cron.go:126-152`, `pkg/engine/sqlexec.go:332`)

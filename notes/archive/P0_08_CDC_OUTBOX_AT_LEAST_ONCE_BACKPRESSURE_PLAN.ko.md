@@ -1,5 +1,6 @@
 # LionSQL P0-08: CDC Outbox 무음 폐기 방지 및 At-Least-Once 백프레셔 아키텍처 (`notes/P0_08_CDC_OUTBOX_AT_LEAST_ONCE_BACKPRESSURE_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **도메인**: CDC (Change Data Capture), Transactional Outbox Pattern, At-Least-Once 전송 보장, 백프레셔(Backpressure)
 > - **참조 아키텍처 결정**: `[ADR-026]` (Outbox Delivery Guarantee & Broker Backpressure)

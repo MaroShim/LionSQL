@@ -1,5 +1,6 @@
 # LionSQL P0-27 & P0-35 와이어 프로토콜 및 HTTP 유계 페이로드 DoS 방어벽 사후 설계서 (`notes/P0_27_35_WIRE_AND_HTTP_BOUNDED_PAYLOAD_LIMIT_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **과제 식별 코드**: `P0-27`, `P0-35` (Network Wire Protocol & HTTP API Security 하위)
 > - **참조 원천 SSOT**: `notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md`

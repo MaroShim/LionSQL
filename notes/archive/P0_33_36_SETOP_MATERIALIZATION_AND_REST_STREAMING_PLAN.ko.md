@@ -1,5 +1,6 @@
 # LionSQL P0-33 & P0-36 튜플 지연 평가 정합성 및 REST API 단일 윈도우 스트리밍 사후 설계서 (`notes/P0_33_36_SETOP_MATERIALIZATION_AND_REST_STREAMING_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **과제 식별 코드**: `P0-33`, `P0-36` (Volcano Set-Op Materialization & REST Streaming 하위)
 > - **참조 원천 SSOT**: `notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md`

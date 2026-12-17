@@ -1,5 +1,6 @@
 # LionSQL P0-11, P0-12, P0-13 쿼리 실행 오퍼레이터 유계 메모리(Bounded WorkMem) 가드레일 사후 설계서 (`notes/P0_11_12_13_OPERATOR_BOUNDED_WORKMEM_GUARD_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **과제 식별 코드**: `P0-11`, `P0-12`, `P0-13` (Volcano Query Execution Engine 메모리 안정성 하위)
 > - **참조 원천 SSOT**: `notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md`

@@ -1,5 +1,6 @@
 # LionSQL P0-01 & P0-04 FlatRecord 바이너리 인코딩 및 스키마 에볼루션 아키텍처 사후 설계서 (`notes/P0_01_04_FLATRECORD_BINARY_LAYOUT_AND_SCHEMA_EVOLUTION_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **과제 식별 코드**: `P0-01`, `P0-04` (`OCC-HYPER-2` FlatRecord 아키텍처 하위)
 > - **참조 원천 SSOT**: `notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md`

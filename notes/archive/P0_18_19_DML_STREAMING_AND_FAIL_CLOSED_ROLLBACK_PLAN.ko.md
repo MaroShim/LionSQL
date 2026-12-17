@@ -1,5 +1,6 @@
 # LionSQL P0-18 & P0-19 DML 실행 엔진 스트리밍 최적화 및 Fail-Closed 롤백 사후 설계서 (`notes/P0_18_19_DML_STREAMING_AND_FAIL_CLOSED_ROLLBACK_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **과제 식별 코드**: `P0-18`, `P0-19` (DML Engine & ACID 정합성 하위)
 > - **참조 원천 SSOT**: `notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md`

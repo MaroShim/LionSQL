@@ -1,5 +1,6 @@
 # LionSQL P0-15: WAL 아카이브 회전 경쟁 상태 방지 및 원자적 세그먼트 스왑 아키텍처 (`notes/P0_15_WAL_ARCHIVE_ATOMIC_ROTATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **도메인**: WAL 아카이빙(WAL Archiving), PITR 시점 복구(Point-in-Time Recovery), 동시성 경쟁 상태(Race Condition), 원자적 파일 스왑
 > - **참조 규칙**: `[RULE:AtomicSaves]`, `[RULE:LockHierarchy]`, `[RULE:ConcurrencySafety]`

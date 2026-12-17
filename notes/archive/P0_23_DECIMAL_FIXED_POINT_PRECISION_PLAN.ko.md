@@ -1,5 +1,6 @@
 # LionSQL P0-23 금융 정밀도를 위한 고정소수점 DECIMAL 타입 보존 아키텍처 사후 설계서 (`notes/P0_23_DECIMAL_FIXED_POINT_PRECISION_PLAN.ko.md`)
 
+> - **Status**: DONE (Implemented & Verified in v0.92.0+)
 > - **최초 작성일**: 2026-11-08
 > - **과제 식별 코드**: `P0-23` (Parser & Financial Precision Integrity 하위)
 > - **참조 원천 SSOT**: `notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md`, [`notes/reports/AI_CODE_GENERATION_VS_ADVERSARIAL_AUDIT.ko.md`](../reports/AI_CODE_GENERATION_VS_ADVERSARIAL_AUDIT.ko.md)
