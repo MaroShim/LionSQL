@@ -1,5 +1,6 @@
 # Babelfish Oracle 정답셋 보강 및 무결성 동기화 설계서 (BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md)
 
+> - **Status**: DONE (Archived)
 > **작성일**: 2026-11-15  
 > **상태**: In Progress  
 > **목적**: AWS Babelfish T-SQL 코퍼스에서 하베스팅된 Gate 5 오라클 테스트 스위트(`test/slt_proc/babelfish_oracle/`) 중, 실행 성공 여부만 확인하는 `statement ok`로 방치되었거나 기댓값(Answer)이 비어 있던 쿼리들에 대해 Microsoft SQL Server 2019/2022 공식 명세 기준의 정밀 정답(Expected Results)을 산출하여 `query` 블록으로 승격하고, `CHECKSUMS.sha256` 해시 및 `[RULE:ZeroOracleTampering]` 불변식을 엄격히 동기화한다.

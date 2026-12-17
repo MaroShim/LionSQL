@@ -1,5 +1,6 @@
 # 다중 DML SP 단일 핫스팟 선행 직렬화 플랜 (`AMBIENT_HOTSPOT_LOCK_PLAN`)
 
+> - **Status**: DONE (Archived)
 > **상태**: 구현 후 후속 `MULTI_KEY_ROW_LOCK_PLAN`을 거쳐 최종적으로 실효성·복잡도 검토에 따라 롤백 및 정리됨 (`85ae0977`).
 
 ## 1. 배경 및 문제점

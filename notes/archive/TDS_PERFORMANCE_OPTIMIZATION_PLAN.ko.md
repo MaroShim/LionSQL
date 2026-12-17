@@ -1,5 +1,7 @@
 # TDS 프로토콜 성능 최적화 아키텍처 설계 계획서 (`PERF-TDS-OPTIMIZATION-1`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경
 - **현상**: 동일 워크로드(TPC-C 32 Workers, 16 Wh) 기준, 네트워크 클라이언트 벤치마크에서 TDS(:1433)가 PGWire(:5433) 대비 In-Memory OCC에서 약 20%, WiredTiger에서 약 54% 낮은 처리량을 기록.
   - PGWire: 376,538 tpmC (13,927 TPS) on In-Memory OCC / 352,568 tpmC (13,018 TPS) on WiredTiger.

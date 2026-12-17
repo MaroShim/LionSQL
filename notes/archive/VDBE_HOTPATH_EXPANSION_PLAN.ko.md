@@ -1,5 +1,6 @@
 # LionSQL ➔ v1.99.0 VDBE 핫패스 골든 스윗스팟 확장 계획서 (VDBE Hot-Path Expansion Plan)
 
+> - **Status**: DONE (Archived)
 > **문서 식별자**: `notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md`  
 > **타겟 마일스톤**: `v1.99.0` (`v1.1.0`에서 장기 후보군으로 연기, 2026-12-02 재평가)  
 > **우선순위**: P1 | **도메인**: Execution / VM  

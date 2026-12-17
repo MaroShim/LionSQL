@@ -1,5 +1,6 @@
 # 단일 통합 슈퍼셋 1.0 사전 구현 계획서 (`notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > **문서 상태**: 공식 승인 및 착수 대기  
 > **기준 문서**: [`doc/UNIFIED_SQL_SUPERSET_GUIDE.ko.md`](file:///Users/maro/Projects/SQLion/doc/UNIFIED_SQL_SUPERSET_GUIDE.ko.md)  
 > **대상 마일스톤**: `v0.94.0` (1.0-GA 이전 완결)  

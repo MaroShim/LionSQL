@@ -1,5 +1,6 @@
 # T-SQL 테이블 변수(`DECLARE @tbl TABLE`) 지원 구현 계획 (TABLE_VARIABLE_SUPPORT_PLAN)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-10
 > - **상태**: 계획 수립 및 구현 진행 (In Progress)
 > - **대상 버전**: v0.93.0 / v1.0 GA

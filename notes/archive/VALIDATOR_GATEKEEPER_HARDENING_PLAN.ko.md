@@ -1,5 +1,7 @@
 # Semantic Validator Gatekeeper Hardening Plan (`notes/plans/VALIDATOR_GATEKEEPER_HARDENING_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 목적
 LionSQL의 SQL 쿼리 처리 파이프라인에서 **Validator (`pkg/planner/validator.go`)**는 단순한 구문 검사기를 넘어 데이터베이스 엔진 전체의 신뢰성을 지키는 **최전선 방어선(Gatekeeper)**입니다. 실행기(Volcano CBO / VDBE)는 정상적인 쿼리에 대해 높은 성능과 정확성을 발휘하지만, 시맨틱 규격을 벗어난 비정상 쿼리가 침투할 경우 런타임 침묵 누락(Silent Row Omission), 부정확한 계산 결과 반환, 또는 예기치 못한 패닉이 발생할 위험이 있습니다.
 

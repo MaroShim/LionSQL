@@ -1,5 +1,6 @@
 # 초기 슈퍼유저 패스워드 미변경 시 최후행 대문자 보안 경고 아키텍처 계획서 (BOOT_DEFAULT_PASSWORD_WARNING_PLAN)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-07
 > - **상태**: Draft / Review
 > - **연관 태스크**: `SEC-BOOT-DEFAULT-PASS-WARN` (P0 긴급 보안 가드)

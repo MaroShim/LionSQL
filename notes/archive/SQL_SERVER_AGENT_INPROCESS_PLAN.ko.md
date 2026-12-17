@@ -1,5 +1,6 @@
 # SQL Server Agent In-Process Scheduler 아키텍처 및 구현 계획서 (`SQL_SERVER_AGENT_INPROCESS_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > **문서 메타데이터**:
 > - **태스크 ID**: `FEAT-SQL-SERVER-AGENT-INPROCESS-1`
 > - **마일스톤**: `v0.95.0`

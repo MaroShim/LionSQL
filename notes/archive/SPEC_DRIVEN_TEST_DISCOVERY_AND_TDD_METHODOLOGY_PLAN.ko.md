@@ -1,5 +1,7 @@
 # 스펙 기반 쿼리 생성·불일치 발견·원인 추적 및 TDD Red 등록 방법론 계획서 (`SPEC-DRIVEN-TEST-DISCOVERY-METHODOLOGY-1`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 패러다임 전환 (Executive Summary)
 
 ### 1.1 배경 및 한계

@@ -1,5 +1,7 @@
 # [PERF-GROUPBY-SLOT-HASH-1] GROUP BY & JOIN 인메모리 정수 슬롯 해시 & Zero-Alloc 가속 플랜
 
+> - **Status**: DONE (Archived)
+
 - **작성일**: 2026-11-24
 - **상태**: IN_PROGRESS
 - **태스크 ID**: `PERF-GROUPBY-SLOT-HASH-1` (Priority: P1, Target: v0.95.0)

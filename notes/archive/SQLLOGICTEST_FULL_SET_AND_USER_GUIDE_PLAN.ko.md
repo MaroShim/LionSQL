@@ -1,5 +1,6 @@
 # LionSQL SQLLogicTest 1.0 GA 풀세트 구축 및 사용자 검증 가이드 계획서 (`notes/SQLLOGICTEST_FULL_SET_AND_USER_GUIDE_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-01
 > - **상태**: 계획 수립 및 구현 (Planning & Implementation)
 > - **목표**: SQLite/DuckDB/CockroachDB 표준에 부합하는 약 40,000+ 쿼리 규모의 "LionSQL 공식 SQLLogicTest 1.0 GA 풀세트"를 정립하고, 원클릭 다운로드 스크립트(`scripts/fetch_slt.sh`)와 상세 사용자 가이드(`doc/SQLLOGICTEST_GUIDE.ko.md`)를 제공하여 누구나 20초 이내에 엔진 무결성을 재현·검증할 수 있도록 표준화.

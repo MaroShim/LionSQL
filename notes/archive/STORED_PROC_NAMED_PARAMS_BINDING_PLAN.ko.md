@@ -1,5 +1,6 @@
 # Architecture Plan: 저장 프로시저 명명된 매개변수(Named Parameter) 바인딩 및 기본값 매핑 결함 수정
 
+> - **Status**: DONE (Archived)
 > - **작성일**: 2026-11-22
 > - **과제 식별자**: `DEFECT-PROC-NAMED-PARAM-BINDING-1`
 > - **관련 불변식 및 룰**:

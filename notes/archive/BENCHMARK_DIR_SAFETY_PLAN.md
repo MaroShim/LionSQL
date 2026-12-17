@@ -1,5 +1,7 @@
 # 벤치마크 디렉토리 안전 라이프사이클 및 데이터 보호 계획 (BENCH-DIR-SAFETY-1)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 배경 및 문제 정의 (Context & Problem Statement)
 
 ### 1.1. 지적된 핵심 취약점

@@ -1,5 +1,6 @@
 # Historical Archive (`notes/archive/`)
 
+> - **Status**: DONE (Archived)
 > - **Created**: 2026-10-31
 > - **Last Updated**: 2026-11-06
 > [한국어 문서 (Korean Version)](README.ko.md)

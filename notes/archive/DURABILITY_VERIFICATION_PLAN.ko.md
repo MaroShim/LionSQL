@@ -1,5 +1,6 @@
 # 내구성 검증 계획서: 킬 테스트 / 소크 테스트 / 개밥 먹기 (`notes/DURABILITY_VERIFICATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **최종 갱신일**: 2026-11-04
 > - **최초 작성일**: 2026-10-31
 > - **과제 식별 코드**: `DURA-KILL-1`, `DURA-SOAK-1`, `DURA-DOGFOOD-1`

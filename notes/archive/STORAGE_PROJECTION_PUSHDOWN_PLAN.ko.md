@@ -1,5 +1,7 @@
 # [PERF-STORAGE-PROJECTION-PUSHDOWN-1] Storage Projection Pushdown 및 불필요 컬럼 디코딩 생략 (Column Pruning) 플랜
 
+> - **Status**: DONE (Archived)
+
 - **작성일**: 2026-11-24
 - **상태**: IN_PROGRESS
 - **태스크 ID**: `PERF-STORAGE-PROJECTION-PUSHDOWN-1` (Priority: P1, Target: v0.95.0)

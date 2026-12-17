@@ -1,5 +1,7 @@
 # Session Temporary Tables SSOT Refactoring Plan (`TEMPORARY_TABLES_SSOT_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경 (Context & Goals)
 - **대상**: `ClientSession`의 임시 테이블 추적 이중 구조 (`TempTables []string` 슬라이스 및 `TempTableMap map[string]string`)
 - **목표**:

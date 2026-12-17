@@ -1,5 +1,7 @@
 # [PLAN] REAL(4-byte float32) vs FLOAT(8-byte float64) 데이터 타입 분리 및 스토리지/프로토콜 정합성 보장
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경
 - **태스크 ID**: `FIX-TYPE-REAL-FLOAT-DISTINCTION-1` (Defect 101)
 - **목적**:

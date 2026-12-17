@@ -1,4 +1,6 @@
 # LionSQL 복합 쿼리 성능 개선 및 멀티코어 병렬 실행 고도화 플랜 (v1.0 압축 실속형)
+
+> - **Status**: DONE (Archived)
 (`notes/COMPLEX_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`)
 
 > - **작성일**: 2026-11-23 (사용자 합의 하 오버엔지니어링 요소 전면 제거 및 압축 조정)

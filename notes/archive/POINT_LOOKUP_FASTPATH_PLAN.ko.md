@@ -1,5 +1,6 @@
 # LionSQL ➔ PGWire PK 포인트 룩업(Point Lookup) Fast-Path 직결 및 복잡 쿼리 플랜 캐싱 Spec-Out 계획서
 
+> - **Status**: DONE (Archived)
 > **문서 식별자**: `notes/plans/POINT_LOOKUP_FASTPATH_PLAN.ko.md`  
 > **타겟 마일스톤**: `v0.96.0`  
 > **우선순위**: P1 | **도메인**: Wire / Execution  

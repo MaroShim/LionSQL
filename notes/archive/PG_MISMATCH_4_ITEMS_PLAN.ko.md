@@ -1,5 +1,6 @@
 # PG 16 불일치·미지원 4건 해결 계획서 (`PG_MISMATCH_4_ITEMS_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > **작성 일자**: 2026-12-02  
 > **상태**: 설계 확정 (`1.0-GA`)  
 > **과제 식별 코드**: `COMPAT-PG16-MISMATCH-4`  

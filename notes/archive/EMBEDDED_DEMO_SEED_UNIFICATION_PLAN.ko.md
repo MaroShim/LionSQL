@@ -1,5 +1,7 @@
 # 데모 시드 스크립트(demo_seed.sql) 단일 바이너리 내장 및 Web Studio 일치화 아키텍처 플랜 (`EMBEDDED_DEMO_SEED_UNIFICATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 배경 및 문제 정의
 
 LionSQL은 외부 의존성이 전혀 없는 단일 정적 실행 파일(Single Standalone Executable)을 지향하지만, 데모 시드 데이터와 관련하여 다음과 같은 두 가지 결함과 불일치가 존재했습니다:

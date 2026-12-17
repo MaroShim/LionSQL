@@ -1,5 +1,6 @@
 # 가상 카탈로그(`pkg/catalog/virtual` & `pkg/engine/sqlexec_dbcc.go`) 구조 통합 및 보일러플레이트 리팩토링 계획 (`REFACTOR-VIRTUAL-CATALOG-1`)
 
+> - **Status**: DONE (Archived)
 > **작성일**: 2026-11-12
 > **상태**: 진행 중 (`IN_PROGRESS`)
 > **목표 마일스톤**: `1.0-GA`

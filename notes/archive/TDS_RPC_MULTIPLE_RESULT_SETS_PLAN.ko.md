@@ -1,4 +1,5 @@
 # TDS RPC 복수 결과 집합(Multiple Result Sets) 유실 결함 분석 및 해결 계획서
+> - **Status**: DONE (Archived)
 > **문서 식별자**: `notes/TDS_RPC_MULTIPLE_RESULT_SETS_PLAN.ko.md`  
 > **결함 식별자**: `DEFECT-TDS-RPC-MULTIPLE-RESULT-SETS-1`  
 > **우선순위**: Priority 1 (High - Client Driver Compatibility / Spec Invariant)  

@@ -1,5 +1,7 @@
 # Hash Join Small-Table Build-Side 강제 및 Chunk Buffer Pool 재사용 아키텍처 플랜 (`notes/plans/HASH_JOIN_SMALL_BUILD_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경
 
 LionSQL의 조인 성능을 PostgreSQL/MySQL C 엔진 수준(15~20ms)으로 최적화하기 위해, 현행 Hash Join 연산자의 핵심 병목을 진단하고 해결책을 제시한다.

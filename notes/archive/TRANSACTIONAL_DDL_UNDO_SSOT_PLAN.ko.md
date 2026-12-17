@@ -1,5 +1,7 @@
 # Transactional DDL Undo & Commit Actions SSOT Refactoring Plan (`TRANSACTIONAL_DDL_UNDO_SSOT_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경 (Context & Goals)
 - **대상**: `ClientSession`에 임시 저장되던 트랜잭셔널 DDL 언두 로그(`cs.ddlUndoLog []DDLUndoOp`) 및 수동 언두/커밋 실행 함수(`executeDDLUndoOps`, `finalizeDDLCommitOps`)
 - **목표**: 트랜잭션 내에서 실행된 DDL의 언두(Rollback) 및 확정(Commit) 액션을 `tx.Context`와 `tx.Manager`로 완전 이전하여 **단일 진실 원천(SSOT)** 확립

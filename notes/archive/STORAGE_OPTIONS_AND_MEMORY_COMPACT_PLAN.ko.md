@@ -1,5 +1,6 @@
 # LionSQL 스토리지 옵션 계층 분리(--disk / --memory) 및 인메모리 컴팩트 기본값 전환 계획서 (`notes/plans/archive/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-10
 > - **문서 성격**: 스토리지 엔진 옵션 직교화 및 1.0 인메모리 Flat 컴팩트 레코드 기본값 승격 아키텍처 사양서
 > - **과제 식별 코드**: `CFG-STORAGE-OPT-1` (Stage 1: 옵션 계층 분리), `CFG-MEMORY-COMPACT-DEFAULT-1` (Stage 2: 기본값 컴팩트 전환), `DEPRECATE-OCC-PERF-1` (Stage 3: `performance` 모드 Deprecate 명기 및 후속 제거)

@@ -1,5 +1,6 @@
 # LionSQL 공식 문서 및 엔지니어링 지식 체계 고도화 마스터 플랜 (`notes/DOCUMENTATION_SYSTEM_UPGRADE_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-06
 > - **최종 갱신일**: 2026-11-06
 > - **과제 식별자**: `DOC-REVAMP-10`

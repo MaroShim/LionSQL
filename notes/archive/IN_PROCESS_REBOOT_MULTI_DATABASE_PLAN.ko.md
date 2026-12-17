@@ -1,5 +1,6 @@
 # [SUPERSEDED / 폐기됨] LionSQL In-Process Graceful Reboot 기반 물리 서브폴더 `USE <dbname>` 전환 아키텍처 초안
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-07
 > - **폐기 일자**: 2026-11-10
 > - **상태**: **[SUPERSEDED / 공식 폐기]**

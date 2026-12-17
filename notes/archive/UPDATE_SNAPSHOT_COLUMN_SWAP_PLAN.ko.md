@@ -1,5 +1,7 @@
 # UPDATE 원본 튜플 스냅샷 기반 평가 및 원자적 컬럼 스왑 보장 계획서 (`UPDATE_SNAPSHOT_COLUMN_SWAP_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요
 * **태스크 ID**: `FIX-UPDATE-SNAPSHOT-COLUMN-SWAP-1` (결함 56)
 * **목표**: `UPDATE` 문의 `SET a = b, b = a` 및 `SET a = a + b, b = a` 등 다중 컬럼 대입 연산 시, 대입문 기술 순서나 중간 계산 결과에 영향받지 않고 갱신 전 원본 행 스냅샷(`origSnapshot := rec.Clone()`)만을 일관되게 참조하여 SQL 표준 및 T-SQL 원자적 다중 컬럼 스왑(Atomic Multi-Column Swap)을 엄격히 보장한다.

@@ -1,5 +1,7 @@
 # SQL 시맨틱 유효성 검증 Fail-Closed 아키텍처 및 구현 설계서
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경
 
 `/tmp/sql.txt`에 보고된 세 가지 문제는 LionSQL의 SQL 시맨틱 유효성 검증(Semantic Validation)에서 문법적으로 거부되어야 하는 쿼리가 조용히 통과하여 잘못된 결과(임의 행 출력, 0건 출력)를 내거나 부정확한 에러를 반환하는 결함이다.

@@ -1,4 +1,6 @@
 # Bulk Insert Pipeline & Dual-Protocol Streaming Architecture Plan
+
+> - **Status**: DONE (Archived)
 (`notes/plans/BULK_INSERT_PIPELINE_AND_WIRE_STREAMING_PLAN.ko.md`)
 
 ## 1. 아키텍처 비전 및 범위 (Scope & Objectives)

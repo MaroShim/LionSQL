@@ -1,5 +1,6 @@
 # LionSQL SQLLogicTest (SLT) 단계별 확장 로드맵 (`notes/SQLLOGICTEST_EXPANSION_ROADMAP_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-01  
 > - **상태**: 계획 수립 (Planning)  
 > - **목표**: SQLLogicTest를 체계적으로 확장하여 엔진 잠재 결함을 선제적으로 발굴하고 0.90.0 GA 및 1.0 릴리즈의 완전 무결성을 검증  

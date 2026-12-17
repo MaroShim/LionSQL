@@ -1,5 +1,6 @@
 # Grove 벤치마크 기반 동시성 최적화 및 고난도 엔진 완성 설계 계획서 (`notes/GROVE_BENCHMARK_CONCURRENCY_OPTIMIZATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > [!NOTE]
 > **HISTORICAL SNAPSHOT / OBSOLETE BENCHMARK NUMBERS (`2026-11-02`, `v0.92.0` 시기)**: 본 문서의 벤치마크 수치는 당시 Grove 워크로드 검증 스냅샷이며 현재 `main` 브랜치 최신 측정치와 다를 수 있습니다.
 > 최신 실측치는 [`doc/BENCHMARK.ko.md`](../../doc/BENCHMARK.ko.md) 및 [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](../../doc/PG16_BENCHMARK_COMPARISON.ko.md)를 참조하십시오.

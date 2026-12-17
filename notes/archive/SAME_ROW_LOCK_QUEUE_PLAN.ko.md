@@ -1,5 +1,6 @@
 # 동일 행 충돌 시 Passive FIFO Lock Queue 아키텍처 명세 및 계획서 (`SAME_ROW_LOCK_QUEUE_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > **작성 일자**: 2026-12-01  
 > **상태**: 1.0 스펙 확정 및 계획 등록 (`1.0-GA`)  
 > **과제 식별 코드**: `ARCH-SAME-ROW-LOCK-QUEUE-1`  

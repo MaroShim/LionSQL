@@ -1,4 +1,6 @@
 # WTCursor.Next() 에러 전파 부재로 인한 사일런트 데이터 누락 방지 아키텍처 계획서
+
+> - **Status**: DONE (Archived)
 (`WT_CURSOR_ERROR_PROPAGATION_PLAN.ko.md`)
 
 > - **문서 버전**: v1.0.0

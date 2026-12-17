@@ -1,1 +1,0 @@
-../../doc/internal/ACID_CORE_INTEGRITY_SPEC.ko.md

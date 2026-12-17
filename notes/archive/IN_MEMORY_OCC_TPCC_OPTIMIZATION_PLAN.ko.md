@@ -1,5 +1,7 @@
 # In-Memory OCC Engine High-Concurrency Performance Optimization Plan (Target: 900k+ tpmC)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경
 - **문제점 진단 (초기 상태)**:
   - 인메모리 OCC 엔진의 TPC-C 런타임 성능 측정 시, 100 워커 고동시성 환경에서 처리량이 38.4만 tpmC 수준으로 급락하고 **직렬화 Abort율이 25.2% (13.4만 건 실패 / 63만 건 재시도)**에 달하는 심각한 성능 저하 현상이 발생함.

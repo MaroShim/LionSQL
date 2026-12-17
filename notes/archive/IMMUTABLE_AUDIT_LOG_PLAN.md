@@ -1,5 +1,6 @@
 # LionSQL Enterprise Immutable Audit Logging Architecture & Compliance Specification
 
+> - **Status**: DONE (Archived)
 > - **Created**: 2026-10-17
 > - **Last Updated**: 2026-10-20
 

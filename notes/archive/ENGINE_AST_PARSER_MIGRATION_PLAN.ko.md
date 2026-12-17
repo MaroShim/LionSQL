@@ -1,4 +1,6 @@
 # 엔진 내부 조잡한 문자열 파싱 레거시 전수 제거 및 `pkg/proc` Pratt AST 전면 전환 계획서
+
+> - **Status**: DONE (Archived)
 (`ENGINE_AST_PARSER_MIGRATION_PLAN.ko.md`)
 
 > - **문서 버전**: v1.0.0

@@ -1,5 +1,6 @@
 # 분석 함수 LEAD/LAG 프로시저 런타임 호환성 점검 및 윈도우 프레임 독립 실행 검증 계획서 (`notes/plans/WINDOW_FUNCTION_PROC_COMPATIBILITY_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **태스크 ID**: `FEAT-WIN-FUNC-PROC-COMPAT-1`
 > - **도메인**: Engine | **우선순위**: P2 | **마일스톤**: `v0.99.0` (Pre-1.0)
 > - **연계 규칙**: `[RULE:PipelineVerification]`, `[RULE:DeterministicTesting]`, `[RULE:BoundedBuffers]`, `[RULE:RadicalKISS]`

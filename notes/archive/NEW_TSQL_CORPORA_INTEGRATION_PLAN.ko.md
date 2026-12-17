@@ -1,5 +1,7 @@
 # 신규 T-SQL 외부 코퍼스 통합 및 오라클 스위트 확장 계획서 (`NEW_TSQL_CORPORA_INTEGRATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 목적
 LionSQL은 이미 드라이버/ORM/트랜스파일러 149개 스위트(100% 무결점 통과) 및 Babelfish 1,117개 스위트를 확보하여 업계 최고 수준의 T-SQL 테스트 커버리지를 보유하고 있습니다. 본 계획은 Dapper를 제외한 핵심 오픈소스 생태계의 고품질 T-SQL 코퍼스 4종을 추가 확보하여, 문법 렉싱부터 표준 관계형 분석 쿼리, 실전 JS ORM(Knex.js/Wiki.js) 쿼리 빌더까지 검증망을 완성하는 것을 목표로 합니다.
 

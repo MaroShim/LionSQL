@@ -1,5 +1,7 @@
 # Dual-Path Wire Protocol Symmetry Universal Gate Test Suite 아키텍처 계획 (`GATE-PROTOCOL-SYMMETRY-1`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경 (Context & Motivation)
 
 ### 1.1 배경

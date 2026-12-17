@@ -1,5 +1,6 @@
 # LionSQL 배포 패키지 오프라인 문서 번들링 설계 및 구현 계획서 (`notes/OFFLINE_DOCS_PACKAGING_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **최종 갱신일**: 2026-11-04
 > - **최초 작성일**: 2026-11-04  
 > - **문서 상태**: Approved Plan (Post-1.0 Packaging Enhancement)  

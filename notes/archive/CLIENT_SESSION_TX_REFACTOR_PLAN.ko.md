@@ -1,5 +1,7 @@
 # ClientSession Legacy Transaction State Deprecation Plan
 
+> - **Status**: DONE (Archived)
+
 ## 1. Context & Objectives
 - **Target**: Eliminate legacy transaction state fields (`cs.Tx`, `cs.TranCount`, `cs.TxFailed`) from `ClientSession` (`pkg/engine/session.go`).
 - **Core Principle**: Unify transaction ownership under `cs.TxMgr` (`pkg/tx/manager.go`) as the **Single Source of Truth (SSOT)** adhering to `[RULE:RadicalKISS]`, `[RULE:ModularAbstraction]`, and `[RULE:LockHierarchy]`.

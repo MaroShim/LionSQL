@@ -1,5 +1,7 @@
 # Session Temporary & Ephemeral Objects Lifecycle SSOT Plan (`SESSION_OBJECTS_LIFECYCLE_SSOT_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경 (Context & Goals)
 - **대상**: `ClientSession`의 세션 스코프 임시/휘발성 객체(`TableVars`, `TempTableMap`, `EphemeralTables`, `PreparedStmts`, `Cursors`) 및 `Coordinator`의 라이프사이클 정리 루틴(`CloseSession`, `ResetSession`).
 - **목표**:

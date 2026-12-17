@@ -1,5 +1,6 @@
 # LionSQL Collation, Locale & Multi-Language Architecture & Implementation Plan
 
+> - **Status**: DONE (Archived)
 > - **Created**: 2026-10-18
 > - **Last Updated**: 2026-11-12
 

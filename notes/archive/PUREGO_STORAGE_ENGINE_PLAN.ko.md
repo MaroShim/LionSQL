@@ -1,5 +1,6 @@
 # LionSQL Native Pure-Go B+Tree 스토리지 엔진 설계 계획서 (`FEAT-PUREGO-WT-ENGINE`)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-12
 > - **최종 갱신일**: 2026-11-12
 > - **과제 식별자**: `FEAT-PUREGO-WT-ENGINE`

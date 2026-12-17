@@ -1,5 +1,7 @@
 # LionSQL 1.0 Unified CLI Architecture & Implementation Plan
 
+> - **Status**: DONE (Archived)
+
 ## 1. Executive Summary
 
 LionSQL is fundamentally architected as an **autonomous, zero-external-dependency standalone static executable** (GEMINI.md Section 5).

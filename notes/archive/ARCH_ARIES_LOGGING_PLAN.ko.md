@@ -1,5 +1,6 @@
 # LionSQL ARIES Physiological Undo/Redo 로깅 아키텍처 설계서 (`ARCH-ARIES-LOGGING-PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **문서 식별자**: `ARCH-ARIES-LOGGING-1`
 > - **최초 작성일**: 2026-11-16
 > - **적용 대상**: `pkg/storage/wiredtiger` (`WTTx`), `pkg/storage/memengine` (`Transaction`), `pkg/storage`

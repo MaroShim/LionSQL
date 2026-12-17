@@ -1,5 +1,6 @@
 # Intra-Query 멀티코어 병렬 쿼리 실행기 (`ParallelSeqScan & GatherMerge`) 아키텍처 플랜
 
+> - **Status**: DONE (Archived)
 > **문서 상태**: Approved & In-Progress  
 > **태스크 ID**: `ARCH-PARALLEL-SCAN-1` (P1, Engine / Execution)  
 > **마일스톤**: `v0.95.0`  

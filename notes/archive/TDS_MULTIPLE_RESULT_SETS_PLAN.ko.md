@@ -1,5 +1,6 @@
 # TDS 다중 결과 집합 (Multiple Result Sets / Sequential NextResult) 스트리밍 반환 아키텍처 계획 (`TDS_MULTIPLE_RESULT_SETS_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **문서 버전**: v1.0.0
 > - **최초 작성일**: 2026-11-14
 > - **최종 업데이트**: 2026-11-14

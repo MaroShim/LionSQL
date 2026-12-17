@@ -1,5 +1,7 @@
 # LionSQL Unified SQL Abstraction Layer Implementation Plan (`SQL-ABSTRACT-1`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. Executive Summary & Architectural Motivation
 
 ### 1.1. Context

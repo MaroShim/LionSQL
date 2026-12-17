@@ -1,5 +1,6 @@
 # Prepared Statement AST/플랜 재사용 및 schemaEpoch 무효화 가드 아키텍처 계획서 (`PREPARED_STATEMENT_AST_PLAN_REUSE_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > **작성 일자**: 2026-12-02  
 > **상태**: 설계 확정 (`1.0-GA`)  
 > **과제 식별 코드**: `PERF-PGWIRE-PREPARED-PLAN-REUSE-1`  

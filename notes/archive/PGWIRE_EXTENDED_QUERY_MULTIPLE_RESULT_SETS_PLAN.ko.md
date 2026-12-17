@@ -1,4 +1,5 @@
 # PGWire 확장 쿼리(Extended Query) 복수 결과 집합 및 프로시저 스키마 유실 결함 분석 및 해결 계획서
+> - **Status**: DONE (Archived)
 > **문서 식별자**: `notes/PGWIRE_EXTENDED_QUERY_MULTIPLE_RESULT_SETS_PLAN.ko.md`  
 > **결함 식별자**: `DEFECT-PGWIRE-EXTENDED-QUERY-MULTIPLE-RESULT-SETS-1`  
 > **우선순위**: Priority 1 (High - PostgreSQL Wire Protocol Compliance & Client Interoperability)  

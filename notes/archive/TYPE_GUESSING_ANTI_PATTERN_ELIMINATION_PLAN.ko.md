@@ -1,4 +1,6 @@
 # LionSQL 전역 타입 임의 추측(Heuristic Type Guessing) 안티패턴 근본 제거 계획서
+
+> - **Status**: DONE (Archived)
 ## Architecture Decision Record & Remediation Plan: Banning Arbitrary String Coercion
 
 - **문서 ID**: `PLAN-TYPE-GUESS-ELIM-1`

@@ -1,5 +1,6 @@
 # LionSQL Collation, 로케일 및 다국어 아키텍처 & 구현 계획 (`COLLATION_AND_LOCALE_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **작성일**: 2026-10-18
 > - **최종 갱신일**: 2026-11-12
 > - **대상 컴포넌트**: `pkg/proc`, `pkg/wire/tds`, `pkg/catalog/virtual`, `pkg/config`, `pkg/engine`

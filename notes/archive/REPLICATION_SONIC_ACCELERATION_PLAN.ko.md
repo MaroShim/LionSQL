@@ -1,5 +1,6 @@
 # LionSQL 고성능 SIMD JSON 기반 복제 스트리밍 가속 계획서 (`PERF-REPL-SONIC-1`)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-12
 > - **최종 갱신일**: 2026-11-12
 > - **과제 식별자**: `PERF-REPL-SONIC-1`

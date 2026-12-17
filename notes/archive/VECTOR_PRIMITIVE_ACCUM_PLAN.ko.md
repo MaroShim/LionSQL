@@ -1,5 +1,7 @@
 # [PERF-VECTOR-PRIMITIVE-ACCUM-1] Vectorized Primitive Accumulator: Interface 언박싱 제거 및 타입 특화 집계 루프
 
+> - **Status**: DONE (Archived)
+
 - **작성일**: 2026-11-24
 - **상태**: IN_PROGRESS
 - **태스크 ID**: `PERF-VECTOR-PRIMITIVE-ACCUM-1` (Priority: P1, Target: v0.95.0)

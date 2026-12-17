@@ -1,5 +1,7 @@
 # Web Studio 동시 접속성 강화 및 세션 격리 아키텍처 플랜 (`notes/WEB_STUDIO_CONCURRENCY_AND_SESSION_ISOLATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 배경 및 문제 정의 (Background & Problem Statement)
 
 LionSQL은 포트 `:8090`을 통해 단일 바이너리 임베디드 Web Studio(`GET /_/`) 및 RESTful BaaS API(`POST /api/sql`, `GET /api/realtime`, `GET /api/overview`)를 제공합니다.

@@ -1,5 +1,7 @@
 # Architecture Design & Implementation Plan: Parallel Hash Join (1-Build N-Probe) for Post-1.0
 
+> - **Status**: DONE (Archived)
+
 - **작성일**: 2026-11-19
 - **작성자**: LionSQL Core Engine Team
 - **상태**: PENDING (Post-1.0 Milestone)

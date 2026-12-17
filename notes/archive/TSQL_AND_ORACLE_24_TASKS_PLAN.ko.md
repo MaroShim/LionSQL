@@ -1,5 +1,6 @@
 # T-SQL / TDS 호환성 및 오라클 검증 대기 목록 상세 원인 분석 및 해결 설계서 (`#1` ~ `#24`)
 
+> - **Status**: DONE (Archived)
 > **작성일**: 2026-11-13
 > **목적**: 전체 대기 목록 24건(T-SQL/TDS 호환성 패치 `#1` ~ `#17`, 외부 드라이버·코퍼스 오라클 검증 `#18` ~ `#23`, CBO 통계 Bounded 태스크 `#24`)에 대해, 각 문제의 **정확한 발생 원인(Root Cause)**, **관련 소스코드 위치(Target Files)**, **구체적인 해결법 및 아키텍처 설계안(Proposed Solution)**을 단일 문서로 영속화하여 추적 및 Red-Green TDD 실행의 기준점(SSOT)으로 삼는다 (`[RULE:PlanPersistence]`).
 

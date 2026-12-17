@@ -1,5 +1,6 @@
 # Sort 및 Hash Join 마이크로 성능 가속 설계서 (`notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > **문서 상태**: Approved  
 > **기반 소스**: `/tmp/sql10.txt`  
 > **관련 마일스톤**: `v0.96.0` (Performance Acceleration)  

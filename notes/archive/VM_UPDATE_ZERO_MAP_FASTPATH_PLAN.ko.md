@@ -1,5 +1,6 @@
 # VDBE `execUpdateWhere` Zero-Map Fast-Path 플랜 (`VM_UPDATE_ZERO_MAP_FASTPATH_PLAN`)
 
+> - **Status**: DONE (Archived)
 > **상태**: 구현(`ee32b976`) 후 Part 1(트리거 없을 때 `newRowMap` 복사 스킵 / `evalFastLeafValue`)만 유지하고, Part 2(`UpdateFastPlan` / `execUpdateWhereFast`)는 `OpUpdate` 경로와의 중복 및 복잡도 검토에 따라 롤백 및 정리됨 (`85ae0977`).
 
 ## 1. 배경 및 문제점

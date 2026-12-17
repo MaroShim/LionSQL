@@ -1,5 +1,6 @@
 # LionSQL T-SQL 단방향 읽기 전용 커서(Forward-Only Cursor) 호환성 플랜 (`notes/FORWARD_ONLY_CURSOR_COMPATIBILITY_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-10-25
 > - **문서 상태**: Approved (Pre-1.0 Active S3)
 > - **연관 과제 ID**: `PROC-CURSOR-1`

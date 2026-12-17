@@ -1,5 +1,6 @@
 # OCC-HYPER-2 Flat Record Reliability Hardening Plan (`FLAT_RECORD_RELIABILITY_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-06
 > - **대상 과제**: `REFACTOR-OCC-FLAT-1` (Flat Record 내부 안정성 및 동시성 결함 보강)
 > - **관련 상위 태스크**: `OCC-HYPER-2` (In-Memory OCC Pointer-Free Flat Record)

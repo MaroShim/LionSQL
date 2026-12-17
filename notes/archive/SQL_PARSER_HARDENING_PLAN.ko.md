@@ -1,5 +1,6 @@
 # SQL Parser/Rewriter Hardening Plan (`SQL_PARSER_HARDENING_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-06
 > - **대상 과제**: `FIX-SQLUTIL-PARSER-1` (`pkg/sqlutil` 내 SQL 파서 및 재작성기 결함 보강)
 > - **상위 목표**: GA-REGEX-FINAL-1 사후 품질 강화 및 안전한 SQL 정규화

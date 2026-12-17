@@ -1,5 +1,6 @@
 # 1.0 GA 대비 3대 성능 가속 핵심 아키텍처 설계서 (Pre-1.0 Performance Acceleration Plan)
 
+> - **Status**: DONE (Archived)
 > **작성일자**: 2026-11-24  
 > **상태**: 진행 중 (In Progress)  
 > **문서 버전**: v1.0  

@@ -1,5 +1,6 @@
 # LionSQL SQLLogicTest (SLT) 1.0 릴리즈 풀 스위트 검증 계획서 (`notes/SQLLOGICTEST_FULL_SUITE_CERTIFICATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-01
 > - **상태**: Planned (1.0 릴리즈 필수 게이트)
 > - **목표**: SQLite 공식 SQLLogicTest 풀 스위트(60,000+ 쿼리) 및 무작위 복합 대수식·집계 매트릭스를 LionSQL 1.0 릴리즈 직전에 완주하여, SQL 3치 논리, 연산자 결합 우선순위, 화이트스페이스 파싱, VDBE/Volcano 2티어 실행 엔진의 수학적 무결성을 최종 인증(Certification)합니다.

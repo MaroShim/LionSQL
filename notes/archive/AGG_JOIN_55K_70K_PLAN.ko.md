@@ -1,5 +1,6 @@
 # 집계·조인 55k~70k+ TPS 가속 3단계 계획서 (`AGG_JOIN_55K_70K_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > **작성 일자**: 2026-12-02  
 > **근거 프로파일**: `/tmp/aggr.txt` (`join_cpu.pprof`, 현재 집계 `46.4k TPS` / 조인 `40.7k TPS` → 목표 `55k~70k+ TPS`)  
 > **관련 규칙**: `[RULE:PlanPersistence]`, `[RULE:ConcurrencySafety]`, `[RULE:ZeroAllocation]`, `[RULE:PipelineVerification]`

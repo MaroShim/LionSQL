@@ -1,5 +1,7 @@
 # WiredTiger 커서 Zero-Copy 버퍼 재사용 및 Scan 힙 메모리 할당 제거 아키텍처 플랜 (`notes/plans/CURSOR_ZERO_COPY_SCAN_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경
 
 LionSQL의 테이블 스캔(`SeqScan`, `IndexScan`) 성능을 극대화하기 위해, 스토리지 커서 계층에서 발생하는 치명적인 힙 메모리 할당 병목을 진단하고 해결책을 제시한다.

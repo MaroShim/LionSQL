@@ -1,5 +1,7 @@
 # [PLAN] ROWVERSION 데이터 타입 DDL 파싱 및 INSERT/UPDATE 시 @@DBTS 단조 증가 바이너리 자동 스탬핑
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경
 - **태스크 ID**: `FEAT-TYPE-ROWVERSION-MONOTONIC-COUNTER-1` (Defect 104)
 - **목적**:

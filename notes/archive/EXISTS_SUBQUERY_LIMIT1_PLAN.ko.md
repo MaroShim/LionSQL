@@ -1,5 +1,7 @@
 # EXISTS (SELECT ...) 암시적 LIMIT 1 푸시다운 및 1건 조기 탈출 구현 계획서 (`EXISTS_SUBQUERY_LIMIT1_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요
 * **태스크 ID**: `PERF-EXISTS-SUBQUERY-LIMIT-1` (결함 73)
 * **목표**: `EXISTS (SELECT ...)` 및 `NOT EXISTS (SELECT ...)` 구문 평가 시, 하위 쿼리가 수십만~수백만 건의 레코드를 불필요하게 스캔하고 메모리에 버퍼링하는 I/O 낭비를 제거하기 위해, 암시적 `LIMIT 1` 푸시다운 및 단 1건 확인 즉시 조기 탈출(Early Exit)을 적용한다.

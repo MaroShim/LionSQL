@@ -1,5 +1,6 @@
 # PG 호환 ORM/BI 실무 엣지 2건 해결 계획서 (`PG_ORM_BI_EDGE_COMPAT_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > **작성 일자**: 2026-12-02  
 > **상태**: 설계 확정 (`1.0-GA`)  
 > **과제 식별 코드**: `COMPAT-PG-ORM-BI-EDGE-1`  

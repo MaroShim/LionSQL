@@ -1,5 +1,6 @@
 # LionSQL 0.95 및 Post-1.0 구조적 리팩토링 및 엣지 결함 완치 계획서
 
+> - **Status**: DONE (Archived)
 > **문서 ID**: `PLAN-POST-0-94-STRUCTURAL-REFACTORING-1`  
 > **최초 작성일**: 2026-11-22  
 > **책임자**: LionSQL Core Architecture & Execution Team  

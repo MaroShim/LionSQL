@@ -1,5 +1,6 @@
 # Architecture Plan: Negative Syntax Fuzzing & Core Parser Fail-Closed Overhaul
 
+> - **Status**: DONE (Archived)
 > **Document Primacy & Rule Adherence**:
 > - Rule Reference Policy: `[RULE:PlanPersistence]`, `[RULE:ContinuousBacklog]`, `[RULE:PipelineVerification]`, `[RULE:ExplicitError]`, `[RULE:RadicalKISS]`
 > - File: `notes/NEGATIVE_SYNTAX_FUZZING_PLAN.ko.md`

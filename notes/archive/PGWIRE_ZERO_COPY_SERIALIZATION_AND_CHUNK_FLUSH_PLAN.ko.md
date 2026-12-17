@@ -1,5 +1,7 @@
 # PGWire 직렬화 버퍼 Zero-Copy 및 Chunk Flush 파이프라인 구축 계획서 (`PGWIRE_ZERO_COPY_SERIALIZATION_AND_CHUNK_FLUSH_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경
 - **목적**: 1만 건(10,000 rows) 이상의 대용량 쿼리 결과셋을 PostgreSQL Wire Protocol(`pgwire`)을 통해 클라이언트로 전송할 때, 직렬화 과정에서의 힙 메모리 할당(Allocations) 및 중간 메모리 복사(Memory Copy)를 원천 제거하고, 청크 단위 즉시 플러시(`Chunk Flush`)를 통해 클라이언트 스트리밍 수신 지연을 최소화한다.
 - **관련 규칙**:

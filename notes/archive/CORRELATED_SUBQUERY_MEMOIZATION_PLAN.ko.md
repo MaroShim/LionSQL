@@ -1,5 +1,6 @@
 # 상관 서브쿼리 유계 메모이제이션 캐시 아키텍처 및 구현 계획서 (`notes/plans/CORRELATED_SUBQUERY_MEMOIZATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-11-11
 > - **최종 갱신일**: 2026-11-11
 > - **과제 식별 코드**: `PERF-SUBQUERY-MEMO-1`

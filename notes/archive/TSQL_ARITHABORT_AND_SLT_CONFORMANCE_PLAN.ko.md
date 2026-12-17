@@ -1,5 +1,7 @@
 # LionSQL T-SQL SET ARITHABORT 세션 표준 규격 및 SQLLogicTest 100% 정합성 계획서
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경
 
 ### 1.1. 배경

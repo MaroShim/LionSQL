@@ -1,5 +1,7 @@
 # LionSQL 서브시스템 하이브리드 아키텍처 총정리 계획서 (`STANDALONE_WORKER_PROCESS_ARCHITECTURE_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 설계 철학 (Architectural Philosophy)
 LionSQL은 **단일 정적 바이너리(Single Standalone Executable, Zero Sidecars)** 원칙(`GEMINI.md Invariant 4`)과 **극도의 단순성(`[RULE:RadicalKISS]`)**을 최우선 가치로 삼습니다.
 

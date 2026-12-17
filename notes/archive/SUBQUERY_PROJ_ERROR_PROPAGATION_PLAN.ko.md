@@ -1,5 +1,7 @@
 # 프로젝션 스칼라 서브쿼리 내부 에러 삼킴(Silent Drop) 수정 및 유효성 검증 아키텍처 플랜 (`notes/plans/SUBQUERY_PROJ_ERROR_PROPAGATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 결함 진단
 
 ### 현상

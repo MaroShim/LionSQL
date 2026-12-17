@@ -1,5 +1,6 @@
 # LionSQL 단일 페이지 HTML (SPA) 호스팅 & 자체 DB 통합 웹서버 플랜 (`notes/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > - **최초 작성일**: 2026-10-25
 > - **최종 갱신일**: 2026-11-05
 

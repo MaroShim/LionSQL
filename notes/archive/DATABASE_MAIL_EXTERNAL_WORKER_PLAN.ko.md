@@ -1,5 +1,7 @@
 # LionSQL 메일러 아키텍처 개편 및 SQL Server DatabaseMail 외부 프로세스 분리 계획서 (`DATABASE_MAIL_EXTERNAL_WORKER_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
+
 ## 1. 개요 및 배경
 
 ### 1.1 현황 및 문제점

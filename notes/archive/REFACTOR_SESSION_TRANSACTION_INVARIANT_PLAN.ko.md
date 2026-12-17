@@ -1,4 +1,6 @@
 # 1세션 1트랜잭션 불변식 확립 및 세션 명령 직렬화 아키텍처 계획서
+
+> - **Status**: DONE (Archived)
 (`notes/plans/REFACTOR_SESSION_TRANSACTION_INVARIANT_PLAN.ko.md`)
 
 > **문서 상태**: Approved (백로그 정식 등록)  

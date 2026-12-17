@@ -1,5 +1,6 @@
 # Scan-Aggregate 직접 융합 (RawTuple Zero-Box Aggregation) 계획서 (`SCAN_AGGREGATE_FUSION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > **작성 일자**: 2026-12-02  
 > **근거 프로파일**: `/tmp/agg.txt` (`agg_cpu.pprof`, 그룹 집계 27,866 TPS → 40k+ TPS 목표)  
 > **관련 규칙**: `[RULE:ZeroAllocation]`, `[RULE:DefensiveIndexing]`, `[RULE:PipelineVerification]`, `[Invariant 13]`

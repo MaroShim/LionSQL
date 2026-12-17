@@ -1,5 +1,6 @@
 # E2E 리그레션 스위트 보강 계획서 (9개 엔터프라이즈 서비스 + DBeaver/Beekeeper 스튜디오)
 
+> - **Status**: DONE (Archived)
 > **문서 코드**: `notes/E2E_SERVICE_REGRESSION_SUITE_PLAN.ko.md`  
 > **관련 규칙**: `[RULE:PlanPersistence]`, `[RULE:PipelineVerification]`, `[RULE:DeterministicTesting]`, `[RULE:HermeticParity]`  
 > **태스크 ID**: `TEST-E2E-SERVICES-1`  

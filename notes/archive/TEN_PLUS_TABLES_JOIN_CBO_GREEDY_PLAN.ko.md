@@ -1,4 +1,6 @@
 # 10+ 다중 테이블 조인 최적화 및 Cost-Based Greedy 아키텍처 설계서
+
+> - **Status**: DONE (Archived)
 (`notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md`)
 
 > - **문서 상태**: Approved & Registered (Post-1.0 Backlog)

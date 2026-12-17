@@ -1,5 +1,6 @@
 # LionSQL PostgreSQL 호환성 강화 아키텍처 및 구현 계획서 (`POSTGRES_COMPATIBILITY_ENHANCEMENT_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > **문서 상태**: Approved for Implementation (Radical KISS Downsizing 반영)  
 > **최초 작성일**: 2026-11-18  
 > **최종 수정일**: 2026-11-18  

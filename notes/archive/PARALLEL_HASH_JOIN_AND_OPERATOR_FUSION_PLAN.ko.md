@@ -1,5 +1,6 @@
 # Parallel Hash Join & Operator Fusion 성능 도약 설계서 (`notes/PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > **문서 상태**: Approved  
 > **기반 소스**: `/tmp/sql11.txt`  
 > **관련 마일스톤**: `v0.96.0` (Sub-20ms Target)  

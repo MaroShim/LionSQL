@@ -1,5 +1,6 @@
 # 런타임 꼬리 컬럼 삭제(Tail-Only DROP COLUMN) 트랜잭션 시맨틱 및 아키텍처 결정서 (ADR)
 
+> - **Status**: DONE (Archived)
 > **문서 식별자**: `ADR-TRANSACTIONAL-DDL-TAIL-DROP-SEMANTICS-V1`  
 > **문서 상태**: 확정 및 공식 규격 채택 (Adopted / SSOT)  
 > **관련 마일스톤**: `v0.95.0`, `1.0-GA`  

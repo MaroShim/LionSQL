@@ -1,5 +1,6 @@
 # LionSQL 복합 쿼리 성능 튜닝 및 최적화 마스터 플랜 (`notes/plans/archive/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > [!NOTE]
 > **HISTORICAL SNAPSHOT / OBSOLETE BENCHMARK NUMBERS (`2026-10-29 ~ 2026-11-11`, `v0.90.0` 시기)**: 본 문서의 비교 수치는 초기 `v0.90.0` 시점 스냅샷이며 현재 `main` 브랜치 최신 측정치와 다를 수 있습니다.
 > 최신 실측치는 [`doc/BENCHMARK.ko.md`](../../doc/BENCHMARK.ko.md) 및 [`doc/PG16_BENCHMARK_COMPARISON.ko.md`](../../doc/PG16_BENCHMARK_COMPARISON.ko.md)를 참조하십시오.
