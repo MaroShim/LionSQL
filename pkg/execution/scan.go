@@ -897,6 +897,9 @@ func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
 			step = -1
 		}
 		hasMore := func() bool {
+			if s.eof {
+				return false
+			}
 			if s.Desc {
 				return s.pkRangeCur >= s.pkRangeEnd
 			}
