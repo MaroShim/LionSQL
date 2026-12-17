@@ -3,6 +3,7 @@ package cdc
 import (
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -301,6 +302,9 @@ func coerceInt64(val any) (int64, bool) {
 	case int32:
 		return int64(v), true
 	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < float64(math.MinInt64) || v >= float64(math.MaxInt64) {
+			return 0, false
+		}
 		return int64(v), true
 	case string:
 		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)

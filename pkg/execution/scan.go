@@ -921,7 +921,12 @@ func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
 				if doneKeys == 0 {
 					break
 				}
-				s.pkRangeCur += step * int64(doneKeys)
+				// Guard against int64 wraparound at math.MaxInt64 (ASC) or math.MinInt64 (DESC).
+				if int64(doneKeys) >= rem {
+					s.eof = true
+				} else {
+					s.pkRangeCur += step * int64(doneKeys)
+				}
 				for ri := 0; ri < cnt; ri++ {
 					rawData := s.rawSlab[s.rawOffsets[ri]:s.rawOffsets[ri+1]]
 					var row storage.Row
@@ -942,12 +947,19 @@ func (s *IndexScanIterator) NextChunk(ctx context.Context, dest *Chunk) error {
 						dest.Tuples = append(dest.Tuples, tuple)
 					}
 				}
+				if s.eof {
+					break
+				}
 			}
 		} else {
 			for hasMore() && len(dest.Tuples) == 0 {
 				s.seekBuf = s.seekBuf[:0]
 				for hasMore() && len(s.seekBuf) < 1024 {
 					s.seekBuf = append(s.seekBuf, storage.IntValue(s.pkRangeCur))
+					if s.pkRangeCur == s.pkRangeEnd {
+						s.eof = true
+						break
+					}
 					s.pkRangeCur += step
 				}
 				rows, err := s.tx.GetRows(s.tableName, s.seekBuf)

@@ -223,17 +223,19 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 		if len(plan.Children) == 0 {
 			return nil, fmt.Errorf("limit node has no children")
 		}
-		if plan.LimitCount >= 0 {
-			k := plan.LimitCount + plan.OffsetCount
-			if plan.Children[0].Type == planner.NodeSort {
-				plan.Children[0].SortLimit = k
-			} else if plan.Children[0].Type == planner.NodeProjection && len(plan.Children[0].Children) > 0 && plan.Children[0].Children[0].Type == planner.NodeSort {
-				plan.Children[0].Children[0].SortLimit = k
-			}
-		}
 		child, cErr := buildExecutorRecursive(plan.Children[0], tx, getTable, opts, instrument)
 		if cErr != nil {
 			return nil, cErr
+		}
+		if plan.LimitCount >= 0 {
+			k := plan.LimitCount + plan.OffsetCount
+			if sIter, ok := child.(*SortIterator); ok {
+				sIter.SetLimit(k)
+			} else if pIter, ok := child.(*ProjectionIterator); ok {
+				if sIter, ok := pIter.child.(*SortIterator); ok {
+					sIter.SetLimit(k)
+				}
+			}
 		}
 		op = NewLimitIterator(child, plan.LimitCount, plan.OffsetCount)
 

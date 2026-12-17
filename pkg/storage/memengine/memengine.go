@@ -291,7 +291,12 @@ func (e *Engine) notifyWALHook(rec WALRecord) {
 			e.pendingHooks = make(map[int64]WALRecord)
 		}
 		if len(e.pendingHooks) >= maxPendingWALHooks {
-			// Drop oldest gap if buffer is saturated to prevent unbounded growth ([RULE:BoundedBuffers]).
+			// Drop stale/out-of-order entries below rec.LSN so pendingHooks actually shrinks ([RULE:BoundedBuffers]).
+			for k := range e.pendingHooks {
+				if k < rec.LSN {
+					delete(e.pendingHooks, k)
+				}
+			}
 			e.lastHookLSN = rec.LSN - 1
 			toInvoke = append(toInvoke, rec)
 			e.lastHookLSN = rec.LSN

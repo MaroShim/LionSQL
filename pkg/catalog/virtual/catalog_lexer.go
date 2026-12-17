@@ -285,3 +285,25 @@ func (info *catalogQueryInfo) HasAlias(exprIdent, alias string) bool {
 	}
 	return false
 }
+
+// hasSysTypesTAlias reports whether SQL references sys.types with alias t.
+func hasSysTypesTAlias(sql string) bool {
+	toks := inspectCatalogSQL(sql).tokens
+	for i := 0; i < len(toks); i++ {
+		nextIdx := -1
+		if schema, tbl, ok := proc.ParseQualifiedIdent(toks[i].Literal); ok && strings.EqualFold(schema, "SYS") && strings.EqualFold(tbl, "TYPES") {
+			nextIdx = i + 1
+		} else if i+2 < len(toks) && cleanCatalogIdent(toks[i].Literal) == "SYS" && toks[i+1].Literal == "." && cleanCatalogIdent(toks[i+2].Literal) == "TYPES" {
+			nextIdx = i + 3
+		}
+		if nextIdx > 0 {
+			if nextIdx < len(toks) && toks[nextIdx].Type == proc.TokenAs {
+				nextIdx++
+			}
+			if nextIdx < len(toks) && cleanCatalogIdent(toks[nextIdx].Literal) == "T" {
+				return true
+			}
+		}
+	}
+	return false
+}

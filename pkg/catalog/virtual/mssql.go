@@ -202,8 +202,7 @@ func execSysColumnsJoinedWithTypes(src Source, sql string) (*Result, error) {
 	tables := src.GetSortedTables()
 	var allRows []map[string]any
 	currDb := resolveCurrentDB(src)
-	upperSQL := strings.ToUpper(sql)
-	tAliasIsType := strings.Contains(upperSQL, "SYS].[TYPES] [T]") || strings.Contains(upperSQL, "SYS.TYPES AS T") || strings.Contains(upperSQL, "SYS.TYPES T")
+	tAliasIsType := hasSysTypesTAlias(sql)
 
 	for tIdx, t := range tables {
 		objID := tableObjectID(tIdx)

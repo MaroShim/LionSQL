@@ -747,10 +747,10 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			cnt := int64(0)
 			for _, rowIdx := range indices {
 				if !w.matchesWindowFilter(w.rows[rowIdx], winDef.FilterExpr) {
+					if w.evalErr != nil {
+						return
+					}
 					continue
-				}
-				if w.evalErr != nil {
-					return
 				}
 				if targetCol == "" || targetCol == "*" || getValFromRow(w.rows[rowIdx], targetCol, parsedExpr) != nil {
 					cnt++
@@ -766,10 +766,10 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			}
 			for _, rowIdx := range indices {
 				if !w.matchesWindowFilter(w.rows[rowIdx], winDef.FilterExpr) {
+					if w.evalErr != nil {
+						return
+					}
 					continue
-				}
-				if w.evalErr != nil {
-					return
 				}
 				if v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr); v != nil {
 					acc.add(v)
@@ -792,10 +792,10 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			count := 0
 			for _, rowIdx := range indices {
 				if !w.matchesWindowFilter(w.rows[rowIdx], winDef.FilterExpr) {
+					if w.evalErr != nil {
+						return
+					}
 					continue
-				}
-				if w.evalErr != nil {
-					return
 				}
 				if v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr); v != nil {
 					if f, ok := toFloat64(v); ok {
@@ -816,10 +816,10 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			var minVal any = nil
 			for _, rowIdx := range indices {
 				if !w.matchesWindowFilter(w.rows[rowIdx], winDef.FilterExpr) {
+					if w.evalErr != nil {
+						return
+					}
 					continue
-				}
-				if w.evalErr != nil {
-					return
 				}
 				v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr)
 				if v != nil {
@@ -836,10 +836,10 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 			var maxVal any = nil
 			for _, rowIdx := range indices {
 				if !w.matchesWindowFilter(w.rows[rowIdx], winDef.FilterExpr) {
+					if w.evalErr != nil {
+						return
+					}
 					continue
-				}
-				if w.evalErr != nil {
-					return
 				}
 				v := getValFromRow(w.rows[rowIdx], targetCol, parsedExpr)
 				if v != nil {
