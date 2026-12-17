@@ -1,5 +1,6 @@
 # Bound AST 기반 전용 바인더(Dedicated Binder) 진화 아키텍처 플랜 (`notes/plans/BOUND_AST_AND_DEDICATED_BINDER_EVOLUTION_PLAN.ko.md`)
 
+> - **Status**: DONE (Archived)
 > **문서 상태**: 설계 확정 및 마일스톤 반영 (Drafting ➔ Approved)  
 > **관련 마일스톤**: `v0.95.0`, `v0.96.0`, `v0.97.0`  
 > **핵심 주제**: 파서(Parser) ➔ 바인더(Binder) ➔ 바운드 AST(Bound AST) ➔ 최적화기(CBO) ➔ 실행기(Volcano/VDBE) 5단계 파이프라인 정립  

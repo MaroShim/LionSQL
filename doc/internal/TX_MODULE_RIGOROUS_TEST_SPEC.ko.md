@@ -1,5 +1,6 @@
 # 트랜잭션(Tx) 모듈 엄밀성 강화를 위한 종합 테스트 계획서 (Test Plan)
 
+> - **Status**: DONE (Archived)
 > **문서 식별자**: `TX-MODULE-RIGOROUS-TEST-PLAN-V2`  
 > **관련 아키텍처 규칙**: `[RULE:AtomicSaves]`, `[RULE:LockHierarchy]`, `[RULE:DoubleCloseSafety]`, `[RULE:HandleHygiene]`, `[RULE:DeterministicTesting]`, `[RULE:PipelineVerification]`  
 > **대상 패키지**: `pkg/engine/`, `pkg/storage/`, `pkg/storage/memengine/`, `pkg/storage/wiredtiger/`, `pkg/wire/`  

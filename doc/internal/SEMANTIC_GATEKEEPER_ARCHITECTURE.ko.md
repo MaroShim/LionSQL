@@ -1,5 +1,6 @@
 # 전용 바인더 레이어 및 시맨틱 수문장 아키텍처 설계서 (Dedicated Binder & Semantic Gatekeeper Architecture Plan)
 
+> - **Status**: DONE (Archived)
 > **작성일자**: 2026-11-24  
 > **상태**: 진행 중 (In Progress)  
 > **문서 버전**: v1.3  

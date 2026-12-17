@@ -1,5 +1,7 @@
 # WiredTiger 물리 파일 레이아웃 및 인덱스 멀티플렉싱 아키텍처 설계 계획 (`WIREDTIGER_FILE_LAYOUT_AND_INDEX_MULTIPLEXING_PLAN`)
 
+> - **Status**: DONE (Archived)
+
 - **작성일**: 2026-11-17
 - **대상 모듈**: `pkg/storage/wiredtiger`, `pkg/storage/storage.go`
 - **관련 불변식**: `Invariant 10` (WiredTiger High-Concurrency), `Invariant 15` (Canonical Secondary Index Key/Value Codec), `[RULE:RadicalKISS]`
