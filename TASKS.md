@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-16
+> - **Last Synced**: 2026-12-17
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -773,7 +773,7 @@
 | `DONE` | **`TX-SAVEPOINT-BOUND-1`** | `v0.95.0` | Transaction | P1 | 세이브포인트 스택 무제한 누적 방어 상한선 가드 (Max 128) | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `COMPLETED` | **`TX-SAVEPOINT-MULTI-UNDO-FAULT-1`** | `v0.97.0` | Transaction | P2 | 다중 DDL Undo 실패 시 Fail-Closed 예외 전파 및 롤백 무결성 검증 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`TX-SESSION-TIMEOUT-1`** | `v0.95.0` | Session | P1 | 세션 비정상 단절 시 1.5초 롤백 타임아웃 강제 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
-| `PENDING` | **`VDBE-EVALROWEXPR-ELIM-1`** | `Post-1.0` | Runtime | P2 | [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) |  |  |
+| `PENDING` | **`VDBE-EVALROWEXPR-ELIM-1`** | `Post-1.0` | Runtime | P2 | [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) | [`notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md`](notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md) |  |
 | `PENDING` | **`VDBE-VAR-SLOTS-1`** | `Post-1.0` | Runtime | P2 | [v0.97/v0.98] Replace string-keyed f.vars map (getVar/setVar) with compile-time integer variable slot array in VMFrame |  |  |
 | `DONE` | **`WAL-DELTA-1`** | `Spec-Out` | Engine | P2 | Partial / Delta WAL 로깅 (UPDATE 컬럼 차분 비트마스킹) |  |  |
 | `DONE` | **`WEB-SPA-1`** |  | Ecosystem | P3 | 단일 바이너리 내장 SPA 웹 서버 호스팅 | [`notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md`](notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md) |  |
@@ -7084,6 +7084,7 @@ SQL Server 호환성 매트릭스 §9.9 잔여 항목(Post-1.0). 클라이언트
 ### [PENDING] [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) `VDBE-EVALROWEXPR-ELIM-1`
 - **Domain**: Runtime | **Priority**: P2 | **Updated**: 2026-12-13 03:19:59
 - **Milestone**: `Post-1.0`
+- **Plan Doc**: [`notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md`](notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md)
 
 ---
 
