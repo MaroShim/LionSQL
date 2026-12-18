@@ -309,6 +309,35 @@ func (r *pgCopyReader) Drain() {
 	}
 }
 
+// authorizeCopyTable enforces fail-closed RBAC table permissions for COPY IN/OUT.
+func (s *Server) authorizeCopyTable(conn net.Conn, sessID string, cs *engine.ClientSession, tableName string, priv auth.Privilege) bool {
+	if s.coordinator == nil || storage.IsTemporaryTable(tableName) {
+		return true
+	}
+	authSvc := s.coordinator.AuthService()
+	if authSvc == nil || !s.coordinator.IsAuthEnabled() {
+		return true
+	}
+	user := ""
+	if cs != nil {
+		cs.Mu.Lock()
+		user = cs.User
+		cs.Mu.Unlock()
+	}
+	if user == "" {
+		_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tableName), "42501")
+		_ = s.writeReady(conn, sessID)
+		return false
+	}
+	allowed, permErr := authSvc.HasTablePermission(user, tableName, priv)
+	if permErr != nil || !allowed {
+		_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tableName), "42501")
+		_ = s.writeReady(conn, sessID)
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 	var cs *engine.ClientSession
 	if s.coordinator != nil && sessID != "" {
@@ -341,26 +370,8 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 		return
 	}
 
-	if s.coordinator != nil && !storage.IsTemporaryTable(tbl.Name) {
-		if authSvc := s.coordinator.AuthService(); authSvc != nil && s.coordinator.IsAuthEnabled() {
-			user := ""
-			if cs != nil {
-				cs.Mu.Lock()
-				user = cs.User
-				cs.Mu.Unlock()
-			}
-			if user == "" {
-				_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tbl.Name), "42501")
-				_ = s.writeReady(conn, sessID)
-				return
-			}
-			allowed, permErr := authSvc.HasTablePermission(user, tbl.Name, auth.PrivInsert)
-			if permErr != nil || !allowed {
-				_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tbl.Name), "42501")
-				_ = s.writeReady(conn, sessID)
-				return
-			}
-		}
+	if !s.authorizeCopyTable(conn, sessID, cs, tbl.Name, auth.PrivInsert) {
+		return
 	}
 
 	// 2. Resolve columns
@@ -686,26 +697,8 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 		return
 	}
 
-	if s.coordinator != nil && !storage.IsTemporaryTable(tbl.Name) {
-		if authSvc := s.coordinator.AuthService(); authSvc != nil && s.coordinator.IsAuthEnabled() {
-			user := ""
-			if cs != nil {
-				cs.Mu.Lock()
-				user = cs.User
-				cs.Mu.Unlock()
-			}
-			if user == "" {
-				_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tbl.Name), "42501")
-				_ = s.writeReady(conn, sessID)
-				return
-			}
-			allowed, permErr := authSvc.HasTablePermission(user, tbl.Name, auth.PrivSelect)
-			if permErr != nil || !allowed {
-				_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tbl.Name), "42501")
-				_ = s.writeReady(conn, sessID)
-				return
-			}
-		}
+	if !s.authorizeCopyTable(conn, sessID, cs, tbl.Name, auth.PrivSelect) {
+		return
 	}
 
 	// 2. Resolve columns

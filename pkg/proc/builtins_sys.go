@@ -114,7 +114,9 @@ func GenerateUUIDv4() string {
 
 func generateUUIDv4() string {
 	var b [16]byte
-	_, _ = rand.Read(b[:])
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(fmt.Sprintf("proc/builtins_sys: crypto/rand.Read failed: %v", err))
+	}
 	b[6] = (b[6] & 0x0f) | 0x40 // Version 4
 	b[8] = (b[8] & 0x3f) | 0x80 // Variant 10
 	return strings.ToUpper(fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
@@ -130,7 +132,10 @@ func generateUUIDv7() string {
 		lastV7Ms = nowMs
 		// Seed 12-bit sequence randomly with headroom (0..0x7FF) to avoid early overflow
 		var seed [2]byte
-		_, _ = rand.Read(seed[:])
+		if _, err := rand.Read(seed[:]); err != nil {
+			uuidv7Mu.Unlock()
+			panic(fmt.Sprintf("proc/builtins_sys: crypto/rand.Read failed: %v", err))
+		}
 		v7Seq = (uint16(seed[0]&0x07) << 8) | uint16(seed[1])
 	} else {
 		// Same millisecond or clock backwards: increment sequence counter for strict monotonicity
@@ -157,7 +162,9 @@ func generateUUIDv7() string {
 	b[7] = byte(seq & 0xFF)
 
 	// 62-bit rand_b: fill bytes 8..15 with cryptographically secure random bytes
-	_, _ = rand.Read(b[8:])
+	if _, err := rand.Read(b[8:]); err != nil {
+		panic(fmt.Sprintf("proc/builtins_sys: crypto/rand.Read failed: %v", err))
+	}
 	// 2-bit variant (10xxxxxx)
 	b[8] = (b[8] & 0x3F) | 0x80
 

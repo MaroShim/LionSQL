@@ -1,3 +1,5 @@
+//go:build wiredtiger
+
 package wiredtiger
 
 import (

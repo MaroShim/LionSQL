@@ -227,7 +227,9 @@ func (m *Mailer) recordLog(msg EmailMessage, success bool, errMsg string, durati
 	defer m.mu.Unlock()
 
 	idBytes := make([]byte, 8)
-	_, _ = rand.Read(idBytes)
+	if _, err := rand.Read(idBytes); err != nil {
+		panic(fmt.Sprintf("api/mailer: crypto/rand.Read failed: %v", err))
+	}
 	log := &EmailDeliveryLog{
 		ID:         "mail-" + hex.EncodeToString(idBytes),
 		To:         msg.To,

@@ -787,7 +787,9 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 	pid := uint32(connID)
 	var secretBytes [4]byte
-	_, _ = rand.Read(secretBytes[:])
+	if _, err := rand.Read(secretBytes[:]); err != nil {
+		return
+	}
 	secretKey := binary.BigEndian.Uint32(secretBytes[:])
 	if secretKey == 0 {
 		secretKey = 1

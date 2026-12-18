@@ -528,12 +528,16 @@ func (d *WebhookDispatcher) TestPing(id string) (*WebhookDelivery, error) {
 
 func generateWebhookID() string {
 	b := make([]byte, 8)
-	_, _ = rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		panic(fmt.Sprintf("api/webhook: crypto/rand.Read failed: %v", err))
+	}
 	return fmt.Sprintf("whk_%s", hex.EncodeToString(b))
 }
 
 func generateDeliveryID() string {
 	b := make([]byte, 8)
-	_, _ = rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		panic(fmt.Sprintf("api/webhook: crypto/rand.Read failed: %v", err))
+	}
 	return fmt.Sprintf("del_%s", hex.EncodeToString(b))
 }

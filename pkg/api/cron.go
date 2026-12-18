@@ -315,7 +315,9 @@ func (cs *CronScheduler) ListJobs() []*CronJob {
 
 func generateCronID() string {
 	b := make([]byte, 8)
-	_, _ = rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		panic(fmt.Sprintf("api/cron: crypto/rand.Read failed: %v", err))
+	}
 	return "cron-" + hex.EncodeToString(b)
 }
 

@@ -142,7 +142,9 @@ func parseAgentArgs(args []string, rawArgs []string, positionalNames []string) (
 
 func generateUUID() string {
 	b := make([]byte, 16)
-	_, _ = rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		panic(fmt.Sprintf("engine/agent: crypto/rand.Read failed: %v", err))
+	}
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 

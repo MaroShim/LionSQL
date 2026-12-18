@@ -2781,170 +2781,8 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 		return s.execDropTable(trimmed, start, cs)
 	}
 
-	// 4.1 DDL: DROP INDEX
-	if sqlutil.HasPrefixKeyword(trimmed, "DROP INDEX") {
-		if err := s.checkDDLAllowed(cs); err != nil {
-			return nil, err
-		}
-		return s.execDropIndex(trimmed, start, cs)
-	}
-
-	// 4.1.2 DDL/Maintenance: REINDEX
-	if sqlutil.HasPrefixKeyword(trimmed, "REINDEX") {
-		if err := s.checkDDLAllowed(cs); err != nil {
-			return nil, err
-		}
-		return s.execReindex(trimmed, start)
-	}
-
-	// 4.1.5 DDL: DROP STATISTICS (C-5)
-	if sqlutil.HasPrefixKeyword(trimmed, "DROP STATISTICS") {
-		if err := s.checkDDLAllowed(cs); err != nil {
-			return nil, err
-		}
-		return s.execDropStatistics(trimmed, start)
-	}
-
-	// 4.2 DDL/DML: TRUNCATE TABLE
-	if sqlutil.HasAnyPrefixKeyword(trimmed, "TRUNCATE TABLE", "TRUNCATE") {
-		if err := s.checkDDLAllowed(cs); err != nil {
-			return nil, err
-		}
-		return s.execTruncateTable(trimmed, start, cs)
-	}
-
-	// 4.3 DDL: ALTER TABLE
-	if sqlutil.HasPrefixKeyword(trimmed, "ALTER TABLE") {
-		if err := s.checkDDLAllowed(cs); err != nil {
-			return nil, err
-		}
-		return s.execAlterTable(trimmed, start, cs)
-	}
-
-	// 4.35 DDL: ALTER DATABASE (tolerant no-op for Collation/Options)
-	if sqlutil.HasPrefixKeyword(trimmed, "ALTER DATABASE") {
-		if err := s.checkDDLAllowed(cs); err != nil {
-			return nil, err
-		}
-		return &QueryResult{
-			Success:    true,
-			Command:    "ALTER DATABASE",
-			DurationUS: time.Since(start).Microseconds(),
-			Messages:   []string{"Command(s) completed successfully."},
-		}, nil
-	}
-
-	// 4.355 DDL: ALTER DEFAULT PRIVILEGES (tolerant no-op)
-	if sqlutil.HasPrefixKeyword(trimmed, "ALTER DEFAULT PRIVILEGES") {
-		return &QueryResult{
-			Success:    true,
-			Command:    "ALTER DEFAULT PRIVILEGES",
-			DurationUS: time.Since(start).Microseconds(),
-			Messages:   []string{"Default privileges altered."},
-		}, nil
-	}
-
-	// 4.36 Tolerant PG Compatibility: COMMENT ON
-	if sqlutil.HasPrefixKeyword(trimmed, "COMMENT ON") {
-		return &QueryResult{
-			Success:    true,
-			Command:    "COMMENT",
-			DurationUS: time.Since(start).Microseconds(),
-			Messages:   []string{"Comment created successfully."},
-		}, nil
-	}
-
-	// 4.365 Tolerant PG Compatibility: CREATE TYPE ... AS ENUM / ALTER TYPE / DROP TYPE
-	if sqlutil.HasPrefixKeyword(trimmed, "CREATE TYPE") && sqlutil.ContainsKeyword(trimmed, "ENUM", false) {
-		return &QueryResult{
-			Success:    true,
-			Command:    "CREATE TYPE",
-			DurationUS: time.Since(start).Microseconds(),
-			Messages:   []string{"Type created successfully."},
-		}, nil
-	}
-	if sqlutil.HasAnyPrefixKeyword(trimmed, "ALTER TYPE", "DROP TYPE") {
-		cmd := "ALTER TYPE"
-		if sqlutil.HasPrefixKeyword(trimmed, "DROP TYPE") {
-			cmd = "DROP TYPE"
-		}
-		return &QueryResult{
-			Success:    true,
-			Command:    cmd,
-			DurationUS: time.Since(start).Microseconds(),
-			Messages:   []string{"Type updated successfully."},
-		}, nil
-	}
-
-	// 4.37 Tolerant PG Compatibility: CREATE / DROP SCHEMA / EXTENSION
-	if sqlutil.HasAnyPrefixKeyword(trimmed, "CREATE SCHEMA", "DROP SCHEMA") {
-		return &QueryResult{
-			Success:    true,
-			Command:    "SCHEMA",
-			DurationUS: time.Since(start).Microseconds(),
-			Messages:   []string{"Schema command completed successfully."},
-		}, nil
-	}
-
-	if sqlutil.HasAnyPrefixKeyword(trimmed, "CREATE EXTENSION", "DROP EXTENSION") {
-		return &QueryResult{
-			Success:    true,
-			Command:    "CREATE EXTENSION",
-			DurationUS: time.Since(start).Microseconds(),
-			Messages:   []string{"Extension command completed successfully."},
-		}, nil
-	}
-
-	// 4.38 Tolerant PG Compatibility: CREATE / DROP / ALTER ROLE
-	if sqlutil.HasAnyPrefixKeyword(trimmed, "CREATE ROLE", "DROP ROLE", "ALTER ROLE") {
-		return &QueryResult{
-			Success:    true,
-			Command:    "ROLE",
-			DurationUS: time.Since(start).Microseconds(),
-			Messages:   []string{"Role command completed successfully."},
-		}, nil
-	}
-
-	// 4.40 Tolerant PG Compatibility: DO anonymous blocks
-	if sqlutil.HasPrefixKeyword(trimmed, "DO") {
-		return &QueryResult{
-			Success:    true,
-			Command:    "DO",
-			DurationUS: time.Since(start).Microseconds(),
-			Messages:   []string{"DO block executed successfully."},
-		}, nil
-	}
-
-	// 4.41 DDL: SEQUENCE & SYNONYM
-	if sqlutil.HasPrefixKeyword(trimmed, "CREATE SEQUENCE") {
-		if err := s.checkDDLAllowed(cs); err != nil {
-			return nil, err
-		}
-		return s.execCreateSequence(trimmed, start, cs)
-	}
-	if sqlutil.HasPrefixKeyword(trimmed, "ALTER SEQUENCE") {
-		if err := s.checkDDLAllowed(cs); err != nil {
-			return nil, err
-		}
-		return s.execAlterSequence(trimmed, start, cs)
-	}
-	if sqlutil.HasPrefixKeyword(trimmed, "DROP SEQUENCE") {
-		if err := s.checkDDLAllowed(cs); err != nil {
-			return nil, err
-		}
-		return s.execDropSequence(trimmed, start, cs)
-	}
-	if sqlutil.HasPrefixKeyword(trimmed, "CREATE SYNONYM") {
-		if err := s.checkDDLAllowed(cs); err != nil {
-			return nil, err
-		}
-		return s.execCreateSynonym(trimmed, start, cs)
-	}
-	if sqlutil.HasPrefixKeyword(trimmed, "DROP SYNONYM") {
-		if err := s.checkDDLAllowed(cs); err != nil {
-			return nil, err
-		}
-		return s.execDropSynonym(trimmed, start, cs)
+	if res, handled, err := s.dispatchDDL(trimmed, start, cs); handled {
+		return res, err
 	}
 
 	// 4.42 Tolerant PG Compatibility: LOCK TABLE
@@ -3317,4 +3155,111 @@ func isSelectOrParenthesizedQuery(sql string) bool {
 		}
 	}
 	return false
+}
+
+// dispatchDDL routes DDL statements through a single entry point guarded by checkDDLAllowed.
+func (s *Coordinator) dispatchDDL(trimmed string, start time.Time, cs *ClientSession) (*QueryResult, bool, error) {
+	if sqlutil.HasPrefixKeyword(trimmed, "DROP INDEX") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, true, err
+		}
+		res, err := s.execDropIndex(trimmed, start, cs)
+		return res, true, err
+	}
+	if sqlutil.HasPrefixKeyword(trimmed, "REINDEX") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, true, err
+		}
+		res, err := s.execReindex(trimmed, start)
+		return res, true, err
+	}
+	if sqlutil.HasPrefixKeyword(trimmed, "DROP STATISTICS") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, true, err
+		}
+		res, err := s.execDropStatistics(trimmed, start)
+		return res, true, err
+	}
+	if sqlutil.HasAnyPrefixKeyword(trimmed, "TRUNCATE TABLE", "TRUNCATE") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, true, err
+		}
+		res, err := s.execTruncateTable(trimmed, start, cs)
+		return res, true, err
+	}
+	if sqlutil.HasPrefixKeyword(trimmed, "ALTER TABLE") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, true, err
+		}
+		res, err := s.execAlterTable(trimmed, start, cs)
+		return res, true, err
+	}
+	if sqlutil.HasPrefixKeyword(trimmed, "CREATE SEQUENCE") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, true, err
+		}
+		res, err := s.execCreateSequence(trimmed, start, cs)
+		return res, true, err
+	}
+	if sqlutil.HasPrefixKeyword(trimmed, "ALTER SEQUENCE") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, true, err
+		}
+		res, err := s.execAlterSequence(trimmed, start, cs)
+		return res, true, err
+	}
+	if sqlutil.HasPrefixKeyword(trimmed, "DROP SEQUENCE") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, true, err
+		}
+		res, err := s.execDropSequence(trimmed, start, cs)
+		return res, true, err
+	}
+	if sqlutil.HasPrefixKeyword(trimmed, "CREATE SYNONYM") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, true, err
+		}
+		res, err := s.execCreateSynonym(trimmed, start, cs)
+		return res, true, err
+	}
+	if sqlutil.HasPrefixKeyword(trimmed, "DROP SYNONYM") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, true, err
+		}
+		res, err := s.execDropSynonym(trimmed, start, cs)
+		return res, true, err
+	}
+
+	type compatDDL struct {
+		match   bool
+		cmd     string
+		message string
+	}
+	compat := []compatDDL{
+		{sqlutil.HasPrefixKeyword(trimmed, "ALTER DATABASE"), "ALTER DATABASE", "Command(s) completed successfully."},
+		{sqlutil.HasPrefixKeyword(trimmed, "ALTER DEFAULT PRIVILEGES"), "ALTER DEFAULT PRIVILEGES", "Default privileges altered."},
+		{sqlutil.HasPrefixKeyword(trimmed, "COMMENT ON"), "COMMENT", "Comment created successfully."},
+		{sqlutil.HasPrefixKeyword(trimmed, "CREATE TYPE") && sqlutil.ContainsKeyword(trimmed, "ENUM", false), "CREATE TYPE", "Type created successfully."},
+		{sqlutil.HasPrefixKeyword(trimmed, "ALTER TYPE"), "ALTER TYPE", "Type updated successfully."},
+		{sqlutil.HasPrefixKeyword(trimmed, "DROP TYPE"), "DROP TYPE", "Type updated successfully."},
+		{sqlutil.HasAnyPrefixKeyword(trimmed, "CREATE SCHEMA", "DROP SCHEMA"), "SCHEMA", "Schema command completed successfully."},
+		{sqlutil.HasAnyPrefixKeyword(trimmed, "CREATE EXTENSION", "DROP EXTENSION"), "CREATE EXTENSION", "Extension command completed successfully."},
+		{sqlutil.HasAnyPrefixKeyword(trimmed, "CREATE ROLE", "DROP ROLE", "ALTER ROLE"), "ROLE", "Role command completed successfully."},
+		{sqlutil.HasPrefixKeyword(trimmed, "DO"), "DO", "DO block executed successfully."},
+	}
+	for _, c := range compat {
+		if !c.match {
+			continue
+		}
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, true, err
+		}
+		return &QueryResult{
+			Success:    true,
+			Command:    c.cmd,
+			DurationUS: time.Since(start).Microseconds(),
+			Messages:   []string{c.message},
+		}, true, nil
+	}
+	return nil, false, nil
 }

@@ -17,7 +17,9 @@ var (
 
 func generateUUIDv4() string {
 	var b [16]byte
-	_, _ = rand.Read(b[:])
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(fmt.Sprintf("storage/literal: crypto/rand.Read failed: %v", err))
+	}
 	b[6] = (b[6] & 0x0f) | 0x40 // Version 4
 	b[8] = (b[8] & 0x3f) | 0x80 // Variant 10
 	return strings.ToUpper(fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
@@ -49,7 +51,9 @@ func generateUUIDv7() string {
 	b[7] = byte(seq & 0xFF)
 
 	var randBytes [8]byte
-	_, _ = rand.Read(randBytes[:])
+	if _, err := rand.Read(randBytes[:]); err != nil {
+		panic(fmt.Sprintf("storage/literal: crypto/rand.Read failed: %v", err))
+	}
 	b[8] = (randBytes[0] & 0x3F) | 0x80
 	copy(b[9:], randBytes[1:])
 
