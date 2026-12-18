@@ -69,6 +69,11 @@ jobs:
           PGPASSWORD="psql_gate_pass" psql -h 127.0.0.1 -p "${PSQL_TEST_PORT}" -U admin -d lionsql -c "\l" -c "\dt" -c "\di" -c "\df" -c "\dn" -c "\du" -c "\dx"
           PGPASSWORD="psql_gate_pass" psql -h 127.0.0.1 -p "${PSQL_TEST_PORT}" -U admin -d lionsql -c "CREATE TABLE gate_test (id INT PRIMARY KEY, name VARCHAR(50));" -c "\d gate_test"
 
+      - name: Gate 2B - Black-Box UAT (100-Step) & Extended Ops/Security
+        run: |
+          LIONSQL_BIN=./bin/lionsql bash scripts/uat_100.sh
+          LIONSQL_BIN=./bin/lionsql bash scripts/uat_extended.sh
+
       - name: Gate 3 - SQLLogicTest, T-SQL Proc, PGWire DualPath and 5s Differential Fuzz
         run: |
           ./bin/sqllogictest -dir test/slt -parallel 16

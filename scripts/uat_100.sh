@@ -380,8 +380,19 @@ else
     fail_step 18 "무인증 보호 엔드포인트 차단" "expected 401, got $UNAUTH_CODE"
 fi
 
+count_fds() {
+    local pid="$1"
+    if [[ -d "/proc/$pid/fd" ]]; then
+        ls -1 "/proc/$pid/fd" 2>/dev/null | wc -l | tr -d ' '
+    elif command -v lsof >/dev/null 2>&1; then
+        lsof -p "$pid" 2>/dev/null | wc -l | tr -d ' '
+    else
+        echo "0"
+    fi
+}
+
 # Step 19: Abrupt socket close & FD leak check
-FD_BEFORE="$(lsof -p "$SERVER_PID" 2>/dev/null | wc -l | tr -d ' ')"
+FD_BEFORE="$(count_fds "$SERVER_PID")"
 python3 - "$PG_PORT" "$TDS_PORT" <<'PY'
 import socket, sys
 for port in (int(sys.argv[1]), int(sys.argv[2])):
@@ -392,7 +403,7 @@ for port in (int(sys.argv[1]), int(sys.argv[2])):
         s.close()
 PY
 sleep 0.3
-FD_AFTER="$(lsof -p "$SERVER_PID" 2>/dev/null | wc -l | tr -d ' ')"
+FD_AFTER="$(count_fds "$SERVER_PID")"
 if curl -sf "$BASE_URL/api/health" >/dev/null 2>&1 && [[ $((FD_AFTER - FD_BEFORE)) -lt 20 ]]; then
     pass_step 19 "유휴/비정상 연결 정리 (FD/소켓 누수 점검, delta=$((FD_AFTER - FD_BEFORE)))"
 else
