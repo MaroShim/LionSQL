@@ -396,7 +396,7 @@ func (m *Manager) Savepoint(name string) error {
 		if m.current.ShadowSnapshots == nil {
 			m.current.ShadowSnapshots = make(map[string]ShadowSnapshot)
 		}
-		m.current.ShadowSnapshots[strings.ToLower(name)] = m.current.ShadowCatalog.Snapshot()
+		m.current.ShadowSnapshots[strings.ToLower(strings.TrimSpace(name))] = m.current.ShadowCatalog.Snapshot()
 	}
 	m.current.mu.Unlock()
 	m.current.Savepoints.PushWithOffsets(name, 0, defOffset, rbOffset)
@@ -451,8 +451,9 @@ func (m *Manager) RollbackTo(name string) error {
 	if sp.RollbackOffset <= len(m.current.RollbackActions) {
 		m.current.RollbackActions = m.current.RollbackActions[:sp.RollbackOffset]
 	}
+	normName := strings.ToLower(strings.TrimSpace(name))
 	if m.current.ShadowCatalog != nil && m.current.ShadowSnapshots != nil {
-		if snap, ok := m.current.ShadowSnapshots[strings.ToLower(name)]; ok {
+		if snap, ok := m.current.ShadowSnapshots[normName]; ok {
 			m.current.ShadowCatalog.Restore(snap)
 		}
 	}
@@ -462,6 +463,20 @@ func (m *Manager) RollbackTo(name string) error {
 		m.current.SetError(err)
 		return err
 	}
+
+	m.current.mu.Lock()
+	if m.current.ShadowSnapshots != nil {
+		active := make(map[string]struct{}, len(m.current.Savepoints.savepoints))
+		for _, entry := range m.current.Savepoints.savepoints {
+			active[strings.ToLower(strings.TrimSpace(entry.Name))] = struct{}{}
+		}
+		for k := range m.current.ShadowSnapshots {
+			if _, keep := active[k]; !keep {
+				delete(m.current.ShadowSnapshots, k)
+			}
+		}
+	}
+	m.current.mu.Unlock()
 
 	// If transaction was in StateInError, rolling back to a valid savepoint recovers it to StateActive
 	m.current.ClearError()

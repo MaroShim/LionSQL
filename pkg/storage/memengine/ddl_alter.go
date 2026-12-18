@@ -422,6 +422,9 @@ func stageMigratedShardsLocked(
 
 			newRow := storage.Row{Values: newVals}
 			for _, rb := range rebuiltList {
+				if !storage.MatchPartialIndexRow(nextSchema, &rb.schema, newRow) {
+					continue
+				}
 				keyVal := extractIndexKeyFromRowWithSchema(nextSchema, newRow, &rb.schema)
 				incVals := extractIncludeValuesFromRow(nextSchema, newRow, rb.schema.IncludeCols)
 				if err := rb.sl.Insert(keyVal, pk, incVals); err != nil {

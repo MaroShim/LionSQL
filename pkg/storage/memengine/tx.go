@@ -1607,6 +1607,7 @@ func (tx *Transaction) parentRecordExistsUnderLock(fk storage.ForeignKeySchema, 
 
 	// Fast path: Check if parent table has a matching index on parentCols for O(log N) lookup
 	var matchingIdx *IndexData
+	parentTd.mu.RLock()
 	for _, idxData := range parentTd.Indexes {
 		if idxData.Schema.Disabled {
 			continue
@@ -1625,6 +1626,7 @@ func (tx *Transaction) parentRecordExistsUnderLock(fk storage.ForeignKeySchema, 
 			}
 		}
 	}
+	parentTd.mu.RUnlock()
 
 	if matchingIdx != nil {
 		var searchKey storage.Value
@@ -2909,7 +2911,7 @@ func (tx *Transaction) Commit() error {
 	defer unlockAll()
 
 	// 3.1 Remap rows to current table schema and pre-encode WAL payloads BEFORE acquiring shard exclusive locks
-	needWAL := (tx.engine.wal != nil || tx.engine.walHook != nil)
+	needWAL := (tx.engine.wal != nil || tx.engine.hasWALHook())
 	if len(tx.changes) > 0 {
 		for chKey, ch := range tx.changes {
 			if ch.kind == changeDelete {

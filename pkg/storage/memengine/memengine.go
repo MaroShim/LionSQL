@@ -174,6 +174,8 @@ func (e *Engine) SetWALHook(fn func(rec WALRecord)) {
 
 // SetWALHooks sets custom low-level write and sync hooks for testing and fault injection.
 func (e *Engine) SetWALHooks(writeFn func(*os.File, []byte) (int, error), syncFn func(*os.File) error) {
+	e.diskMu.Lock()
+	defer e.diskMu.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.wal != nil {
@@ -470,6 +472,8 @@ func (e *Engine) TableRowCount(tableName string) (int64, error) {
 
 // SetFsyncPolicy sets the disk synchronization policy for WAL/AOF.
 func (e *Engine) SetFsyncPolicy(policy FsyncPolicy) {
+	e.diskMu.Lock()
+	defer e.diskMu.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.fsyncPolicy = policy
@@ -480,6 +484,8 @@ func (e *Engine) SetFsyncPolicy(policy FsyncPolicy) {
 
 // SetAOFThreshold sets the byte threshold for automatic AOF rewrite compaction.
 func (e *Engine) SetAOFThreshold(bytes int64) {
+	e.diskMu.Lock()
+	defer e.diskMu.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.aofThreshold = bytes
@@ -503,8 +509,17 @@ func (e *Engine) Open(dir string) error {
 	return e.OpenWithOptions(opts)
 }
 
+// hasWALHook reports whether a WAL hook callback is currently registered.
+func (e *Engine) hasWALHook() bool {
+	e.walHookMu.Lock()
+	defer e.walHookMu.Unlock()
+	return e.walHook != nil
+}
+
 // OpenWithOptions initializes the engine with explicit Redis-style persistence options.
 func (e *Engine) OpenWithOptions(opts Options) (err error) {
+	e.diskMu.Lock()
+	defer e.diskMu.Unlock()
 	e.mu.Lock()
 	if e.stopCh != nil {
 		close(e.stopCh)
@@ -686,6 +701,8 @@ func (e *Engine) Close() error {
 
 	e.bgWg.Wait()
 
+	e.diskMu.Lock()
+	defer e.diskMu.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 

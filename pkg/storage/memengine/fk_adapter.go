@@ -49,6 +49,7 @@ func (a *memFkAdapter) SeekUniqueIndex(tableName string, cols []string, vals []s
 	}
 
 	var matchingIdx *IndexData
+	td.mu.RLock()
 	for _, idxData := range td.Indexes {
 		if idxData.Schema.Disabled {
 			continue
@@ -67,6 +68,7 @@ func (a *memFkAdapter) SeekUniqueIndex(tableName string, cols []string, vals []s
 			}
 		}
 	}
+	td.mu.RUnlock()
 
 	if matchingIdx == nil {
 		return false, storage.ErrIndexNotFound

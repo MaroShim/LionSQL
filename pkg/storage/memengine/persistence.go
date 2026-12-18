@@ -538,10 +538,10 @@ func (e *Engine) saveDiskSnapshot(rotateWALTo string, acquireEngineRLock bool) e
 	if e.dataDir == "" {
 		return nil
 	}
-	e.diskMu.Lock()
-	defer e.diskMu.Unlock()
-
 	if acquireEngineRLock {
+		// Enforce canonical lock order: diskMu -> e.mu
+		e.diskMu.Lock()
+		defer e.diskMu.Unlock()
 		e.mu.RLock()
 	}
 	engineRLocked := acquireEngineRLock
