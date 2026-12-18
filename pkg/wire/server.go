@@ -322,7 +322,14 @@ func (s *Server) Start() error {
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = l.Close()
+		return net.ErrClosed
+	}
 	s.listener = l
+	s.mu.Unlock()
 
 	s.wg.Add(1)
 	go s.acceptLoop()
@@ -629,11 +636,17 @@ func (s *Server) handleCancelRequest(conn net.Conn) {
 func (s *Server) handleConnection(conn net.Conn) {
 	defer conn.Close()
 
+	connID := atomic.AddUint64(&s.connCounter, 1)
+	sessID := fmt.Sprintf("pg-%d", connID)
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[pg-wire] recovered panic in handleConnection (%s): %v", sessID, r)
+		}
+	}()
+
 	// Scope-100: Set finite read deadline on initial handshake to prevent Slowloris connection exhaustion
 	_ = conn.SetReadDeadline(time.Now().Add(HandshakeTimeout))
 
-	connID := atomic.AddUint64(&s.connCounter, 1)
-	sessID := fmt.Sprintf("pg-%d", connID)
 	defer s.coordinator.CloseSession(sessID)
 
 	// 1. Initial Handshake: SSL or GSSENC or Cancel or Startup
@@ -666,6 +679,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 	if code == 80877103 {
 		s.mu.Lock()
 		tlsCfg := s.tlsConfig
+		reqSSL := s.requireSSL
 		s.mu.Unlock()
 
 		if tlsCfg != nil {
@@ -683,6 +697,9 @@ func (s *Server) handleConnection(conn net.Conn) {
 			if _, err := conn.Write([]byte{'N'}); err != nil {
 				return
 			}
+			if reqSSL {
+				return
+			}
 		}
 
 		// Read actual startup message: 4 bytes length + 4 bytes protocol version
@@ -696,7 +713,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 		}
 	} else {
 		s.mu.Lock()
-		reqSSL := s.requireSSL && s.tlsConfig != nil
+		reqSSL := s.requireSSL
 		s.mu.Unlock()
 
 		if reqSSL {

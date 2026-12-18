@@ -349,13 +349,16 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 				user = cs.User
 				cs.Mu.Unlock()
 			}
-			if user != "" {
-				allowed, permErr := authSvc.HasTablePermission(user, tbl.Name, auth.PrivInsert)
-				if permErr != nil || !allowed {
-					_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tbl.Name), "42501")
-					_ = s.writeReady(conn, sessID)
-					return
-				}
+			if user == "" {
+				_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tbl.Name), "42501")
+				_ = s.writeReady(conn, sessID)
+				return
+			}
+			allowed, permErr := authSvc.HasTablePermission(user, tbl.Name, auth.PrivInsert)
+			if permErr != nil || !allowed {
+				_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tbl.Name), "42501")
+				_ = s.writeReady(conn, sessID)
+				return
 			}
 		}
 	}
@@ -691,13 +694,16 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 				user = cs.User
 				cs.Mu.Unlock()
 			}
-			if user != "" {
-				allowed, permErr := authSvc.HasTablePermission(user, tbl.Name, auth.PrivSelect)
-				if permErr != nil || !allowed {
-					_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tbl.Name), "42501")
-					_ = s.writeReady(conn, sessID)
-					return
-				}
+			if user == "" {
+				_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tbl.Name), "42501")
+				_ = s.writeReady(conn, sessID)
+				return
+			}
+			allowed, permErr := authSvc.HasTablePermission(user, tbl.Name, auth.PrivSelect)
+			if permErr != nil || !allowed {
+				_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tbl.Name), "42501")
+				_ = s.writeReady(conn, sessID)
+				return
 			}
 		}
 	}

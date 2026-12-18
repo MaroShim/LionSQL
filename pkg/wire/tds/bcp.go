@@ -106,12 +106,14 @@ func (s *Server) handleBulkLoad(conn net.Conn, pkt *Packet, sess *ConnectionSess
 				}
 				cs.Mu.Unlock()
 			}
-			if user != "" {
-				allowed, permErr := authSvc.HasTablePermission(user, tbl.Name, auth.PrivInsert)
-				if permErr != nil || !allowed {
-					s.sendBulkError(conn, sess, fmt.Sprintf("The INSERT permission was denied on the object '%s'", tbl.Name))
-					return
-				}
+			if user == "" {
+				s.sendBulkError(conn, sess, fmt.Sprintf("The INSERT permission was denied on the object '%s'", tbl.Name))
+				return
+			}
+			allowed, permErr := authSvc.HasTablePermission(user, tbl.Name, auth.PrivInsert)
+			if permErr != nil || !allowed {
+				s.sendBulkError(conn, sess, fmt.Sprintf("The INSERT permission was denied on the object '%s'", tbl.Name))
+				return
 			}
 		}
 	}
@@ -306,26 +308,14 @@ func (s *Server) handleBulkLoad(conn net.Conn, pkt *Packet, sess *ConnectionSess
 			continue
 		}
 
-		// Unknown token or raw row data without token prefix
-		_ = r.UnreadByte()
-		rec, err := readNBCRowRecord(r, targetCols)
-		if err != nil {
-			break
+		// Unknown token: fail-closed to prevent silent partial commit of corrupted BCP stream
+		if inTx && cs != nil {
+			cs.MarkTxFailed()
+		} else if !inTx {
+			rollbackOnce()
 		}
-		applyBCPIdentity(rec, pkCol, tbl.Name, s.coordinator, insertedCount)
-		batch = append(batch, rec)
-		insertedCount++
-		if len(batch) >= bcpBatchSize {
-			if err := flushBatch(); err != nil {
-				if inTx && cs != nil {
-					cs.MarkTxFailed()
-				} else if !inTx {
-					rollbackOnce()
-				}
-				s.sendBulkError(conn, sess, fmt.Sprintf("bulk insert failed: %v", err))
-				return
-			}
-		}
+		s.sendBulkError(conn, sess, fmt.Sprintf("unexpected token 0x%02x in bulk stream", token))
+		return
 	}
 
 	// 5. Flush any remaining records in final batch

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"lionsql/pkg/auth"
 	"lionsql/pkg/catalog"
 	"lionsql/pkg/engine"
 	"lionsql/pkg/proc/runtime"
@@ -700,11 +701,12 @@ func TestWire_PasswordAuthentication(t *testing.T) {
 	})
 
 	t.Run("GlobalAuthSuperuser", func(t *testing.T) {
+		freshAuth := auth.NewAuthService(auth.Config{})
+		_, _ = freshAuth.EnsureDefaultSuperuser("admin@lionsql.local", "SuperUnifiedPass99!")
 		coord, ok := srv.coordinator.(*engine.Coordinator)
 		if ok {
-			coord.SetAuthService(authSvc, true)
+			coord.SetAuthService(freshAuth, true)
 		}
-		_, _ = authSvc.EnsureDefaultSuperuser("admin@lionsql.local", "SuperUnifiedPass99!")
 
 		// 3.1: user=postgres with correct superuser password must succeed
 		if ok, err := authenticatePGClient(t, srv, "postgres", "SuperUnifiedPass99!"); !ok {

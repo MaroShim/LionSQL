@@ -802,8 +802,8 @@
 | `DONE` | **`WAL-DELTA-1`** | `Spec-Out` | Engine | P2 | Partial / Delta WAL 로깅 (UPDATE 컬럼 차분 비트마스킹) |  |  |
 | `DONE` | **`WEB-SPA-1`** |  | Ecosystem | P3 | 단일 바이너리 내장 SPA 웹 서버 호스팅 | [`notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md`](notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md) |  |
 | `PENDING` | **`WIRE-FLATBUFFERS-BINARY-RPC-1`** |  | --priority | P3 | FlatBuffers Zero-Copy Binary RPC Protocol for Game Servers (LionSQL & Lioness Shared) |  |  |
-| `PENDING` | **`WIRE-PG-RECOVER-SSL-RACE-1`** |  | Wire | P2 | PGWire recover(), requireSSL fail-closed, s.listener 락 및 COPY/BCP 권한 가드 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
-| `PENDING` | **`WIRE-TDS-BCP-TX-PARITY-1`** |  | Wire | P2 | TDS BCP 미지 토큰 fail-closed 및 tmCommit/Rollback inTx 동기화 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`WIRE-PG-RECOVER-SSL-RACE-1`** |  | Wire | P2 | PGWire recover(), requireSSL fail-closed, s.listener 락 및 COPY/BCP 권한 가드 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`WIRE-TDS-BCP-TX-PARITY-1`** |  | Wire | P2 | TDS BCP 미지 토큰 fail-closed 및 tmCommit/Rollback inTx 동기화 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`WT-BATCH-DURABILITY-ATOM-1`** |  | Storage | P1 | WiredTiger batchInsert 롤백, saveLSN/Catalog Sync 및 DDL 롤백 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `COMPLETED` | **`WT-COMMIT-SCHEMA-TOCTOU-LATCH-1`** | `v0.97.0` | Storage | P1 | WiredTiger SchemaEpoch RWMutex 동시성 래치 및 배리어 레이스 테스트 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`WT-FK-CASCADE-DEPTH-ERR-1`** |  | Storage | P1 | WiredTiger FK 연쇄 깊이 전달 및 룩업 에러 전파 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
@@ -7286,14 +7286,14 @@ SQL Server 호환성 매트릭스 §9.9 잔여 항목(Post-1.0). 클라이언트
 
 ---
 
-### [PENDING] PGWire recover(), requireSSL fail-closed, s.listener 락 및 COPY/BCP 권한 가드 (P1) `WIRE-PG-RECOVER-SSL-RACE-1`
-- **Domain**: Wire | **Priority**: P2 | **Updated**: 2026-12-18 03:15:26
+### [DONE] PGWire recover(), requireSSL fail-closed, s.listener 락 및 COPY/BCP 권한 가드 (P1) `WIRE-PG-RECOVER-SSL-RACE-1`
+- **Domain**: Wire | **Priority**: P2 | **Updated**: 2026-12-18 03:46:00
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
 
-### [PENDING] TDS BCP 미지 토큰 fail-closed 및 tmCommit/Rollback inTx 동기화 (P1) `WIRE-TDS-BCP-TX-PARITY-1`
-- **Domain**: Wire | **Priority**: P2 | **Updated**: 2026-12-18 03:15:26
+### [DONE] TDS BCP 미지 토큰 fail-closed 및 tmCommit/Rollback inTx 동기화 (P1) `WIRE-TDS-BCP-TX-PARITY-1`
+- **Domain**: Wire | **Priority**: P2 | **Updated**: 2026-12-18 03:46:00
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---

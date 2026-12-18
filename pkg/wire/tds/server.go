@@ -214,7 +214,14 @@ func (s *Server) Start() error {
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = l.Close()
+		return net.ErrClosed
+	}
 	s.listener = l
+	s.mu.Unlock()
 
 	s.wg.Add(1)
 	go s.acceptLoop()
@@ -3071,8 +3078,6 @@ func (s *Server) handleTransactionManager(conn net.Conn, pkt *Packet, sess *Conn
 
 	case 7: // tmCommitXact
 		txDesc := sess.txDescriptor
-		sess.inTx = false
-		sess.txDescriptor = 0
 		err := s.coordinator.CommitSessionTx(sess.SessionID)
 		if err != nil {
 			var buf bytes.Buffer
@@ -3082,6 +3087,8 @@ func (s *Server) handleTransactionManager(conn net.Conn, pkt *Packet, sess *Conn
 			_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
 			return
 		}
+		sess.inTx = false
+		sess.txDescriptor = 0
 
 		var buf bytes.Buffer
 		buf.Write(BuildEnvChangeCommitTransaction(txDesc))
@@ -3090,8 +3097,6 @@ func (s *Server) handleTransactionManager(conn net.Conn, pkt *Packet, sess *Conn
 
 	case 8: // tmRollbackXact
 		txDesc := sess.txDescriptor
-		sess.inTx = false
-		sess.txDescriptor = 0
 		err := s.coordinator.RollbackSessionTx(sess.SessionID)
 		if err != nil {
 			var buf bytes.Buffer
@@ -3101,6 +3106,8 @@ func (s *Server) handleTransactionManager(conn net.Conn, pkt *Packet, sess *Conn
 			_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
 			return
 		}
+		sess.inTx = false
+		sess.txDescriptor = 0
 
 		var buf bytes.Buffer
 		buf.Write(BuildEnvChangeRollbackTransaction(txDesc))
