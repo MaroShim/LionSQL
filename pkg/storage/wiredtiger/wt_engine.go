@@ -550,6 +550,7 @@ type Engine struct {
 	homeDir         string
 	tables          map[string]*storage.TableSchema
 	tablesSnap      atomic.Pointer[[]*storage.TableSchema]
+	tablesMapSnap   atomic.Pointer[map[string]*storage.TableSchema]
 	schemaVer       atomic.Uint64
 	schemaEpoch     atomic.Uint64
 	nextPhysicalGen atomic.Uint64
@@ -2786,14 +2787,23 @@ func (e *Engine) GetTable(tableName string) (*storage.TableSchema, error) {
 // ReadOnly BeginTx initialization. Must be called with e.mu held (or during Open).
 func (e *Engine) refreshTablesSnapLocked() {
 	snap := make([]*storage.TableSchema, 0, len(e.tables))
-	for _, t := range e.tables {
+	snapMap := make(map[string]*storage.TableSchema, len(e.tables)*2)
+	for k, t := range e.tables {
 		cp := t.Clone()
-		snap = append(snap, &cp)
+		ptr := &cp
+		snap = append(snap, ptr)
+		snapMap[k] = ptr
+		snapMap[strings.ToLower(k)] = ptr
+		if cp.Name != "" {
+			snapMap[cp.Name] = ptr
+			snapMap[strings.ToLower(cp.Name)] = ptr
+		}
 	}
 	sort.Slice(snap, func(i, j int) bool {
 		return snap[i].Name < snap[j].Name
 	})
 	e.tablesSnap.Store(&snap)
+	e.tablesMapSnap.Store(&snapMap)
 	e.schemaVer.Add(1)
 }
 
@@ -4141,10 +4151,23 @@ func (tx *WTTx) getTableLocked(tableName string) (*storage.TableSchema, error) {
 		}
 	}
 
-	// Schema epoch changed or table not in cache: fetch authoritative table from engine.
-	tbl, err := eng.GetTable(tableName)
-	if err != nil {
-		return nil, err
+	// Schema epoch changed or table not in cache: look up immutable CoW snapshot first (lock-free, zero-clone).
+	var tbl *storage.TableSchema
+	if eng != nil && !storage.IsTemporaryTable(tableName) {
+		if snapPtr := eng.tablesMapSnap.Load(); snapPtr != nil {
+			if s, ok := (*snapPtr)[tableName]; ok {
+				tbl = s
+			} else if s, ok := (*snapPtr)[strings.ToLower(tableName)]; ok {
+				tbl = s
+			}
+		}
+	}
+	if tbl == nil {
+		var err error
+		tbl, err = eng.GetTable(tableName)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// If this transaction has already performed writes on this table under an earlier generation,
