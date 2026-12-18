@@ -3055,10 +3055,33 @@ func (s *Server) resolveColumnOIDsWithTypesForSession(sessID, query string, colN
 	tables := make([]*storage.TableSchema, 0)
 
 	qc := proc.ExtractQueryCharacteristics(query)
+	seenTbls := make(map[string]bool, len(qc.TargetTables))
 	for _, tblName := range qc.TargetTables {
 		if t, err := s.getTableForSessionOrEngine(sessID, tblName); err == nil && t != nil {
 			tables = append(tables, t)
+			seenTbls[strings.ToLower(t.Name)] = true
 		}
+	}
+	// Also scan nested subqueries / CTEs for FROM/JOIN table references using deterministic lexer (Invariant 12).
+	lex := proc.NewLexer(query)
+	var prevTok proc.Token
+	for {
+		tok := lex.NextToken()
+		if tok.Type == proc.TokenEOF {
+			break
+		}
+		if (prevTok.Type == proc.TokenFrom || prevTok.Type == proc.TokenJoin ||
+			strings.EqualFold(prevTok.Literal, "FROM") || strings.EqualFold(prevTok.Literal, "JOIN")) &&
+			tok.Type == proc.TokenIdent {
+			cand := tok.Literal
+			if !seenTbls[strings.ToLower(cand)] {
+				if t, err := s.getTableForSessionOrEngine(sessID, cand); err == nil && t != nil {
+					tables = append(tables, t)
+					seenTbls[strings.ToLower(t.Name)] = true
+				}
+			}
+		}
+		prevTok = tok
 	}
 
 	var rawProjExprs []string
@@ -3084,16 +3107,6 @@ func (s *Server) resolveColumnOIDsWithTypesForSession(sessID, query string, colN
 
 	aliasMap := s.buildQueryTableAliasMap(query)
 	for i, colName := range colNames {
-		if i < len(colTypes) && colTypes[i] != storage.TypeUnknown {
-			oid := typeToPgOID(colTypes[i])
-			if (oid == 25 || oid == 1043) && len(rawProjExprs) == len(colNames) && i < len(rawProjExprs) {
-				if exprOID := inferExprPgOID(rawProjExprs[i], cleanColumnIdentifier(colName), nil, tables, 0); exprOID == 114 || exprOID == 3802 {
-					oid = exprOID
-				}
-			}
-			oids[i] = oid
-			continue
-		}
 		var oid int32 = 0
 		cleanCol := cleanColumnIdentifier(colName)
 		if len(rawProjExprs) == len(colNames) && i < len(rawProjExprs) {
@@ -3120,6 +3133,14 @@ func (s *Server) resolveColumnOIDsWithTypesForSession(sessID, query string, colN
 				}
 				if oid != 0 {
 					break
+				}
+			}
+		}
+		if oid == 0 && i < len(colTypes) && colTypes[i] != storage.TypeUnknown {
+			oid = typeToPgOID(colTypes[i])
+			if (oid == 25 || oid == 1043) && len(rawProjExprs) == len(colNames) && i < len(rawProjExprs) {
+				if exprOID := inferExprPgOID(rawProjExprs[i], cleanCol, nil, tables, 0); exprOID == 114 || exprOID == 3802 {
+					oid = exprOID
 				}
 			}
 		}
