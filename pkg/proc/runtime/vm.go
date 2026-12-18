@@ -2625,7 +2625,10 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 				var compileErr error
 				prog, compileErr = proc.Compile(batchStr)
 				if compileErr != nil {
-					return 0, fmt.Errorf("sp_prepare compile failed: %w", compileErr)
+					if !strings.Contains(compileErr.Error(), "Valid T-SQL syntax recognized") {
+						return 0, fmt.Errorf("sp_prepare compile failed: %w", compileErr)
+					}
+					prog = nil
 				}
 			}
 			paramNames := parseSpParamNames(paramDefStr)
@@ -4355,7 +4358,10 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 				var compileErr error
 				prog, compileErr = proc.Compile(batchStr)
 				if compileErr != nil {
-					return storage.Value{IsNull: true}, fmt.Errorf("sp_prepare compile failed: %w", compileErr)
+					if !strings.Contains(compileErr.Error(), "Valid T-SQL syntax recognized") {
+						return storage.Value{IsNull: true}, fmt.Errorf("sp_prepare compile failed: %w", compileErr)
+					}
+					prog = nil
 				}
 			}
 			paramNames := parseSpParamNames(paramDefStr)
