@@ -4566,10 +4566,7 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 				if !storage.MatchPartialIndexRow(tbl, &idx, p.row) {
 					continue
 				}
-				k, v, ok := formatIndexKeyValueFromRow(tbl, p.row, &idx, p.pkStr)
-				if !ok {
-					continue
-				}
+				k, v, _ := formatIndexKeyValueFromRow(tbl, p.row, &idx, p.pkStr)
 				entries = append(entries, batchIndexEntry{
 					key:   k,
 					value: v,
