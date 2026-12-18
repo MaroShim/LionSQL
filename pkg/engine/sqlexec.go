@@ -661,7 +661,7 @@ func isReadOnlyAutocommitSelect(query string) (string, bool) {
 		// Skip block comments
 		if c == '/' && i+1 < n && trimmed[i+1] == '*' {
 			i += 2
-			for i+1 < n && !(trimmed[i] == '*' && trimmed[i+1] == '/') {
+			for i+1 < n && (trimmed[i] != '*' || trimmed[i+1] != '/') {
 				i++
 			}
 			if i+1 < n {

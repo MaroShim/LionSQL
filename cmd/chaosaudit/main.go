@@ -119,7 +119,13 @@ func Run(ctx context.Context, cfg Config) ([]EngineSummary, error) {
 	}
 
 	for idx, engName := range engines {
-		if ctx.Err() != nil {
+		stopped := false
+		select {
+		case <-ctx.Done():
+			stopped = true
+		default:
+		}
+		if stopped {
 			break
 		}
 		subCfg := cfg
