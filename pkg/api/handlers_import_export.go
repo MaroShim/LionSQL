@@ -55,7 +55,8 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 		for cursor.Next() {
 			rec, err := cursor.Record()
 			if err != nil {
-				continue
+				writeError(w, http.StatusInternalServerError, fmt.Errorf("export record decode error: %w", err))
+				return
 			}
 			row := make(map[string]any)
 			for _, col := range schema.Columns {
@@ -117,7 +118,9 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 	for cursor.Next() {
 		rec, err := cursor.Record()
 		if err != nil {
-			continue
+			csvWriter.Flush()
+			log.Printf("[export] CSV record decode error on %q: %v", tableName, err)
+			break
 		}
 		if s.rls != nil {
 			rowMap := make(map[string]any, len(schema.Columns))

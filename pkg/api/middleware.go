@@ -11,6 +11,8 @@ import (
 const (
 	// DefaultMaxRequestBodySize limits HTTP request payloads to 32MB to prevent memory exhaustion DoS.
 	DefaultMaxRequestBodySize = 32 << 20
+	// MaxRestoreBodySize allows up to 256MB multipart archive uploads on /api/restore.
+	MaxRestoreBodySize = 256 << 20
 )
 
 var gzipWriterPool = sync.Pool{
@@ -88,7 +90,11 @@ func corsAndSecurityMiddleware(next http.Handler) http.Handler {
 
 		// 4. Request Body Size Limit Guard (DoS defense: protect both fixed-length and chunked streams)
 		if r.Body != nil {
-			r.Body = http.MaxBytesReader(w, r.Body, DefaultMaxRequestBodySize)
+			limit := int64(DefaultMaxRequestBodySize)
+			if r.URL.Path == "/api/restore" || strings.HasPrefix(r.URL.Path, "/api/restore/") {
+				limit = MaxRestoreBodySize
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 
 		next.ServeHTTP(w, r)

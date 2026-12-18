@@ -803,14 +803,9 @@ func runServer(args []string) error {
 		}
 	}
 
-	// Auto-seed demo sample database if requested
+	// Auto-seed demo sample database if requested (Invariant 14: strictly fresh-instance only)
 	if cfg.Server.AutoSeed {
-		log.Printf("[LionSQL] Seeding demo sample database (embedded demo_seed.sql)...")
-		if _, err := server.ExecuteSQL(seed.DemoSeedSQL); err != nil {
-			log.Printf("[LionSQL] Warning: demo seed script returned error: %v", err)
-		} else {
-			log.Printf("[LionSQL] Demo sample database seeded successfully (5 tables, 2 procedures, %d records).", seed.DemoRecordCount)
-		}
+		seedDemoIfEmpty(eng, server.ExecuteSQL)
 	}
 
 	if cfg.Server.AppPath != "" {
@@ -1021,8 +1016,12 @@ func runServer(args []string) error {
 				fmt.Printf("\n[LionSQL] Error: PostgreSQL wire port conflict (%s): %v\n", cfg.Network.PGAddr, err)
 				fmt.Println("         Another LionSQL server or service is already listening on this port.")
 				fmt.Println()
+				_ = server.Close()
+				_ = eng.Close()
 				os.Exit(1)
 			}
+			_ = server.Close()
+			_ = eng.Close()
 			log.Fatalf("Failed to start PostgreSQL wire protocol listener: %v", err)
 		}
 		defer wireServer.Close()
@@ -1034,8 +1033,18 @@ func runServer(args []string) error {
 				fmt.Printf("\n[LionSQL] Error: TDS/MSSQL wire port conflict (%s): %v\n", cfg.Network.TDSAddr, err)
 				fmt.Println("         Another LionSQL server or service is already listening on this port.")
 				fmt.Println()
+				if wireServer != nil {
+					_ = wireServer.Close()
+				}
+				_ = server.Close()
+				_ = eng.Close()
 				os.Exit(1)
 			}
+			if wireServer != nil {
+				_ = wireServer.Close()
+			}
+			_ = server.Close()
+			_ = eng.Close()
 			log.Fatalf("Failed to start TDS wire protocol listener: %v", err)
 		}
 		defer tdsServer.Close()
@@ -1257,4 +1266,22 @@ func renderStartupBanner(cfg *config.Config, ctx bannerContext) string {
 	}
 
 	return b.String()
+}
+
+// seedDemoIfEmpty executes the embedded demo seed script only when the storage engine has no existing tables (Invariant 14).
+func seedDemoIfEmpty[T any](eng storage.Engine, execSQL func(string) (T, error)) bool {
+	if eng == nil || execSQL == nil {
+		return false
+	}
+	if tables, err := eng.ListTables(); err == nil && len(tables) > 0 {
+		log.Printf("[LionSQL] Skipping -seed: database already contains %d table(s) (Invariant 14 fresh-instance protection).", len(tables))
+		return false
+	}
+	log.Printf("[LionSQL] Seeding demo sample database (embedded demo_seed.sql)...")
+	if _, err := execSQL(seed.DemoSeedSQL); err != nil {
+		log.Printf("[LionSQL] Warning: demo seed script returned error: %v", err)
+		return false
+	}
+	log.Printf("[LionSQL] Demo sample database seeded successfully (5 tables, 2 procedures, %d records).", seed.DemoRecordCount)
+	return true
 }

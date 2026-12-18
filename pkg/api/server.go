@@ -362,6 +362,16 @@ func (s *Server) IsReadOnly() bool {
 func (s *Server) SetEnableAuth(enable bool) {
 	s.enableAuth = enable
 	s.coordinator.SetAuthService(s.auth, enable)
+	if s.replication != nil {
+		if enable && s.auth != nil {
+			s.replication.SetAuthValidator(func(tokenStr string) bool {
+				u, err := s.auth.ValidateToken(tokenStr)
+				return err == nil && u != nil
+			})
+		} else {
+			s.replication.SetAuthValidator(nil)
+		}
+	}
 }
 
 // Metrics returns the Prometheus metrics collector instance.

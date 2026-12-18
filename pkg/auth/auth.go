@@ -100,7 +100,9 @@ func NewAuthService(cfg Config) *AuthService {
 	secret := cfg.SecretKey
 	if len(secret) == 0 {
 		secret = make([]byte, 32)
-		_, _ = rand.Read(secret)
+		if _, err := rand.Read(secret); err != nil {
+			panic(fmt.Sprintf("auth: crypto/rand.Read failed: %v", err))
+		}
 	}
 	dur := cfg.TokenDuration
 	if dur <= 0 {
@@ -224,8 +226,7 @@ func VerifyPassword(password, storedHash string) bool {
 func generateRandomKey(byteLen int) string {
 	b := make([]byte, byteLen)
 	if _, err := rand.Read(b); err != nil {
-		log.Printf("[auth] CRITICAL: crypto/rand.Read failed: %v", err)
-		return ""
+		panic(fmt.Sprintf("auth: crypto/rand.Read failed: %v", err))
 	}
 	return hex.EncodeToString(b)
 }

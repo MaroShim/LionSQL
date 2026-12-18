@@ -20,7 +20,7 @@
 | `PENDING` | **`AI-STARTER-3`** | `v1.30.0` | Ecosystem | P2 | 호환성 매트릭스 문서 (되는 것/안 되는 것) | [`notes/AI_APP_STARTER_PLAN.ko.md`](notes/AI_APP_STARTER_PLAN.ko.md) |  |
 | `PENDING` | **`AI-STARTER-4`** | `v1.99.0` | Research | P3 | Go 임베디드 모드 타당성 조사 (SQLite 대비) | [`notes/AI_APP_STARTER_PLAN.ko.md`](notes/AI_APP_STARTER_PLAN.ko.md) |  |
 | `PENDING` | **`API-BINARY-COLUMN-UPDATE-1`** | `Post-1.0` | API | P2 | Go 임베디드 트랜잭션 부분 컬럼 업데이트 API (UpdateColumnsInTx) 및 바이너리/HTTP 확장 기반 | [`notes/TRANSACTIONAL_BINARY_COLUMN_UPDATE_API_PLAN.ko.md`](notes/TRANSACTIONAL_BINARY_COLUMN_UPDATE_API_PLAN.ko.md) |  |
-| `PENDING` | **`API-RESTORE-AUTH-STREAM-1`** |  | API | P2 | REST Restore 256MB, Replication auth, Export/Backup 에러 처리 및 ExecProc 보완 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`API-RESTORE-AUTH-STREAM-1`** |  | API | P2 | REST Restore 256MB, Replication auth, Export/Backup 에러 처리 및 ExecProc 보완 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`ARCH-ANTLR-ORACLE-1`** | `1.0-GA` | Architecture | P2 | ANTLR4 기반 T-SQL 문법 검증 및 미지원 기능 정밀 진단 오라클 아키텍처 | [`notes/plans/ANTLR4_SYNTAX_ORACLE_DIAGNOSTICS_PLAN.ko.md`](notes/plans/ANTLR4_SYNTAX_ORACLE_DIAGNOSTICS_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-ARIES-LOGGING-1`** |  | ARCH | P2 | Implement ARIES Physiological Undo/Redo Logging for Savepoints | [`notes/plans/ARCH_ARIES_LOGGING_PLAN.ko.md`](notes/plans/ARCH_ARIES_LOGGING_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-AST-GUARD-1`** | `v0.94.0` | Engine | P2 | Phase 2 완료 후 go/ast 정적 분석 아키텍처 가드를 통한 엔진 수동 문자열 파싱 재유입 및 Lexer 캡슐화 침해 영구 차단 | [`notes/plans/ENGINE_AST_PARSER_MIGRATION_PLAN.ko.md`](notes/plans/ENGINE_AST_PARSER_MIGRATION_PLAN.ko.md) |  |
@@ -119,7 +119,7 @@
 | `DONE` | **`AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`** | `v1.0-GA` | Execution | P2 | 단축 평가 누락 및 표현식 런타임 패일세이프 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-VOLCANO-WINDOW-FRAME-BOUNDS-1`** | `v1.0-GA` | --domain | P2 | 볼케이노 윈도우 함수 프레임 경계 및 음수 오프셋 패일세이프 감사 | [`--milestone`](--milestone) |  |
 | `DONE` | **`AUDIT-WIRE-PROTOCOL-DISCONNECT-AND-STREAMING-1`** | `v1.0-GA` | Wire | P1 | TDS/PG 와이어 프로토콜 비정상 단선 복원력 및 대용량 스트리밍 안정성 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
-| `PENDING` | **`AUTH-CLI-HARDENING-1`** |  | Auth | P2 | AuthenticateLogin 락 외부 호출, RNG 체크, CLI 정리 및 -seed 빈 카탈로그 가드 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`AUTH-CLI-HARDENING-1`** |  | Auth | P2 | AuthenticateLogin 락 외부 호출, RNG 체크, CLI 정리 및 -seed 빈 카탈로그 가드 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`BENCH-ALL-IN-ONE-1`** |  | Durability | P2 | 원클릭 벤치마크 및 종합 검증 스위트 (`scripts/run_all_benchmarks.sh`) 구축 |  | - [x] **Phase 1~4 (성능/와이어 실측)**: Bank... |
 | `DONE` | **`BENCH-TPCH-1`** |  | Ecosystem | P3 | Mini TPC-H Benchmark Suite & CBO 서브쿼리 Decorrelation 영구 대체 기각 (Replaced by PERF-SUBQUERY-MEMO-1, Spec-Out) | [`notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md`](notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`BINDER-CONSOLIDATION-PHASE-1`** | `v0.95.0` | Architecture | P1 | 바인더 통합 1단계: 형상 및 차원 정합성 (INSERT 컬럼/값 불일치, 서브쿼리 단일 컬럼 제약) | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
@@ -906,8 +906,8 @@
 
 ---
 
-### [PENDING] REST Restore 256MB, Replication auth, Export/Backup 에러 처리 및 ExecProc 보완 (P1) `API-RESTORE-AUTH-STREAM-1`
-- **Domain**: API | **Priority**: P2 | **Updated**: 2026-12-18 03:15:26
+### [DONE] REST Restore 256MB, Replication auth, Export/Backup 에러 처리 및 ExecProc 보완 (P1) `API-RESTORE-AUTH-STREAM-1`
+- **Domain**: API | **Priority**: P2 | **Updated**: 2026-12-18 03:49:13
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
@@ -1733,8 +1733,8 @@
 
 ---
 
-### [PENDING] AuthenticateLogin 락 외부 호출, RNG 체크, CLI 정리 및 -seed 빈 카탈로그 가드 (P1) `AUTH-CLI-HARDENING-1`
-- **Domain**: Auth | **Priority**: P2 | **Updated**: 2026-12-18 03:15:26
+### [DONE] AuthenticateLogin 락 외부 호출, RNG 체크, CLI 정리 및 -seed 빈 카탈로그 가드 (P1) `AUTH-CLI-HARDENING-1`
+- **Domain**: Auth | **Priority**: P2 | **Updated**: 2026-12-18 03:49:13
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---

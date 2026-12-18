@@ -226,34 +226,47 @@ func (s *AuthService) GetLogin(name string) (*Login, error) {
 func (s *AuthService) AuthenticateLogin(name, password string) (*Login, error) {
 	norm := strings.ToLower(strings.TrimSpace(name))
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 
 	if IsBuiltinAdminLogin(norm) {
 		if s.defaultAdminEmail != "" {
 			if admin, exists := s.users[s.defaultAdminEmail]; exists && admin.PasswordHash != "" {
 				if !VerifyPassword(password, admin.PasswordHash) {
+					s.mu.RUnlock()
 					return nil, ErrInvalidCredentials
 				}
 				l, exists := s.logins[norm]
 				if exists && l != nil && l.IsDisabled {
+					s.mu.RUnlock()
 					return nil, ErrInvalidCredentials
 				}
 				if !exists {
+					s.mu.RUnlock()
 					now := time.Now().UTC()
 					return &Login{Name: norm, IsDisabled: false, CreatedAt: now, UpdatedAt: now}, nil
 				}
+				s.mu.RUnlock()
 				return l, nil
 			}
 		}
 	}
 
-	// Consult registered external authentication providers (e.g. LDAP, Active Directory)
-	for _, prov := range s.providers {
-		if login, err := prov.Authenticate(norm, password); err == nil && login != nil {
+	localLogin, localExists := s.logins[norm]
+	if localExists && localLogin.IsDisabled {
+		s.mu.RUnlock()
+		return nil, ErrInvalidCredentials
+	}
+	providers := append([]AuthProvider(nil), s.providers...)
+	s.mu.RUnlock()
+
+	// Consult registered external authentication providers outside s.mu to avoid lock contention/deadlocks.
+	for _, prov := range providers {
+		if login, err := prov.Authenticate(norm, password); err == nil && login != nil && !login.IsDisabled {
 			return login, nil
 		}
 	}
 
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	l, exists := s.logins[norm]
 	if !exists || l.IsDisabled || !VerifyPassword(password, l.PasswordHash) {
 		return nil, ErrInvalidCredentials

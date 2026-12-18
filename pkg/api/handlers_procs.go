@@ -162,6 +162,7 @@ func (s *Server) handleExecProc(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":     true,
 		"return_code": res.ReturnValue,
+		"result_sets": res.ResultSets,
 		"duration_ms": float64(res.Duration.Microseconds()) / 1000.0,
 		"logs":        res.Logs,
 	})
