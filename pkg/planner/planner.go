@@ -3539,7 +3539,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 
 	// Strategy selection
 	joinStrategy := "HASH"
-	if forceMergeJoin {
+	if forceMergeJoin && cleanType != "ANTI_NULL_AWARE" {
 		joinStrategy = "MERGE"
 	} else if forceLoopJoin && !isOuterUnmatched && innerIndex != nil {
 		joinStrategy = "LOOP"
@@ -3549,7 +3549,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 		// Cost-based selection between NL, Hash, and Merge
 		if !isOuterUnmatched && innerIndex != nil && nlTotalCost < hashJoinTotalCost && nlTotalCost < mergeJoinTotalCost {
 			joinStrategy = "LOOP"
-		} else if mergeJoinTotalCost < hashJoinTotalCost {
+		} else if cleanType != "ANTI_NULL_AWARE" && mergeJoinTotalCost < hashJoinTotalCost {
 			joinStrategy = "MERGE"
 		} else {
 			joinStrategy = "HASH"
@@ -3567,7 +3567,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 					break
 				}
 			}
-			if hasOuter {
+			if hasOuter || cleanType == "RIGHT" || cleanType == "FULL" {
 				if cleanType == "LEFT" || cleanType == "RIGHT" || cleanType == "FULL" {
 					joinFilters = append(joinFilters, subCond)
 				} else {
@@ -3600,6 +3600,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 			Type:          NodeNestedLoop,
 			JoinType:      cleanType,
 			JoinCond:      fmt.Sprintf("(%s = %s)", leftKey, rightKey),
+			FilterCond:    joinFilter,
 			StartupCost:   currentNode.StartupCost + 0.25,
 			TotalCost:     nlTotalCost,
 			EstimatedRows: joinEstRows,
@@ -3613,6 +3614,7 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 			JoinType:      cleanType,
 			MergeCond:     fmt.Sprintf("(%s = %s)", leftKey, rightKey),
 			JoinCond:      fmt.Sprintf("(%s = %s)", leftKey, rightKey),
+			FilterCond:    joinFilter,
 			StartupCost:   currentNode.StartupCost + outerSortCost + innerSortCost,
 			TotalCost:     mergeJoinTotalCost,
 			EstimatedRows: joinEstRows,

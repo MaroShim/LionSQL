@@ -803,6 +803,41 @@ func encodeSpillTuple(w *bufio.Writer, t Tuple, buf []byte) error {
 				if _, err := w.Write(buf[:2]); err != nil {
 					return err
 				}
+			case storage.TypeBinary:
+				buf[0] = 0x05
+				binary.LittleEndian.PutUint32(buf[1:5], uint32(len(val.BinVal)))
+				if _, err := w.Write(buf[:5]); err != nil {
+					return err
+				}
+				if len(val.BinVal) > 0 {
+					if _, err := w.WriteString(val.BinVal); err != nil {
+						return err
+					}
+				}
+			case storage.TypeDateTime, storage.TypeDate:
+				tVal := val.TVal
+				if tVal.IsZero() && val.IVal != 0 {
+					tVal = time.Unix(val.IVal, 0).UTC()
+				}
+				buf[0] = 0x06
+				binary.LittleEndian.PutUint64(buf[1:9], uint64(tVal.UnixMicro()))
+				if _, err := w.Write(buf[:9]); err != nil {
+					return err
+				}
+			case storage.TypeDecimal:
+				d := val.Decimal()
+				buf[0] = 0x07
+				binary.LittleEndian.PutUint32(buf[1:5], uint32(d.Scale()))
+				unscaledBytes := []byte(d.UnscaledValue().String())
+				binary.LittleEndian.PutUint32(buf[5:9], uint32(len(unscaledBytes)))
+				if _, err := w.Write(buf[:9]); err != nil {
+					return err
+				}
+				if len(unscaledBytes) > 0 {
+					if _, err := w.Write(unscaledBytes); err != nil {
+						return err
+					}
+				}
 			default:
 				s := fmt.Sprintf("%v", val.String())
 				buf[0] = 0x03

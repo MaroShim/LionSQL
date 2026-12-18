@@ -590,7 +590,11 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 				}
 			}
 		}
-		pushBloomFilterToProbeScan(probeIter, h.leftKey, pushBF)
+		probeKey := h.leftKey
+		if h.buildSide == "LEFT" {
+			probeKey = h.rightKey
+		}
+		pushBloomFilterToProbeScan(probeIter, probeKey, pushBF)
 	}
 
 	if isSemiOrAntiJoin(h.joinType) {

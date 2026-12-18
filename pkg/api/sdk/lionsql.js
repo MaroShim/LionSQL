@@ -207,11 +207,15 @@
     connect() {
       if (this.eventSource || typeof EventSource === 'undefined') return;
 
-      const url = `${this.client.baseUrl.replace(/\/$/, '')}/api/realtime`;
+      let url = `${this.client.baseUrl.replace(/\/$/, '')}/api/realtime`;
+      if (this.client.token) {
+        const paramName = this.client.token.startsWith('lionsql_') ? 'api_key' : 'token';
+        url += `?${paramName}=${encodeURIComponent(this.client.token)}`;
+      }
       try {
         this.eventSource = new EventSource(url);
 
-        this.eventSource.onmessage = (e) => {
+        const handleEvent = (e) => {
           try {
             const data = JSON.parse(e.data);
             const table = data.table;
@@ -228,6 +232,9 @@
             console.error('[LionSQL Realtime] Parse error:', err);
           }
         };
+
+        this.eventSource.addEventListener('record_change', handleEvent);
+        this.eventSource.onmessage = handleEvent;
 
         this.eventSource.onerror = () => {
           if (this.eventSource) {
@@ -255,6 +262,11 @@
           set.delete(callback);
           if (set.size === 0) {
             this.subscriptions.delete(topic);
+            if (this.subscriptions.size === 0 && this.eventSource) {
+              this.eventSource.close();
+              this.eventSource = null;
+              clearTimeout(this.reconnectTimeout);
+            }
           }
         }
       };
@@ -315,11 +327,11 @@
     /**
      * Execute a T-SQL stored procedure with parameters.
      */
-    async exec(procName, params = {}) {
-      return this.send('/api/procedures/execute', {
+    async exec(procName, args = {}) {
+      return this.send(`/api/procs/${encodeURIComponent(procName)}/exec`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ procedure: procName, params })
+        body: JSON.stringify({ args })
       });
     }
 
@@ -334,8 +346,12 @@
         ...(options.headers || {})
       };
 
-      if (this.token && !headers['Authorization']) {
-        headers['Authorization'] = `Bearer ${this.token}`;
+      if (this.token) {
+        if (this.token.startsWith('lionsql_') && !headers['X-API-Key']) {
+          headers['X-API-Key'] = this.token;
+        } else if (!headers['Authorization']) {
+          headers['Authorization'] = `Bearer ${this.token}`;
+        }
       }
 
       const res = await fetch(url, {

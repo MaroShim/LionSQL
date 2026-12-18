@@ -6499,6 +6499,10 @@ func (c *wtIndexBTreeCursor) Next() bool {
 				continue
 			}
 		} else {
+			if curIndexKey == "\x00NULL" && !c.hasLow && c.hasHigh && c.highKey != "\x00NULL" {
+				c.eof = true
+				return false
+			}
 			if c.hasLow && compareCompositePrefix(curIndexKey, c.lowKey) < 0 {
 				c.eof = true
 				return false

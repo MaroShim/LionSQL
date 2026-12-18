@@ -3817,9 +3817,26 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
       }
     }
 
-    function downloadDatabaseBackup() {
+    async function downloadDatabaseBackup() {
       showToast('Preparing snapshot backup download...');
-      window.location.href = '/api/backup?download=1';
+      try {
+        const res = await authFetch('/api/backup?download=1');
+        if (!res.ok) {
+          showToast('Backup download failed: ' + await res.text(), true);
+          return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'lionsql-backup.tar.gz';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        showToast('Backup download error: ' + err, true);
+      }
     }
 
     function triggerRestoreBackup() {
@@ -4327,9 +4344,12 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
             tagHtml = `<span class="col-header-tag ${colDef.primary_key ? 'col-pk-tag' : ''}">${colDef.type}</span>`;
           }
           if (tableSchema && tableSchema.foreign_keys) {
-            const fk = tableSchema.foreign_keys.find(f => f.column_name === c);
+            const fk = tableSchema.foreign_keys.find(f => (Array.isArray(f.child_columns) && f.child_columns.includes(c)) || f.column_name === c);
             if (fk) {
-              tagHtml += `<span class="col-header-tag" style="background:rgba(59,130,246,0.15); color:var(--primary); border-color:var(--primary);" title="FK -> ${escapeHtml(fk.referenced_table)}.${escapeHtml(fk.referenced_column)}">FK</span>`;
+              const refTbl = fk.parent_table || fk.referenced_table || '';
+              const colIdx = Array.isArray(fk.child_columns) ? fk.child_columns.indexOf(c) : -1;
+              const refColName = (colIdx >= 0 && Array.isArray(fk.parent_columns) && fk.parent_columns[colIdx]) || fk.referenced_column || 'id';
+              tagHtml += `<span class="col-header-tag" style="background:rgba(59,130,246,0.15); color:var(--primary); border-color:var(--primary);" title="FK -> ${escapeHtml(refTbl)}.${escapeHtml(refColName)}">FK</span>`;
             }
           }
           let sortIcon = '';
@@ -4365,10 +4385,11 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
               let refTable = '';
               let refCol = 'id';
               if (tableSchema && tableSchema.foreign_keys) {
-                const fkDef = tableSchema.foreign_keys.find(fk => fk.column_name === c);
+                const fkDef = tableSchema.foreign_keys.find(fk => (Array.isArray(fk.child_columns) && fk.child_columns.includes(c)) || fk.column_name === c);
                 if (fkDef) {
-                  refTable = fkDef.referenced_table;
-                  refCol = fkDef.referenced_column || 'id';
+                  const colIdx = Array.isArray(fkDef.child_columns) ? fkDef.child_columns.indexOf(c) : -1;
+                  refTable = fkDef.parent_table || fkDef.referenced_table || '';
+                  refCol = (colIdx >= 0 && Array.isArray(fkDef.parent_columns) && fkDef.parent_columns[colIdx]) || fkDef.referenced_column || 'id';
                 }
               }
               if (!refTable && c.endsWith('_id') && c.length > 3) {
@@ -5391,7 +5412,9 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
           if (realtimeEventSource) {
             realtimeEventSource.close();
           }
-          realtimeEventSource = new EventSource('/api/realtime');
+          const token = localStorage.getItem('lionsql_auth_token');
+          const rtUrl = token ? '/api/realtime?token=' + encodeURIComponent(token) : '/api/realtime';
+          realtimeEventSource = new EventSource(rtUrl);
           
           realtimeEventSource.addEventListener('connected', () => {
             const badge = document.getElementById('realtime-badge');
@@ -6661,7 +6684,7 @@ console.log('Rows:', queryResult.rows);`;
       const sel = document.getElementById('table-select');
       if (sel) {
         sel.value = currentFKTarget.table;
-        onTableChange(currentFKTarget.table);
+        loadCurrentTable();
         const searchInput = document.getElementById('records-search-input');
         if (searchInput && currentFKTarget.val) {
           searchInput.value = currentFKTarget.val;
