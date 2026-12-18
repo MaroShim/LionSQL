@@ -111,9 +111,18 @@ jobs:
           done
           sleep 5
 
+          echo "=== Gate 6A: Deterministic Release Seed (-seed -1, 1m) ==="
+          ./bin/speckit-oracle -target pg16 -pg-dsn "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" -duration 1m -seed -1 -min-pass 98.0 -max-err-pct 0.5 &
+          PID_PG16_DET=$!
+          ./bin/speckit-oracle -target mssql -duration 1m -seed -1 -min-pass 98.0 -max-err-pct 0.5 &
+          PID_MSSQL_DET=$!
+          wait "${PID_PG16_DET}"
+          wait "${PID_MSSQL_DET}"
+
+          echo "=== Gate 6B: Random Exploration Seed (-seed 0, 1m) ==="
           ./bin/speckit-oracle -target pg16 -pg-dsn "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" -duration 1m -seed 0 -min-pass 98.0 -max-err-pct 0.5 &
-          PID_PG16=$!
+          PID_PG16_RND=$!
           ./bin/speckit-oracle -target mssql -duration 1m -seed 0 -min-pass 98.0 -max-err-pct 0.5 &
-          PID_MSSQL=$!
-          wait "${PID_PG16}"
-          wait "${PID_MSSQL}"
+          PID_MSSQL_RND=$!
+          wait "${PID_PG16_RND}"
+          wait "${PID_MSSQL_RND}"
