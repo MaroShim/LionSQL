@@ -2625,7 +2625,8 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 				var compileErr error
 				prog, compileErr = proc.Compile(batchStr)
 				if compileErr != nil {
-					if !strings.Contains(compileErr.Error(), "Valid T-SQL syntax recognized") {
+					var featErr *proc.FeatureNotSupportedError
+					if !errors.As(compileErr, &featErr) {
 						return 0, fmt.Errorf("sp_prepare compile failed: %w", compileErr)
 					}
 					prog = nil
@@ -4358,7 +4359,8 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 				var compileErr error
 				prog, compileErr = proc.Compile(batchStr)
 				if compileErr != nil {
-					if !strings.Contains(compileErr.Error(), "Valid T-SQL syntax recognized") {
+					var featErr *proc.FeatureNotSupportedError
+					if !errors.As(compileErr, &featErr) {
 						return storage.Value{IsNull: true}, fmt.Errorf("sp_prepare compile failed: %w", compileErr)
 					}
 					prog = nil
