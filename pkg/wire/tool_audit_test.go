@@ -66,6 +66,9 @@ func TestToolAudit_PGWire_DBeaver_Introspection(t *testing.T) {
 	for rowsClass.Next() {
 		classCount++
 	}
+	if err := rowsClass.Err(); err != nil {
+		t.Fatalf("rowsClass.Err failed: %v", err)
+	}
 	if classCount < 3 {
 		t.Fatalf("expected at least 3 pg_class entries (2 tables, 1 view), got %d", classCount)
 	}
@@ -81,6 +84,9 @@ func TestToolAudit_PGWire_DBeaver_Introspection(t *testing.T) {
 	attrCount := 0
 	for rowsAttr.Next() {
 		attrCount++
+	}
+	if err := rowsAttr.Err(); err != nil {
+		t.Fatalf("rowsAttr.Err failed: %v", err)
 	}
 	if attrCount != 5 {
 		t.Fatalf("expected 5 attributes for customers, got %d", attrCount)
@@ -98,6 +104,9 @@ func TestToolAudit_PGWire_DBeaver_Introspection(t *testing.T) {
 	for rowsCon.Next() {
 		conCount++
 	}
+	if err := rowsCon.Err(); err != nil {
+		t.Fatalf("rowsCon.Err failed: %v", err)
+	}
 	if conCount < 1 {
 		t.Fatalf("expected at least 1 constraint for customers, got %d", conCount)
 	}
@@ -113,6 +122,9 @@ func TestToolAudit_PGWire_DBeaver_Introspection(t *testing.T) {
 	dataRows := 0
 	for rowsData.Next() {
 		dataRows++
+	}
+	if err := rowsData.Err(); err != nil {
+		t.Fatalf("rowsData.Err failed: %v", err)
 	}
 	if dataRows != 1 {
 		t.Fatalf("expected 1 paged customer record, got %d", dataRows)
@@ -159,31 +171,43 @@ func TestToolAudit_PGWire_ConcurrentGUIStress(t *testing.T) {
 				switch (workerID + i) % 3 {
 				case 0:
 					// Metadata introspection
-					rows, err := db.QueryContext(wCtx, "SELECT c.relname, n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r'")
-					if err != nil {
-						t.Errorf("worker %d iteration %d pg_class failed: %v", workerID, i, err)
-						return
-					}
-					cnt := 0
-					for rows.Next() {
-						cnt++
-					}
-					rows.Close()
-					if cnt == 0 {
-						t.Errorf("worker %d iteration %d returned 0 tables", workerID, i)
-						return
-					}
+					func() {
+						rows, err := db.QueryContext(wCtx, "SELECT c.relname, n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r'")
+						if err != nil {
+							t.Errorf("worker %d iteration %d pg_class failed: %v", workerID, i, err)
+							return
+						}
+						defer rows.Close()
+						cnt := 0
+						for rows.Next() {
+							cnt++
+						}
+						if err := rows.Err(); err != nil {
+							t.Errorf("worker %d iteration %d pg_class rows.Err: %v", workerID, i, err)
+							return
+						}
+						if cnt == 0 {
+							t.Errorf("worker %d iteration %d returned 0 tables", workerID, i)
+							return
+						}
+					}()
 
 				case 1:
 					// Paged data query
-					rows, err := db.QueryContext(wCtx, "SELECT * FROM accounts ORDER BY account_id LIMIT 10 OFFSET 0")
-					if err != nil {
-						t.Errorf("worker %d iteration %d LIMIT OFFSET failed: %v", workerID, i, err)
-						return
-					}
-					for rows.Next() {
-					}
-					rows.Close()
+					func() {
+						rows, err := db.QueryContext(wCtx, "SELECT * FROM accounts ORDER BY account_id LIMIT 10 OFFSET 0")
+						if err != nil {
+							t.Errorf("worker %d iteration %d LIMIT OFFSET failed: %v", workerID, i, err)
+							return
+						}
+						defer rows.Close()
+						for rows.Next() {
+						}
+						if err := rows.Err(); err != nil {
+							t.Errorf("worker %d iteration %d LIMIT OFFSET rows.Err: %v", workerID, i, err)
+							return
+						}
+					}()
 
 				case 2:
 					// Concurrent DML

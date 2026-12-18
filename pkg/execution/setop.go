@@ -326,7 +326,7 @@ func (s *SetOpIterator) Close() error {
 	s.closeOnce.Do(func() {
 		var firstErr error
 		if s.left != nil {
-			if err := s.left.Close(); err != nil && firstErr == nil {
+			if err := s.left.Close(); err != nil {
 				firstErr = err
 			}
 		}

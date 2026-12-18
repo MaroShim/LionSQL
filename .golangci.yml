@@ -21,8 +21,12 @@ linters:
     govet:
       enable:
         - copylocks
+        - httpresponse
+        - lostcancel
+        - nilfunc
         - nilness
         - printf
+        - unmarshal
         - unreachable
   exclusions:
     generated: lax

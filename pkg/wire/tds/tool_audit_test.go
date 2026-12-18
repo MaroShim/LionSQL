@@ -135,6 +135,9 @@ func TestToolAudit_TDS_SSMS_DiscoverySuite(t *testing.T) {
 		}
 		tableCount++
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
+	}
 	if tableCount != 3 {
 		t.Fatalf("expected 3 tables, got %d", tableCount)
 	}
@@ -157,6 +160,9 @@ func TestToolAudit_TDS_SSMS_DiscoverySuite(t *testing.T) {
 		}
 		colCount++
 	}
+	if err := rowsCols.Err(); err != nil {
+		t.Fatalf("rowsCols.Err failed: %v", err)
+	}
 	if colCount != 6 {
 		t.Fatalf("expected 6 columns for customers, got %d", colCount)
 	}
@@ -173,6 +179,9 @@ func TestToolAudit_TDS_SSMS_DiscoverySuite(t *testing.T) {
 	for rowsPK.Next() {
 		pkCount++
 	}
+	if err := rowsPK.Err(); err != nil {
+		t.Fatalf("rowsPK.Err failed: %v", err)
+	}
 	if pkCount < 3 {
 		t.Fatalf("expected at least 3 PK entries, got %d", pkCount)
 	}
@@ -188,6 +197,9 @@ func TestToolAudit_TDS_SSMS_DiscoverySuite(t *testing.T) {
 	rowCount := 0
 	for rowsData.Next() {
 		rowCount++
+	}
+	if err := rowsData.Err(); err != nil {
+		t.Fatalf("rowsData.Err failed: %v", err)
 	}
 	if rowCount != 2 {
 		t.Fatalf("expected 2 customers rows, got %d", rowCount)
@@ -212,6 +224,7 @@ func TestToolAudit_TDS_SSMS_DiscoverySuite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SSMS SMO columns query failed: %v", err)
 	}
+	defer rowsSmoCols.Close()
 	smoColCount := 0
 	for rowsSmoCols.Next() {
 		var name, dt, urn string
@@ -222,7 +235,9 @@ func TestToolAudit_TDS_SSMS_DiscoverySuite(t *testing.T) {
 		}
 		smoColCount++
 	}
-	rowsSmoCols.Close()
+	if err := rowsSmoCols.Err(); err != nil {
+		t.Fatalf("rowsSmoCols.Err failed: %v", err)
+	}
 	if smoColCount != 6 {
 		t.Fatalf("expected 6 SMO columns for customers, got %d", smoColCount)
 	}
@@ -243,6 +258,7 @@ func TestToolAudit_TDS_SSMS_DiscoverySuite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SSMS SMO indexes query failed: %v", err)
 	}
+	defer rowsSmoIdx.Close()
 	smoIdxCount := 0
 	for rowsSmoIdx.Next() {
 		var name, typeDesc string
@@ -253,7 +269,9 @@ func TestToolAudit_TDS_SSMS_DiscoverySuite(t *testing.T) {
 		}
 		smoIdxCount++
 	}
-	rowsSmoIdx.Close()
+	if err := rowsSmoIdx.Err(); err != nil {
+		t.Fatalf("rowsSmoIdx.Err failed: %v", err)
+	}
 	if smoIdxCount != 1 {
 		t.Fatalf("expected 1 SMO index (PK) for customers, got %d", smoIdxCount)
 	}
@@ -271,6 +289,7 @@ func TestToolAudit_TDS_SSMS_DiscoverySuite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SSMS SMO keys query failed: %v", err)
 	}
+	defer rowsSmoKeys.Close()
 	smoKeyCount := 0
 	for rowsSmoKeys.Next() {
 		var name, keyType, typeDesc string
@@ -279,7 +298,9 @@ func TestToolAudit_TDS_SSMS_DiscoverySuite(t *testing.T) {
 		}
 		smoKeyCount++
 	}
-	rowsSmoKeys.Close()
+	if err := rowsSmoKeys.Err(); err != nil {
+		t.Fatalf("rowsSmoKeys.Err failed: %v", err)
+	}
 	if smoKeyCount != 1 {
 		t.Fatalf("expected 1 SMO key constraint for customers, got %d", smoKeyCount)
 	}
@@ -290,6 +311,7 @@ func TestToolAudit_TDS_SSMS_DiscoverySuite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SSMS 3-part TOP 1000 query failed: %v", err)
 	}
+	defer rowsTop1000.Close()
 	top1000Count := 0
 	for rowsTop1000.Next() {
 		var id string
@@ -299,7 +321,9 @@ func TestToolAudit_TDS_SSMS_DiscoverySuite(t *testing.T) {
 		}
 		top1000Count++
 	}
-	rowsTop1000.Close()
+	if err := rowsTop1000.Err(); err != nil {
+		t.Fatalf("rowsTop1000.Err failed: %v", err)
+	}
 	if top1000Count != 2 {
 		t.Fatalf("expected 2 rows from TOP 1000 3-part query, got %d", top1000Count)
 	}
@@ -318,13 +342,17 @@ func TestToolAudit_TDS_DbGate_ChoreographedE2E(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DbGate step 1 failed: %v", err)
 	}
-	rowsMod.Close()
+	defer rowsMod.Close()
+	if err := rowsMod.Err(); err != nil {
+		t.Fatalf("rowsMod.Err failed: %v", err)
+	}
 
 	// Step 2: tables (maps table name to object_id)
 	rowsTables, err := db.QueryContext(ctx, "SELECT t.name AS pure_name, s.name AS schema_name, t.object_id, t.create_date, t.modify_date, NULL AS object_comment FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id")
 	if err != nil {
 		t.Fatalf("DbGate step 2 failed: %v", err)
 	}
+	defer rowsTables.Close()
 	tableIDMap := make(map[string]int)
 	for rowsTables.Next() {
 		var pureName, schemaName string
@@ -332,12 +360,13 @@ func TestToolAudit_TDS_DbGate_ChoreographedE2E(t *testing.T) {
 		var createDate, modifyDate time.Time
 		var objComment sql.NullString
 		if err := rowsTables.Scan(&pureName, &schemaName, &objID, &createDate, &modifyDate, &objComment); err != nil {
-			rowsTables.Close()
 			t.Fatalf("step 2 scan failed: %v", err)
 		}
 		tableIDMap[pureName] = objID
 	}
-	rowsTables.Close()
+	if err := rowsTables.Err(); err != nil {
+		t.Fatalf("step 2 rows.Err failed: %v", err)
+	}
 
 	if len(tableIDMap) != 3 {
 		t.Fatalf("expected 3 tables, got %d", len(tableIDMap))
@@ -352,62 +381,81 @@ func TestToolAudit_TDS_DbGate_ChoreographedE2E(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DbGate step 3 failed: %v", err)
 	}
+	defer rowsCols.Close()
 	for rowsCols.Next() {
 		var colName, dataType string
 		var objID, maxLen, prec, scale, colID int
 		var isIdentity, isNullable bool
 		if err := rowsCols.Scan(&colName, &dataType, &objID, &isIdentity, &maxLen, &prec, &scale, &isNullable, &colID); err != nil {
-			rowsCols.Close()
 			t.Fatalf("step 3 scan failed: %v", err)
 		}
 		if objID != 1000 && objID != 1001 && objID != 1002 {
-			rowsCols.Close()
 			t.Fatalf("column %s has invalid object_id %d", colName, objID)
 		}
 	}
-	rowsCols.Close()
+	if err := rowsCols.Err(); err != nil {
+		t.Fatalf("step 3 rows.Err failed: %v", err)
+	}
 
 	// Step 4: primaryKeys
 	rowsPK, err := db.QueryContext(ctx, "SELECT * FROM sys.indexes WHERE is_primary_key = 1")
 	if err != nil {
 		t.Fatalf("DbGate step 4 failed: %v", err)
 	}
-	rowsPK.Close()
+	defer rowsPK.Close()
+	if err := rowsPK.Err(); err != nil {
+		t.Fatalf("step 4 rows.Err failed: %v", err)
+	}
 
 	// Step 5: indexes (secondary)
 	rowsIdx, err := db.QueryContext(ctx, "SELECT * FROM sys.indexes WHERE is_primary_key = 0")
 	if err != nil {
 		t.Fatalf("DbGate step 5 failed: %v", err)
 	}
-	rowsIdx.Close()
+	defer rowsIdx.Close()
+	if err := rowsIdx.Err(); err != nil {
+		t.Fatalf("step 5 rows.Err failed: %v", err)
+	}
 
 	// Step 6: foreignKeys
 	rowsFK, err := db.QueryContext(ctx, "SELECT * FROM INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS")
 	if err != nil {
 		t.Fatalf("DbGate step 6 failed: %v", err)
 	}
-	rowsFK.Close()
+	defer rowsFK.Close()
+	if err := rowsFK.Err(); err != nil {
+		t.Fatalf("step 6 rows.Err failed: %v", err)
+	}
 
 	// Step 7: tableSizes (row counts)
 	rowsSizes, err := db.QueryContext(ctx, "SELECT tableRowCount FROM sys.tables JOIN sys.partitions ON 1=1")
 	if err != nil {
 		t.Fatalf("DbGate step 7 failed: %v", err)
 	}
-	rowsSizes.Close()
+	defer rowsSizes.Close()
+	if err := rowsSizes.Err(); err != nil {
+		t.Fatalf("step 7 rows.Err failed: %v", err)
+	}
 
 	// Step 8: views
 	rowsViews, err := db.QueryContext(ctx, "SELECT v.name AS pure_name, s.name AS schema_name, v.object_id, v.create_date FROM sys.objects v JOIN sys.schemas s ON v.schema_id = s.schema_id WHERE v.type = 'V'")
 	if err != nil {
 		t.Fatalf("DbGate step 8 failed: %v", err)
 	}
-	rowsViews.Close()
+	defer rowsViews.Close()
+	if err := rowsViews.Err(); err != nil {
+		t.Fatalf("step 8 rows.Err failed: %v", err)
+	}
 
 	// Step 9: programmables
 	rowsProcs, err := db.QueryContext(ctx, "SELECT p.name AS pure_name, s.name AS schema_name, p.object_id, p.create_date, p.type AS sql_object_type FROM sys.objects p JOIN sys.schemas s ON p.schema_id = s.schema_id WHERE p.type IN ('P', 'IF', 'FN', 'TF')")
 	if err != nil {
 		t.Fatalf("DbGate step 9 failed: %v", err)
 	}
-	rowsProcs.Close()
+	defer rowsProcs.Close()
+	if err := rowsProcs.Err(); err != nil {
+		t.Fatalf("step 9 rows.Err failed: %v", err)
+	}
 
 	// Step 10: DbGate Paged Data Grid Query
 	qPaging := `SELECT [basetbl].*
@@ -424,6 +472,9 @@ OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY`
 	pagedOrders := 0
 	for rowsPage.Next() {
 		pagedOrders++
+	}
+	if err := rowsPage.Err(); err != nil {
+		t.Fatalf("rowsPage.Err failed: %v", err)
 	}
 	if pagedOrders != 2 {
 		t.Fatalf("expected 2 paged orders with OFFSET 1 FETCH 2, got %d", pagedOrders)
@@ -473,6 +524,9 @@ func TestToolAudit_TDS_DBeaver_E2E(t *testing.T) {
 			}
 		}
 	}
+	if err := rowsDB.Err(); err != nil {
+		t.Fatalf("rowsDB.Err failed: %v", err)
+	}
 	if !foundMaster {
 		t.Fatalf("expected to find master database in sys.databases")
 	}
@@ -486,6 +540,9 @@ func TestToolAudit_TDS_DBeaver_E2E(t *testing.T) {
 	tblCount := 0
 	for rowsTbl.Next() {
 		tblCount++
+	}
+	if err := rowsTbl.Err(); err != nil {
+		t.Fatalf("rowsTbl.Err failed: %v", err)
 	}
 	if tblCount != 3 {
 		t.Fatalf("expected 3 tables from DBeaver sys.tables, got %d", tblCount)
@@ -532,6 +589,9 @@ WHERE ic.table_name = 'customers' AND ic.table_schema = 'dbo'`
 	for rowsCols.Next() {
 		colCount++
 	}
+	if err := rowsCols.Err(); err != nil {
+		t.Fatalf("rowsCols.Err failed: %v", err)
+	}
 	if colCount != 6 {
 		t.Fatalf("expected 6 columns for customers, got %d", colCount)
 	}
@@ -547,6 +607,9 @@ WHERE ic.table_name = 'customers' AND ic.table_schema = 'dbo'`
 	topCount := 0
 	for rowsTop.Next() {
 		topCount++
+	}
+	if err := rowsTop.Err(); err != nil {
+		t.Fatalf("rowsTop.Err failed: %v", err)
 	}
 	if topCount != 2 {
 		t.Fatalf("expected 2 customer records, got %d", topCount)
@@ -574,42 +637,60 @@ func TestToolAudit_TDS_ConcurrentGUIStress(t *testing.T) {
 				switch (workerID + i) % 4 {
 				case 0:
 					// Metadata introspection
-					rows, err := db.QueryContext(ctx, "SELECT t.name AS name, s.name AS schema_name, t.object_id FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id")
-					if err != nil {
-						t.Errorf("worker %d iteration %d metadata query failed: %v", workerID, i, err)
-						return
-					}
-					count := 0
-					for rows.Next() {
-						count++
-					}
-					rows.Close()
-					if count != 3 {
-						t.Errorf("worker %d iteration %d expected 3 tables, got %d", workerID, i, count)
-						return
-					}
+					func() {
+						rows, err := db.QueryContext(ctx, "SELECT t.name AS name, s.name AS schema_name, t.object_id FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id")
+						if err != nil {
+							t.Errorf("worker %d iteration %d metadata query failed: %v", workerID, i, err)
+							return
+						}
+						defer rows.Close()
+						count := 0
+						for rows.Next() {
+							count++
+						}
+						if err := rows.Err(); err != nil {
+							t.Errorf("worker %d iteration %d metadata rows.Err: %v", workerID, i, err)
+							return
+						}
+						if count != 3 {
+							t.Errorf("worker %d iteration %d expected 3 tables, got %d", workerID, i, count)
+							return
+						}
+					}()
 
 				case 1:
 					// Paged data query
-					rows, err := db.QueryContext(ctx, "SELECT TOP 10 * FROM [dbo].[orders]")
-					if err != nil {
-						t.Errorf("worker %d iteration %d TOP data query failed: %v", workerID, i, err)
-						return
-					}
-					for rows.Next() {
-					}
-					rows.Close()
+					func() {
+						rows, err := db.QueryContext(ctx, "SELECT TOP 10 * FROM [dbo].[orders]")
+						if err != nil {
+							t.Errorf("worker %d iteration %d TOP data query failed: %v", workerID, i, err)
+							return
+						}
+						defer rows.Close()
+						for rows.Next() {
+						}
+						if err := rows.Err(); err != nil {
+							t.Errorf("worker %d iteration %d TOP rows.Err: %v", workerID, i, err)
+							return
+						}
+					}()
 
 				case 2:
 					// OFFSET ... FETCH paging
-					rows, err := db.QueryContext(ctx, "SELECT [basetbl].* FROM [dbo].[customers] AS [basetbl] ORDER BY [customer_id] OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY")
-					if err != nil {
-						t.Errorf("worker %d iteration %d OFFSET FETCH query failed: %v", workerID, i, err)
-						return
-					}
-					for rows.Next() {
-					}
-					rows.Close()
+					func() {
+						rows, err := db.QueryContext(ctx, "SELECT [basetbl].* FROM [dbo].[customers] AS [basetbl] ORDER BY [customer_id] OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY")
+						if err != nil {
+							t.Errorf("worker %d iteration %d OFFSET FETCH query failed: %v", workerID, i, err)
+							return
+						}
+						defer rows.Close()
+						for rows.Next() {
+						}
+						if err := rows.Err(); err != nil {
+							t.Errorf("worker %d iteration %d OFFSET FETCH rows.Err: %v", workerID, i, err)
+							return
+						}
+					}()
 
 				case 3:
 					// Concurrent DML write and commit

@@ -1189,6 +1189,9 @@ func TestRegression_Enterprise_PGWire_InformationSchemaDataTypes(t *testing.T) {
 		}
 		typeMap[colName] = dataType
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
+	}
 
 	if typeMap["id"] != "integer" {
 		t.Errorf("Expected id data_type 'integer', got %q", typeMap["id"])

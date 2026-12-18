@@ -134,6 +134,9 @@ func TestTDS_MultipleResultSets_SequentialNextResult(t *testing.T) {
 	if rows.NextResultSet() {
 		t.Fatalf("expected NextResultSet() == false after result set 3")
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
+	}
 }
 
 // TestTDS_MultipleResultSets_MultiRowTables tests multiple result sets returning multiple rows per set.
@@ -196,6 +199,9 @@ func TestTDS_MultipleResultSets_MultiRowTables(t *testing.T) {
 	}
 	if rows.NextResultSet() {
 		t.Fatalf("expected no more result sets")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
 	}
 }
 
@@ -261,6 +267,9 @@ END;
 
 	if rows.NextResultSet() {
 		t.Fatalf("expected no more result sets after proc result set 2")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
 	}
 }
 
@@ -332,6 +341,9 @@ END;
 	if rows.NextResultSet() {
 		t.Fatalf("expected no more result sets after mixed result set 2")
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
+	}
 }
 
 func TestTDS_BatchError_DriverNavigation(t *testing.T) {
@@ -350,6 +362,9 @@ func TestTDS_BatchError_DriverNavigation(t *testing.T) {
 		}
 		if rows.NextResultSet() {
 			t.Fatalf("expected NextResultSet to return false on error")
+		}
+		if err := rows.Err(); err != nil {
+			t.Logf("Driver reported batch error via rows.Err: %v", err)
 		}
 	} else {
 		t.Logf("Driver reported immediate error: %v", err)
@@ -435,14 +450,22 @@ END;
 	if err != nil {
 		t.Fatalf("Batch QueryContext failed: %v", err)
 	}
+	defer batchRows.Close()
 	validateStream(batchRows, "SQL_Batch", 10)
+	if err := batchRows.Err(); err != nil {
+		t.Fatalf("Batch rows.Err failed: %v", err)
+	}
 
 	// Path B: RPC direct invocation
 	rpcRows, err := db.QueryContext(ctx, "sp_dual_path_symmetry", sql.Named("seed", 20))
 	if err != nil {
 		t.Fatalf("RPC QueryContext failed: %v", err)
 	}
+	defer rpcRows.Close()
 	validateStream(rpcRows, "RPC_FastPath", 20)
+	if err := rpcRows.Err(); err != nil {
+		t.Fatalf("RPC rows.Err failed: %v", err)
+	}
 }
 
 // TestTDS_MultipleResultSets_RPC_ZeroParamProc validates that zero-parameter stored procedures
@@ -500,6 +523,9 @@ END;
 
 	if rows.NextResultSet() {
 		t.Fatalf("expected no more result sets")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
 	}
 }
 

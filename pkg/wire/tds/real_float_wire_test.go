@@ -68,6 +68,9 @@ func TestRealVsFloatWireAndCatalog(t *testing.T) {
 			}
 		}
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err sys.types failed: %v", err)
+	}
 	if !foundReal || !foundFloat {
 		t.Fatalf("expected both real and float in sys.types, found real=%v, float=%v", foundReal, foundFloat)
 	}
@@ -115,6 +118,9 @@ func TestRealVsFloatWireAndCatalog(t *testing.T) {
 				idx, exp.name, exp.sysTypeID, exp.maxLen, exp.prec, name, sysTypeID, maxLen, prec)
 		}
 		idx++
+	}
+	if err := cRows.Err(); err != nil {
+		t.Fatalf("cRows.Err sys.columns failed: %v", err)
 	}
 	if idx != len(expectedCols) {
 		t.Fatalf("expected %d columns, got %d", len(expectedCols), idx)

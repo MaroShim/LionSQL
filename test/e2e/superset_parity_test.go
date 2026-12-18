@@ -181,22 +181,28 @@ func TestE2E_UnifiedSQLSuperset_DualProtocolParity(t *testing.T) {
 					ids = append(ids, id)
 				}
 			}
+			if err := rows.Err(); err != nil {
+				t.Fatalf("[%s] ILIKE rows.Err failed: %v", tc.name, err)
+			}
 			if len(ids) != 2 || ids[0] != 1 || ids[1] != 3 {
 				t.Fatalf("[%s] unexpected ILIKE ids: %+v (expected [1, 3])", tc.name, ids)
 			}
 
 			// Standard LIKE (CI default)
-			rows, err = tc.db.QueryContext(ctx, `SELECT user_id FROM user_accounts WHERE email LIKE '%@company.com' ORDER BY user_id ASC;`)
+			rows2, err := tc.db.QueryContext(ctx, `SELECT user_id FROM user_accounts WHERE email LIKE '%@company.com' ORDER BY user_id ASC;`)
 			if err != nil {
 				t.Fatalf("[%s] LIKE query failed: %v", tc.name, err)
 			}
-			defer rows.Close()
+			defer rows2.Close()
 			ids = nil
-			for rows.Next() {
+			for rows2.Next() {
 				var id int
-				if err := rows.Scan(&id); err == nil {
+				if err := rows2.Scan(&id); err == nil {
 					ids = append(ids, id)
 				}
+			}
+			if err := rows2.Err(); err != nil {
+				t.Fatalf("[%s] LIKE rows.Err failed: %v", tc.name, err)
 			}
 			// Standard LIKE: PostgreSQL is case-sensitive (1 match), T-SQL is case-insensitive (2 matches)
 			expectedLikeCount := 2
@@ -303,6 +309,9 @@ func TestE2E_UnifiedSQLSuperset_DualProtocolParity(t *testing.T) {
 					t.Fatalf("[%s] Scan failed on mixed query: %v", tc.name, err)
 				}
 				results = append(results, r)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatalf("[%s] Mixed Superset rows.Err failed: %v", tc.name, err)
 			}
 
 			if len(results) != 2 {

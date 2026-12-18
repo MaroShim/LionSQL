@@ -67,7 +67,10 @@ func TestPGWire_E2E_Regressions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("first QueryContext failed: %v", err)
 		}
-		rows1.Close()
+		defer rows1.Close()
+		if err := rows1.Err(); err != nil {
+			t.Fatalf("first rows1.Err failed: %v", err)
+		}
 
 		if _, err := db.ExecContext(ctx, "CREATE TABLE pg_schema_inval_t (id INT PRIMARY KEY);"); err != nil {
 			t.Fatalf("CREATE TABLE failed: %v", err)
@@ -85,6 +88,9 @@ func TestPGWire_E2E_Regressions(t *testing.T) {
 			if err := rows2.Scan(&tbl); err == nil && tbl == "pg_schema_inval_t" {
 				found = true
 			}
+		}
+		if err := rows2.Err(); err != nil {
+			t.Fatalf("rows2.Err failed: %v", err)
 		}
 		if !found {
 			t.Fatalf("expected pg_tables to list pg_schema_inval_t after DDL")

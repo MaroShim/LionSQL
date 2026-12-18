@@ -566,7 +566,10 @@ func TestWT_Metabase_PGWire(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query information_schema.tables failed: %v", err)
 	}
-	rows.Close()
+	defer rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
+	}
 
 	// Metabase core report table
 	_, err = db.ExecContext(ctx, `

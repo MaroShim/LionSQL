@@ -440,11 +440,11 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 		}
 
 		var condLow, condHigh *bool
-		if val != nil && low != nil {
+		if low != nil {
 			res := CompareValuesCS(val, low, cs) >= 0
 			condLow = &res
 		}
-		if val != nil && high != nil {
+		if high != nil {
 			res := CompareValuesCS(val, high, cs) <= 0
 			condHigh = &res
 		}
@@ -1321,9 +1321,6 @@ func evalTupleBinaryExprWithContext(t Tuple, e *proc.BinaryExpr, execSubquery pr
 		return nil, false
 
 	case proc.TokenConcat:
-		if left == nil || right == nil {
-			return nil, true
-		}
 		if sv, ok := left.(storage.Value); ok && sv.IsNull {
 			return nil, true
 		}

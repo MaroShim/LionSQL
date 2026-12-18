@@ -82,6 +82,9 @@ func TestDriverIntegration_WiredTiger_RelationalJoin(t *testing.T) {
 		}
 		res = append(res, r)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("join rows.Err failed: %v", err)
+	}
 	if len(res) != 2 {
 		t.Fatalf("expected 2 rows, got %d", len(res))
 	}

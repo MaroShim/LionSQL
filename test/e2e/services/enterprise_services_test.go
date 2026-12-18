@@ -208,6 +208,9 @@ func testMetabaseLifecycle(t *testing.T, pgDB, tdsDB *sql.DB) {
 		}
 		count++
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("Metabase rows.Err failed: %v", err)
+	}
 	if count != 2 {
 		t.Fatalf("expected 2 fields, got %d", count)
 	}

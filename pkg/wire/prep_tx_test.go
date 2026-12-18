@@ -63,6 +63,7 @@ func TestPGWire_PreparedStatementInTransaction(t *testing.T) {
 	}
 
 	txStmtInsert := tx.Stmt(stmtInsert)
+	defer txStmtInsert.Close()
 	if _, err := txStmtInsert.Exec(2, 2000, "Bob"); err != nil {
 		_ = tx.Rollback()
 		t.Fatalf("txStmtInsert.Exec failed: %v", err)
@@ -117,6 +118,7 @@ func TestPGWire_PreparedStatementInTransaction(t *testing.T) {
 		t.Fatalf("db.Begin 2 failed: %v", err)
 	}
 	tx2Stmt := tx2.Stmt(stmtInsert)
+	defer tx2Stmt.Close()
 	if _, err := tx2Stmt.Exec(3, 3000, "Charlie"); err != nil {
 		_ = tx2.Rollback()
 		t.Fatalf("tx2Stmt.Exec failed: %v", err)

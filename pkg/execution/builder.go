@@ -35,7 +35,6 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 	}
 
 	var op Iterator
-	var err error
 
 	switch plan.Type {
 	case planner.NodeEmpty:
@@ -520,9 +519,6 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 		return nil, fmt.Errorf("unsupported plan node type: %s", plan.Type)
 	}
 
-	if err != nil {
-		return nil, err
-	}
 	if instrument && op != nil {
 		return NewInstrumentedIterator(op, plan), nil
 	}

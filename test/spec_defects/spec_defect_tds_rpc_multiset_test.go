@@ -80,6 +80,9 @@ END;
 	if rows.Next() {
 		t.Fatalf("unexpected extra row in proc result set 1")
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
+	}
 
 	// Result Set 2: NextResultSet() MUST return true
 	if !rows.NextResultSet() {
@@ -96,6 +99,9 @@ END;
 	}
 	if rows.Next() {
 		t.Fatalf("unexpected extra row in proc result set 2")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
 	}
 
 	// No more result sets

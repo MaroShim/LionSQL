@@ -140,6 +140,9 @@ func TestDriverIntegration_GoMSSQLDB_TableCRUD(t *testing.T) {
 		}
 		accs = append(accs, a)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
+	}
 
 	if len(accs) != 2 {
 		t.Fatalf("expected 2 accounts, got %d", len(accs))
@@ -392,6 +395,7 @@ func TestDriverIntegration_GoMSSQLDB_MetadataAndDMVs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SELECT @@VERSION as version failed: %v", err)
 	}
+	defer rowsVer.Close()
 	cols, err := rowsVer.Columns()
 	if err != nil {
 		t.Fatalf("Columns() failed: %v", err)
@@ -409,13 +413,16 @@ func TestDriverIntegration_GoMSSQLDB_MetadataAndDMVs(t *testing.T) {
 	if verVal == "" {
 		t.Fatalf("expected non-empty version")
 	}
-	rowsVer.Close()
+	if err := rowsVer.Err(); err != nil {
+		t.Fatalf("rowsVer.Err failed: %v", err)
+	}
 
 	// 1c. RPC Query: sp_executesql N'SELECT @@VERSION as version' (Beekeeper RPC mode)
 	rowsVerRPC, err := db.QueryContext(ctx, "exec sp_executesql N'SELECT @@VERSION as version'")
 	if err != nil {
 		t.Fatalf("RPC SELECT @@VERSION as version failed: %v", err)
 	}
+	defer rowsVerRPC.Close()
 	colsRPC, err := rowsVerRPC.Columns()
 	if err != nil {
 		t.Fatalf("Columns() failed: %v", err)
@@ -433,7 +440,9 @@ func TestDriverIntegration_GoMSSQLDB_MetadataAndDMVs(t *testing.T) {
 	if verRPCVal == "" {
 		t.Fatalf("expected non-empty version from RPC")
 	}
-	rowsVerRPC.Close()
+	if err := rowsVerRPC.Err(); err != nil {
+		t.Fatalf("rowsVerRPC.Err failed: %v", err)
+	}
 
 	// 1d. DbGate version & edition detection multi-column query
 	dbgateQuery := `SELECT
@@ -456,6 +465,7 @@ func TestDriverIntegration_GoMSSQLDB_MetadataAndDMVs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DbGate version query failed: %v", err)
 	}
+	defer rowsDbGate.Close()
 	colsDbGate, err := rowsDbGate.Columns()
 	if err != nil {
 		t.Fatalf("DbGate Columns() failed: %v", err)
@@ -474,7 +484,9 @@ func TestDriverIntegration_GoMSSQLDB_MetadataAndDMVs(t *testing.T) {
 	if prodVer != "15.0.2000.5" || engEdition != 3 || verText != "SQL Server 2019" {
 		t.Fatalf("unexpected DbGate version values: %s, %d, %s", prodVer, engEdition, verText)
 	}
-	rowsDbGate.Close()
+	if err := rowsDbGate.Err(); err != nil {
+		t.Fatalf("rowsDbGate.Err failed: %v", err)
+	}
 
 	// 2. Query @@SPID
 	var spid int
@@ -497,6 +509,9 @@ func TestDriverIntegration_GoMSSQLDB_MetadataAndDMVs(t *testing.T) {
 			t.Fatalf("rows.Scan failed: %v", err)
 		}
 		dbNames = append(dbNames, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("sys.databases rows.Err failed: %v", err)
 	}
 	if len(dbNames) == 0 {
 		t.Fatalf("expected at least 1 database in sys.databases")
@@ -598,6 +613,9 @@ func TestDriverIntegration_GoMSSQLDB_NBCRowNulls(t *testing.T) {
 	if r2ID != 2 || r2Name != "Gadget" || !r2Desc.Valid || r2Desc.String != "A cool gadget" {
 		t.Fatalf("unexpected row 2 values: id=%d, name=%s, desc=%v", r2ID, r2Name, r2Desc.String)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
+	}
 }
 
 func TestDriverIntegration_BeekeeperDbGate_TableQuery(t *testing.T) {
@@ -651,13 +669,12 @@ OFFSET 0 ROWS FETCH NEXT 100 ROWS ONLY`,
 		if err != nil {
 			t.Fatalf("query failed %q: %v", q, err)
 		}
+		defer rows.Close()
 		cols, err := rows.Columns()
 		if err != nil {
-			rows.Close()
 			t.Fatalf("rows.Columns failed %q: %v", q, err)
 		}
 		if len(cols) != 3 {
-			rows.Close()
 			t.Fatalf("query %q: expected 3 columns, got %v", q, cols)
 		}
 
@@ -666,16 +683,16 @@ OFFSET 0 ROWS FETCH NEXT 100 ROWS ONLY`,
 			var id int
 			var name, email string
 			if err := rows.Scan(&id, &name, &email); err != nil {
-				rows.Close()
 				t.Fatalf("rows.Scan failed %q: %v", q, err)
 			}
 			if count == 0 && name != "Alice" {
-				rows.Close()
 				t.Fatalf("query %q: expected Alice, got %s", q, name)
 			}
 			count++
 		}
-		rows.Close()
+		if err := rows.Err(); err != nil {
+			t.Fatalf("rows.Err failed %q: %v", q, err)
+		}
 		if count != 2 {
 			t.Fatalf("query %q: expected 2 rows, got %d", q, count)
 		}
@@ -734,6 +751,9 @@ func TestDriverIntegration_DBeaver_Queries(t *testing.T) {
 	}
 	if !foundName {
 		t.Fatalf("expected 'name' in columns, got %v", cols)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
 	}
 }
 
@@ -948,19 +968,24 @@ func TestDriverIntegration_MixedShortAndLongVarcharMax_NoBadConnection(t *testin
 	if err != nil {
 		t.Fatalf("SELECT failed: %v", err)
 	}
+	defer rows.Close()
 	var count int
 	for rows.Next() {
 		var id int
 		var c1 string
 		if err := rows.Scan(&id, &c1); err != nil {
-			rows.Close()
 			t.Fatalf("Scan failed: %v", err)
 		}
 		if id == 2 && len(c1) != 8200 {
-			rows.Close()
 			t.Fatalf("expected len 8200, got %d", len(c1))
 		}
 		count++
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("test_bit rows.Err failed: %v", err)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -1189,6 +1214,9 @@ func TestDriverIntegration_GoMSSQLDB_BitColumnNumericCoercion(t *testing.T) {
 		}
 		count++
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("test_bit rows.Err failed: %v", err)
+	}
 	if count != 2 {
 		t.Errorf("expected 2 active rows, got %d", count)
 	}
@@ -1338,6 +1366,9 @@ func TestDriverIntegration_GoMSSQLDB_SystemProcs_TablesAndColumns(t *testing.T) 
 			count++
 		}
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("sp_tables rows.Err failed: %v", err)
+	}
 	if count != 1 {
 		t.Fatalf("expected 1 row for diag_customers in sp_tables, got %d", count)
 	}
@@ -1369,6 +1400,9 @@ func TestDriverIntegration_GoMSSQLDB_SystemProcs_TablesAndColumns(t *testing.T) 
 		}
 		colNameStr := fmt.Sprintf("%v", values[3]) // COLUMN_NAME is index 3
 		colNames = append(colNames, colNameStr)
+	}
+	if err := colRows.Err(); err != nil {
+		t.Fatalf("colRows.Err failed: %v", err)
 	}
 	if len(colNames) != 4 || colNames[0] != "cust_id" || colNames[1] != "name" || colNames[2] != "score" || colNames[3] != "active" {
 		t.Fatalf("unexpected colNames from sp_columns: %v", colNames)
@@ -1912,6 +1946,9 @@ func TestDriverIntegration_Scenario67_GiteaRepoInsertAndGet(t *testing.T) {
 	if err := rows.Scan(&fetchedID, &ownerID, &name); err != nil {
 		t.Fatalf("scan failed: %v", err)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
+	}
 	t.Logf("Fetched repo: ID=%d, OwnerID=%d, Name=%q, Cols=%v", fetchedID, ownerID, name, cols)
 
 	if fetchedID != newID {
@@ -2091,6 +2128,9 @@ func TestDriverIntegration_Scenario69_GiteaBranchSelect(t *testing.T) {
 	if id != 1 || repoID != 9 || name != "main" {
 		t.Fatalf("unexpected branch data: id=%d, repo_id=%d, name=%s", id, repoID, name)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
+	}
 
 	querySQL2 := `SELECT [id], [repo_id], [name], [commit_id], [commit_message], [pusher_id], [is_deleted], [deleted_by_id], [deleted_unix], [commit_time], [created_unix], [updated_unix] FROM [branch] WHERE (repo_id=?) AND (name=?) ORDER BY [id] ASC OFFSET 0 ROWS FETCH NEXT 1 ROWS ONLY`
 	rows2, err := db.QueryContext(ctx, querySQL2, int64(9), "main")
@@ -2100,6 +2140,9 @@ func TestDriverIntegration_Scenario69_GiteaBranchSelect(t *testing.T) {
 	defer rows2.Close()
 	if !rows2.Next() {
 		t.Fatalf("expected 1 row from branch query 2, got 0")
+	}
+	if err := rows2.Err(); err != nil {
+		t.Fatalf("rows2.Err failed: %v", err)
 	}
 }
 
@@ -2167,6 +2210,9 @@ func TestDriverIntegration_RepoJoinUser(t *testing.T) {
 	}
 	for i, col := range cols {
 		t.Logf("Col %d (%s) = %v (%T)", i, col, dest[i], dest[i])
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows.Err failed: %v", err)
 	}
 }
 

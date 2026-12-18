@@ -217,16 +217,18 @@ func TestWT_MultiService_SingleInstance_DBIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("[%s] metabase sys.tables failed: %v", phase, err)
 		}
+		defer tRows.Close()
 		mbTables := make(map[string]bool)
 		for tRows.Next() {
 			var tbl string
 			if err := tRows.Scan(&tbl); err != nil {
-				tRows.Close()
 				t.Fatalf("[%s] scan sys.tables failed: %v", phase, err)
 			}
 			mbTables[tbl] = true
 		}
-		tRows.Close()
+		if err := tRows.Err(); err != nil {
+			t.Fatalf("[%s] sys.tables rows.Err failed: %v", phase, err)
+		}
 		if !mbTables["users"] || mbTables["dashboards"] || mbTables["repositories"] {
 			t.Fatalf("[%s] unexpected metabase_db sys.tables: %v", phase, mbTables)
 		}

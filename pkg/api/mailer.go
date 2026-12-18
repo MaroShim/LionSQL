@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"net"
 	"net/smtp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -162,7 +163,7 @@ func (m *Mailer) Send(msg EmailMessage) error {
 var mailerSMTPIOTimeout = 30 * time.Second
 
 func (m *Mailer) sendRealSMTP(cfg SMTPConfig, to string, payload []byte) error {
-	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
+	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
 
 	var auth smtp.Auth
 	if cfg.Username != "" {

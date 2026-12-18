@@ -246,6 +246,7 @@ func TestGroupB_CopyTransactionIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tx.Prepare COPY failed: %v", err)
 	}
+	defer stmt.Close()
 	if _, err := stmt.Exec(1, "ItemA"); err != nil {
 		t.Fatalf("stmt.Exec row 1 failed: %v", err)
 	}
@@ -255,7 +256,6 @@ func TestGroupB_CopyTransactionIsolation(t *testing.T) {
 	if _, err := stmt.Exec(); err != nil {
 		t.Fatalf("stmt.Exec EOF failed: %v", err)
 	}
-	_ = stmt.Close()
 
 	if err := tx.Rollback(); err != nil {
 		t.Fatalf("tx.Rollback failed: %v", err)
@@ -279,6 +279,7 @@ func TestGroupB_CopyTransactionIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tx2.Prepare COPY failed: %v", err)
 	}
+	defer stmt2.Close()
 	if _, err := stmt2.Exec(10, "Item10"); err != nil {
 		t.Fatalf("stmt2.Exec row 1 failed: %v", err)
 	}
@@ -288,7 +289,6 @@ func TestGroupB_CopyTransactionIsolation(t *testing.T) {
 	if _, err := stmt2.Exec(); err != nil {
 		t.Fatalf("stmt2.Exec EOF failed: %v", err)
 	}
-	_ = stmt2.Close()
 
 	if err := tx2.Commit(); err != nil {
 		t.Fatalf("tx2.Commit failed: %v", err)
@@ -399,11 +399,11 @@ func TestGroupB_TdsRpcTransactionBinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tx.PrepareContext failed: %v", err)
 	}
+	defer stmt.Close()
 
 	if _, err := stmt.ExecContext(ctx, 100, 5000); err != nil {
 		t.Fatalf("stmt.ExecContext failed: %v", err)
 	}
-	_ = stmt.Close()
 
 	// Rollback transaction
 	if err := tx.Rollback(); err != nil {

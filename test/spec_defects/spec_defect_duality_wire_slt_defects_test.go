@@ -111,6 +111,9 @@ GROUP BY d.dept_name;`
 	if sumTDS != 1000 {
 		t.Fatalf("TDS expected sum 1000, got %d", sumTDS)
 	}
+	if err := rowsTDS.Err(); err != nil {
+		t.Fatalf("rowsTDS.Err failed: %v", err)
+	}
 
 	// Verify PGWire column metadata and value
 	rowsPG, err := dbPG.QueryContext(context.Background(), testQuery)
@@ -130,6 +133,9 @@ GROUP BY d.dept_name;`
 	}
 	if !rowsPG.Next() {
 		t.Fatalf("PG expected row")
+	}
+	if err := rowsPG.Err(); err != nil {
+		t.Fatalf("rowsPG.Err failed: %v", err)
 	}
 	var namePG string
 	var countPG, sumPG int64
@@ -227,6 +233,9 @@ INSERT INTO slt_emp2 VALUES (102, 'Lee', 101);
 	if idTDS != 102 || empTDS != "Lee" || mgrTDS != "Kim" {
 		t.Fatalf("TDS unexpected values: id=%d, emp=%q, mgr=%q (expected 102, Lee, Kim)", idTDS, empTDS, mgrTDS)
 	}
+	if err := rowsTDS.Err(); err != nil {
+		t.Fatalf("rowsTDS.Err failed: %v", err)
+	}
 
 	// Verify PGWire: columns must be emp_id, emp_name, emp_name and values 102, Lee, Kim
 	rowsPG, err := dbPG.QueryContext(context.Background(), testQuery)
@@ -243,6 +252,9 @@ INSERT INTO slt_emp2 VALUES (102, 'Lee', 101);
 	}
 	if !rowsPG.Next() {
 		t.Fatalf("PG expected row")
+	}
+	if err := rowsPG.Err(); err != nil {
+		t.Fatalf("rowsPG.Err failed: %v", err)
 	}
 	var idPG int64
 	var empPG, mgrPG string

@@ -671,7 +671,7 @@ func (s *Server) executeVDBEPreparedFastPath(
 		return true
 	}
 
-	if runErr == nil && res != nil {
+	if res != nil {
 		s.respondExecutionResult(conn, res, sess, withOutputParams(extraTokens, boundParams, procParamNames, res.Vars), prog)
 		return true
 	}

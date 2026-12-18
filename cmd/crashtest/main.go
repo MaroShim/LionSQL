@@ -526,6 +526,9 @@ func verifyOracle(db *sql.DB, accounts int, ledger *ledgerState) (int, error) {
 				id, bal, expectedBalances[id])
 		}
 	}
+	if err := accRows.Err(); err != nil {
+		return promoted, fmt.Errorf("D2 rows crash_accounts: %w", err)
+	}
 	if seenAccounts != accounts {
 		return promoted, fmt.Errorf("D3 account count mismatch: got %d want %d", seenAccounts, accounts)
 	}

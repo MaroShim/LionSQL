@@ -86,6 +86,7 @@ END;
 		t.Fatalf("Begin failed: %v", err)
 	}
 	txStmt := tx.Stmt(stmt)
+	defer txStmt.Close()
 	if _, err := txStmt.Exec(1, 100); err != nil {
 		t.Fatalf("txStmt.Exec failed: %v", err)
 	}

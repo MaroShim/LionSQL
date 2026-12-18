@@ -428,6 +428,9 @@ func TestDriverIntegration_LibPQ_JDBC_ODBC_Compatibility(t *testing.T) {
 		}
 		typeCount++
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("pg_type rows.Err failed: %v", err)
+	}
 	if typeCount == 0 {
 		t.Fatalf("expected at least 1 pg_type row, got 0")
 	}
@@ -575,6 +578,9 @@ func TestDriverIntegration_LibPQ_RelationalJoin(t *testing.T) {
 			t.Fatalf("scan error: %v", err)
 		}
 		res = append(res, r)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("join rows.Err failed: %v", err)
 	}
 	if len(res) != 2 {
 		t.Fatalf("expected 2 rows, got %d", len(res))

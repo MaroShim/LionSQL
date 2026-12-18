@@ -986,9 +986,6 @@ func (a *AggregateIterator) accumulateFused(acc *groupAccumulator, probeTuple, b
 			}
 			acc.counts[fIdx]++
 		case aggChecksumAgg:
-			if val == nil {
-				continue
-			}
 			var iv int32
 			switch v := val.(type) {
 			case int64:
@@ -3377,9 +3374,6 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 			}
 			acc.counts[fIdx]++
 		case aggChecksumAgg:
-			if val == nil {
-				continue
-			}
 			var iv int32
 			switch v := val.(type) {
 			case int64:
@@ -3545,24 +3539,22 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 				}
 			}
 		case aggGroupConcat, aggJsonArrayAgg, aggArrayAgg:
-			if val != nil {
-				strVal := fmt.Sprintf("%v", val)
-				acc.strLists[fIdx] = append(acc.strLists[fIdx], strVal)
-				if f.orderByExpr != nil {
-					if acc.strOrders == nil {
-						acc.strOrders = make([][]strOrderItem, len(a.fields))
-					}
-					ordVal, ok := EvalTupleExprWithContext(tuple, f.orderByExpr, nil, a.sessionVars)
-					if err, isErr := ordVal.(error); isErr {
-						return err
-					}
-					if !ok {
-						ordVal, _ = lookupVal(tuple, f.orderByExpr.String())
-					}
-					acc.strOrders[fIdx] = append(acc.strOrders[fIdx], strOrderItem{str: strVal, key: ordVal})
+			strVal := fmt.Sprintf("%v", val)
+			acc.strLists[fIdx] = append(acc.strLists[fIdx], strVal)
+			if f.orderByExpr != nil {
+				if acc.strOrders == nil {
+					acc.strOrders = make([][]strOrderItem, len(a.fields))
 				}
-				acc.counts[fIdx]++
+				ordVal, ok := EvalTupleExprWithContext(tuple, f.orderByExpr, nil, a.sessionVars)
+				if err, isErr := ordVal.(error); isErr {
+					return err
+				}
+				if !ok {
+					ordVal, _ = lookupVal(tuple, f.orderByExpr.String())
+				}
+				acc.strOrders[fIdx] = append(acc.strOrders[fIdx], strOrderItem{str: strVal, key: ordVal})
 			}
+			acc.counts[fIdx]++
 		case aggPercentileCont, aggPercentileDisc, aggMedian, aggStdev, aggStdevp, aggVar, aggVarp:
 			if fVal, ok := toFloat64(val); ok {
 				acc.values[fIdx] = append(acc.values[fIdx], fVal)

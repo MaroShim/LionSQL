@@ -2016,14 +2016,8 @@ vmLoop:
 				}
 				f.rowCount = 1
 				if len(data.OutputCols) > 0 {
-					var oldRec storage.Record
-					if tableSchema != nil {
-						oldRec = tableSchema.RowToRecord(oldRow)
-					}
-					var newRec storage.Record
-					if tableSchema != nil {
-						newRec = tableSchema.RowToRecord(updatedRow)
-					}
+					oldRec := tableSchema.RowToRecord(oldRow)
+					newRec := tableSchema.RowToRecord(updatedRow)
 					if err := f.routeOutputRow(data, oldRec, newRec, nil, tableSchema); err != nil {
 						if catchErr := f.handleCatch(err, &pc); catchErr != nil {
 							return nil, catchErr
@@ -2121,7 +2115,7 @@ vmLoop:
 				newRow[k] = valToAny(v)
 			}
 			if err := f.fireTriggers(targetTable, "UPDATE", []map[string]any{newRow}, []map[string]any{oldRow}); err != nil {
-				if f.tx != nil && oldRec != nil {
+				if f.tx != nil {
 					_ = f.tx.Update(targetTable, pkVal, oldRec)
 				}
 				if catchErr := f.handleCatch(err, &pc); catchErr != nil {
@@ -2210,7 +2204,7 @@ vmLoop:
 		if oldRec != nil && hasTriggersDel {
 			oldRow := recordToMap(oldRec)
 			if err := f.fireTriggers(targetTable, "DELETE", nil, []map[string]any{oldRow}); err != nil {
-				if f.tx != nil && oldRec != nil {
+				if f.tx != nil {
 					_ = f.tx.Insert(targetTable, oldRec)
 				}
 				if catchErr := f.handleCatch(err, &pc); catchErr != nil {

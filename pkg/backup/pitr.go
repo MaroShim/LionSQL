@@ -253,9 +253,7 @@ func ApplyWALRecordWithOptions(eng storage.Engine, rec memengine.WALRecord, ddlH
 				if err != nil {
 					return err
 				}
-				if rec != nil {
-					pkVal = rec[pkCol.Name]
-				}
+				pkVal = rec[pkCol.Name]
 				if pkVal.IsNull || pkVal.Type == 0 {
 					pkVal = memengine.ParsePKValue(op.Key, pkCol.Type)
 				}

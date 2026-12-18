@@ -212,10 +212,7 @@ func (s *Coordinator) checkTableAccess(cs *ClientSession, table string, priv aut
 		return nil
 	}
 
-	user := ""
-	if cs != nil {
-		user = cs.GetUser()
-	}
+	user := cs.GetUser()
 	allowed, err := s.auth.HasTablePermission(user, cleanTbl, priv)
 	if err != nil {
 		return err
