@@ -174,6 +174,6 @@ This document defines a **100-step User Acceptance Test (UAT)** suite for valida
 | 95 | Primary-Replica WAL replication | `-replica-of` streams and applies Primary mutations to Replica | `[AUTO]` |
 | 96 | Replica read-only enforcement | Replica serves `SELECT` queries while rejecting direct writes | `[AUTO]` |
 | 97 | Multi-client concurrency stress | 16+ concurrent workers complete mixed read/write bursts with 0 races or panics | `[AUTO]` |
-| 98 | 24-hour soak & leak check | No unbounded RSS memory or FD growth over 24h continuous load | `[MANUAL]` |
+| 98 | 24-hour soak & leak check | No unbounded RSS memory or FD growth over 24h continuous load (Passed 2026-12-18: `memengine` 86,400.11s PASS; `wiredtiger` 17,276,547 ops, 0 errors, RSS/goroutine/FD/p99 ratios all `1.00`) | `[MANUAL]` |
 | 99 | Schema dump (`-schema`) consistency | `-schema` outputs valid DDL matching all active tables | `[AUTO]` |
 | 100 | Migration roundtrip checksum | Row counts and aggregate checksums match between Primary and restored instance | `[AUTO]` |

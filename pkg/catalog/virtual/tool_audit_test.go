@@ -221,9 +221,20 @@ func TestToolAudit_DBeaver_Introspection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute(DBeaver pg_class) failed: %v", err)
 	}
-	// 3 tables + 2 views across 2 schemas (public, dbo) = 10 rows
-	if len(resPg.Rows) < 5 {
-		t.Fatalf("expected at least 5 pg_class entries, got %d", len(resPg.Rows))
+	// 3 tables + 2 views in public schema = 5 rows (no dbo duplicate in pg_class)
+	if len(resPg.Rows) != 5 {
+		t.Fatalf("expected exactly 5 pg_class entries, got %d", len(resPg.Rows))
+	}
+
+	// 2.3b. DbGate PGWire pg_class with scalar pg_attribute/pg_constraint subqueries (hash_code_columns)
+	// Must return 1 row per table (3 tables), NOT 1 row per column (14 rows).
+	qDbGateHash := `SELECT n.nspname AS "schema_name", c.relname AS "pure_name", MD5(COALESCE((SELECT string_agg(a.attname, ',') FROM pg_catalog.pg_attribute a WHERE a.attrelid = c.oid), '')) AS "hash_code_columns", MD5(COALESCE((SELECT string_agg(con.conname, ',') FROM pg_catalog.pg_constraint con WHERE con.conrelid = c.oid), '')) AS "hash_code_constraints" FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'f')`
+	resHash, err := virtual.Execute(src, qDbGateHash)
+	if err != nil {
+		t.Fatalf("Execute(DbGate hash_code_columns) failed: %v", err)
+	}
+	if len(resHash.Rows) != 3 {
+		t.Fatalf("expected 3 table rows for DbGate hash_code_columns (not column rows), got %d", len(resHash.Rows))
 	}
 
 	// 2.4. DBeaver PGWire pg_attribute column introspection

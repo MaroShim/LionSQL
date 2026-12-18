@@ -14,7 +14,7 @@ import (
 // It returns handled = true when the normalized tableName matches a registered sys catalog table/view.
 func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []string, allRows []map[string]any, handled bool, err error) {
 	var tables []*storage.TableSchema
-	if src != nil {
+	if src != nil && !isIsolatedSystemDB(currDb) {
 		tables = src.GetSortedTables()
 		if len(tables) == 0 {
 			if tblList, listErr := src.ListTables(); listErr == nil {
@@ -626,9 +626,13 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 			{"configuration_id": 103, "name": "max worker threads", "value": 0, "minimum": 128, "maximum": 65535, "value_in_use": 0, "description": "Maximum worker threads", "is_dynamic": false, "is_advanced": true},
 			{"configuration_id": 109, "name": "network packet size (B)", "value": 4096, "minimum": 512, "maximum": 32767, "value_in_use": 4096, "description": "Network packet size", "is_dynamic": true, "is_advanced": true},
 			{"configuration_id": 115, "name": "nested triggers", "value": 1, "minimum": 0, "maximum": 1, "value_in_use": 1, "description": "Allow triggers to be invoked recursively", "is_dynamic": true, "is_advanced": false},
+			{"configuration_id": 124, "name": "default language", "value": 0, "minimum": 0, "maximum": 9999, "value_in_use": 0, "description": "default language", "is_dynamic": true, "is_advanced": false},
 			{"configuration_id": 503, "name": "max server memory (MB)", "value": 2147483647, "minimum": 128, "maximum": 2147483647, "value_in_use": 2147483647, "description": "Maximum size of server memory (MB)", "is_dynamic": true, "is_advanced": true},
 			{"configuration_id": 518, "name": "show advanced options", "value": 0, "minimum": 0, "maximum": 1, "value_in_use": 0, "description": "Show advanced options", "is_dynamic": true, "is_advanced": false},
+			{"configuration_id": 1126, "name": "default full-text language", "value": 1033, "minimum": 0, "maximum": 2147483647, "value_in_use": 1033, "description": "default full-text language", "is_dynamic": true, "is_advanced": true},
+			{"configuration_id": 1127, "name": "two digit year cutoff", "value": 2049, "minimum": 1753, "maximum": 9999, "value_in_use": 2049, "description": "two digit year cutoff", "is_dynamic": true, "is_advanced": true},
 			{"configuration_id": 1538, "name": "remote access", "value": 1, "minimum": 0, "maximum": 1, "value_in_use": 1, "description": "Allow remote access", "is_dynamic": false, "is_advanced": false},
+			{"configuration_id": 1555, "name": "transform noise words", "value": 0, "minimum": 0, "maximum": 1, "value_in_use": 0, "description": "Transform noise words for full-text query", "is_dynamic": true, "is_advanced": true},
 			{"configuration_id": 1568, "name": "clr enabled", "value": 0, "minimum": 0, "maximum": 1, "value_in_use": 0, "description": "CLR integration enabled", "is_dynamic": true, "is_advanced": true},
 			{"configuration_id": 1576, "name": "remote admin connections", "value": 0, "minimum": 0, "maximum": 1, "value_in_use": 0, "description": "Dedicated Admin Connection (DAC) allowed from remote clients", "is_dynamic": true, "is_advanced": true},
 			{"configuration_id": 1579, "name": "filestream access level", "value": 0, "minimum": 0, "maximum": 2, "value_in_use": 0, "description": "FileStream access level", "is_dynamic": true, "is_advanced": true},

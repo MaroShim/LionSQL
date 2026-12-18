@@ -1306,6 +1306,9 @@ func (s *Server) handleRPC(conn net.Conn, pkt *Packet, sess *ConnectionSession, 
 		if err != nil {
 			errMsg = err.Error()
 		}
+		if s.devMode {
+			log.Printf("[DEV][TDS][RPCParseError] err=%s payloadLen=%d", errMsg, len(pkt.Payload))
+		}
 		var errResp bytes.Buffer
 		errResp.Write(BuildError(102, 1, 15, errMsg, "LionSQL", "", 1))
 		errResp.Write(BuildDone(TokenDone, DoneFinal|DoneError, 0, 0))
@@ -1313,6 +1316,9 @@ func (s *Server) handleRPC(conn net.Conn, pkt *Packet, sess *ConnectionSession, 
 		return
 	}
 
+	if s.devMode {
+		log.Printf("[DEV][TDS][RPC] procID=%d procName=%q params=%d", rpc.ProcID, rpc.ProcName, len(rpc.Params))
+	}
 	procID := rpc.ProcID
 	switch strings.ToLower(rpc.ProcName) {
 	case "sp_reset_connection":
@@ -2000,6 +2006,11 @@ func (s *Server) executeRPCAndRespond(conn net.Conn, query string, sess *Connect
 		return
 	}
 
+	// Azure Data Studio / SSMS SMO Database Properties Batch (#temp_data_retention_property + master.sys.databases + AnsiNullDefault)
+	if s.handleSsmsDatabasePropertiesBatch(conn, trimmed, sess, extraTokens, true) {
+		return
+	}
+
 
 
 	// System function / version short-circuit
@@ -2450,7 +2461,14 @@ func parseRPCRequest(payload []byte) (*parsedRPC, error) {
 	for r.Len() > 0 {
 		param, err := readRPCParam(r)
 		if err != nil {
-			return nil, err
+			off := len(payload) - r.Len()
+			start := max(0, off-16)
+			end := min(len(payload), off+16)
+			p0 := ""
+			if len(res.Params) > 0 {
+				p0 = fmt.Sprintf("p0=(name=%q type=0x%02x valType=%T)", res.Params[0].Name, res.Params[0].Type, res.Params[0].Value)
+			}
+			return nil, fmt.Errorf("%w (proc=%q id=%d offset=%d/%d params=%d %s head=%x ctx=%x)", err, res.ProcName, res.ProcID, off, len(payload), len(res.Params), p0, payload[:min(48, len(payload))], payload[start:end])
 		}
 		res.Params = append(res.Params, *param)
 	}
@@ -3027,8 +3045,57 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 		val := (int64(high) << 32) | int64(low)
 		return float64(val) / 10000.0, nil
 
+	case 0x63, 0x23: // TypeNText (0x63), TypeText (0x23)
+		var maxLen int32
+		if err := binary.Read(r, binary.LittleEndian, &maxLen); err != nil {
+			return nil, err
+		}
+		var collation [5]byte
+		if _, err := io.ReadFull(r, collation[:]); err != nil {
+			return nil, err
+		}
+		var valLen int32
+		if err := binary.Read(r, binary.LittleEndian, &valLen); err != nil {
+			return nil, err
+		}
+		if valLen < 0 {
+			return nil, nil
+		}
+		if int(valLen) > r.Len() {
+			return nil, io.ErrUnexpectedEOF
+		}
+		buf := make([]byte, valLen)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return nil, err
+		}
+		if typeByte == 0x63 {
+			return DecodeUTF16LE(buf), nil
+		}
+		return string(buf), nil
+
+	case 0x22: // TypeImage (0x22)
+		var maxLen int32
+		if err := binary.Read(r, binary.LittleEndian, &maxLen); err != nil {
+			return nil, err
+		}
+		var valLen int32
+		if err := binary.Read(r, binary.LittleEndian, &valLen); err != nil {
+			return nil, err
+		}
+		if valLen < 0 {
+			return nil, nil
+		}
+		if int(valLen) > r.Len() {
+			return nil, io.ErrUnexpectedEOF
+		}
+		buf := make([]byte, valLen)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return nil, err
+		}
+		return buf, nil
+
 	default:
-		return nil, nil
+		return nil, fmt.Errorf("unsupported TDS RPC type: 0x%02x", typeByte)
 	}
 }
 
@@ -3187,6 +3254,22 @@ func (s *Server) executeQueryAndRespond(conn net.Conn, query string, sess *Conne
 
 	// SSMS SMO Server Facet Batch (@MasterPath + IsCaseSensitive + MasterDBPath)
 	if s.handleSsmsServerFacetBatch(conn, trimmed, sess, nil, false) {
+		return
+	}
+
+	// Azure Data Studio / SSMS SMO Database Properties Batch (#temp_data_retention_property + master.sys.databases + AnsiNullDefault)
+	if s.handleSsmsDatabasePropertiesBatch(conn, trimmed, sess, nil, false) {
+		return
+	}
+
+	// Azure Data Studio / SMO cleanup batch may emit `drop table #temp_data_retention_property`
+	// even when data retention temp table initialization was skipped.
+	if strings.EqualFold(strings.TrimRight(strings.TrimSpace(trimmed), ";"), "drop table #temp_data_retention_property") {
+		doneStatus := DoneFinal
+		if sess.inTx {
+			doneStatus |= DoneInXact
+		}
+		_ = sess.writePacket(conn, PacketTabular, BuildDone(TokenDone, doneStatus, 0, 0))
 		return
 	}
 
@@ -4438,6 +4521,175 @@ func (s *Server) handleSsmsServerFacetBatch(conn net.Conn, trimmed string, sess 
 	_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
 	if s.DevMode() {
 		log.Printf("[DEV][TDS][Success] query=SSMS SMO Server Facet Batch cols=[IsCaseSensitive, ... IsPolyBaseInstalled] rows=1 duration=0µs")
+	}
+	return true
+}
+
+// handleSsmsDatabasePropertiesBatch handles the Microsoft SMO Database Properties Batch
+// (create table #temp_data_retention_property ... SELECT dtb.is_ansi_null_default_on AS [AnsiNullDefault] ... drop table #temp_data_retention_property).
+// Because the trailing DROP TABLE has no result set, standard single-result batch execution would otherwise discard the SELECT result set.
+func (s *Server) handleSsmsDatabasePropertiesBatch(conn net.Conn, trimmed string, sess *ConnectionSession, extraTokens func(*bytes.Buffer), isRPC bool) bool {
+	upper := strings.ToUpper(trimmed)
+	if !strings.Contains(upper, "#TEMP_DATA_RETENTION_PROPERTY") || !strings.Contains(upper, "ANSINULLDEFAULT") || !strings.Contains(upper, "SYS.DATABASES") {
+		return false
+	}
+
+	cols := []ColumnInfo{
+		{Name: "AnsiNullDefault", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "AnsiNullsEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "AnsiPaddingEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "AnsiWarningsEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "ArithmeticAbortEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "AutoShrink", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "CloseCursorsOnCommitEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "ConcatenateNullYieldsNull", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "NumericRoundAbortEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "QuotedIdentifiersEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "ReadOnly", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "RecursiveTriggersEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "UserAccess", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "DatabaseOwnershipChaining", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "AutoUpdateStatisticsAsync", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "DateCorrelationOptimization", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "Trustworthy", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "Name", Type: TypeNVarChar, Size: 256, Nullable: true},
+		{Name: "ID", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "CreateDate", Type: TypeDateTimeN, Size: 8, Nullable: true},
+		{Name: "AutoCreateStatisticsEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "AutoUpdateStatisticsEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "IsParameterizationForced", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "IsReadCommittedSnapshotOn", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "IsDatabaseSnapshot", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "DatabaseSnapshotBaseName", Type: TypeNVarChar, Size: 256, Nullable: true},
+		{Name: "IsFullTextEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "ServiceBrokerGuid", Type: TypeNVarChar, Size: 128, Nullable: true},
+		{Name: "SnapshotIsolationState", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "ReplicationOptions", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "LocalCursorsDefault", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "PageVerify", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "RecoveryModel", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "AutoClose", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "BrokerEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "Owner", Type: TypeNVarChar, Size: 256, Nullable: true},
+		{Name: "LogReuseWaitStatus", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "RecoveryForkGuid", Type: TypeNVarChar, Size: 128, Nullable: true},
+		{Name: "DatabaseGuid", Type: TypeNVarChar, Size: 128, Nullable: true},
+		{Name: "HasFullBackup", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "IsSystemObject", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "ChangeTrackingEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "ChangeTrackingAutoCleanUp", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "ChangeTrackingRetentionPeriod", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "ChangeTrackingRetentionPeriodUnits", Type: TypeIntN, Size: 1, Nullable: true},
+		{Name: "ContainmentType", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "DefaultLanguageLcid", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "DefaultLanguageName", Type: TypeNVarChar, Size: 256, Nullable: true},
+		{Name: "DefaultFullTextLanguageLcid", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "DefaultFullTextLanguageName", Type: TypeNVarChar, Size: 256, Nullable: true},
+		{Name: "NestedTriggersEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "TransformNoiseWords", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "TwoDigitYearCutoff", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "TargetRecoveryTime", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "DelayedDurability", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "AutoCreateIncrementalStatisticsEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "Status", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "IsUpdateable", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "EncryptionEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "HonorBrokerPriority", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "IsSqlDw", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "IsAccessible", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "FilestreamDirectoryName", Type: TypeNVarChar, Size: 512, Nullable: true},
+		{Name: "FilestreamNonTransactedAccess", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "RemoteDataArchiveEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "MaxDop", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "MaxDopForSecondary", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "LegacyCardinalityEstimation", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "LegacyCardinalityEstimationForSecondary", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "ParameterSniffing", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "ParameterSniffingForSecondary", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "QueryOptimizerHotfixes", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "QueryOptimizerHotfixesForSecondary", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "CatalogCollation", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "LastGoodCheckDbTime", Type: TypeDateTimeN, Size: 8, Nullable: true},
+		{Name: "AcceleratedRecoveryEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "DataRetentionEnabled", Type: TypeBitN, Size: 1, Nullable: true},
+		{Name: "DatabaseName2", Type: TypeNVarChar, Size: 256, Nullable: true},
+		{Name: "ContainmentType2", Type: TypeIntN, Size: 4, Nullable: true},
+		{Name: "DatabaseName6", Type: TypeNVarChar, Size: 256, Nullable: true},
+	}
+
+	type dbEntry struct {
+		name string
+		id   int
+		sys  bool
+	}
+	candidates := []dbEntry{
+		{"master", 1, true},
+		{"tempdb", 2, true},
+		{"model", 3, true},
+		{"msdb", 4, true},
+		{"lionsql", 5, false},
+	}
+
+	// Filter if WHERE dtb.name='...' is present
+	filterName := ""
+	if idx := strings.Index(upper, "DTB.NAME='"); idx != -1 {
+		rest := trimmed[idx+len("DTB.NAME='"):]
+		if end := strings.IndexByte(rest, '\''); end != -1 {
+			filterName = rest[:end]
+		}
+	}
+
+	var matched []dbEntry
+	for _, c := range candidates {
+		if filterName != "" && !strings.EqualFold(c.name, filterName) {
+			continue
+		}
+		matched = append(matched, c)
+	}
+	if len(matched) == 0 && filterName != "" {
+		matched = append(matched, dbEntry{filterName, 5, false})
+	}
+
+	var buf bytes.Buffer
+	buf.Write(BuildColMetaData(cols))
+	createDate := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	lastCheck := time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
+	zeroGUID := "00000000-0000-0000-0000-000000000000"
+
+	for _, db := range matched {
+		vals := []any{
+			true, true, true, true, true, false, false, true, false, true,
+			false, false, 0, false, false, false, false,
+			db.name, db.id, createDate,
+			true, true, false, true, false, "", false, zeroGUID,
+			1, 0, false, 2, 1, false, false, "sa", 0, zeroGUID, zeroGUID,
+			false, db.sys, false, false, 0, 0, 0, 1033, "us_english", 1033, "English",
+			true, false, 2049, 60, 0, false,
+			1, true, false, false, false, true, "", 0, false,
+			0, nil, 0, 2, 0, 2, 0, 2, 0, lastCheck, false, false,
+			db.name, 0, db.name,
+		}
+		buf.Write(sess.buildRow(cols, vals))
+	}
+
+	doneStatus := DoneFinal
+	if sess.inTx {
+		doneStatus |= DoneInXact
+	}
+	if isRPC {
+		buf.Write(BuildDone(TokenDoneInProc, DoneMore|DoneCount, 0xC1, uint64(len(matched))))
+		if extraTokens != nil {
+			extraTokens(&buf)
+		}
+		buf.Write(BuildReturnStatus(0))
+		buf.Write(BuildDoneProc(doneStatus, 0xC1, uint64(len(matched))))
+	} else {
+		buf.Write(BuildDone(TokenDone, doneStatus|DoneCount, 0xC1, uint64(len(matched))))
+	}
+
+	_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
+	if s.DevMode() {
+		log.Printf("[DEV][TDS][Success] query=SSMS SMO Database Properties Batch cols=80 rows=%d duration=0µs", len(matched))
 	}
 	return true
 }

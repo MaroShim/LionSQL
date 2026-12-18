@@ -498,7 +498,7 @@ var catalogRouteTable = []RouteRule{
 	{
 		Name: "PG_ConstraintsPrimary",
 		Match: func(info *catalogQueryInfo) bool {
-			return info.HasTable("PG_CONSTRAINT") && (!info.HasTable("PG_ATTRIBUTE") || info.HasAllIdents("KEY_SEQ", "PK_NAME"))
+			return info.HasTable("PG_CONSTRAINT") && !info.HasIdent("HASH_CODE_COLUMNS") && (!info.HasTable("PG_ATTRIBUTE") || info.HasAllIdents("KEY_SEQ", "PK_NAME"))
 		},
 		Handler: func(src Source, sql string) (*Result, error) {
 			return execPgConstraintPrimaryKeySelect(src, sql)
@@ -579,7 +579,7 @@ var catalogRouteTable = []RouteRule{
 	{
 		Name: "PG_ColumnMetadataAttribute",
 		Match: func(info *catalogQueryInfo) bool {
-			return info.HasTable("PG_ATTRIBUTE")
+			return info.HasTable("PG_ATTRIBUTE") && !info.HasIdent("HASH_CODE_COLUMNS")
 		},
 		Handler: func(src Source, sql string) (*Result, error) {
 			return execColumnMetadataSelect(src, sql)

@@ -884,7 +884,12 @@ func execClassSelect(src Source, sql string) (*Result, error) {
 		oid  int
 	}{
 		{"public", 2200},
-		{"dbo", 2201},
+	}
+	if info.HasEq("NSPNAME", "DBO") || info.HasEq("TABLE_SCHEMA", "DBO") {
+		schemas = append(schemas, struct {
+			name string
+			oid  int
+		}{"dbo", 2201})
 	}
 
 	var allRows []map[string]any

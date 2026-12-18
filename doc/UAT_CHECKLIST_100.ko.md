@@ -174,6 +174,6 @@
 | 95 | Primary-Replica WAL 복제 | `-replica-of`로 Replica 기동 시 Primary 변경분 실시간 반영 | `[AUTO]` |
 | 96 | Replica 읽기 분산 및 쓰기 차단 | Replica에서 `SELECT` 정상 및 쓰기 시도 차단 확인 | `[AUTO]` |
 | 97 | 다중 클라이언트 동시성 스트레스 | 16+ 동시 워커 혼합 부하 시 데이터 레이스·데드락·패닉 0건 | `[AUTO]` |
-| 98 | 장기 실행(24h) 리소스 누수 검사 | 24시간 소크 테스트 동안 RSS 메모리/FD 무한 증가 없음 | `[MANUAL]` |
+| 98 | 장기 실행(24h) 리소스 누수 검사 | 24시간 소크 테스트 동안 RSS 메모리/FD 무한 증가 없음 (2026-12-18 통과: `memengine` 86,400.11s PASS; `wiredtiger` 17,276,547 ops, 0 errors, RSS/Goroutine/FD/p99 비율 모두 `1.00`) | `[MANUAL]` |
 | 99 | 스키마 덤프(`-schema`) 일관성 | `-schema` 출력 DDL을 새 DB에 적용 시 동일 스키마 재구성 가능 | `[AUTO]` |
 | 100 | 데이터 마이그레이션 왕복 체크섬 | 복원 후 테이블 건수 및 합계 체크섬 일치 | `[AUTO]` |

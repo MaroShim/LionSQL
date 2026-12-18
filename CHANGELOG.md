@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Verified
+- complete 24-hour continuous stability soak tests across both storage engines (2026-12-18):
+  - **In-Memory (`memengine`)**: `TestCompact_VarLenUpdateFragmentationAndSoak` passed (`86400.11s`, 0 errors)
+  - **WiredTiger (`cmd/soaktest`)**: `24h` run (`8` workers, `200.0 ops/s`, `17,276,547` ops, `0` errors, `9,429,987` acknowledged commits, `73,119` retryable `SQLSTATE 40001` conflicts, `SUM(balance)=1000000`) passed with zero resource leaks (`rss_kb` ratio `1.00` at `266,656 KB`, `goroutines` ratio `1.00` at `28`, `open_fds` ratio `1.00` at `32`, `p99_latency_us` ratio `1.00` at `4,232 us`, `p50=1.10ms`)
+
 ### Fixed
 - resolve full-system completeness audit P0/P1 defects via Red-Green TDD across Tx, Validation, Storage, Execution, Planner, VDBE, Wire, Auth, Catalog, Backup, API, Replication, CDC, Mailer, and CLI:
   - **Tx, Validation & Storage**: release `cs.Mu` before `RollbackTo` on `#temp` DDL, snapshot/restore `ShadowCatalog` across savepoints (`pkg/tx`), enforce `proc.ValidateRecordChecks` in `MERGE` (`pkg/engine/sqlexec_merge.go`), fix `execDelete` `BEFORE DELETE` trigger lookup, preserve `localUnique` on `memengine` cascade rollback, guard `EvalCast` float-to-int overflow/`NaN` and `ConvertValue` invalid numeric strings, trigger WiredTiger `AlterTable` re-encoding on column type/name diffs, and replace `strings.Split(..., ".")` with `sqlutil.SplitTopLevel` (`pkg/ast`, `pkg/proc/parser/antlr`)
