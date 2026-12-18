@@ -85,6 +85,7 @@ type ClientSession struct {
 	SPID            int
 	Dialect         Dialect
 	SkipRowMaps     bool // When true (Wire sessions), skip allocating per-row map[string]any when Values is populated
+	stateMu         sync.RWMutex // Pure leaf lock for Dialect, Database, and SkipRowMaps; never held across calls
 	Session         storage.Session
 	TxMgr           *tx.Manager // dedicated transaction manager and command serializer (SSOT)
 	sysRegs         SystemRegisters
@@ -1007,12 +1008,54 @@ func (cs *ClientSession) TxStatus() byte {
 	return 'I'
 }
 
+// SetDialect safely updates the session SQL dialect.
+func (cs *ClientSession) SetDialect(d Dialect) {
+	if cs == nil {
+		return
+	}
+	cs.stateMu.Lock()
+	cs.Dialect = d
+	cs.stateMu.Unlock()
+}
+
+// GetDialect safely reads the session SQL dialect.
+func (cs *ClientSession) GetDialect() Dialect {
+	if cs == nil {
+		return DialectDefault
+	}
+	cs.stateMu.RLock()
+	d := cs.Dialect
+	cs.stateMu.RUnlock()
+	return d
+}
+
+// SetDatabase safely updates the session active virtual database name.
+func (cs *ClientSession) SetDatabase(db string) {
+	if cs == nil {
+		return
+	}
+	cs.stateMu.Lock()
+	cs.Database = db
+	cs.stateMu.Unlock()
+}
+
+// GetDatabase safely reads the session active virtual database name.
+func (cs *ClientSession) GetDatabase() string {
+	if cs == nil {
+		return ""
+	}
+	cs.stateMu.RLock()
+	db := cs.Database
+	cs.stateMu.RUnlock()
+	return db
+}
+
 // IsPostgres reports whether the session operates under PostgreSQL dialect semantics.
 func (cs *ClientSession) IsPostgres() bool {
 	if cs == nil {
 		return false
 	}
-	return cs.Dialect == DialectPostgres
+	return cs.GetDialect() == DialectPostgres
 }
 
 // IsTSQL reports whether the session operates under Microsoft T-SQL dialect semantics.
@@ -1020,7 +1063,8 @@ func (cs *ClientSession) IsTSQL() bool {
 	if cs == nil {
 		return true
 	}
-	return cs.Dialect == DialectTSQL || cs.Dialect == DialectDefault
+	d := cs.GetDialect()
+	return d == DialectTSQL || d == DialectDefault
 }
 
 // IsArithAbortOff reports whether ARITHABORT has been explicitly disabled for the session (via SET ARITHABORT OFF).
@@ -1378,12 +1422,20 @@ func (cs *ClientSession) EvalContextMap() map[string]any {
 // withoutSkipRowMaps temporarily disables SkipRowMaps for internal sub-executors
 // that consume QueryResult.Rows directly, returning a restore closure.
 func (cs *ClientSession) withoutSkipRowMaps() func() {
-	if cs == nil || !cs.SkipRowMaps {
+	if cs == nil {
+		return func() {}
+	}
+	cs.stateMu.Lock()
+	if !cs.SkipRowMaps {
+		cs.stateMu.Unlock()
 		return func() {}
 	}
 	cs.SkipRowMaps = false
+	cs.stateMu.Unlock()
 	return func() {
+		cs.stateMu.Lock()
 		cs.SkipRowMaps = true
+		cs.stateMu.Unlock()
 	}
 }
 

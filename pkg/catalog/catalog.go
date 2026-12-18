@@ -1124,14 +1124,15 @@ func (c *Catalog) DumpSchemaDDL() (string, error) {
 	seqs := c.ListSequences()
 	sort.Slice(seqs, func(i, j int) bool { return seqs[i].Name < seqs[j].Name })
 	for _, seq := range seqs {
-		fmt.Fprintf(&sb, "CREATE SEQUENCE %s START WITH %d INCREMENT BY %d", seq.Name, seq.StartWith, seq.Increment)
-		if seq.MinValue != 0 {
-			fmt.Fprintf(&sb, " MINVALUE %d", seq.MinValue)
+		snap := seq.Snapshot()
+		fmt.Fprintf(&sb, "CREATE SEQUENCE %s START WITH %d INCREMENT BY %d", snap.Name, snap.StartWith, snap.Increment)
+		if snap.MinValue != 0 {
+			fmt.Fprintf(&sb, " MINVALUE %d", snap.MinValue)
 		}
-		if seq.MaxValue != 0 {
-			fmt.Fprintf(&sb, " MAXVALUE %d", seq.MaxValue)
+		if snap.MaxValue != 0 {
+			fmt.Fprintf(&sb, " MAXVALUE %d", snap.MaxValue)
 		}
-		if seq.Cycle {
+		if snap.Cycle {
 			sb.WriteString(" CYCLE")
 		}
 		sb.WriteString(";\n")

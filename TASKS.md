@@ -279,7 +279,7 @@
 | `DONE` | **`BUG-WT-SWEEP-1`** |  | Integrity | P2 | WiredTiger 60분 유휴 세션 경고 방지 및 세션 리셋 (WT Sweep Server Bug) |  |  |
 | `DONE` | **`BUG-WT-SWEEP-3`** |  | Integrity | P2 | SessionPool 백그라운드 TTL/스윕 루프 및 유휴 ClientSession.Session 회수 |  |  |
 | `DONE` | **`BUG-WT-UNIQUE-INDEX-UNENFORCED-1`** |  | Integrity | P2 | WiredTiger 스토리지 엔진 보조 유니크 인덱스 제약 검증 및 색인 누락 방지 (WT Unique Index Bug) |  |  |
-| `PENDING` | **`CAT-SEQUENCE-LOCK-RACE-1`** |  | Catalog | P1 | SequenceDef 락 보호, 영속화 및 DumpSchemaDDL 레이스 해소 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`CAT-SEQUENCE-LOCK-RACE-1`** |  | Catalog | P1 | SequenceDef 락 보호, 영속화 및 DumpSchemaDDL 레이스 해소 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `PENDING` | **`CBO-DPHYP-RESEARCH-1`** | `Post-1.0` | Planner | P3 | DPhyp(Hypergraph DP) 차세대 조인 열거 엔진 기술 검토 및 타당성 분석 | [`notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md`](notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md) |  |
 | `DONE` | **`CBO-GREEDY-JOIN-MIN-CARD-1`** | `v0.95.0` | Planner | P1 | Cost-Based Min-Card Greedy Join Ordering for 10+ Tables | [`notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md`](notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md) |  |
 | `DONE` | **`CBO-STATS-HISTOGRAM-1`** | `v0.95.0` | Planner | P1 | CBO 64-버킷 등고선 히스토그램 및 MCV 카디널리티 엔진 | [`--priority`](--priority) |  |
@@ -332,9 +332,9 @@
 | `DONE` | **`DURA-SLT-2`** |  | Durability | P2 | SQLLogicTest 1.0 릴리즈 풀 스위트 (60,000+ 쿼리) 전수 인증 | [`notes/plans/SQLLOGICTEST_FULL_SET_AND_USER_GUIDE_PLAN.ko.md`](notes/plans/SQLLOGICTEST_FULL_SET_AND_USER_GUIDE_PLAN.ko.md) |  |
 | `DONE` | **`DURA-SOAK-1`** | `v0.95.0` | Durability | P2 | 24h ~ 72h 장기 소크 테스트 |  |  |
 | `COMPLETED` | **`ELLE-WRITER-TEMPORAL-INTERVAL-1`** | `v0.97.0` | Tx | P1 | Elle 다중 Writer 시간 간격 기반 버전 해결 및 History 불변 복사 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
-| `PENDING` | **`ENG-FASTPATH-SESSION-RACE-1`** |  | Engine | P1 | execReadOnlySelectFast 세션/TxMgr 레이스 해소 및 토크나이저 전환 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
-| `PENDING` | **`ENG-PANIC-ROLLBACK-DEADLOCK-1`** |  | Engine | P1 | ExecuteSessionSQLContext 패닉 복구 cs.Mu/TxMgr.Lock 데드락 해소 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
-| `PENDING` | **`ENG-SESSION-FIELDS-RACE-1`** |  | Engine | P1 | ClientSession Database/Dialect/SkipRowMaps cs.Mu 동기화 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`ENG-FASTPATH-SESSION-RACE-1`** |  | Engine | P1 | execReadOnlySelectFast 세션/TxMgr 레이스 해소 및 토크나이저 전환 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`ENG-PANIC-ROLLBACK-DEADLOCK-1`** |  | Engine | P1 | ExecuteSessionSQLContext 패닉 복구 cs.Mu/TxMgr.Lock 데드락 해소 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`ENG-SESSION-FIELDS-RACE-1`** |  | Engine | P1 | ClientSession Database/Dialect/SkipRowMaps cs.Mu 동기화 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `PENDING` | **`EXEC-HASHJOIN-VALIDATOR-1`** |  | Planner | P1 | HashJoin 폴백 필터 보존 및 validator open*/MERGE 보완 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `PENDING` | **`EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1`** | `Post-1.0` | Execution | P2 | Simplified Spill Hash Join (Fixed 16-Bucket Out-of-Core Spill Join) | [`notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md`](notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md) |  |
 | `PENDING` | **`EXT-LIONORM-INTEGRATION-1`** |  | ORM | P2 | Post-1.0 (FEAT-ATOMIC-PRIMITIVES-1 이후): LionORM Phase 2~3 구현 및 E2E 연동 (/Users/maro/Projects/LionORM) | [`notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md`](notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md) |  |
@@ -3398,8 +3398,8 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
-### [PENDING] SequenceDef 락 보호, 영속화 및 DumpSchemaDDL 레이스 해소 (P0) `CAT-SEQUENCE-LOCK-RACE-1`
-- **Domain**: Catalog | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+### [DONE] SequenceDef 락 보호, 영속화 및 DumpSchemaDDL 레이스 해소 (P0) `CAT-SEQUENCE-LOCK-RACE-1`
+- **Domain**: Catalog | **Priority**: P1 | **Updated**: 2026-12-18 03:31:04
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
@@ -3855,20 +3855,20 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
-### [PENDING] execReadOnlySelectFast 세션/TxMgr 레이스 해소 및 토크나이저 전환 (P0) `ENG-FASTPATH-SESSION-RACE-1`
-- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+### [DONE] execReadOnlySelectFast 세션/TxMgr 레이스 해소 및 토크나이저 전환 (P0) `ENG-FASTPATH-SESSION-RACE-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-12-18 03:31:03
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
 
-### [PENDING] ExecuteSessionSQLContext 패닉 복구 cs.Mu/TxMgr.Lock 데드락 해소 (P0) `ENG-PANIC-ROLLBACK-DEADLOCK-1`
-- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+### [DONE] ExecuteSessionSQLContext 패닉 복구 cs.Mu/TxMgr.Lock 데드락 해소 (P0) `ENG-PANIC-ROLLBACK-DEADLOCK-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-12-18 03:31:03
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
 
-### [PENDING] ClientSession Database/Dialect/SkipRowMaps cs.Mu 동기화 (P0) `ENG-SESSION-FIELDS-RACE-1`
-- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+### [DONE] ClientSession Database/Dialect/SkipRowMaps cs.Mu 동기화 (P0) `ENG-SESSION-FIELDS-RACE-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-12-18 03:31:04
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---

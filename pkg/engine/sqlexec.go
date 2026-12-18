@@ -614,30 +614,113 @@ func containsFoldASCII(s, upperSubstr string) bool {
 }
 
 // isReadOnlyAutocommitSelect checks if query is a single pure read-only SELECT statement
-// safe to execute without AcquireWorker or TxMgr serialization locks.
+// safe to execute without AcquireWorker or TxMgr serialization locks (0 allocs/op).
 func isReadOnlyAutocommitSelect(query string) (string, bool) {
 	trimmed := strings.TrimRight(strings.TrimSpace(query), ";")
 	if len(trimmed) < 6 || !sqlutil.HasPrefixKeyword(trimmed, "SELECT") {
 		return "", false
 	}
-	if strings.ContainsRune(trimmed, ';') || strings.ContainsRune(trimmed, '@') || strings.ContainsRune(trimmed, '#') {
-		return "", false
-	}
-	if containsFoldASCII(trimmed[6:], "SELECT") ||
-		containsFoldASCII(trimmed, "INTO") ||
-		containsFoldASCII(trimmed, "NEXTVAL") ||
-		containsFoldASCII(trimmed, "SETVAL") ||
-		containsFoldASCII(trimmed, "CURRVAL") ||
-		containsFoldASCII(trimmed, "LASTVAL") ||
-		containsFoldASCII(trimmed, "SET_CONFIG") ||
-		containsFoldASCII(trimmed, "PG_ADVISORY") ||
-		containsFoldASCII(trimmed, "FOR UPDATE") ||
-		containsFoldASCII(trimmed, "FOR SHARE") ||
-		containsFoldASCII(trimmed, "PG_CANCEL_BACKEND") ||
-		containsFoldASCII(trimmed, "PG_TERMINATE_BACKEND") {
-		return "", false
+	n := len(trimmed)
+	first := true
+	prev2Start, prev2End := 0, 0
+	prev1Start, prev1End := 0, 0
+
+	for i := 0; i < n; {
+		c := trimmed[i]
+		// Skip whitespace
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+			i++
+			continue
+		}
+		// Skip single-quoted string literals
+		if c == '\'' {
+			i++
+			for i < n {
+				if trimmed[i] == '\'' {
+					i++
+					if i < n && trimmed[i] == '\'' {
+						i++
+						continue
+					}
+					break
+				}
+				i++
+			}
+			prev2Start, prev2End = prev1Start, prev1End
+			prev1Start, prev1End = 0, 0
+			continue
+		}
+		// Skip line comments
+		if c == '-' && i+1 < n && trimmed[i+1] == '-' {
+			i += 2
+			for i < n && trimmed[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		// Skip block comments
+		if c == '/' && i+1 < n && trimmed[i+1] == '*' {
+			i += 2
+			for i+1 < n && !(trimmed[i] == '*' && trimmed[i+1] == '/') {
+				i++
+			}
+			if i+1 < n {
+				i += 2
+			} else {
+				i = n
+			}
+			continue
+		}
+		// Reject semicolons, @vars, #temp_tables outside literals/comments
+		if c == ';' || c == '@' || c == '#' {
+			return "", false
+		}
+		if isIdentByteASCII(c) {
+			start := i
+			i++
+			for i < n && isIdentByteASCII(trimmed[i]) {
+				i++
+			}
+			tok := trimmed[start:i]
+			if first {
+				first = false
+				prev2Start, prev2End = prev1Start, prev1End
+				prev1Start, prev1End = start, i
+				continue
+			}
+			if strings.EqualFold(tok, "SELECT") ||
+				strings.EqualFold(tok, "INTO") ||
+				strings.EqualFold(tok, "NEXTVAL") ||
+				strings.EqualFold(tok, "SETVAL") ||
+				strings.EqualFold(tok, "CURRVAL") ||
+				strings.EqualFold(tok, "LASTVAL") ||
+				strings.EqualFold(tok, "SET_CONFIG") ||
+				strings.EqualFold(tok, "PG_CANCEL_BACKEND") ||
+				strings.EqualFold(tok, "PG_TERMINATE_BACKEND") ||
+				(len(tok) >= 11 && strings.EqualFold(tok[:11], "PG_ADVISORY")) {
+				return "", false
+			}
+			if prev1End > prev1Start && strings.EqualFold(trimmed[prev1Start:prev1End], "FOR") &&
+				(strings.EqualFold(tok, "UPDATE") || strings.EqualFold(tok, "SHARE")) {
+				return "", false
+			}
+			if prev2End > prev2Start && prev1End > prev1Start &&
+				strings.EqualFold(trimmed[prev2Start:prev2End], "NEXT") &&
+				strings.EqualFold(trimmed[prev1Start:prev1End], "VALUE") &&
+				strings.EqualFold(tok, "FOR") {
+				return "", false
+			}
+			prev2Start, prev2End = prev1Start, prev1End
+			prev1Start, prev1End = start, i
+			continue
+		}
+		i++
 	}
 	return trimmed, true
+}
+
+func isIdentByteASCII(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
 }
 
 func (s *Coordinator) execReadOnlySelectFast(trimmed string, cs *ClientSession) (retRes *QueryResult, retErr error) {
@@ -652,6 +735,17 @@ func (s *Coordinator) execReadOnlySelectFast(trimmed string, cs *ClientSession) 
 			err := fmt.Errorf("internal engine panic during query execution: %v", r)
 			retErr = err
 			retRes = &QueryResult{Success: false, Error: err.Error()}
+		}
+		cs.Mu.Lock()
+		cs.activeQueries--
+		if cs.activeQueries < 0 {
+			cs.activeQueries = 0
+		}
+		cs.lastUsedAt = time.Now()
+		drainSess, drainFn := cs.checkAndDrainClosedLocked()
+		cs.Mu.Unlock()
+		if drainFn != nil {
+			drainFn(drainSess)
 		}
 	}()
 	res, err := s.execSelect(trimmed, start, cs)
@@ -761,7 +855,10 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 				cs.Mu.Lock()
 				_, hasQT := cs.Vars["query_timeout"]
 				_, hasST := cs.Vars["statement_timeout"]
-				canFast := cs.Tx() == nil && !cs.IsTxFailed() && !hasQT && !hasST && cs.activeQueries == 0 && len(cs.TempTableMap) == 0
+				canFast := !cs.closed && cs.Tx() == nil && !cs.IsTxFailed() && !hasQT && !hasST && cs.activeQueries == 0 && len(cs.TempTableMap) == 0
+				if canFast {
+					cs.activeQueries++
+				}
 				cs.Mu.Unlock()
 				if canFast {
 					return s.execReadOnlySelectFast(trimmed, cs)
@@ -827,12 +924,18 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 			log.Printf("[PANIC-RECOVERY] session %s recovered from query panic: %v\n%s", sessionID, r, stack)
 			if cs != nil {
 				cs.Mu.Lock()
-				if cs.TxMgr != nil {
-					_ = cs.TxMgr.Rollback(context.Background())
-					cs.TxMgr.SetActiveStorageTx(nil)
-				} else if cs.Tx() != nil {
-					_ = cs.Tx().Rollback()
+				txMgr := cs.TxMgr
+				rawTx := cs.Tx()
+				cs.Mu.Unlock()
+
+				if txMgr != nil {
+					_ = txMgr.Rollback(context.Background())
+					txMgr.SetActiveStorageTx(nil)
+				} else if rawTx != nil {
+					_ = rawTx.Rollback()
 				}
+
+				cs.Mu.Lock()
 				cs.ClearTxFailed()
 				cs.ResetTranCount()
 				cs.setLastErrorLocked(int64(50000))
@@ -1995,7 +2098,7 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 				switch valNorm {
 				case "postgres", "postgresql", "pg":
 					cs.Mu.Lock()
-					cs.Dialect = DialectPostgres
+					cs.SetDialect(DialectPostgres)
 					cs.Vars["dialect"] = "postgres"
 					cs.Mu.Unlock()
 					return &QueryResult{
@@ -2006,7 +2109,7 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 					}, nil
 				case "tsql", "sqlserver", "mssql", "default":
 					cs.Mu.Lock()
-					cs.Dialect = DialectTSQL
+					cs.SetDialect(DialectTSQL)
 					cs.Vars["dialect"] = "tsql"
 					cs.Mu.Unlock()
 					return &QueryResult{
@@ -2017,7 +2120,7 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 					}, nil
 				case "mysql":
 					cs.Mu.Lock()
-					cs.Dialect = DialectMySQL
+					cs.SetDialect(DialectMySQL)
 					cs.Vars["dialect"] = "mysql"
 					cs.Mu.Unlock()
 					return &QueryResult{

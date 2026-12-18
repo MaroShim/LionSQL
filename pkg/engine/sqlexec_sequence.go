@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -252,90 +253,96 @@ func (s *Coordinator) execAlterSequence(query string, start time.Time, cs *Clien
 		return nil, fmt.Errorf("catalog not initialized")
 	}
 
-	seq, err := s.catalog.GetSequence(seqName)
-	if err != nil || seq == nil {
-		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "sequence %q does not exist", seqName)
-	}
-
-	idx := 1
-	for idx < len(toks) {
-		tok := strings.ToUpper(toks[idx])
-		switch tok {
-		case "RESTART":
-			restartVal := seq.StartWith
-			if idx+1 < len(toks) && strings.EqualFold(toks[idx+1], "WITH") {
-				if idx+2 >= len(toks) {
-					return nil, fmt.Errorf("missing value for RESTART WITH")
+	if err := s.catalog.AlterSequence(seqName, func(seq *catalog.SequenceDef) error {
+		idx := 1
+		for idx < len(toks) {
+			tok := strings.ToUpper(toks[idx])
+			switch tok {
+			case "RESTART":
+				restartVal := seq.StartWith
+				if idx+1 < len(toks) && strings.EqualFold(toks[idx+1], "WITH") {
+					if idx+2 >= len(toks) {
+						return fmt.Errorf("missing value for RESTART WITH")
+					}
+					val, err := strconv.ParseInt(toks[idx+2], 10, 64)
+					if err != nil {
+						return fmt.Errorf("invalid RESTART WITH value %q: %w", toks[idx+2], err)
+					}
+					restartVal = val
+					idx += 3
+				} else {
+					idx++
 				}
-				val, err := strconv.ParseInt(toks[idx+2], 10, 64)
-				if err != nil {
-					return nil, fmt.Errorf("invalid RESTART WITH value %q: %w", toks[idx+2], err)
+				if restartVal < seq.MinValue || restartVal > seq.MaxValue {
+					return fmt.Errorf("RESTART value %d out of bounds [%d, %d]", restartVal, seq.MinValue, seq.MaxValue)
 				}
-				restartVal = val
-				idx += 3
-			} else {
+				seq.StartWith = restartVal
+				seq.Current = restartVal
+				seq.HasNext = false
+				continue
+			case "INCREMENT":
+				if idx+2 < len(toks) && strings.EqualFold(toks[idx+1], "BY") {
+					val, err := strconv.ParseInt(toks[idx+2], 10, 64)
+					if err != nil {
+						return fmt.Errorf("invalid INCREMENT BY value: %w", err)
+					}
+					if val == 0 {
+						return fmt.Errorf("INCREMENT BY value cannot be zero")
+					}
+					seq.Increment = val
+					idx += 3
+					continue
+				}
+				return fmt.Errorf("syntax error near INCREMENT in ALTER SEQUENCE")
+			case "MINVALUE":
+				if idx+1 < len(toks) {
+					val, err := strconv.ParseInt(toks[idx+1], 10, 64)
+					if err != nil {
+						return fmt.Errorf("invalid MINVALUE: %w", err)
+					}
+					if val > seq.MaxValue {
+						return fmt.Errorf("MINVALUE (%d) cannot be greater than MAXVALUE (%d)", val, seq.MaxValue)
+					}
+					seq.MinValue = val
+					idx += 2
+					continue
+				}
+				return fmt.Errorf("missing value for MINVALUE")
+			case "MAXVALUE":
+				if idx+1 < len(toks) {
+					val, err := strconv.ParseInt(toks[idx+1], 10, 64)
+					if err != nil {
+						return fmt.Errorf("invalid MAXVALUE: %w", err)
+					}
+					if val < seq.MinValue {
+						return fmt.Errorf("MAXVALUE (%d) cannot be less than MINVALUE (%d)", val, seq.MinValue)
+					}
+					seq.MaxValue = val
+					idx += 2
+					continue
+				}
+				return fmt.Errorf("missing value for MAXVALUE")
+			case "CYCLE":
+				seq.Cycle = true
+				idx++
+				continue
+			case "NO":
+				if idx+1 < len(toks) && strings.EqualFold(toks[idx+1], "CYCLE") {
+					seq.Cycle = false
+					idx += 2
+					continue
+				}
+				idx++
+			default:
 				idx++
 			}
-			if err := seq.Restart(restartVal); err != nil {
-				return nil, err
-			}
-			continue
-		case "INCREMENT":
-			if idx+2 < len(toks) && strings.EqualFold(toks[idx+1], "BY") {
-				val, err := strconv.ParseInt(toks[idx+2], 10, 64)
-				if err != nil {
-					return nil, fmt.Errorf("invalid INCREMENT BY value: %w", err)
-				}
-				if val == 0 {
-					return nil, fmt.Errorf("INCREMENT BY value cannot be zero")
-				}
-				seq.Increment = val
-				idx += 3
-				continue
-			}
-			return nil, fmt.Errorf("syntax error near INCREMENT in ALTER SEQUENCE")
-		case "MINVALUE":
-			if idx+1 < len(toks) {
-				val, err := strconv.ParseInt(toks[idx+1], 10, 64)
-				if err != nil {
-					return nil, fmt.Errorf("invalid MINVALUE: %w", err)
-				}
-				if val > seq.MaxValue {
-					return nil, fmt.Errorf("MINVALUE (%d) cannot be greater than MAXVALUE (%d)", val, seq.MaxValue)
-				}
-				seq.MinValue = val
-				idx += 2
-				continue
-			}
-			return nil, fmt.Errorf("missing value for MINVALUE")
-		case "MAXVALUE":
-			if idx+1 < len(toks) {
-				val, err := strconv.ParseInt(toks[idx+1], 10, 64)
-				if err != nil {
-					return nil, fmt.Errorf("invalid MAXVALUE: %w", err)
-				}
-				if val < seq.MinValue {
-					return nil, fmt.Errorf("MAXVALUE (%d) cannot be less than MINVALUE (%d)", val, seq.MinValue)
-				}
-				seq.MaxValue = val
-				idx += 2
-				continue
-			}
-			return nil, fmt.Errorf("missing value for MAXVALUE")
-		case "CYCLE":
-			seq.Cycle = true
-			idx++
-			continue
-		case "NO":
-			if idx+1 < len(toks) && strings.EqualFold(toks[idx+1], "CYCLE") {
-				seq.Cycle = false
-				idx += 2
-				continue
-			}
-			idx++
-		default:
-			idx++
 		}
+		return nil
+	}); err != nil {
+		if errors.Is(err, catalog.ErrSequenceNotFound) {
+			return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "sequence %q does not exist", seqName)
+		}
+		return nil, err
 	}
 
 	return &QueryResult{

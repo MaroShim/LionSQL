@@ -43,6 +43,9 @@ func (s *SequenceDef) Next() (int64, error) {
 		s.UpdatedAt = time.Now()
 		return s.Current, nil
 	}
+	if s.Increment == 0 {
+		return 0, fmt.Errorf("sequence %q has zero increment", s.Name)
+	}
 
 	// Check overflow/bounds using unsigned distance to prevent signed int64 overflow/underflow.
 	var nextVal int64
@@ -197,6 +200,63 @@ func (c *Catalog) DropSequence(name string, ifExists bool) error {
 	if c.persistenceDir != "" {
 		if err := c.persistObjectsLocked(); err != nil {
 			c.sequences[key] = existing
+			return err
+		}
+	}
+	return nil
+}
+
+// AlterSequence atomically mutates a registered sequence under catalog and sequence locks
+// and persists the updated catalog metadata if persistence is enabled.
+func (c *Catalog) AlterSequence(name string, fn func(s *SequenceDef) error) error {
+	key := strings.ToLower(name)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	seq, ok := c.sequences[key]
+	if !ok || seq == nil {
+		return fmt.Errorf("%w: %s", ErrSequenceNotFound, name)
+	}
+	seq.mu.Lock()
+	prev := SequenceDef{
+		Name:      seq.Name,
+		StartWith: seq.StartWith,
+		Increment: seq.Increment,
+		MinValue:  seq.MinValue,
+		MaxValue:  seq.MaxValue,
+		Cycle:     seq.Cycle,
+		Current:   seq.Current,
+		HasNext:   seq.HasNext,
+		CreatedAt: seq.CreatedAt,
+		UpdatedAt: seq.UpdatedAt,
+	}
+	if err := fn(seq); err != nil {
+		seq.StartWith = prev.StartWith
+		seq.Increment = prev.Increment
+		seq.MinValue = prev.MinValue
+		seq.MaxValue = prev.MaxValue
+		seq.Cycle = prev.Cycle
+		seq.Current = prev.Current
+		seq.HasNext = prev.HasNext
+		seq.UpdatedAt = prev.UpdatedAt
+		seq.mu.Unlock()
+		return err
+	}
+	seq.UpdatedAt = time.Now()
+	seq.mu.Unlock()
+
+	if c.persistenceDir != "" {
+		if err := c.persistObjectsLocked(); err != nil {
+			seq.mu.Lock()
+			seq.StartWith = prev.StartWith
+			seq.Increment = prev.Increment
+			seq.MinValue = prev.MinValue
+			seq.MaxValue = prev.MaxValue
+			seq.Cycle = prev.Cycle
+			seq.Current = prev.Current
+			seq.HasNext = prev.HasNext
+			seq.UpdatedAt = prev.UpdatedAt
+			seq.mu.Unlock()
 			return err
 		}
 	}

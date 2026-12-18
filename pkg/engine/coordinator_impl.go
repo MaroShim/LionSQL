@@ -1222,9 +1222,7 @@ func (c *Coordinator) SetSessionDialect(id string, dialect Dialect) {
 	}
 	cs, err := c.GetOrCreateSession(id)
 	if err == nil && cs != nil {
-		cs.Mu.Lock()
-		cs.Dialect = dialect
-		cs.Mu.Unlock()
+		cs.SetDialect(dialect)
 	}
 }
 

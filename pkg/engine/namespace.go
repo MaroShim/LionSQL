@@ -169,11 +169,15 @@ func (s *Coordinator) IsLogicalDatabase(dbName string) bool {
 }
 
 func (s *Coordinator) activeLogicalDB(cs *ClientSession) string {
-	if cs == nil || cs.Database == "" || isDefaultLogicalDB(cs.Database) {
+	if cs == nil {
 		return ""
 	}
-	if s.IsLogicalDatabase(cs.Database) {
-		return strings.ToLower(cs.Database)
+	db := cs.GetDatabase()
+	if db == "" || isDefaultLogicalDB(db) {
+		return ""
+	}
+	if s.IsLogicalDatabase(db) {
+		return strings.ToLower(db)
 	}
 	return ""
 }
