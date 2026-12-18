@@ -1565,8 +1565,8 @@ func TestBinder_DerivedTable_OutputColumnNames(t *testing.T) {
 func TestBinder_DerivedTable_OpenSchemaPreservation(t *testing.T) {
 	schemas := setupTestCatalog()
 
-	// open_source has prefix 'open' -> open dynamic schema
-	sql := "SELECT d.dynamic_col FROM (SELECT * FROM users u JOIN open_source r ON u.id = r.id) d;"
+	// sys.* table has open dynamic schema
+	sql := "SELECT d.dynamic_col FROM (SELECT * FROM users u JOIN sys.open_source r ON u.id = r.id) d;"
 	parsed, err := proc.ParseSQL(sql)
 	if err != nil {
 		t.Fatalf("parse error: %v", err)

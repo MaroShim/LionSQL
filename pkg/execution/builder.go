@@ -368,6 +368,7 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 		}
 		rightIter, rErr := buildExecutorRecursive(plan.Children[1], tx, getTable, opts, instrument)
 		if rErr != nil {
+			_ = leftIter.Close()
 			return nil, rErr
 		}
 
@@ -456,15 +457,42 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 			op = nIter
 		} else {
 			// Fallback to Hash Join if inner index is absent
-			innerScan := NewSeqScanIterator(tx, innerPlan.Relation, innerPlan.Alias, innerSchema)
-			if len(innerPlan.RequiredCols) > 0 {
-				innerScan.SetRequiredCols(innerPlan.RequiredCols)
+			var rIter Iterator
+			if len(innerPlan.Children) > 0 || (innerPlan.Type != planner.NodeTableScan && innerPlan.Type != planner.NodeIndexScan) {
+				var rErr error
+				rIter, rErr = buildExecutorRecursive(innerPlan, tx, getTable, opts, instrument)
+				if rErr != nil {
+					_ = outerIter.Close()
+					return nil, rErr
+				}
+			} else {
+				innerScan := NewSeqScanIterator(tx, innerPlan.Relation, innerPlan.Alias, innerSchema)
+				if len(innerPlan.RequiredCols) > 0 {
+					innerScan.SetRequiredCols(innerPlan.RequiredCols)
+				}
+				rIter = innerScan
+				if innerPlan.FilterCond != "" {
+					fIter := NewFilterIterator(rIter, innerPlan.FilterCond)
+					if opts.SubqueryExecutor != nil {
+						fIter.SetSubqueryExecutor(opts.SubqueryExecutor)
+					}
+					if opts.SessionVars != nil {
+						fIter.SetSessionVars(opts.SessionVars)
+					}
+					rIter = fIter
+				}
+				if instrument {
+					rIter = NewInstrumentedIterator(rIter, innerPlan)
+				}
 			}
-			var rIter Iterator = innerScan
-			if instrument {
-				rIter = NewInstrumentedIterator(innerScan, innerPlan)
+			hIter := NewHashJoinIterator(outerIter, rIter, plan.JoinType, leftKey, rightKey)
+			if opts.WorkMem > 0 {
+				hIter.SetWorkMem(opts.WorkMem)
 			}
-			op = NewHashJoinIterator(outerIter, rIter, plan.JoinType, leftKey, rightKey)
+			if opts.SessionVars != nil {
+				hIter.SetSessionVars(opts.SessionVars)
+			}
+			op = hIter
 		}
 
 	case planner.NodeSetOp:

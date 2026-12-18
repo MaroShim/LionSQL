@@ -508,7 +508,7 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 		} else if stmt.From.Name != "" {
 			sch := findSchemaFromMap(schemas, stmt.From.Name)
 			if sch == nil {
-				if stmt.From.IsTVF || isScalarFromBuiltin(stmt.From.Name) || strings.HasPrefix(strings.ToLower(stmt.From.Name), "sys.") || strings.HasPrefix(strings.ToLower(stmt.From.Name), "open") {
+				if stmt.From.IsTVF || isScalarFromBuiltin(stmt.From.Name) || strings.HasPrefix(strings.ToLower(stmt.From.Name), "sys.") || isOpenRowsetBuiltin(stmt.From.Name) {
 					if err := scope.RegisterWithOpen(stmt.From.Name, stmt.From.Alias, nil, true); err != nil {
 						return nil, err
 					}
@@ -531,7 +531,7 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 			} else if j.Table.Name != "" {
 				sch := findSchemaFromMap(schemas, j.Table.Name)
 				if sch == nil {
-					if j.Table.IsTVF || isScalarFromBuiltin(j.Table.Name) || strings.HasPrefix(strings.ToLower(j.Table.Name), "sys.") || strings.HasPrefix(strings.ToLower(j.Table.Name), "open") {
+					if j.Table.IsTVF || isScalarFromBuiltin(j.Table.Name) || strings.HasPrefix(strings.ToLower(j.Table.Name), "sys.") || isOpenRowsetBuiltin(j.Table.Name) {
 						if err := scope.RegisterWithOpen(j.Table.Name, j.Table.Alias, nil, true); err != nil {
 							return nil, err
 						}
@@ -3117,8 +3117,31 @@ func validateLegacyDeleteStmt(s *proc.DeleteStmt, schemas map[string]*storage.Ta
 	return nil
 }
 
+func isOpenRowsetBuiltin(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return lower == "openjson" || lower == "openrowset" || lower == "openquery"
+}
+
 func validateMergeStmt(s *proc.MergeStmt, schemas map[string]*storage.TableSchema) error {
-	// MERGE parsing and validation fallback
+	if s == nil || len(schemas) == 0 || strings.TrimSpace(s.SQL) == "" {
+		return nil
+	}
+	lex := proc.NewLexer(s.SQL)
+	tok := lex.NextToken()
+	if !strings.EqualFold(tok.Literal, "MERGE") {
+		return nil
+	}
+	tok = lex.NextToken()
+	if strings.EqualFold(tok.Literal, "INTO") {
+		tok = lex.NextToken()
+	}
+	if tok.Type == proc.TokenEOF || tok.Literal == "" {
+		return nil
+	}
+	target := sqlutil.CleanIdentifier(tok.Literal)
+	if findSchemaFromMap(schemas, target) == nil {
+		return fmt.Errorf("table not found: %s", target)
+	}
 	return nil
 }
 

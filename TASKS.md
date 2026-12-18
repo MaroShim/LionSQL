@@ -335,7 +335,7 @@
 | `DONE` | **`ENG-FASTPATH-SESSION-RACE-1`** |  | Engine | P1 | execReadOnlySelectFast 세션/TxMgr 레이스 해소 및 토크나이저 전환 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`ENG-PANIC-ROLLBACK-DEADLOCK-1`** |  | Engine | P1 | ExecuteSessionSQLContext 패닉 복구 cs.Mu/TxMgr.Lock 데드락 해소 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`ENG-SESSION-FIELDS-RACE-1`** |  | Engine | P1 | ClientSession Database/Dialect/SkipRowMaps cs.Mu 동기화 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
-| `PENDING` | **`EXEC-HASHJOIN-VALIDATOR-1`** |  | Planner | P1 | HashJoin 폴백 필터 보존 및 validator open*/MERGE 보완 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`EXEC-HASHJOIN-VALIDATOR-1`** |  | Planner | P1 | HashJoin 폴백 필터 보존 및 validator open*/MERGE 보완 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `PENDING` | **`EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1`** | `Post-1.0` | Execution | P2 | Simplified Spill Hash Join (Fixed 16-Bucket Out-of-Core Spill Join) | [`notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md`](notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md) |  |
 | `PENDING` | **`EXT-LIONORM-INTEGRATION-1`** |  | ORM | P2 | Post-1.0 (FEAT-ATOMIC-PRIMITIVES-1 이후): LionORM Phase 2~3 구현 및 E2E 연동 (/Users/maro/Projects/LionORM) | [`notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md`](notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-ALTER-COLUMN-ONLINE-EXPANSION-1`** | `v0.95.0` | Storage | P2 | ALTER TABLE ALTER COLUMN 가변길이 컬럼 온라인 확장 지원 |  |  |
@@ -3873,8 +3873,8 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
-### [PENDING] HashJoin 폴백 필터 보존 및 validator open*/MERGE 보완 (P0) `EXEC-HASHJOIN-VALIDATOR-1`
-- **Domain**: Planner | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+### [DONE] HashJoin 폴백 필터 보존 및 validator open*/MERGE 보완 (P0) `EXEC-HASHJOIN-VALIDATOR-1`
+- **Domain**: Planner | **Priority**: P1 | **Updated**: 2026-12-18 03:36:23
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
