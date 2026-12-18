@@ -57,7 +57,7 @@
 
 ## 3. 심층 감사 및 과거 릴리스 노트 (Reviews & Release Notes)
 
-1. **[`LIONSQL_DEEP_CODE_REVIEW.ko.md`](LIONSQL_DEEP_CODE_REVIEW.ko.md)**
+1. **[`FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](../FULL_CODEBASE_REVIEW_2026_12_18.ko.md)**
    - 전체 390개 소스 파일(약 35만 라인)에 대한 서브시스템별 심층 코드 리뷰 보고서.
 2. **[`TEST_VERIFICATION_REPORT.ko.md`](../reports/TEST_VERIFICATION_REPORT.ko.md)**
    - 단위 및 통합 테스트 스위트 회귀 검증 및 무경쟁(Race-Free) 진단 보고서.

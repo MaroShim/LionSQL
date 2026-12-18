@@ -66,7 +66,7 @@ Technical design specifications and refactoring blueprints organized by engine d
 * **[`PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md`](archive/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md)** (Korean): Planner slimming and pure AST transition plan (`PLANNER-SLIM-1`, `PLANNER-AST-1`).
 * **[`VDBE_VM_EXTREME_OPTIMIZATION_PLAN.ko.md`](archive/VDBE_VM_EXTREME_OPTIMIZATION_PLAN.ko.md)** (Korean): Opcode loop unrolling, register pool recycling, and branch prediction optimizations.
 * **[`WRITABLE_CTE_BYTECODE_LOWERING_PLAN.ko.md`](archive/WRITABLE_CTE_BYTECODE_LOWERING_PLAN.ko.md)** (Korean): Bytecode compiler lowering for writable Common Table Expressions.
-* **[`SQL_PARSER_HARDENING_PLAN.ko.md`](archive/SQL_PARSER_HARDENING_PLAN.ko.md)** (Korean): Hardening SQL parser against literal contamination and semicolon truncation.
+* **`SQL_PARSER_HARDENING_PLAN.ko.md`** (Korean, retired): Hardening SQL parser against literal contamination and semicolon truncation.
 
 ### 3.3. Wire Protocols & Networking
 * **[`SERVER_PIPELINE_PERFORMANCE_OPTIMIZATION_PLAN.ko.md`](archive/SERVER_PIPELINE_PERFORMANCE_OPTIMIZATION_PLAN.ko.md)** (Korean): Server vertical pipeline optimization from socket reception down to adaptive group commits.

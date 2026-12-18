@@ -58,7 +58,7 @@ This directory preserves completed architectural plans, historical backlog recor
 
 ## 3. Deep Audits & Historical Release Notes
 
-1. **[`LIONSQL_DEEP_CODE_REVIEW.ko.md`](LIONSQL_DEEP_CODE_REVIEW.ko.md)**
+1. **[`FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](../FULL_CODEBASE_REVIEW_2026_12_18.ko.md)**
    - In-depth architectural analysis and engineering code review across all 390 source files (~350k lines).
 2. **[`TEST_VERIFICATION_REPORT.ko.md`](../reports/TEST_VERIFICATION_REPORT.ko.md)**
    - Unit and integration test suite regression verification and race-free audit report.

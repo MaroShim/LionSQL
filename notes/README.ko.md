@@ -101,7 +101,7 @@ LionSQL 1.0 정식 릴리스 품질 완성을 위해 현재 집중 진행 중인
 * **[`VDBE_VM_EXTREME_OPTIMIZATION_PLAN.ko.md`](archive/VDBE_VM_EXTREME_OPTIMIZATION_PLAN.ko.md)**: VDBE 바이트코드 VM 아키텍처 진화(1~4세대) 및 극한 성능 튜닝 백서 (4-Way Unrolling, `vmFrame` 풀링, 16-Byte ISA 트레이드오프, 218k TPS 실측).
 * **[`MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](archive/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md)**: 6대 마이크로 아키텍처 제로 할당 핫패스 튜닝 계획서 (`PERF-VDBE-FRAME-SLIM-1`, `PERF-WAL-ZERO-ALLOC-1`, `PERF-WT-ROW-DIRECT-1` 등).
 * **[`WRITABLE_CTE_BYTECODE_LOWERING_PLAN.ko.md`](archive/WRITABLE_CTE_BYTECODE_LOWERING_PLAN.ko.md)**: 쓰기 가능한 CTE(Writable CTE)를 VDBE 바이트코드로 직접 컴파일하는 Lowering 설계.
-* **[`SQL_PARSER_HARDENING_PLAN.ko.md`](archive/SQL_PARSER_HARDENING_PLAN.ko.md)**: 리터럴 오염 방지 및 세미콜론 절단 방지를 위한 SQL 파서 하드닝 계획서.
+* **`SQL_PARSER_HARDENING_PLAN.ko.md`** (종료됨): 리터럴 오염 방지 및 세미콜론 절단 방지를 위한 SQL 파서 하드닝 계획서.
 
 ### 3.3. 와이어 프로토콜 & 네트워킹 (Wire & Protocols)
 * **[`SERVER_PIPELINE_PERFORMANCE_OPTIMIZATION_PLAN.ko.md`](archive/SERVER_PIPELINE_PERFORMANCE_OPTIMIZATION_PLAN.ko.md)**: 소켓 수신부터 VDBE 및 WAL 적응형 그룹 커밋에 이르는 서버 수직 파이프라인 최적화 마스터 플랜.
