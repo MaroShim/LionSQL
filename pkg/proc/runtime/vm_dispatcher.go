@@ -1652,7 +1652,7 @@ vmLoop:
 					}
 				}
 				f.rowScratch[i] = stVal
-				if (strings.EqualFold(colSchema.Name, "id") || strings.HasSuffix(strings.ToLower(colSchema.Name), "id")) && stVal.Type == storage.TypeInt && !stVal.IsNull {
+				if (colSchema.Identity || (colSchema.PrimaryKey && strings.EqualFold(colSchema.Name, "id"))) && stVal.Type == storage.TypeInt && !stVal.IsNull {
 					f.lastIdentity = stVal.IVal
 					f.scopeIdentity = stVal.IVal
 				}
@@ -1720,9 +1720,11 @@ vmLoop:
 						stVal = toStorageValue(vAny)
 					}
 				}
+				isIdentityCol := false
 				if tableSchema != nil {
 					if colSchema, _, ok := tableSchema.FindColumn(col); ok {
 						col = colSchema.Name
+						isIdentityCol = colSchema.Identity || (colSchema.PrimaryKey && strings.EqualFold(colSchema.Name, "id"))
 						if !isDefaultKw && colSchema.Type != stVal.Type {
 							if colSchema.Type == storage.TypeDecimal && stVal.Type == storage.TypeFloat && colSchema.Scale >= 0 {
 								stVal = proc.ParseLiteralDefault(strconv.FormatFloat(stVal.FVal, 'f', colSchema.Scale, 64), colSchema.Type)
@@ -1745,7 +1747,7 @@ vmLoop:
 				if hasTriggers {
 					rowMap[col] = valToAny(stVal)
 				}
-				if (strings.EqualFold(col, "id") || strings.HasSuffix(strings.ToLower(col), "id")) && stVal.Type == storage.TypeInt && !stVal.IsNull {
+				if isIdentityCol && stVal.Type == storage.TypeInt && !stVal.IsNull {
 					f.lastIdentity = stVal.IVal
 					f.scopeIdentity = stVal.IVal
 				}

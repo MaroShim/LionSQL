@@ -585,7 +585,7 @@
 | `DONE` | **`M1`** |  | Ecosystem | P3 | v0.90.0 Feature Freeze & Production Hardening (100% PASS) |  |  |
 | `DONE` | **`M2`** |  | Ecosystem | P3 | v0.90.0 액티브 스프린트 완료 과제 (18개 전량 완료 아카이브) |  | - [x] **`PERF-PGWIRE-PREP-TX`**: PGWi... |
 | `DONE` | **`M3`** |  | Ecosystem | P3 | 내구성 및 신뢰성 1차 검증 완료 이력 |  |  |
-| `PENDING` | **`MEM-ENCODE-SILENT-DROP-1`** |  | Storage | P1 | memengine EncodeRowToFlat 에러 전파 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`MEM-ENCODE-SILENT-DROP-1`** |  | Storage | P1 | memengine EncodeRowToFlat 에러 전파 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`OCC-HYPER-2`** |  | STORAGE | P2 | In-Memory OCC Pointer-Free Flat Record A/B Benchmark & Implementation | [`notes/plans/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md`](notes/plans/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md) |  |
 | `PENDING` | **`OLAP-CBO-EXTENDED-STATS-1`** | `Post-1.0` | Planner | P2 | 다중 컬럼 확장 통계 (CREATE STATISTICS) 및 함수 종속성 상관계수 | [`notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md`](notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`OLAP-CBO-HISTOGRAM-MCV-1`** | `Post-1.0` | Planner | P2 | Equi-depth 히스토그램 및 MCV 최빈값 통계 수집기 구현 | [`notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md`](notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md) |  |
@@ -797,7 +797,7 @@
 | `PENDING` | **`TYPE-CODEC-CONSOLIDATE-1`** |  | Engine | P2 | storage.Value 변환 함수 단일화 및 전 타입 라운드트립 테스트 (Post-1.0) | [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md) |  |
 | `PENDING` | **`TYPE-SWITCH-EXHAUSTIVE-1`** |  | Engine | P2 | DataType 변환 default 폴백 제거 및 exhaustive 정적 검사 (Post-1.0) | [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md) |  |
 | `PENDING` | **`VDBE-EVALROWEXPR-ELIM-1`** | `Post-1.0` | Runtime | P2 | [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) | [`notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md`](notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md) |  |
-| `PENDING` | **`VDBE-IDENTITY-FLAG-CHECK-1`** |  | Execution | P1 | VDBE @@IDENTITY/SCOPE_IDENTITY Identity 컬럼 플래그 검증 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`VDBE-IDENTITY-FLAG-CHECK-1`** |  | Execution | P1 | VDBE @@IDENTITY/SCOPE_IDENTITY Identity 컬럼 플래그 검증 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `PENDING` | **`VDBE-VAR-SLOTS-1`** | `Post-1.0` | Runtime | P2 | [v0.97/v0.98] Replace string-keyed f.vars map (getVar/setVar) with compile-time integer variable slot array in VMFrame |  |  |
 | `DONE` | **`WAL-DELTA-1`** | `Spec-Out` | Engine | P2 | Partial / Delta WAL 로깅 (UPDATE 컬럼 차분 비트마스킹) |  |  |
 | `DONE` | **`WEB-SPA-1`** |  | Ecosystem | P3 | 단일 바이너리 내장 SPA 웹 서버 호스팅 | [`notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md`](notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md) |  |
@@ -5651,8 +5651,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] memengine EncodeRowToFlat 에러 전파 (P0) `MEM-ENCODE-SILENT-DROP-1`
-- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+### [DONE] memengine EncodeRowToFlat 에러 전파 (P0) `MEM-ENCODE-SILENT-DROP-1`
+- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-12-18 03:34:17
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
@@ -7254,8 +7254,8 @@ SQL Server 호환성 매트릭스 §9.9 잔여 항목(Post-1.0). 클라이언트
 
 ---
 
-### [PENDING] VDBE @@IDENTITY/SCOPE_IDENTITY Identity 컬럼 플래그 검증 (P0) `VDBE-IDENTITY-FLAG-CHECK-1`
-- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+### [DONE] VDBE @@IDENTITY/SCOPE_IDENTITY Identity 컬럼 플래그 검증 (P0) `VDBE-IDENTITY-FLAG-CHECK-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-18 03:34:17
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---

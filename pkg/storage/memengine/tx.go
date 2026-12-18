@@ -2042,7 +2042,11 @@ func (tx *Transaction) scanLocked(tableName string) (storage.Cursor, error) {
 			var flatBuf []byte
 			if snapLayout != nil && snapSchema != nil {
 				remapped := tx.remapLocalRowToSchema(tableName, k, locRow, snapSchema)
-				flatBuf, _ = snapLayout.EncodeRowToFlat(snapSchema, remapped)
+				var encErr error
+				flatBuf, encErr = snapLayout.EncodeRowToFlat(snapSchema, remapped)
+				if encErr != nil {
+					return nil, fmt.Errorf("memengine: scan encode failed on table %q: %w", tableName, encErr)
+				}
 			}
 			itemMap[k] = shardEntry{flatBuf: flatBuf}
 		} else {
@@ -2055,7 +2059,11 @@ func (tx *Transaction) scanLocked(tableName string) (storage.Cursor, error) {
 				var flatBuf []byte
 				if snapLayout != nil && snapSchema != nil {
 					remapped := tx.remapLocalRowToSchema(tableName, k, r, snapSchema)
-					flatBuf, _ = snapLayout.EncodeRowToFlat(snapSchema, remapped)
+					var encErr error
+					flatBuf, encErr = snapLayout.EncodeRowToFlat(snapSchema, remapped)
+					if encErr != nil {
+						return nil, fmt.Errorf("memengine: scan encode failed on table %q: %w", tableName, encErr)
+					}
 				}
 				itemMap[k] = shardEntry{flatBuf: flatBuf}
 			}

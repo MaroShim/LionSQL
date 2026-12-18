@@ -287,16 +287,16 @@ func (td *TableData) initShards() {
 	td.initOnce.Do(td.initShardsInternal)
 }
 
-func (td *TableData) buildShardEntry(row storage.Row, ver int64) shardEntry {
+func (td *TableData) buildShardEntry(row storage.Row, ver int64) (shardEntry, error) {
 	schemaSnap, layoutSnap := td.snapshotSchemaAndLayout()
 	if layoutSnap != nil {
 		flatBuf, err := layoutSnap.EncodeRowToFlat(schemaSnap, row)
-		if err == nil {
-			return shardEntry{ver: ver, flatBuf: flatBuf}
+		if err != nil {
+			return shardEntry{}, fmt.Errorf("memengine: flat record encode failed on table %q: %w", schemaSnap.Name, err)
 		}
-		log.Printf("[memengine] flat record encode fallback on table %q: %v", schemaSnap.Name, err)
+		return shardEntry{ver: ver, flatBuf: flatBuf}, nil
 	}
-	return shardEntry{ver: ver}
+	return shardEntry{ver: ver}, nil
 }
 
 func (td *TableData) initShardsInternal() {
@@ -318,7 +318,11 @@ func (td *TableData) initShardsInternal() {
 			if td.Versions != nil && td.Versions[k] > 0 {
 				ver = td.Versions[k]
 			}
-			td.shards[sIdx].entries[k] = td.buildShardEntry(r, ver)
+			entry, err := td.buildShardEntry(r, ver)
+			if err != nil {
+				panic(err)
+			}
+			td.shards[sIdx].entries[k] = entry
 		}
 	}
 	td.shardsInit = true
@@ -362,14 +366,18 @@ func (td *TableData) hasKey(pk string) bool {
 	return ok
 }
 
-func (td *TableData) putRowAndVer(pk string, row storage.Row, ver int64) {
+func (td *TableData) putRowAndVer(pk string, row storage.Row, ver int64) error {
 	td.ensureShardsInit()
-	entry := td.buildShardEntry(row, ver)
+	entry, err := td.buildShardEntry(row, ver)
+	if err != nil {
+		return err
+	}
 	sIdx := hashShard(pk)
 	sh := &td.shards[sIdx]
 	sh.mu.Lock()
 	sh.entries[pk] = entry
 	sh.mu.Unlock()
+	return nil
 }
 
 func (td *TableData) deleteRowAndVerLocked(pk string) (storage.Row, bool) {
