@@ -445,7 +445,7 @@ func parseInnerSelectWithProj(sql string) (projections, table, alias, whereClaus
 		fromClause = rest
 		whereClause = ""
 	}
-	if strings.Contains(fromClause, ",") || findKeywordIndex(fromClause, "JOIN") != -1 {
+	if sqlutil.FindTopLevelChar(fromClause, ',') != -1 || findKeywordIndex(fromClause, "JOIN") != -1 {
 		return "", "", "", "", false
 	}
 
@@ -546,9 +546,12 @@ func removeClause(where string, start, end int) string {
 	if before != "" && after != "" {
 		if strings.HasSuffix(before, "(") || strings.HasPrefix(after, ")") {
 			res := strings.TrimSpace(before + " " + after)
-			for strings.Contains(res, "()") {
-				res = strings.ReplaceAll(res, "()", "")
-				res = trimKeywordSuffix(strings.TrimSpace(res), "AND")
+			for {
+				next := removeEmptyParensOutsideQuotes(res)
+				if next == res {
+					break
+				}
+				res = trimKeywordSuffix(strings.TrimSpace(next), "AND")
 				res = trimKeywordPrefix(strings.TrimSpace(res), "AND")
 				res = trimKeywordSuffix(strings.TrimSpace(res), "OR")
 				res = trimKeywordPrefix(strings.TrimSpace(res), "OR")
@@ -772,4 +775,66 @@ func isSpaceOrParen(b byte) bool {
 
 func isSpaceOrParenRune(r rune) bool {
 	return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '(' || r == ')'
+}
+
+func removeEmptyParensOutsideQuotes(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	inSingle := false
+	inDouble := false
+	inBracket := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if inSingle {
+			b.WriteByte(ch)
+			if ch == '\'' {
+				if i+1 < len(s) && s[i+1] == '\'' {
+					b.WriteByte(s[i+1])
+					i++
+				} else {
+					inSingle = false
+				}
+			}
+			continue
+		}
+		if inDouble {
+			b.WriteByte(ch)
+			if ch == '"' {
+				if i+1 < len(s) && s[i+1] == '"' {
+					b.WriteByte(s[i+1])
+					i++
+				} else {
+					inDouble = false
+				}
+			}
+			continue
+		}
+		if inBracket {
+			b.WriteByte(ch)
+			if ch == ']' {
+				inBracket = false
+			}
+			continue
+		}
+		switch ch {
+		case '\'':
+			inSingle = true
+			b.WriteByte(ch)
+		case '"':
+			inDouble = true
+			b.WriteByte(ch)
+		case '[':
+			inBracket = true
+			b.WriteByte(ch)
+		case '(':
+			if i+1 < len(s) && s[i+1] == ')' {
+				i++ // skip empty ()
+				continue
+			}
+			b.WriteByte(ch)
+		default:
+			b.WriteByte(ch)
+		}
+	}
+	return b.String()
 }

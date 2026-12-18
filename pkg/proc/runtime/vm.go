@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"math"
 	"sort"
 	"strconv"
@@ -2626,8 +2625,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 				var compileErr error
 				prog, compileErr = proc.Compile(batchStr)
 				if compileErr != nil {
-					log.Printf("[vm] sp_prepare deferred raw SQL fallback: %v", compileErr)
-					prog = nil
+					return 0, fmt.Errorf("sp_prepare compile failed: %w", compileErr)
 				}
 			}
 			paramNames := parseSpParamNames(paramDefStr)
@@ -4357,8 +4355,7 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 				var compileErr error
 				prog, compileErr = proc.Compile(batchStr)
 				if compileErr != nil {
-					log.Printf("[vm] sp_prepare deferred raw SQL fallback: %v", compileErr)
-					prog = nil
+					return storage.Value{IsNull: true}, fmt.Errorf("sp_prepare compile failed: %w", compileErr)
 				}
 			}
 			paramNames := parseSpParamNames(paramDefStr)

@@ -2823,6 +2823,9 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 
 	// 4.35 DDL: ALTER DATABASE (tolerant no-op for Collation/Options)
 	if sqlutil.HasPrefixKeyword(trimmed, "ALTER DATABASE") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, err
+		}
 		return &QueryResult{
 			Success:    true,
 			Command:    "ALTER DATABASE",
@@ -2914,18 +2917,33 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 
 	// 4.41 DDL: SEQUENCE & SYNONYM
 	if sqlutil.HasPrefixKeyword(trimmed, "CREATE SEQUENCE") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, err
+		}
 		return s.execCreateSequence(trimmed, start, cs)
 	}
 	if sqlutil.HasPrefixKeyword(trimmed, "ALTER SEQUENCE") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, err
+		}
 		return s.execAlterSequence(trimmed, start, cs)
 	}
 	if sqlutil.HasPrefixKeyword(trimmed, "DROP SEQUENCE") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, err
+		}
 		return s.execDropSequence(trimmed, start, cs)
 	}
 	if sqlutil.HasPrefixKeyword(trimmed, "CREATE SYNONYM") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, err
+		}
 		return s.execCreateSynonym(trimmed, start, cs)
 	}
 	if sqlutil.HasPrefixKeyword(trimmed, "DROP SYNONYM") {
+		if err := s.checkDDLAllowed(cs); err != nil {
+			return nil, err
+		}
 		return s.execDropSynonym(trimmed, start, cs)
 	}
 

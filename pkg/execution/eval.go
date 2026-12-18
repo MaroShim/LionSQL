@@ -385,10 +385,10 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 			evalMap = combined
 		}
 		res, err := proc.EvalRowExpr(e, evalMap, execSubquery)
-		if err == nil {
-			return res, true
+		if err != nil {
+			return err, true
 		}
-		return nil, false
+		return res, true
 
 	case *proc.BetweenExpr:
 		if proc.IsLiteralNull(e.Low) && proc.IsLiteralNull(e.High) {

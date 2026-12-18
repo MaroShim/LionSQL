@@ -720,8 +720,7 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		}
 		matched, err := sqlutil.MatchPOSIXRegex(pattern, text, false)
 		if err != nil {
-			// Fallback to case-insensitive literal substring match on malformed regex
-			matched = strings.Contains(strings.ToLower(text), strings.ToLower(pattern))
+			return storage.BoolValue(false)
 		}
 		return storage.BoolValue(matched)
 

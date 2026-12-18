@@ -9,11 +9,11 @@ import (
 
 func TestP2_ConvertValue_InvalidNumericStringNotZero(t *testing.T) {
 	v := ConvertValue("abc", storage.TypeInt)
-	if v.Type == storage.TypeInt && v.IVal == 0 {
+	if !v.IsNull && v.Type == storage.TypeInt && v.IVal == 0 {
 		t.Fatalf("ConvertValue('abc', TypeInt) silently returned IntValue(0)")
 	}
 	vf := ConvertValue("abc", storage.TypeReal)
-	if vf.Type == storage.TypeReal && vf.FVal == 0 {
+	if !vf.IsNull && vf.Type == storage.TypeReal && vf.FVal == 0 {
 		t.Fatalf("ConvertValue('abc', TypeReal) silently returned RealValue(0)")
 	}
 }

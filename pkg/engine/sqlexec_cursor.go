@@ -348,6 +348,17 @@ func (s *Coordinator) execOpenCursor(query string, start time.Time, cs *ClientSe
 	cursorQuery := cur.Query
 	cs.Mu.Unlock()
 
+	defer func() {
+		if r := recover(); r != nil {
+			cs.Mu.Lock()
+			if c, ok := cs.Cursors[lookupKey]; ok && c.OpenGen == startGen {
+				c.IsOpening = false
+			}
+			cs.Mu.Unlock()
+			panic(r)
+		}
+	}()
+
 	res, err := s.execSelect(cursorQuery, start, cs)
 
 	cs.Mu.Lock()

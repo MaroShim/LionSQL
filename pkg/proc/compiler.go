@@ -1407,18 +1407,108 @@ func ExtractSimpleEq(expr Expr) (string, Expr, bool) {
 	return "", nil, false
 }
 
+var aggregateFuncNames = map[string]bool{
+	"COUNT":             true,
+	"SUM":               true,
+	"AVG":               true,
+	"MIN":               true,
+	"MAX":               true,
+	"STRING_AGG":        true,
+	"GROUP_CONCAT":      true,
+	"PERCENTILE_CONT":   true,
+	"PERCENTILE_DISC":   true,
+	"APPROX_PERCENTILE": true,
+	"MEDIAN":            true,
+}
+
+func exprHasAggregate(e Expr, depth int) bool {
+	if e == nil || depth > 64 {
+		return false
+	}
+	switch n := e.(type) {
+	case *FunctionCallExpr:
+		if aggregateFuncNames[strings.ToUpper(n.Name)] {
+			return true
+		}
+		for _, a := range n.Args {
+			if exprHasAggregate(a, depth+1) {
+				return true
+			}
+		}
+	case *WithinGroupExpr:
+		return true
+	case *BinaryExpr:
+		return exprHasAggregate(n.Left, depth+1) || exprHasAggregate(n.Right, depth+1)
+	case *UnaryExpr:
+		return exprHasAggregate(n.Expr, depth+1)
+	case *CastExpr:
+		return exprHasAggregate(n.Expr, depth+1)
+	case *CaseExpr:
+		if exprHasAggregate(n.Operand, depth+1) || exprHasAggregate(n.Else, depth+1) {
+			return true
+		}
+		for _, w := range n.Whens {
+			if exprHasAggregate(w.Condition, depth+1) || exprHasAggregate(w.Result, depth+1) {
+				return true
+			}
+		}
+	case *InExpr:
+		if exprHasAggregate(n.Expr, depth+1) {
+			return true
+		}
+		for _, item := range n.List {
+			if exprHasAggregate(item, depth+1) {
+				return true
+			}
+		}
+	case *BetweenExpr:
+		return exprHasAggregate(n.Expr, depth+1) || exprHasAggregate(n.Low, depth+1) || exprHasAggregate(n.High, depth+1)
+	case *IsNullExpr:
+		return exprHasAggregate(n.Expr, depth+1)
+	}
+	return false
+}
+
+func exprHasWindow(e Expr, depth int) bool {
+	if e == nil || depth > 64 {
+		return false
+	}
+	switch n := e.(type) {
+	case *FunctionCallExpr:
+		if n.HasOver {
+			return true
+		}
+		for _, a := range n.Args {
+			if exprHasWindow(a, depth+1) {
+				return true
+			}
+		}
+	case *WithinGroupExpr:
+		if n.HasOver {
+			return true
+		}
+	case *BinaryExpr:
+		return exprHasWindow(n.Left, depth+1) || exprHasWindow(n.Right, depth+1)
+	case *UnaryExpr:
+		return exprHasWindow(n.Expr, depth+1)
+	case *CastExpr:
+		return exprHasWindow(n.Expr, depth+1)
+	case *CaseExpr:
+		if exprHasWindow(n.Operand, depth+1) || exprHasWindow(n.Else, depth+1) {
+			return true
+		}
+		for _, w := range n.Whens {
+			if exprHasWindow(w.Condition, depth+1) || exprHasWindow(w.Result, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func hasAggregates(projections []Projection) bool {
 	for _, p := range projections {
-		if p.Expr == nil {
-			continue
-		}
-		pUpper := strings.ToUpper(p.Expr.String())
-		if strings.Contains(pUpper, "COUNT(") || strings.Contains(pUpper, "SUM(") ||
-			strings.Contains(pUpper, "AVG(") || strings.Contains(pUpper, "MIN(") ||
-			strings.Contains(pUpper, "MAX(") || strings.Contains(pUpper, "STRING_AGG(") ||
-			strings.Contains(pUpper, "GROUP_CONCAT(") || strings.Contains(pUpper, "PERCENTILE_CONT(") ||
-			strings.Contains(pUpper, "PERCENTILE_DISC(") || strings.Contains(pUpper, "APPROX_PERCENTILE(") ||
-			strings.Contains(pUpper, "MEDIAN(") {
+		if exprHasAggregate(p.Expr, 0) {
 			return true
 		}
 	}
@@ -1427,17 +1517,7 @@ func hasAggregates(projections []Projection) bool {
 
 func hasWindowFunctions(projections []Projection) bool {
 	for _, p := range projections {
-		if p.Expr == nil {
-			continue
-		}
-		if fn, ok := p.Expr.(*FunctionCallExpr); ok && fn.HasOver {
-			return true
-		}
-		if wg, ok := p.Expr.(*WithinGroupExpr); ok && wg.HasOver {
-			return true
-		}
-		pUpper := strings.ToUpper(p.Expr.String())
-		if strings.Contains(pUpper, " OVER ") || strings.Contains(pUpper, " OVER(") {
+		if exprHasWindow(p.Expr, 0) {
 			return true
 		}
 	}

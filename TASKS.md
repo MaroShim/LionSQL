@@ -747,7 +747,7 @@
 | `DONE` | **`SPEC-FUZZ-EXTREME-HARDCORE-5`** |  | Test | P2 | 11th Session 5 Apex Extreme Dimensions Fuzzing & SkipList Collation Parity | [`notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md`](notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md) |  |
 | `DONE` | **`SPEC-FUZZ-EXTREME-HARDCORE-6`** |  | P1 | P2 | Implement 12th session 5 Zenith Ultimate Dimensions hardcore fuzzing and resolve transaction rollback sync defects |  |  |
 | `DONE` | **`SQL-GOOSE-IDENTITY-1`** |  | Durability | P2 | PostgreSQL `GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY` 지원 및 goose 마이그레이션 호환 |  |  |
-| `PENDING` | **`SQL-INV12-ERR-TYPE-PARITY-1`** |  | Engine | P2 | Invariant 12 잔존 위반, sp_prepare/평가 에러, 타입 강제 및 DDL/커서 보완 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`SQL-INV12-ERR-TYPE-PARITY-1`** |  | Engine | P2 | Invariant 12 잔존 위반, sp_prepare/평가 에러, 타입 강제 및 DDL/커서 보완 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`SQL-WRITABLE-CTE-1`** |  | Durability | P2 | PostgreSQL Writable CTE (`WITH ... INSERT/UPDATE/DELETE ... RETURNING`) 및 `::type[]` 캐스트 지원 |  |  |
 | `DONE` | **`SSMS-OE-3PART-TOP`** | `1.0-GA` | Ecosystem | P2 | SSMS 테이블 우클릭 Select Top 1000 / Edit Top 200 3-Part 이름 정규화 및 실행 검증 | [`notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md`](notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md) |  |
 | `DONE` | **`SSMS-OE-COMPAT-1`** |  | Ecosystem | P2 | SSMS Object Explorer 호환성 (sys.resource_governor_configuration, HostPlatform 배치 및 가상 카탈로그 수식 평가) |  |  |
@@ -6842,8 +6842,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] Invariant 12 잔존 위반, sp_prepare/평가 에러, 타입 강제 및 DDL/커서 보완 (P1) `SQL-INV12-ERR-TYPE-PARITY-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-18 03:15:26
+### [DONE] Invariant 12 잔존 위반, sp_prepare/평가 에러, 타입 강제 및 DDL/커서 보완 (P1) `SQL-INV12-ERR-TYPE-PARITY-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-18 04:10:47
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---

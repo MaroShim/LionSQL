@@ -230,7 +230,7 @@ func TestCoordinator_ReapIdleClientSessions_AbandonedTransactionRollback(t *test
 	waitUntilCondition(t, 500*time.Millisecond, "abandoned transaction rollback and session reap", func() bool {
 		cs.Mu.Lock()
 		defer cs.Mu.Unlock()
-		return cs.Tx() == nil && cs.Session == nil
+		return !cs.sessInUse && cs.Tx() == nil && cs.Session == nil
 	})
 
 	// After rollback and reap, verify the uncommitted row was NOT persisted

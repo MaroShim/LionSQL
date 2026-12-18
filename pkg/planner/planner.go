@@ -1649,16 +1649,20 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 
 							allCovered := true
 							for _, proj := range q.Projections {
-								clean := strings.ToLower(strings.TrimSpace(proj))
+								exprPart := strings.TrimSpace(proj)
+								if asIdx := sqlutil.FindTopLevelKeyword(exprPart, "AS"); asIdx != -1 {
+									exprPart = strings.TrimSpace(exprPart[:asIdx])
+								}
+								clean := strings.ToLower(exprPart)
 								if clean == "count(*)" || clean == "count(1)" {
 									continue
 								}
-								if dotIdx := strings.Index(clean, "."); dotIdx != -1 {
-									clean = clean[dotIdx+1:]
+								if sqlutil.FindTopLevelChar(clean, '(') == -1 {
+									if dotIdx := sqlutil.FindTopLevelChar(clean, '.'); dotIdx != -1 {
+										clean = strings.TrimSpace(clean[dotIdx+1:])
+									}
 								}
-								if asIdx := strings.Index(clean, " as "); asIdx != -1 {
-									clean = strings.TrimSpace(clean[:asIdx])
-								}
+								clean = cleanIdent(clean)
 								if !coveredCols[clean] {
 									allCovered = false
 									break
