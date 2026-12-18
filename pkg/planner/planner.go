@@ -1695,8 +1695,14 @@ func (p *Planner) BuildMultiJoinPlanWithStats(q *QueryInfo, schema *storage.Tabl
 								}
 							}
 							isCovering = allCovered
-							if isCovering && p != nil && p.Dialect == DialectPostgres && indexHasVarCharColumn(schema, idx) {
-								isCovering = false
+							if isCovering && indexHasVarCharColumn(schema, idx) {
+								if p != nil && p.Dialect == DialectPostgres {
+									isCovering = false
+								} else if strings.Contains(strings.ToUpper(op), "LIKE") || sqlutil.ContainsKeyword(q.WhereClause, "LIKE", false) || sqlutil.ContainsKeyword(q.WhereClause, "ILIKE", false) {
+									// Index keys normalize VARCHAR values (trimming trailing spaces and case-folding),
+									// which breaks length/character-exact LIKE predicates such as `c1 LIKE '_'`.
+									isCovering = false
+								}
 							}
 						}
 					}
