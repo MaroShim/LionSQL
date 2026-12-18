@@ -3,6 +3,7 @@
 package wiredtiger
 
 import (
+	"errors"
 	"strings"
 
 	"lionsql/pkg/storage"
@@ -22,7 +23,10 @@ func (a *wtFkAdapter) HasRowByPK(tableName string, pk string, lockParent bool) (
 	// In WiredTiger, check if the parent PK exists by seeking raw bytes
 	_, err := a.tx.getRawBytesLocked(tableName, storage.StringValue(pk))
 	if err != nil {
-		return false, nil
+		if errors.Is(err, storage.ErrKeyNotFound) {
+			return false, nil
+		}
+		return false, err
 	}
 	return true, nil
 }
@@ -133,7 +137,7 @@ func (a *wtFkAdapter) FindChildPKs(childTable string, fk storage.ForeignKeySchem
 }
 
 func (a *wtFkAdapter) CascadeDelete(childTable string, pk storage.Value, depth int) error {
-	return a.tx.deleteLocked(childTable, pk)
+	return a.tx.deleteWithDepthLocked(childTable, pk, depth)
 }
 
 func (a *wtFkAdapter) CascadeUpdate(childTable string, pk storage.Value, patch storage.Record, depth int) error {

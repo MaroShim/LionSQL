@@ -840,14 +840,42 @@ func (e *Engine) saveLSN() error {
 		return nil
 	}
 	target := filepath.Clean(e.lsnPath())
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, []byte(strconv.FormatInt(lsn, 10)+"\n"), 0644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, target); err != nil {
+	if err := atomicWriteFileSynced(target, []byte(strconv.FormatInt(lsn, 10)+"\n")); err != nil {
 		return err
 	}
 	e.lastSavedLSN.Store(lsn)
+	return nil
+}
+
+func atomicWriteFileSynced(target string, data []byte) error {
+	cleanTarget := filepath.Clean(target)
+	tmp := cleanTarget + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, cleanTarget); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if dir, err := os.Open(filepath.Dir(cleanTarget)); err == nil {
+		_ = dir.Sync()
+		_ = dir.Close()
+	}
 	return nil
 }
 
@@ -1500,12 +1528,7 @@ func (e *Engine) saveCatalog() error {
 	if err != nil {
 		return err
 	}
-	target := filepath.Clean(e.catalogPath())
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, target)
+	return atomicWriteFileSynced(e.catalogPath(), data)
 }
 
 func (e *Engine) Close() error {
@@ -4458,14 +4481,14 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 
 		var keyBuf [256]byte
 		cKey, cleanup := fastCString(p.pkStr, keyBuf[:])
-		if cleanup != nil {
-			defer cleanup()
-		}
 
 		var pData unsafe.Pointer
 		var sz C.size_t
 		if ret := C.go_wt_cursor_get(tableCur, cKey, &pData, &sz); ret == 0 && pData != nil {
 			C.go_wt_cursor_reset(tableCur)
+			if cleanup != nil {
+				cleanup()
+			}
 			return fmt.Errorf("%w: key %q in table %q", storage.ErrKeyExists, p.pkStr, tableName)
 		}
 
@@ -4475,7 +4498,11 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 			pData = nil
 		}
 
-		if ret := C.go_wt_cursor_insert_raw(tableCur, cKey, pData, C.size_t(len(recBytes))); ret != 0 {
+		ret := C.go_wt_cursor_insert_raw(tableCur, cKey, pData, C.size_t(len(recBytes)))
+		if cleanup != nil {
+			cleanup()
+		}
+		if ret != 0 {
 			return wtOpError("cursor_insert_batch_primary", int(ret))
 		}
 
@@ -4506,6 +4533,29 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 			uri   string
 		}
 
+		var insertedIdx []batchIndexEntry
+		rollbackBatch := func() {
+			for j := len(insertedIdx) - 1; j >= 0; j-- {
+				ie := insertedIdx[j]
+				if rc, err := tx.sess.acquireCursor(ie.uri); err == nil {
+					_ = removeIndexEntry(rc, ie.key)
+					tx.sess.releaseCursor(ie.uri, rc)
+				}
+			}
+			tableURI := tbl.TableURI()
+			if pc, err := tx.sess.acquireCursor(tableURI); err == nil {
+				for _, pr := range prepRows {
+					var kb [256]byte
+					ck, cl := fastCString(pr.pkStr, kb[:])
+					_ = C.go_wt_cursor_remove_key(pc, ck)
+					if cl != nil {
+						cl()
+					}
+				}
+				tx.sess.releaseCursor(tableURI, pc)
+			}
+		}
+
 		for _, idx := range tbl.Indexes {
 			if idx.Disabled {
 				continue
@@ -4516,7 +4566,10 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 				if !storage.MatchPartialIndexRow(tbl, &idx, p.row) {
 					continue
 				}
-				k, v, _ := formatIndexKeyValueFromRow(tbl, p.row, &idx, p.pkStr)
+				k, v, ok := formatIndexKeyValueFromRow(tbl, p.row, &idx, p.pkStr)
+				if !ok {
+					continue
+				}
 				entries = append(entries, batchIndexEntry{
 					key:   k,
 					value: v,
@@ -4535,14 +4588,17 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 			idxURI := tbl.IndexFileURI()
 			idxCur, cErr := tx.sess.acquireCursor(idxURI)
 			if cErr != nil {
+				rollbackBatch()
 				return cErr
 			}
 
 			for _, e := range entries {
 				if err := insertIndexEntry(idxCur, e.key, e.value); err != nil {
 					tx.sess.releaseCursor(idxURI, idxCur)
+					rollbackBatch()
 					return err
 				}
+				insertedIdx = append(insertedIdx, e)
 				if len(tx.savepoints) > 0 && len(tx.undoLog) > 0 {
 					lastPhys := tx.undoLog[len(tx.undoLog)-1]
 					lastPhys.NewIdx = append(lastPhys.NewIdx, storage.IndexImage{
@@ -5318,13 +5374,17 @@ func (tx *WTTx) Delete(tableName string, pk storage.Value) error {
 }
 
 func (tx *WTTx) deleteLocked(tableName string, pk storage.Value) error {
+	return tx.deleteWithDepthLocked(tableName, pk, 0)
+}
+
+func (tx *WTTx) deleteWithDepthLocked(tableName string, pk storage.Value, depth int) error {
 	if err := tx.sess.engine.checkTainted(); err != nil {
 		return err
 	}
 	if err := tx.tryAcquireWriteLockLocked(tableName, pk.String()); err != nil {
 		return err
 	}
-	if err := tx.checkReferencingFKsOnDeleteLocked(tableName, pk); err != nil {
+	if err := tx.checkReferencingFKsOnDeleteWithDepthLocked(tableName, pk, depth); err != nil {
 		return err
 	}
 
@@ -5591,8 +5651,11 @@ func (tx *WTTx) checkForeignKeyFromRowLocked(tbl *storage.TableSchema, row stora
 			}
 			_, err := tx.getRawBytesLocked(pTbl.Name, childVals[0])
 			if err != nil {
-				return fmt.Errorf("%w: foreign key %q references non-existent row in %q",
-					storage.ErrForeignKeyViolation, fk.Name, fk.ParentTable)
+				if errors.Is(err, storage.ErrKeyNotFound) {
+					return fmt.Errorf("%w: foreign key %q references non-existent row in %q",
+						storage.ErrForeignKeyViolation, fk.Name, fk.ParentTable)
+				}
+				return err
 			}
 			continue
 		}
@@ -5633,7 +5696,10 @@ func (tx *WTTx) parentRecordExistsUnderLock(pTbl *storage.TableSchema, pCols []s
 	if parentPkCol != nil && len(pCols) == 1 && strings.EqualFold(pCols[0], parentPkCol.Name) {
 		_, err := tx.getRawBytesLocked(pTbl.Name, childVals[0])
 		if err != nil {
-			return false, nil
+			if errors.Is(err, storage.ErrKeyNotFound) {
+				return false, nil
+			}
+			return false, err
 		}
 		return true, nil
 	}
@@ -5722,13 +5788,20 @@ func extractCompositeIndexKey(vals []storage.Value) storage.Value {
 }
 
 func (tx *WTTx) checkReferencingFKsOnDeleteLocked(tableName string, pk storage.Value) error {
+	return tx.checkReferencingFKsOnDeleteWithDepthLocked(tableName, pk, 0)
+}
+
+func (tx *WTTx) checkReferencingFKsOnDeleteWithDepthLocked(tableName string, pk storage.Value, depth int) error {
 	pTbl, err := tx.getTableLocked(tableName)
 	if err != nil {
 		return err
 	}
 	oldRec, err := tx.getLocked(tableName, pk)
 	if err != nil {
-		return nil
+		if errors.Is(err, storage.ErrKeyNotFound) {
+			return nil
+		}
+		return err
 	}
 
 	var childRefs []fkengine.ChildReference
@@ -5744,7 +5817,7 @@ func (tx *WTTx) checkReferencingFKsOnDeleteLocked(tableName string, pk storage.V
 
 	adapter := &wtFkAdapter{tx: tx}
 	fke := fkengine.New(adapter)
-	return fke.HandleParentDelete(pTbl.Name, oldRec, childRefs, 0)
+	return fke.HandleParentDelete(pTbl.Name, oldRec, childRefs, depth)
 }
 
 func (tx *WTTx) Get(tableName string, pk storage.Value) (storage.Record, error) {
