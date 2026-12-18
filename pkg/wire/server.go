@@ -813,14 +813,22 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 	// Create/bind session dialect, authenticated user, and startup database
 	s.coordinator.SetSessionDialect(sessID, engine.DialectPostgres)
-	bindUser := s.coordinator.IsAuthEnabled() || strings.EqualFold(username, "postgres") || strings.EqualFold(username, "sa") || strings.EqualFold(username, "dbo")
+	bindUser := s.coordinator.IsAuthEnabled() || strings.EqualFold(username, "postgres") || strings.EqualFold(username, "sa") || strings.EqualFold(username, "dbo") || strings.EqualFold(username, "guest")
 	if !bindUser && authSvc != nil {
 		if login, err := authSvc.GetLogin(username); err == nil && login != nil {
+			bindUser = true
+		} else if authSvc.HasDBUser(username) {
 			bindUser = true
 		}
 	}
 	if bindUser {
-		s.coordinator.SetSessionUser(sessID, username)
+		sessionUser := username
+		if authSvc != nil {
+			if resolved := authSvc.ResolveUserForLogin(username); resolved != "" {
+				sessionUser = resolved
+			}
+		}
+		s.coordinator.SetSessionUser(sessID, sessionUser)
 	}
 	if cs := s.coordinator.GetSession(sessID); cs != nil {
 		cs.Mu.Lock()
@@ -3303,6 +3311,9 @@ func decodeBinaryArray(b []byte, arrayOID int32) string {
 		}
 	}
 
+	if totalElems*4 > int64(r.Len()) {
+		return "{}"
+	}
 	elements := make([]string, 0, totalElems)
 	nulls := make([]bool, 0, totalElems)
 	for i := int64(0); i < totalElems; i++ {

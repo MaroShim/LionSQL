@@ -294,6 +294,11 @@ func (l *filterLexer) nextToken() filterToken {
 				continue
 			}
 			if l.input[l.pos] == quote {
+				if quote == '\'' && l.pos+1 < len(l.input) && l.input[l.pos+1] == '\'' {
+					val.WriteRune('\'')
+					l.pos += 2
+					continue
+				}
 				l.pos++
 				break
 			}
@@ -308,7 +313,7 @@ func (l *filterLexer) nextToken() filterToken {
 	start := l.pos
 	for l.pos < len(l.input) {
 		c := l.input[l.pos]
-		if isWhitespace(c) || c == '(' || c == ')' || c == ',' || c == '>' || c == '<' || c == '=' || c == '~' || c == '!' || c == '&' || c == '|' {
+		if isWhitespace(c) || c == '(' || c == ')' || c == ',' || c == '>' || c == '<' || c == '=' || c == '~' || c == '!' || c == '&' || c == '|' || c == '\'' || c == '"' {
 			break
 		}
 		l.pos++

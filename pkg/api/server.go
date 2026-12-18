@@ -267,6 +267,20 @@ func (s *Server) handleCDCStream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "CDC streaming is not configured", http.StatusServiceUnavailable)
 		return
 	}
+	if s.rls != nil {
+		authCtx := s.extractAuthContext(r)
+		if authCtx == nil || (!authCtx.IsSuperuser && authCtx.Role != "admin") {
+			tableFilter := strings.TrimSpace(r.URL.Query().Get("table"))
+			if tableFilter == "" {
+				writeError(w, http.StatusForbidden, fmt.Errorf("admin or superuser authorization required for global CDC stream"))
+				return
+			}
+			if rules, ok := s.rls.GetRules(tableFilter); ok && (rules.ListRule != nil || rules.ViewRule != nil) {
+				writeError(w, http.StatusForbidden, fmt.Errorf("CDC stream denied on RLS-protected table %q", tableFilter))
+				return
+			}
+		}
+	}
 	s.cdcStreamer.ServeHTTP(w, r)
 }
 

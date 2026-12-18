@@ -1111,7 +1111,13 @@ func (s *Server) handleLogin7(conn net.Conn, pkt *Packet, sess *ConnectionSessio
 			}
 		}
 		s.coordinator.SetSessionDialect(sess.SessionID, engine.DialectTSQL)
-		s.coordinator.SetSessionUser(sess.SessionID, sess.UserName)
+		sessionUser := sess.UserName
+		if authSvc != nil {
+			if resolved := authSvc.ResolveUserForLogin(sess.UserName); resolved != "" {
+				sessionUser = resolved
+			}
+		}
+		s.coordinator.SetSessionUser(sess.SessionID, sessionUser)
 		sess.clientSession = s.coordinator.GetSession(sess.SessionID)
 		if sess.clientSession != nil && sess.Database != "" {
 			sess.clientSession.Mu.Lock()

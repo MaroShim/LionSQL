@@ -526,6 +526,15 @@ func (s *AuthService) ListAPIKeys() []*APIKey {
 	return res
 }
 
+func normalizeAPIKeyTable(table string) string {
+	s := strings.TrimSpace(table)
+	if idx := strings.LastIndex(s, "."); idx >= 0 {
+		s = s[idx+1:]
+	}
+	s = strings.Trim(s, "[]\"'` ")
+	return strings.ToLower(s)
+}
+
 // CheckTableAccess verifies whether an API key has permission to access a specific table.
 func (k *APIKey) CheckTableAccess(table string, isWrite bool) error {
 	if k == nil {
@@ -537,9 +546,9 @@ func (k *APIKey) CheckTableAccess(table string, isWrite bool) error {
 	if len(k.AllowedTables) == 0 {
 		return nil // Access to all tables permitted
 	}
-	normTable := strings.ToLower(strings.TrimSpace(table))
+	normTable := normalizeAPIKeyTable(table)
 	for _, allowed := range k.AllowedTables {
-		if allowed == "*" || allowed == normTable {
+		if allowed == "*" || normalizeAPIKeyTable(allowed) == normTable {
 			return nil
 		}
 	}

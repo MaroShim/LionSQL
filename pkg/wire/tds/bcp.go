@@ -96,25 +96,28 @@ func (s *Server) handleBulkLoad(conn net.Conn, pkt *Packet, sess *ConnectionSess
 		return
 	}
 
-	if s.coordinator != nil && !storage.IsTemporaryTable(tbl.Name) {
-		if authSvc := s.coordinator.AuthService(); authSvc != nil && s.coordinator.IsAuthEnabled() {
-			user := sess.UserName
-			if cs != nil {
-				cs.Mu.Lock()
-				if cs.User != "" {
-					user = cs.User
-				}
-				cs.Mu.Unlock()
+	if s.coordinator != nil && !strings.HasPrefix(tbl.Name, "#") {
+		authSvc := s.coordinator.AuthService()
+		if authSvc == nil {
+			s.sendBulkError(conn, sess, fmt.Sprintf("The INSERT permission was denied on the object '%s'", tbl.Name))
+			return
+		}
+		user := sess.UserName
+		if cs != nil {
+			cs.Mu.Lock()
+			if cs.User != "" {
+				user = cs.User
 			}
-			if user == "" {
-				s.sendBulkError(conn, sess, fmt.Sprintf("The INSERT permission was denied on the object '%s'", tbl.Name))
-				return
-			}
-			allowed, permErr := authSvc.HasTablePermission(user, tbl.Name, auth.PrivInsert)
-			if permErr != nil || !allowed {
-				s.sendBulkError(conn, sess, fmt.Sprintf("The INSERT permission was denied on the object '%s'", tbl.Name))
-				return
-			}
+			cs.Mu.Unlock()
+		}
+		if user == "" {
+			s.sendBulkError(conn, sess, fmt.Sprintf("The INSERT permission was denied on the object '%s'", tbl.Name))
+			return
+		}
+		allowed, permErr := authSvc.HasTablePermission(user, tbl.Name, auth.PrivInsert)
+		if permErr != nil || !allowed {
+			s.sendBulkError(conn, sess, fmt.Sprintf("The INSERT permission was denied on the object '%s'", tbl.Name))
+			return
 		}
 	}
 
@@ -446,8 +449,10 @@ func readBCPColumnValue(r *bytes.Reader, col storage.Column) (storage.Value, err
 			return storage.IntValue(v), err
 		default:
 			buf := make([]byte, actualLen)
-			_, err := io.ReadFull(r, buf)
-			return storage.Value{}, err
+			if _, err := io.ReadFull(r, buf); err != nil {
+				return storage.Value{}, err
+			}
+			return storage.Value{}, fmt.Errorf("invalid BCP INT length: %d", actualLen)
 		}
 
 	case storage.TypeFloat:
@@ -468,8 +473,10 @@ func readBCPColumnValue(r *bytes.Reader, col storage.Column) (storage.Value, err
 			return storage.FloatValue(v), err
 		default:
 			buf := make([]byte, actualLen)
-			_, err := io.ReadFull(r, buf)
-			return storage.Value{}, err
+			if _, err := io.ReadFull(r, buf); err != nil {
+				return storage.Value{}, err
+			}
+			return storage.Value{}, fmt.Errorf("invalid BCP FLOAT length: %d", actualLen)
 		}
 
 	case storage.TypeBool:
@@ -499,28 +506,26 @@ func readBCPColumnValue(r *bytes.Reader, col storage.Column) (storage.Value, err
 				if plpLen == 0xFFFFFFFFFFFFFFFF {
 					return storage.NullValue(storage.TypeVarChar), nil
 				}
-				if plpLen != 0 {
-					var plpBuf bytes.Buffer
-					for {
-						var chunkLen uint32
-						if err := binary.Read(r, binary.LittleEndian, &chunkLen); err != nil {
-							return storage.Value{}, err
-						}
-						if chunkLen == 0 {
-							break
-						}
-						if int64(chunkLen) > int64(r.Len()) || int(chunkLen) > MaxTDSMessageSize || plpBuf.Len()+int(chunkLen) > MaxTDSMessageSize {
-							return storage.Value{}, fmt.Errorf("BCP PLP chunk length %d exceeds remaining/max bounds", chunkLen)
-						}
-						chunk := make([]byte, chunkLen)
-						if _, err := io.ReadFull(r, chunk); err != nil {
-							return storage.Value{}, err
-						}
-						plpBuf.Write(chunk)
+				var plpBuf bytes.Buffer
+				for {
+					var chunkLen uint32
+					if err := binary.Read(r, binary.LittleEndian, &chunkLen); err != nil {
+						return storage.Value{}, err
 					}
-					data := plpBuf.Bytes()
-					return storage.StringValue(decodeTDSString(data)), nil
+					if chunkLen == 0 {
+						break
+					}
+					if int64(chunkLen) > int64(r.Len()) || int(chunkLen) > MaxTDSMessageSize || plpBuf.Len()+int(chunkLen) > MaxTDSMessageSize {
+						return storage.Value{}, fmt.Errorf("BCP PLP chunk length %d exceeds remaining/max bounds", chunkLen)
+					}
+					chunk := make([]byte, chunkLen)
+					if _, err := io.ReadFull(r, chunk); err != nil {
+						return storage.Value{}, err
+					}
+					plpBuf.Write(chunk)
 				}
+				data := plpBuf.Bytes()
+				return storage.StringValue(decodeTDSString(data)), nil
 			}
 			return storage.NullValue(storage.TypeVarChar), nil
 		}

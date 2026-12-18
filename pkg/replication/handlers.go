@@ -37,12 +37,12 @@ func (m *Manager) isAuthorized(r *http.Request) bool {
 	// When cluster token is configured, check authorized credentials:
 	// 1. Check X-Cluster-Token header
 	reqToken := r.Header.Get("X-Cluster-Token")
-	if reqToken != "" && subtle.ConstantTimeCompare([]byte(reqToken), []byte(token)) == 1 {
+	if reqToken != "" && token != "" && subtle.ConstantTimeCompare([]byte(reqToken), []byte(token)) == 1 {
 		return true
 	}
 
 	// 2. Check ?cluster_token= query parameter
-	if qToken := r.URL.Query().Get("cluster_token"); qToken != "" {
+	if qToken := r.URL.Query().Get("cluster_token"); qToken != "" && token != "" {
 		if subtle.ConstantTimeCompare([]byte(qToken), []byte(token)) == 1 {
 			return true
 		}
@@ -52,17 +52,19 @@ func (m *Manager) isAuthorized(r *http.Request) bool {
 	authHeader := r.Header.Get("Authorization")
 	if strings.HasPrefix(authHeader, "Bearer ") {
 		bearer := strings.TrimPrefix(authHeader, "Bearer ")
-		if subtle.ConstantTimeCompare([]byte(bearer), []byte(token)) == 1 {
-			return true
-		}
-		if validator != nil && validator(bearer) {
-			return true
+		if bearer != "" {
+			if token != "" && subtle.ConstantTimeCompare([]byte(bearer), []byte(token)) == 1 {
+				return true
+			}
+			if validator != nil && validator(bearer) {
+				return true
+			}
 		}
 	}
 
 	// 4. Check ?token= query parameter (support SSE / streaming parameter auth)
 	if qToken := r.URL.Query().Get("token"); qToken != "" {
-		if subtle.ConstantTimeCompare([]byte(qToken), []byte(token)) == 1 {
+		if token != "" && subtle.ConstantTimeCompare([]byte(qToken), []byte(token)) == 1 {
 			return true
 		}
 		if validator != nil && validator(qToken) {

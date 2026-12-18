@@ -314,10 +314,48 @@ func (s *AuthService) CreateUser(name, loginName string, roles ...string) (*User
 	return u, nil
 }
 
+// ResolveUserForLogin returns the database user mapped to loginName, or loginName if none.
+func (s *AuthService) ResolveUserForLogin(loginName string) string {
+	norm := strings.ToLower(strings.TrimSpace(loginName))
+	if norm == "" {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if _, ok := s.dbUsers[norm]; ok {
+		return norm
+	}
+	for dbUserName, u := range s.dbUsers {
+		if strings.EqualFold(u.LoginName, norm) {
+			return dbUserName
+		}
+	}
+	return norm
+}
+
+// HasDBUser reports whether a database user or login mapping exists for name.
+func (s *AuthService) HasDBUser(name string) bool {
+	norm := strings.ToLower(strings.TrimSpace(name))
+	if norm == "" {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if _, ok := s.dbUsers[norm]; ok {
+		return true
+	}
+	for _, u := range s.dbUsers {
+		if strings.EqualFold(u.LoginName, norm) {
+			return true
+		}
+	}
+	return false
+}
+
 // DropUser removes a database-level user principal and cleans up its grants.
 func (s *AuthService) DropUser(name string) error {
 	norm := strings.ToLower(strings.TrimSpace(name))
-	if norm == "dbo" || norm == "guest" || norm == "sa" {
+	if norm == "dbo" || norm == "guest" || norm == "sa" || norm == "postgres" || norm == "admin" {
 		return errors.New("cannot drop built-in database user")
 	}
 
@@ -515,7 +553,7 @@ func (s *AuthService) HasTablePermission(user, table string, priv Privilege) (bo
 	normTable := strings.ToLower(strings.TrimSpace(table))
 
 	// Administrator bypass
-	if normUser == "sa" || normUser == "admin" || normUser == "dbo" {
+	if normUser == "sa" || normUser == "admin" || normUser == "dbo" || normUser == "postgres" {
 		return true, nil
 	}
 

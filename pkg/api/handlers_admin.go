@@ -480,6 +480,11 @@ func validateAdminFilePath(raw string) error {
 	if info, err := os.Lstat(cleaned); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("invalid file path %q: symlinks are prohibited", raw)
 	}
+	if dir := filepath.Dir(cleaned); dir != "." && dir != "/" {
+		if info, err := os.Lstat(dir); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("invalid file path %q: symlinks are prohibited", raw)
+		}
+	}
 	return nil
 }
 

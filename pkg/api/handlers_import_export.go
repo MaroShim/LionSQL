@@ -40,6 +40,15 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 
 	authCtx := s.extractAuthContext(r)
+	var listExpr FilterExpr
+	if s.rls != nil {
+		var rlsErr error
+		listExpr, rlsErr = s.rls.GetListRuleExpr(tableName, authCtx)
+		if rlsErr != nil {
+			writeError(w, http.StatusForbidden, fmt.Errorf("export denied by row-level security rule: %w", rlsErr))
+			return
+		}
+	}
 
 	cursor, err := tx.Scan(tableName)
 	if err != nil {
@@ -79,6 +88,9 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if s.rls != nil {
+				if listExpr != nil && !listExpr.Matches(row, nil) {
+					continue
+				}
 				if ok, err := s.rls.CanView(tableName, row, authCtx); err != nil || !ok {
 					continue
 				}
@@ -128,6 +140,9 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 				if v, exists := rec[col.Name]; exists && !v.IsNull {
 					rowMap[col.Name] = v.String()
 				}
+			}
+			if listExpr != nil && !listExpr.Matches(rowMap, nil) {
+				continue
 			}
 			if ok, err := s.rls.CanView(tableName, rowMap, authCtx); err != nil || !ok {
 				continue

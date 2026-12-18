@@ -19,6 +19,12 @@ func TestBatch5_Replication_EmptyClusterTokenStillChecksAuthValidator(t *testing
 		t.Fatalf("expected unauthenticated request to be rejected when authValidator is set, even if clusterToken is empty")
 	}
 
+	emptyBearerReq := httptest.NewRequest(http.MethodGet, "/api/replication/leader", nil)
+	emptyBearerReq.Header.Set("Authorization", "Bearer ")
+	if mgr.isAuthorized(emptyBearerReq) {
+		t.Fatalf("expected empty Authorization: Bearer header to be rejected when clusterToken is empty")
+	}
+
 	authReq := httptest.NewRequest(http.MethodGet, "/api/replication/leader", nil)
 	authReq.Header.Set("Authorization", "Bearer valid")
 	if !mgr.isAuthorized(authReq) {

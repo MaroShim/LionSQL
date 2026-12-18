@@ -236,11 +236,12 @@ func (s *Server) handleCopy(conn net.Conn, query string, sessID string) {
 }
 
 type pgCopyReader struct {
-	conn    net.Conn
-	current []byte
-	buf     []byte
-	eof     bool
-	err     error
+	conn         net.Conn
+	current      []byte
+	buf          []byte
+	eof          bool
+	err          error
+	fatalFraming bool
 }
 
 func (r *pgCopyReader) Read(p []byte) (int, error) {
@@ -261,6 +262,7 @@ func (r *pgCopyReader) Read(p []byte) (int, error) {
 		msgLen := binary.BigEndian.Uint32(msgHeader[1:5])
 		if msgLen < 4 || msgLen > MaxPGMessageSize {
 			r.err = fmt.Errorf("invalid COPY message length: %d", msgLen)
+			r.fatalFraming = true
 			return 0, r.err
 		}
 
@@ -287,6 +289,7 @@ func (r *pgCopyReader) Read(p []byte) (int, error) {
 			return 0, r.err
 		default:
 			r.err = fmt.Errorf("unexpected message in COPY stream: %c", msgType)
+			r.fatalFraming = true
 			return 0, r.err
 		}
 	}
@@ -311,12 +314,14 @@ func (r *pgCopyReader) Drain() {
 
 // authorizeCopyTable enforces fail-closed RBAC table permissions for COPY IN/OUT.
 func (s *Server) authorizeCopyTable(conn net.Conn, sessID string, cs *engine.ClientSession, tableName string, priv auth.Privilege) bool {
-	if s.coordinator == nil || storage.IsTemporaryTable(tableName) {
+	if s.coordinator == nil || strings.HasPrefix(tableName, "#") {
 		return true
 	}
 	authSvc := s.coordinator.AuthService()
-	if authSvc == nil || !s.coordinator.IsAuthEnabled() {
-		return true
+	if authSvc == nil {
+		_ = WriteErrorWithCode(conn, fmt.Sprintf("permission denied for table %s", tableName), "42501")
+		_ = s.writeReady(conn, sessID)
+		return false
 	}
 	user := ""
 	if cs != nil {
@@ -565,6 +570,9 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 				}
 				_ = WriteErrorFromErr(conn, fmt.Errorf("malformed CSV stream: %w", err))
 				_ = s.writeReady(conn, sessID)
+				if copyReader.fatalFraming {
+					_ = conn.Close()
+				}
 				return
 			}
 			if len(fields) == 1 && strings.TrimSpace(fields[0]) == "\\." {
@@ -621,6 +629,9 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 			}
 			_ = WriteErrorFromErr(conn, fmt.Errorf("COPY scan error: %w", err))
 			_ = s.writeReady(conn, sessID)
+			if copyReader.fatalFraming {
+				_ = conn.Close()
+			}
 			return
 		}
 	}

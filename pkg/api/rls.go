@@ -48,9 +48,18 @@ func NewRLSManager() *RLSManager {
 	}
 }
 
+func normalizeRLSTableName(table string) string {
+	s := strings.TrimSpace(table)
+	if idx := strings.LastIndex(s, "."); idx >= 0 {
+		s = s[idx+1:]
+	}
+	s = strings.Trim(s, "[]\"'` ")
+	return strings.ToLower(s)
+}
+
 // SetRules stores or updates RLS rules for a table.
 func (m *RLSManager) SetRules(tr *TableRules) error {
-	if tr == nil || strings.TrimSpace(tr.TableName) == "" {
+	if tr == nil || normalizeRLSTableName(tr.TableName) == "" {
 		return errors.New("table name is required for rls rules")
 	}
 
@@ -58,7 +67,7 @@ func (m *RLSManager) SetRules(tr *TableRules) error {
 	defer m.mu.Unlock()
 
 	cpy := *tr
-	m.rules[strings.ToLower(strings.TrimSpace(tr.TableName))] = &cpy
+	m.rules[normalizeRLSTableName(tr.TableName)] = &cpy
 	return nil
 }
 
@@ -67,7 +76,7 @@ func (m *RLSManager) GetRules(table string) (*TableRules, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	r, ok := m.rules[strings.ToLower(strings.TrimSpace(table))]
+	r, ok := m.rules[normalizeRLSTableName(table)]
 	if !ok {
 		return nil, false
 	}
@@ -80,7 +89,7 @@ func (m *RLSManager) DeleteRules(table string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	delete(m.rules, strings.ToLower(strings.TrimSpace(table)))
+	delete(m.rules, normalizeRLSTableName(table))
 }
 
 // GetListRuleExpr resolves and compiles the table's ListRule into an independent FilterExpr AST.
@@ -209,7 +218,14 @@ func (m *RLSManager) CanUpdate(table string, existing, updated map[string]any, a
 			merged[k] = v
 		}
 		for k, v := range updated {
-			merged[k] = v
+			matchedKey := k
+			for ek := range merged {
+				if strings.EqualFold(ek, k) {
+					matchedKey = ek
+					break
+				}
+			}
+			merged[matchedKey] = v
 		}
 		return m.EvaluateRule(ruleStr, merged, auth)
 	}
@@ -283,7 +299,9 @@ func SubstituteAuthTokens(ruleStr string, auth *AuthContext) string {
 		if val == "" {
 			return "''"
 		}
-		return "'" + strings.ReplaceAll(val, "'", "''") + "'"
+		escaped := strings.ReplaceAll(val, "\\", "\\\\")
+		escaped = strings.ReplaceAll(escaped, "'", "''")
+		return "'" + escaped + "'"
 	}
 
 	var sb strings.Builder
