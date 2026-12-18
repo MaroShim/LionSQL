@@ -1,0 +1,50 @@
+name: Static Bug Review & Architecture Guards
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: lint-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-arch:
+    name: golangci-lint, govulncheck & TestArch (Ubuntu WiredTiger)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          check-latest: true
+
+      - name: Install WiredTiger Development Package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwiredtiger-dev
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.15
+          only-new-issues: true
+
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck -tags wiredtiger ./...
+
+      - name: Run Architecture & Doc Link Guards
+        run: |
+          go test -v -race -count=1 ./test

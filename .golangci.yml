@@ -1,0 +1,30 @@
+version: "2"
+
+run:
+  build-tags:
+    - wiredtiger
+  tests: true
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    - bodyclose
+    - sqlclosecheck
+    - rowserrcheck
+    - nilerr
+  settings:
+    govet:
+      enable:
+        - copylocks
+        - nilness
+        - printf
+        - unreachable
+  exclusions:
+    generated: lax
+    paths:
+      - pkg/proc/parser/antlr
