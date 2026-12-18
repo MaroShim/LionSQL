@@ -98,3 +98,49 @@ func TestCoordinator_AnalyzePerfWizard_RecommendsMissingIndex(t *testing.T) {
 		}
 	}
 }
+
+func TestCoordinator_AnalyzePerfWizard_AliasedColumnAndSetEnabled(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(""); err != nil {
+		t.Fatalf("open memengine: %v", err)
+	}
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, Config{})
+	defer coord.Close()
+
+	if _, err := coord.ExecuteSQL("CREATE TABLE aliased_orders (id INT PRIMARY KEY, customer_id INT NOT NULL, total INT NOT NULL);"); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+	for i := 1; i <= 15; i++ {
+		if _, err := coord.ExecuteSQL(fmt.Sprintf("INSERT INTO aliased_orders VALUES (%d, %d, %d);", i, i%4, i*10)); err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+	}
+
+	// Aliased WHERE column (o.customer_id) should still produce a recommendation
+	for i := 0; i < 12; i++ {
+		if _, err := coord.ExecuteSessionSQL("alias_sess", fmt.Sprintf("SELECT o.id, o.total FROM aliased_orders o WHERE o.customer_id = %d;", i%4)); err != nil {
+			t.Fatalf("select: %v", err)
+		}
+	}
+
+	report := coord.AnalyzePerfWizard()
+	if len(report.IndexRecommendations) == 0 {
+		t.Fatalf("expected index recommendation for aliased_orders(customer_id), got 0")
+	}
+	if report.IndexRecommendations[0].Column != "customer_id" {
+		t.Fatalf("expected column customer_id, got %+v", report.IndexRecommendations[0])
+	}
+
+	// Verify SetEnabled(false) suppresses recording
+	coord.ResetPerfWizard()
+	coord.perfProfiler.SetEnabled(false)
+	for i := 0; i < 12; i++ {
+		_, _ = coord.ExecuteSessionSQL("alias_sess", fmt.Sprintf("SELECT o.id FROM aliased_orders o WHERE o.customer_id = %d;", i%4))
+	}
+	if got := coord.perfProfiler.FingerprintCount(); got != 0 {
+		t.Fatalf("expected 0 fingerprints when profiler disabled, got %d", got)
+	}
+}

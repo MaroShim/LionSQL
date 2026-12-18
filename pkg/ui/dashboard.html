@@ -2023,6 +2023,7 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
       <!-- Step 3 & 4: Index Recommendations & 1-Click Apply -->
       <div class="card">
         <div style="font-size: 0.8rem; font-weight: 700; color: var(--primary); margin-bottom: 10px;">STEP 3 &amp; 4 · INDEX RECOMMENDATIONS &amp; 1-CLICK APPLY</div>
+        <div id="pw-error-banner" style="display:none; padding:8px 12px; margin-bottom:10px; border-radius:6px; border:1px solid var(--danger); color:var(--danger); font-size:0.8rem;"></div>
         <div id="pw-rec-list"></div>
       </div>
     </div>
@@ -2843,11 +2844,25 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function setPerfWizardError(msg) {
+      const el = document.getElementById('pw-error-banner');
+      if (!el) return;
+      if (!msg) {
+        el.style.display = 'none';
+        el.textContent = '';
+      } else {
+        el.style.display = 'block';
+        el.textContent = msg;
+      }
     }
 
     async function loadPerfWizard() {
       try {
+        setPerfWizardError('');
         const res = await fetch('/api/admin/perf-wizard', { headers: getAuthHeaders() });
         if (!res.ok) throw new Error(await res.text());
         const data = await res.json();
@@ -2887,29 +2902,39 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
         if (recs.length === 0) {
           recEl.innerHTML = '<div style="font-size:0.82rem; color:var(--text-muted);">No missing index recommendations right now.</div>';
         } else {
-          recEl.innerHTML = recs.map((r, idx) => `
+          recEl.innerHTML = recs.map((r) => `
             <div style="padding:10px; border:1px solid var(--border); border-radius:6px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
               <div style="flex:1; min-width:240px;">
                 <div style="font-weight:600; font-size:0.85rem;">${escapeWizardHTML(r.table)}.${escapeWizardHTML(r.column)}</div>
                 <div style="font-size:0.75rem; color:var(--text-muted); margin:2px 0;">${escapeWizardHTML(r.reason)}</div>
                 <code style="font-size:0.75rem;">${escapeWizardHTML(r.ddl)}</code>
               </div>
-              <button class="btn" onclick="applyPerfWizardIndex('${escapeWizardHTML(r.table)}','${escapeWizardHTML(r.column)}','${escapeWizardHTML(r.index_name)}')">Apply Index</button>
+              <button class="btn pw-apply-btn" data-table="${escapeWizardHTML(r.table)}" data-col="${escapeWizardHTML(r.column)}" data-idx="${escapeWizardHTML(r.index_name)}">Apply Index</button>
             </div>`).join('');
+          if (!recEl.dataset.boundClick) {
+            recEl.dataset.boundClick = '1';
+            recEl.addEventListener('click', (ev) => {
+              const btn = ev.target.closest('.pw-apply-btn');
+              if (btn) {
+                applyPerfWizardIndex(btn.dataset.table, btn.dataset.col, btn.dataset.idx);
+              }
+            });
+          }
         }
       } catch (err) {
-        console.error('PerfWizard load failed:', err);
+        setPerfWizardError('Failed to load Perf Wizard: ' + (err && err.message ? err.message : err));
       }
     }
 
     async function applyPerfWizardIndex(table, column, indexName) {
+      setPerfWizardError('');
       const res = await fetch('/api/admin/perf-wizard/apply-index', {
         method: 'POST',
         headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ table, column, index_name: indexName })
       });
       if (!res.ok) {
-        alert('Failed to apply index: ' + await res.text());
+        setPerfWizardError('Failed to apply index: ' + await res.text());
         return;
       }
       await loadPerfWizard();

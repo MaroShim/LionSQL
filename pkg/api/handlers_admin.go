@@ -393,7 +393,8 @@ func (s *Server) handleSetSlowQueryThreshold(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleGetPerfWizard(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.coordinator.AnalyzePerfWizard())
+	dbName := strings.TrimSpace(r.URL.Query().Get("db"))
+	writeJSON(w, http.StatusOK, s.coordinator.AnalyzePerfWizardForDB(dbName))
 }
 
 func (s *Server) handleResetPerfWizard(w http.ResponseWriter, r *http.Request) {
@@ -416,6 +417,7 @@ func isSafeWizardIdent(s string) bool {
 
 func (s *Server) handleApplyPerfWizardIndex(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		Database  string `json:"database"`
 		Table     string `json:"table"`
 		Column    string `json:"column"`
 		IndexName string `json:"index_name"`
@@ -435,7 +437,23 @@ func (s *Server) handleApplyPerfWizardIndex(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	ddl := fmt.Sprintf("CREATE INDEX %s ON %s(%s);", idx, tbl, col)
-	if _, err := s.ExecuteSQL(ddl); err != nil {
+	if dbName := strings.TrimSpace(req.Database); dbName != "" {
+		if !isSafeWizardIdent(dbName) {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid database identifier"))
+			return
+		}
+		sessID := "api_perfwiz_" + dbName
+		_, _ = s.coordinator.GetOrCreateSession(sessID)
+		defer s.coordinator.CloseSession(sessID)
+		if _, err := s.coordinator.ExecuteSessionSQL(sessID, "USE "+dbName+";"); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if _, err := s.coordinator.ExecuteSessionSQL(sessID, ddl); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+	} else if _, err := s.ExecuteSQL(ddl); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
