@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,6 +20,8 @@ import (
 const (
 	defaultPG16GateSeed  int64 = 1796478296699919000
 	defaultMSSQLGateSeed int64 = 1796479850378103000
+	// sqlNullSentinel distinguishes SQL NULL from literal string "NULL" during row comparison.
+	sqlNullSentinel string = "\x00NULL"
 )
 
 type gateConfig struct {
@@ -75,7 +78,7 @@ func rowsMatch(oracleRow, lionRow string, ciFirstCol bool) bool {
 	if len(oParts) != len(lParts) {
 		return false
 	}
-	if (oParts[0] == "NULL") != (lParts[0] == "NULL") {
+	if (oParts[0] == sqlNullSentinel) != (lParts[0] == sqlNullSentinel) {
 		return false
 	}
 	if !strings.EqualFold(strings.TrimRight(oParts[0], " "), strings.TrimRight(lParts[0], " ")) {
@@ -112,6 +115,13 @@ func (s *diffStats) recordWithOptions(kind, sql string, oracleR, lionR queryRes,
 		return
 	}
 	if oracleR.err != "" && lionR.err != "" {
+		oc := classifyError(oracleR.err)
+		lc := classifyError(lionR.err)
+		if oc != "other" && lc != "other" && oc != lc {
+			s.errMismatch.Add(1)
+			s.recordSample(kind+"_err_class", sql, oracleR, lionR)
+			return
+		}
 		s.bothErr.Add(1)
 		return
 	}
@@ -183,12 +193,52 @@ func resolveSeed(target string, flagSeed int64) int64 {
 	}
 }
 
-func normFloat(f float64) string {
-	s := fmt.Sprintf("%.4f", f)
-	if strings.Contains(s, ".") {
-		s = strings.TrimRight(s, "0")
-		s = strings.TrimRight(s, ".")
+func classifyError(errMsg string) string {
+	low := strings.ToLower(errMsg)
+	switch {
+	case strings.Contains(low, "division by zero"), strings.Contains(low, "divide by zero"):
+		return "div_zero"
+	case strings.Contains(low, "unique"), strings.Contains(low, "primary key"),
+		strings.Contains(low, "foreign key"), strings.Contains(low, "check constraint"),
+		strings.Contains(low, "not null"), strings.Contains(low, "null value in column"),
+		strings.Contains(low, "violates"), strings.Contains(low, "sqlstate 23"),
+		strings.Contains(low, "2627"), strings.Contains(low, "547"), strings.Contains(low, "515"):
+		return "constraint"
+	case strings.Contains(low, "does not exist"), strings.Contains(low, "not found"),
+		strings.Contains(low, "invalid object name"), strings.Contains(low, "invalid column name"),
+		strings.Contains(low, "unknown column"), strings.Contains(low, "undefined"):
+		return "not_found"
+	case strings.Contains(low, "syntax error"), strings.Contains(low, "incorrect syntax"),
+		strings.Contains(low, "parse error"), strings.Contains(low, "unexpected"):
+		return "syntax"
+	case strings.Contains(low, "overflow"), strings.Contains(low, "out of range"),
+		strings.Contains(low, "truncat"):
+		return "overflow"
+	case strings.Contains(low, "invalid input syntax"), strings.Contains(low, "cannot cast"),
+		strings.Contains(low, "conversion failed"), strings.Contains(low, "type mismatch"),
+		strings.Contains(low, "cannot convert"):
+		return "type"
+	default:
+		return "other"
 	}
+}
+
+func recordDDLStepResult(stats *diffStats, kind, stmt, oracleErr, lionErr string) bool {
+	if oracleErr == "" && lionErr == "" {
+		return true
+	}
+	stats.record(kind+"_DDL", stmt, queryRes{err: oracleErr}, queryRes{err: lionErr})
+	return false
+}
+
+func normFloat(f float64) string {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return fmt.Sprintf("%v", f)
+	}
+	if math.Abs(f) < 1e-12 {
+		return "0"
+	}
+	s := strconv.FormatFloat(f, 'g', 12, 64)
 	if s == "-0" {
 		return "0"
 	}

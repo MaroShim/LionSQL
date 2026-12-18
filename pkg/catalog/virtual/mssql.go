@@ -13,10 +13,6 @@ import (
 
 const mssqlServerName = "MSSQLSERVER"
 
-func isIsolatedSystemDB(currDb string) bool {
-	return strings.EqualFold(currDb, "tempdb") || strings.EqualFold(currDb, "model") || strings.EqualFold(currDb, "msdb")
-}
-
 func resolveCurrentDB(src Source) string {
 	if dbs, ok := src.(interface{ GetCurrentDatabase() string }); ok {
 		if cur := dbs.GetCurrentDatabase(); cur != "" {
@@ -203,12 +199,9 @@ func execSysColumnsJoinedWithTypes(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	currDb := resolveCurrentDB(src)
-	var tables []*storage.TableSchema
-	if !isIsolatedSystemDB(currDb) {
-		tables = src.GetSortedTables()
-	}
+	tables := src.GetSortedTables()
 	var allRows []map[string]any
+	currDb := resolveCurrentDB(src)
 	tAliasIsType := hasSysTypesTAlias(sql)
 
 	for tIdx, t := range tables {
@@ -1222,10 +1215,7 @@ func execSysTablesJoinedIndexes(src Source, sql string) (*Result, error) {
 
 	currDb := resolveCurrentDB(src)
 
-	var tables []*storage.TableSchema
-	if !isIsolatedSystemDB(currDb) {
-		tables = src.GetSortedTables()
-	}
+	tables := src.GetSortedTables()
 	for tIdx, t := range tables {
 		hasPK := false
 		for _, col := range t.Columns {
@@ -1318,12 +1308,9 @@ func execSysIndexesForSSMS(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	currDb := resolveCurrentDB(src)
-	var tables []*storage.TableSchema
-	if !isIsolatedSystemDB(currDb) {
-		tables = src.GetSortedTables()
-	}
+	tables := src.GetSortedTables()
 	var allRows []map[string]any
+	currDb := resolveCurrentDB(src)
 
 	for tIdx, t := range tables {
 		objID := tableObjectID(tIdx)
@@ -1431,12 +1418,9 @@ func execSysKeyConstraintsMSSQL(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	currDb := resolveCurrentDB(src)
-	var tables []*storage.TableSchema
-	if !isIsolatedSystemDB(currDb) {
-		tables = src.GetSortedTables()
-	}
+	tables := src.GetSortedTables()
 	var allRows []map[string]any
+	currDb := resolveCurrentDB(src)
 
 	for tIdx, t := range tables {
 		objID := tableObjectID(tIdx)
@@ -1492,12 +1476,9 @@ func execSysForeignKeysMSSQL(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	currDb := resolveCurrentDB(src)
-	var tables []*storage.TableSchema
-	if !isIsolatedSystemDB(currDb) {
-		tables = src.GetSortedTables()
-	}
+	tables := src.GetSortedTables()
 	var allRows []map[string]any
+	currDb := resolveCurrentDB(src)
 
 	for tIdx, t := range tables {
 		objID := tableObjectID(tIdx)
@@ -1562,12 +1543,9 @@ func execSysDefaultConstraintsMSSQL(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	currDb := resolveCurrentDB(src)
-	var tables []*storage.TableSchema
-	if !isIsolatedSystemDB(currDb) {
-		tables = src.GetSortedTables()
-	}
+	tables := src.GetSortedTables()
 	var allRows []map[string]any
+	currDb := resolveCurrentDB(src)
 
 	for tIdx, t := range tables {
 		objID := tableObjectID(tIdx)
@@ -1616,12 +1594,9 @@ func execSysStatsMSSQL(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	currDb := resolveCurrentDB(src)
-	var tables []*storage.TableSchema
-	if !isIsolatedSystemDB(currDb) {
-		tables = src.GetSortedTables()
-	}
+	tables := src.GetSortedTables()
 	var allRows []map[string]any
+	currDb := resolveCurrentDB(src)
 
 	for tIdx, t := range tables {
 		objID := tableObjectID(tIdx)

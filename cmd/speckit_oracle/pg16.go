@@ -62,7 +62,7 @@ func execPGNonQuery(ctx context.Context, conn *pgxpool.Conn, sql string) string 
 
 func normPGVal(v any) string {
 	if v == nil {
-		return "NULL"
+		return sqlNullSentinel
 	}
 	switch x := v.(type) {
 	case int16:
@@ -82,7 +82,7 @@ func normPGVal(v any) string {
 		return normFloat(x)
 	case pgtype.Numeric:
 		if !x.Valid {
-			return "NULL"
+			return sqlNullSentinel
 		}
 		f8, err := x.Float64Value()
 		if err == nil && f8.Valid {
@@ -400,7 +400,7 @@ func runPG16(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 					for _, stmt := range scen.Stmts {
 						pgErr := execPGNonQuery(ctx, pgConn, stmt)
 						lionErr := execPGNonQuery(ctx, lionConn, stmt)
-						if pgErr != "" || lionErr != "" {
+						if !recordDDLStepResult(stats, scen.Kind, stmt, pgErr, lionErr) {
 							break
 						}
 					}

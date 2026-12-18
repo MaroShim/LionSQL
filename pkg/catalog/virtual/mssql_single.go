@@ -14,7 +14,7 @@ import (
 // It returns handled = true when the normalized tableName matches a registered sys catalog table/view.
 func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []string, allRows []map[string]any, handled bool, err error) {
 	var tables []*storage.TableSchema
-	if src != nil && !isIsolatedSystemDB(currDb) {
+	if src != nil {
 		tables = src.GetSortedTables()
 		if len(tables) == 0 {
 			if tblList, listErr := src.ListTables(); listErr == nil {

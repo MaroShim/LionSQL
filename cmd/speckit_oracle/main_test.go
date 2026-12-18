@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"math/rand"
 	"strings"
 	"testing"
@@ -75,7 +76,10 @@ func TestRowsMatchCIGroupByKey(t *testing.T) {
 	if rowsMatch("a|2|255", "A|3|255", true) {
 		t.Fatalf("expected mismatch when aggregate count column differs")
 	}
-	if rowsMatch("NULL|2|255", "null|2|255", true) {
+	if rowsMatch(sqlNullSentinel+"|2|255", "NULL|2|255", true) {
+		t.Fatalf("expected mismatch between SQL NULL and literal string 'NULL'")
+	}
+	if rowsMatch(sqlNullSentinel+"|2|255", "null|2|255", true) {
 		t.Fatalf("expected mismatch between SQL NULL and string 'null'")
 	}
 }
@@ -131,11 +135,70 @@ func TestRowsMatch_MSSQLPadSpace(t *testing.T) {
 		t.Fatalf("expected NO PAD mismatch when ciFirstCol=false")
 	}
 	// NULL must never match empty/space string even under PAD SPACE.
-	if rowsMatch("NULL|5|1235.57", " |5|1235.57", true) {
+	if rowsMatch(sqlNullSentinel+"|5|1235.57", " |5|1235.57", true) {
 		t.Fatalf("NULL must not match whitespace string")
 	}
 	// Trailing aggregate columns must still match verbatim.
 	if rowsMatch(" |5|1235.57", "|6|1235.57", true) {
 		t.Fatalf("different aggregate values must not match")
+	}
+}
+
+func TestNormFloatPrecision(t *testing.T) {
+	a := normFloat(1.23456789)
+	b := normFloat(1.23451234)
+	if a == b {
+		t.Fatalf("normFloat lost precision beyond 4 decimals: %q == %q", a, b)
+	}
+	if got := normFloat(0.0000123); got == "0" {
+		t.Fatalf("normFloat truncated 0.0000123 to 0")
+	}
+	if got := normFloat(math.Copysign(0, -1)); got != "0" {
+		t.Fatalf("expected -0.0 to normalize to 0, got %q", got)
+	}
+}
+
+func TestNullSentinelDistinction(t *testing.T) {
+	if normPGVal(nil) != sqlNullSentinel || normMSVal(nil) != sqlNullSentinel {
+		t.Fatalf("expected nil to normalize to sqlNullSentinel")
+	}
+	if normPGVal("NULL") == sqlNullSentinel || normMSVal("NULL") == sqlNullSentinel {
+		t.Fatalf("literal string 'NULL' must not collide with SQL NULL sentinel")
+	}
+	if rowsMatch(normPGVal(nil), normPGVal("NULL"), false) {
+		t.Fatalf("SQL NULL must not match literal string 'NULL'")
+	}
+}
+
+func TestErrorClassParity(t *testing.T) {
+	stats := newDiffStats()
+	// Same error class -> bothErr
+	stats.record("arith", "SELECT 1/0", queryRes{err: "ERROR: division by zero"}, queryRes{err: "divide by zero error"})
+	if stats.bothErr.Load() != 1 || stats.errMismatch.Load() != 0 {
+		t.Fatalf("expected same error class to count as bothErr, got bothErr=%d errMismatch=%d",
+			stats.bothErr.Load(), stats.errMismatch.Load())
+	}
+	// Different error classes (div_zero vs syntax) -> errMismatch
+	stats.record("arith", "SELECT 1/0", queryRes{err: "ERROR: division by zero"}, queryRes{err: "syntax error near '/'"})
+	if stats.errMismatch.Load() != 1 {
+		t.Fatalf("expected different error classes to count as errMismatch, got errMismatch=%d",
+			stats.errMismatch.Load())
+	}
+}
+
+func TestRecordDDLStepResult(t *testing.T) {
+	stats := newDiffStats()
+	if !recordDDLStepResult(stats, "DDL_SchemaEvo", "CREATE TABLE t (id INT)", "", "") {
+		t.Fatalf("expected true when both sides succeed")
+	}
+	if stats.totalOps.Load() != 0 {
+		t.Fatalf("expected 0 recorded ops on successful intermediate DDL step")
+	}
+	if recordDDLStepResult(stats, "DDL_SchemaEvo", "ALTER TABLE t ADD c INT", "", "syntax error") {
+		t.Fatalf("expected false when one side fails intermediate DDL")
+	}
+	if stats.totalOps.Load() != 1 || stats.errMismatch.Load() != 1 {
+		t.Fatalf("expected asymmetric intermediate DDL failure to record errMismatch, got total=%d errMismatch=%d",
+			stats.totalOps.Load(), stats.errMismatch.Load())
 	}
 }

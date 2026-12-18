@@ -885,7 +885,7 @@ func execClassSelect(src Source, sql string) (*Result, error) {
 	}{
 		{"public", 2200},
 	}
-	if info.HasEq("NSPNAME", "DBO") || info.HasEq("TABLE_SCHEMA", "DBO") {
+	if !info.HasTable("PG_CLASS") || info.HasEq("NSPNAME", "DBO") || info.HasEq("TABLE_SCHEMA", "DBO") || info.HasEq("RELNAMESPACE", "2201") {
 		schemas = append(schemas, struct {
 			name string
 			oid  int

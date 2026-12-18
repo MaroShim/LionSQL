@@ -95,7 +95,7 @@ func normDecimalStr(s string) (string, bool) {
 
 func normMSVal(v any) string {
 	if v == nil {
-		return "NULL"
+		return sqlNullSentinel
 	}
 	switch x := v.(type) {
 	case int16:
@@ -425,7 +425,7 @@ func runMSSQL(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 					for _, stmt := range scen.Stmts {
 						msErr := execMSNonQuery(ctx, msConn, stmt)
 						lionErr := execMSNonQuery(ctx, lionConn, stmt)
-						if msErr != "" || lionErr != "" {
+						if !recordDDLStepResult(stats, scen.Kind, stmt, msErr, lionErr) {
 							break
 						}
 					}
