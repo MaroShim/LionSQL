@@ -2863,7 +2863,7 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
     async function loadPerfWizard() {
       try {
         setPerfWizardError('');
-        const res = await fetch('/api/admin/perf-wizard', { headers: getAuthHeaders() });
+        const res = await authFetch('/api/admin/perf-wizard');
         if (!res.ok) throw new Error(await res.text());
         const data = await res.json();
         const s = data.summary || {};
@@ -2928,9 +2928,9 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
 
     async function applyPerfWizardIndex(table, column, indexName) {
       setPerfWizardError('');
-      const res = await fetch('/api/admin/perf-wizard/apply-index', {
+      const res = await authFetch('/api/admin/perf-wizard/apply-index', {
         method: 'POST',
-        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ table, column, index_name: indexName })
       });
       if (!res.ok) {
@@ -2941,7 +2941,11 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
     }
 
     async function resetPerfWizard() {
-      await fetch('/api/admin/perf-wizard/reset', { method: 'POST', headers: getAuthHeaders() });
+      const res = await authFetch('/api/admin/perf-wizard/reset', { method: 'POST' });
+      if (!res.ok) {
+        setPerfWizardError('Failed to reset metrics: ' + await res.text());
+        return;
+      }
       await loadPerfWizard();
     }
 
