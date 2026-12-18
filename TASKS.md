@@ -743,7 +743,7 @@
 | `DONE` | **`SSMS-OE-COMPAT-2`** | `1.0-GA` | Ecosystem | P2 | SSMS Object Explorer 호환성 고도화 (Phase 1~4 테이블 목록 표시 완료, Phase 5 SMO NullReferenceException 및 하위 노드 바인딩) | [`notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md`](notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md) |  |
 | `DONE` | **`SSMS-OE-SMO-VERIFY`** | `1.0-GA` | Ecosystem | P2 | SSMS SMO NullReferenceException v0.92.0 실측 및 BIT/NULL 강타입 TDS 프로젝션 정밀 매핑 | [`notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md`](notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md) |  |
 | `DONE` | **`SSMS-OE-SUBFOLDERS`** | `1.0-GA` | Ecosystem | P2 | SSMS 테이블 하위 폴더(Columns/Keys/Indexes/Triggers)용 MSSQL_SysColumnsJoinedTypes 가상 카탈로그 구축 | [`notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md`](notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md) |  |
-| `PENDING` | **`STUDIO-PERF-WIZARD-1`** |  | Studio | P2 | Web Studio 성능 진단(슬로우 쿼리/N+1) 및 인덱스 추천 위자드 | [`notes/STUDIO_PERF_WIZARD_PLAN.ko.md`](notes/STUDIO_PERF_WIZARD_PLAN.ko.md) |  |
+| `DONE` | **`STUDIO-PERF-WIZARD-1`** |  | Studio | P2 | Web Studio 성능 진단(슬로우 쿼리/N+1) 및 인덱스 추천 위자드 | [`notes/STUDIO_PERF_WIZARD_PLAN.ko.md`](notes/STUDIO_PERF_WIZARD_PLAN.ko.md) |  |
 | `PENDING` | **`TDS-COMPAT-6`** | `v1.99.0` | Wire | P2 | TDS 7.x/8.0 MARS (Multiple Active Result Sets) 스트리밍 | [`notes/POST_1.0_CANDIDATES.ko.md`](notes/POST_1.0_CANDIDATES.ko.md) |  |
 | `DONE` | **`TDS-MOD-1`** |  | Architecture | P3 | TDS 대규모 파일 모듈 분할 기각 (Spec-Out) | [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md) |  |
 | `DONE` | **`TEST-BABELFISH-GROUND-TRUTH-ANSWERS-1`** | `1.0-GA` | Testing | P2 | Populate value-verified expected answers for Babelfish Oracle suites | [`notes/plans/BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md`](notes/plans/BABELFISH_ORACLE_GROUND_TRUTH_ANSWERS_PLAN.ko.md) |  |
@@ -6838,8 +6838,8 @@ SSMS Object Explorer 테이블 하위 트리(Columns, Keys, Indexes, Triggers) �
 
 ---
 
-### [PENDING] Web Studio 성능 진단(슬로우 쿼리/N+1) 및 인덱스 추천 위자드 `STUDIO-PERF-WIZARD-1`
-- **Domain**: Studio | **Priority**: P2 | **Updated**: 2026-12-18 02:11:58
+### [DONE] Web Studio 성능 진단(슬로우 쿼리/N+1) 및 인덱스 추천 위자드 `STUDIO-PERF-WIZARD-1`
+- **Domain**: Studio | **Priority**: P2 | **Updated**: 2026-12-18 02:21:35
 - **Plan Doc**: [`notes/STUDIO_PERF_WIZARD_PLAN.ko.md`](notes/STUDIO_PERF_WIZARD_PLAN.ko.md)
 
 ---

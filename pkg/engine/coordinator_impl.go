@@ -77,6 +77,7 @@ type Coordinator struct {
 	spidCounter        int
 	metrics            *MetricsCollector
 	slowQueries        *SlowQueryLogger
+	perfProfiler       *PerfProfiler
 	generalLog         *GeneralLogger
 	replication        *replication.Manager
 	pkBypassCache      map[uint64]*PKLookupPlan
@@ -201,6 +202,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 		defaultWorkMem:     cfg.DefaultWorkMem,
 		metrics:            NewMetricsCollector(),
 		slowQueries:        NewSlowQueryLogger(cfg.SlowThreshold),
+		perfProfiler:       NewPerfProfiler(),
 		generalLog:         NewGeneralLogger(cfg.EnableGeneralLog),
 		pkBypassCache:      make(map[uint64]*PKLookupPlan, 256),
 		preparedPlanCache:  NewPreparedPlanCache(MaxPreparedPlanCacheEntries),

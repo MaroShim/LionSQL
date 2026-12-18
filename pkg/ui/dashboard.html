@@ -908,6 +908,10 @@
       </button>
 
       <div class="nav-section-title">Monitoring &amp; System</div>
+      <button class="nav-btn" data-view="perfwizard" onclick="switchView('perfwizard')">
+        <span>Perf Wizard</span>
+        <span id="nav-perfwizard-badge" class="badge badge-info" style="font-size:0.65rem;">APM</span>
+      </button>
       <button class="nav-btn" data-view="logs" onclick="switchView('logs')">
         <span>Request Logs</span>
         <span id="nav-logs-badge" class="badge" style="font-size:0.65rem; background: var(--code-bg); color: var(--text-muted); border: 1px solid var(--border);">LOGS</span>
@@ -1973,6 +1977,56 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
       </div>
     </div>
 
+    <!-- View: Performance & Index Advisor Wizard -->
+    <div id="view-perfwizard" style="display: none;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;">
+        <div>
+          <h2 style="font-size: 1.25rem; font-weight: 700; color: var(--text);">Performance &amp; Index Advisor Wizard</h2>
+          <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">4-step guided diagnostics for slow queries, N+1 bursts, and missing indexes.</div>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn" onclick="loadPerfWizard()">Refresh Analysis</button>
+          <button class="btn btn-secondary" onclick="resetPerfWizard()">Reset Metrics</button>
+        </div>
+      </div>
+
+      <!-- Step 1: Summary -->
+      <div class="card" style="margin-bottom: 16px;">
+        <div style="font-size: 0.8rem; font-weight: 700; color: var(--primary); margin-bottom: 10px;">STEP 1 · DIAGNOSTIC SUMMARY</div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;">
+          <div style="padding: 12px; border: 1px solid var(--border); border-radius: 8px;">
+            <div style="font-size: 0.75rem; color: var(--text-muted);">Slow Queries</div>
+            <div id="pw-slow-count" style="font-size: 1.4rem; font-weight: 700; margin-top: 4px;">0</div>
+          </div>
+          <div style="padding: 12px; border: 1px solid var(--border); border-radius: 8px;">
+            <div style="font-size: 0.75rem; color: var(--text-muted);">N+1 Burst Warnings</div>
+            <div id="pw-n1-count" style="font-size: 1.4rem; font-weight: 700; margin-top: 4px;">0</div>
+          </div>
+          <div style="padding: 12px; border: 1px solid var(--border); border-radius: 8px;">
+            <div style="font-size: 0.75rem; color: var(--text-muted);">Index Recommendations</div>
+            <div id="pw-idx-count" style="font-size: 1.4rem; font-weight: 700; margin-top: 4px;">0</div>
+          </div>
+          <div style="padding: 12px; border: 1px solid var(--border); border-radius: 8px;">
+            <div style="font-size: 0.75rem; color: var(--text-muted);">Tracked Fingerprints</div>
+            <div id="pw-fp-count" style="font-size: 1.4rem; font-weight: 700; margin-top: 4px;">0</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 2: Slow Queries & N+1 -->
+      <div class="card" style="margin-bottom: 16px;">
+        <div style="font-size: 0.8rem; font-weight: 700; color: var(--primary); margin-bottom: 10px;">STEP 2 · BOTTLENECKS &amp; N+1 BURSTS</div>
+        <div id="pw-n1-list" style="margin-bottom: 12px;"></div>
+        <div id="pw-slow-list"></div>
+      </div>
+
+      <!-- Step 3 & 4: Index Recommendations & 1-Click Apply -->
+      <div class="card">
+        <div style="font-size: 0.8rem; font-weight: 700; color: var(--primary); margin-bottom: 10px;">STEP 3 &amp; 4 · INDEX RECOMMENDATIONS &amp; 1-CLICK APPLY</div>
+        <div id="pw-rec-list"></div>
+      </div>
+    </div>
+
     <!-- View: Request Logs (Activity Viewer) -->
     <div id="view-logs" style="display: none;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;">
@@ -2740,7 +2794,7 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
           b.classList.remove('active');
         }
       });
-      const views = ['overview', 'apikeys', 'query', 'tables', 'procedures', 'webhooks', 'crons', 'mail', 'sdk', 'replication', 'realtime', 'logs'];
+      const views = ['overview', 'apikeys', 'query', 'tables', 'procedures', 'webhooks', 'crons', 'mail', 'sdk', 'replication', 'realtime', 'logs', 'perfwizard'];
       views.forEach(v => {
         const el = document.getElementById('view-' + v);
         if (el) el.style.display = (v === view) ? 'block' : 'none';
@@ -2774,12 +2828,96 @@ lionsql serve --http=127.0.0.1:8091 --pg=127.0.0.1:5434 --tds=127.0.0.1:1434 --r
       } else if (view === 'logs') {
         loadRequestLogs();
         startLogsPolling();
+      } else if (view === 'perfwizard') {
+        loadPerfWizard();
       } else if (view === 'query') {
         const badge = document.getElementById('session-badge');
         if (badge) badge.innerText = 'Session: ' + getWebSessionId();
         const input = document.getElementById('sql-query-input');
         if (input) input.focus();
       }
+    }
+
+    function escapeWizardHTML(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    async function loadPerfWizard() {
+      try {
+        const res = await fetch('/api/admin/perf-wizard', { headers: getAuthHeaders() });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        const s = data.summary || {};
+        document.getElementById('pw-slow-count').innerText = s.slow_query_count || 0;
+        document.getElementById('pw-n1-count').innerText = s.n_plus_one_count || 0;
+        document.getElementById('pw-idx-count').innerText = s.index_recommendation_count || 0;
+        document.getElementById('pw-fp-count').innerText = s.tracked_fingerprints || 0;
+
+        const n1El = document.getElementById('pw-n1-list');
+        const warnings = data.n_plus_one_warnings || [];
+        if (warnings.length === 0) {
+          n1El.innerHTML = '<div style="font-size:0.82rem; color:var(--text-muted);">No N+1 query bursts detected.</div>';
+        } else {
+          n1El.innerHTML = warnings.map(w => `
+            <div style="padding:10px; border:1px solid var(--border); border-radius:6px; margin-bottom:8px;">
+              <div style="font-weight:600; font-size:0.85rem;">N+1 Warning · ${escapeWizardHTML(w.repeat_count)}x on session ${escapeWizardHTML(w.session_id)} (${Number(w.total_duration_ms || 0).toFixed(2)} ms)</div>
+              <pre style="margin:6px 0; font-size:0.75rem; white-space:pre-wrap;">${escapeWizardHTML(w.sample_query)}</pre>
+              <div style="font-size:0.75rem; color:var(--text-muted);">${escapeWizardHTML(w.suggestion)}</div>
+            </div>`).join('');
+        }
+
+        const slowEl = document.getElementById('pw-slow-list');
+        const slows = data.slow_queries || [];
+        if (slows.length === 0) {
+          slowEl.innerHTML = '<div style="font-size:0.82rem; color:var(--text-muted); margin-top:8px;">No slow queries recorded above threshold.</div>';
+        } else {
+          slowEl.innerHTML = '<div style="font-weight:600; font-size:0.82rem; margin:8px 0 6px;">Top Slow Queries</div>' + slows.slice(0, 10).map(sq => `
+            <div style="padding:8px; border:1px solid var(--border); border-radius:6px; margin-bottom:6px; font-size:0.78rem;">
+              <div><strong>${Number(sq.duration_ms || 0).toFixed(2)} ms</strong> · rows=${escapeWizardHTML(sq.rows_affected)} · session=${escapeWizardHTML(sq.session_id)}</div>
+              <pre style="margin:4px 0 0; white-space:pre-wrap;">${escapeWizardHTML(sq.query)}</pre>
+            </div>`).join('');
+        }
+
+        const recEl = document.getElementById('pw-rec-list');
+        const recs = data.index_recommendations || [];
+        if (recs.length === 0) {
+          recEl.innerHTML = '<div style="font-size:0.82rem; color:var(--text-muted);">No missing index recommendations right now.</div>';
+        } else {
+          recEl.innerHTML = recs.map((r, idx) => `
+            <div style="padding:10px; border:1px solid var(--border); border-radius:6px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+              <div style="flex:1; min-width:240px;">
+                <div style="font-weight:600; font-size:0.85rem;">${escapeWizardHTML(r.table)}.${escapeWizardHTML(r.column)}</div>
+                <div style="font-size:0.75rem; color:var(--text-muted); margin:2px 0;">${escapeWizardHTML(r.reason)}</div>
+                <code style="font-size:0.75rem;">${escapeWizardHTML(r.ddl)}</code>
+              </div>
+              <button class="btn" onclick="applyPerfWizardIndex('${escapeWizardHTML(r.table)}','${escapeWizardHTML(r.column)}','${escapeWizardHTML(r.index_name)}')">Apply Index</button>
+            </div>`).join('');
+        }
+      } catch (err) {
+        console.error('PerfWizard load failed:', err);
+      }
+    }
+
+    async function applyPerfWizardIndex(table, column, indexName) {
+      const res = await fetch('/api/admin/perf-wizard/apply-index', {
+        method: 'POST',
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ table, column, index_name: indexName })
+      });
+      if (!res.ok) {
+        alert('Failed to apply index: ' + await res.text());
+        return;
+      }
+      await loadPerfWizard();
+    }
+
+    async function resetPerfWizard() {
+      await fetch('/api/admin/perf-wizard/reset', { method: 'POST', headers: getAuthHeaders() });
+      await loadPerfWizard();
     }
 
     function changeOverviewInterval(val) {

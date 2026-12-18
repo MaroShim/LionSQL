@@ -785,6 +785,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/slow-queries/logfile", s.wrapSuperuser(s.handleSetSlowQueryLogFile))
 	s.mux.HandleFunc("DELETE /api/slow-queries", s.wrapSuperuser(s.handleClearSlowQueries))
 
+	// Performance & Index Advisor Wizard API
+	s.mux.HandleFunc("GET /api/admin/perf-wizard", s.wrapSuperuser(s.handleGetPerfWizard))
+	s.mux.HandleFunc("POST /api/admin/perf-wizard/apply-index", s.wrapSuperuser(s.handleApplyPerfWizardIndex))
+	s.mux.HandleFunc("POST /api/admin/perf-wizard/reset", s.wrapSuperuser(s.handleResetPerfWizard))
+
 	// General Queries Log API
 	s.mux.HandleFunc("GET /api/general-queries", s.wrapSuperuser(s.handleGetGeneralQueries))
 	s.mux.HandleFunc("POST /api/general-queries/toggle", s.wrapSuperuser(s.handleToggleGeneralLog))

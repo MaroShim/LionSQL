@@ -392,6 +392,59 @@ func (s *Server) handleSetSlowQueryThreshold(w http.ResponseWriter, r *http.Requ
 	})
 }
 
+func (s *Server) handleGetPerfWizard(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.coordinator.AnalyzePerfWizard())
+}
+
+func (s *Server) handleResetPerfWizard(w http.ResponseWriter, r *http.Request) {
+	s.coordinator.ResetPerfWizard()
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+}
+
+func isSafeWizardIdent(s string) bool {
+	if s == "" || len(s) > 128 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) handleApplyPerfWizardIndex(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Table     string `json:"table"`
+		Column    string `json:"column"`
+		IndexName string `json:"index_name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	tbl := strings.TrimSpace(req.Table)
+	col := strings.TrimSpace(req.Column)
+	idx := strings.TrimSpace(req.IndexName)
+	if idx == "" {
+		idx = fmt.Sprintf("idx_%s_%s", strings.ToLower(tbl), strings.ToLower(col))
+	}
+	if !isSafeWizardIdent(tbl) || !isSafeWizardIdent(col) || !isSafeWizardIdent(idx) {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid table, column, or index_name identifier"))
+		return
+	}
+	ddl := fmt.Sprintf("CREATE INDEX %s ON %s(%s);", idx, tbl, col)
+	if _, err := s.ExecuteSQL(ddl); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"ddl":     ddl,
+	})
+}
+
 func validateAdminFilePath(raw string) error {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {

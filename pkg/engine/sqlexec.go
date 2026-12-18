@@ -689,6 +689,9 @@ func (s *Coordinator) execReadOnlySelectFast(trimmed string, cs *ClientSession) 
 	if m := s.Metrics(); m != nil {
 		m.RecordQuery("SELECT", dur, isErr, isSlow)
 	}
+	if !isErr && s.perfProfiler != nil {
+		s.perfProfiler.RecordQuery(cs.ID, trimmed, dur)
+	}
 	if isErr {
 		errStr := ""
 		if err != nil {
@@ -869,6 +872,9 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 		}
 		if s.Metrics() != nil {
 			s.Metrics().RecordQuery(cmd, dur, isErr, isSlow)
+		}
+		if !isErr && !isNested && s.perfProfiler != nil {
+			s.perfProfiler.RecordQuery(sessionID, query, dur)
 		}
 		if isErr {
 			var errStr string
