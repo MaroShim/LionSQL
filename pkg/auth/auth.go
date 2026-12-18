@@ -244,16 +244,13 @@ func (s *AuthService) EnsureDefaultSuperuser(email, password string) (*Superuser
 
 	now := time.Now().UTC()
 	if u, exists := s.users[normEmail]; exists {
-		prevHash := u.PasswordHash
-		prevUpdated := u.UpdatedAt
-		if password != "" {
+		if u.PasswordHash == "" && password != "" {
 			u.PasswordHash = pwHash
 			u.UpdatedAt = now
-		}
-		if err := s.saveLocked(); err != nil {
-			u.PasswordHash = prevHash
-			u.UpdatedAt = prevUpdated
-			return nil, err
+			if err := s.saveLocked(); err != nil {
+				u.PasswordHash = ""
+				return nil, err
+			}
 		}
 		return u, nil
 	}

@@ -237,3 +237,33 @@ func TestAuthService_RevokeAllTokens_PersistedAcrossRestart_AuditFull039(t *test
 		t.Fatalf("expected fresh token to be valid, got: %v", err)
 	}
 }
+
+func TestEnsureDefaultSuperuser_PreservesExistingPasswordOnRestart(t *testing.T) {
+	dataDir := t.TempDir()
+	secret := []byte("restart-secret-key")
+	svc1 := NewAuthService(Config{
+		DataDir:       dataDir,
+		SecretKey:     secret,
+		TokenDuration: 1 * time.Hour,
+	})
+	if _, err := svc1.EnsureDefaultSuperuser("admin@lionsql.local", "RotatedAdminPass!99"); err != nil {
+		t.Fatalf("initial EnsureDefaultSuperuser failed: %v", err)
+	}
+
+	// Simulate server restart with default AdminPass ("1234567890")
+	svc2 := NewAuthService(Config{
+		DataDir:       dataDir,
+		SecretKey:     secret,
+		TokenDuration: 1 * time.Hour,
+	})
+	if _, err := svc2.EnsureDefaultSuperuser("admin@lionsql.local", "1234567890"); err != nil {
+		t.Fatalf("restart EnsureDefaultSuperuser failed: %v", err)
+	}
+
+	if _, _, err := svc2.Authenticate("admin@lionsql.local", "RotatedAdminPass!99"); err != nil {
+		t.Fatalf("expected existing password to remain valid after restart, got: %v", err)
+	}
+	if _, _, err := svc2.Authenticate("admin@lionsql.local", "1234567890"); err == nil {
+		t.Fatalf("SECURITY BUG: default password overwrote existing password on restart")
+	}
+}

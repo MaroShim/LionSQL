@@ -1375,18 +1375,14 @@ func (s *Server) handleRPC(conn net.Conn, pkt *Packet, sess *ConnectionSession, 
 				}
 			}
 
-			query := fmt.Sprintf("EXEC %s", rpc.ProcName)
-			if len(rpc.Params) > 0 {
-				var argStrs []string
-				for _, p := range rpc.Params {
-					valStr := formatSQLValue(p.Value)
-					if p.Name != "" {
-						argStrs = append(argStrs, fmt.Sprintf("%s = %s", p.Name, valStr))
-					} else {
-						argStrs = append(argStrs, valStr)
-					}
-				}
-				query = fmt.Sprintf("EXEC %s %s", rpc.ProcName, strings.Join(argStrs, ", "))
+			query, qErr := buildSafeExecRPCQuery(rpc.ProcName, rpc.Params)
+			if qErr != nil {
+				var buf bytes.Buffer
+				buf.Write(BuildError(2812, 1, 16, qErr.Error(), "LionSQL", "", 1))
+				buf.Write(BuildReturnStatus(-1))
+				buf.Write(BuildDoneProc(DoneFinal|DoneError, 0, 0))
+				_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
+				return
 			}
 			s.executeRPCAndRespond(conn, query, sess, nil, ctx)
 		} else {
@@ -1402,6 +1398,71 @@ func (s *Server) handleRPC(conn net.Conn, pkt *Packet, sess *ConnectionSession, 
 			_ = sess.writePacket(conn, PacketTabular, done)
 		}
 	}
+}
+
+func isSafeProcSegment(seg string) bool {
+	if seg == "" || len(seg) > 128 {
+		return false
+	}
+	for i := 0; i < len(seg); i++ {
+		c := seg[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '#' || c == '$') {
+			return false
+		}
+	}
+	return true
+}
+
+func isSafeRPCParamName(name string) bool {
+	if len(name) < 2 || len(name) > 128 || name[0] != '@' {
+		return false
+	}
+	for i := 1; i < len(name); i++ {
+		c := name[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func buildSafeExecRPCQuery(procName string, params []RPCParam) (string, error) {
+	trimmed := strings.TrimSpace(procName)
+	if trimmed == "" {
+		return "", fmt.Errorf("empty procedure name")
+	}
+	rawParts := strings.Split(trimmed, ".")
+	if len(rawParts) > 3 {
+		return "", fmt.Errorf("invalid procedure name %q", procName)
+	}
+	quotedParts := make([]string, len(rawParts))
+	for i, part := range rawParts {
+		p := strings.TrimSpace(part)
+		if strings.HasPrefix(p, "[") && strings.HasSuffix(p, "]") && len(p) >= 2 {
+			p = p[1 : len(p)-1]
+		}
+		if !isSafeProcSegment(p) {
+			return "", fmt.Errorf("invalid procedure identifier segment %q", part)
+		}
+		quotedParts[i] = "[" + p + "]"
+	}
+	safeProc := strings.Join(quotedParts, ".")
+	if len(params) == 0 {
+		return "EXEC " + safeProc, nil
+	}
+	argStrs := make([]string, 0, len(params))
+	for _, p := range params {
+		valStr := formatSQLValue(p.Value)
+		if p.Name != "" {
+			if !isSafeRPCParamName(p.Name) {
+				return "", fmt.Errorf("invalid RPC parameter name %q", p.Name)
+			}
+			argStrs = append(argStrs, fmt.Sprintf("%s = %s", p.Name, valStr))
+		} else {
+			argStrs = append(argStrs, valStr)
+		}
+	}
+	return fmt.Sprintf("EXEC %s %s", safeProc, strings.Join(argStrs, ", ")), nil
 }
 
 func (s *Server) populateTdsPreparedPlans(prep *TdsPreparedStatement) {

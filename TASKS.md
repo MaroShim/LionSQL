@@ -728,10 +728,10 @@
 | `DONE` | **`ROUTING-AST-CATALOG-1`** |  | Durability | P2 | 심볼 테이블 & AST 기반 쿼리 라우팅 리팩토링 | [`notes/plans/AST_CATALOG_ROUTING_REFACTORING_PLAN.ko.md`](notes/plans/AST_CATALOG_ROUTING_REFACTORING_PLAN.ko.md) |  |
 | `DONE` | **`S-SYNTAX-EMPTY-PARENS`** | `v1.10.0` | Engine | P3 | 빈 괄호 IN () 문법 평가 정책 (미결 검토) | [`notes/plans/EMPTY_IN_PREDICATE_EVALUATION_PLAN.ko.md`](notes/plans/EMPTY_IN_PREDICATE_EVALUATION_PLAN.ko.md) |  |
 | `PENDING` | **`S3-1`** | `v1.30.0` | Cloud | P2 | 클라이언트 사이드 S3 Pre-signed URL 및 SigV4 서명기 | [`notes/plans/S3_PRESIGNED_STORAGE_PLAN.md`](notes/plans/S3_PRESIGNED_STORAGE_PLAN.md) |  |
-| `PENDING` | **`SEC-AUTH-SUPERUSER-OVERWRITE-1`** |  | Auth | P1 | 재기동 시 EnsureDefaultSuperuser 기존 비밀번호 덮어쓰기 방지 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`SEC-AUTH-SUPERUSER-OVERWRITE-1`** |  | Auth | P1 | 재기동 시 EnsureDefaultSuperuser 기존 비밀번호 덮어쓰기 방지 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`SEC-BOOT-DEFAULT-PASS-WARN`** |  | SEC | P2 | 초기 패스워드 미변경 시 부팅 출력 최후행 대문자 보안 경고 불변식 | [`notes/plans/BOOT_DEFAULT_PASSWORD_WARNING_PLAN.ko.md`](notes/plans/BOOT_DEFAULT_PASSWORD_WARNING_PLAN.ko.md) |  |
 | `DONE` | **`SEC-PGWIRE-PARAM-1`** |  | Wire | P2 | PGWire 달러 파라미터() 상태머신 토크나이저 전환 및 보안 강화 | [`notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md`](notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md) |  |
-| `PENDING` | **`SEC-TDS-RPC-SQLI-1`** |  | Wire | P1 | TDS handleRPC 기본 폴백 SQL Injection 제거 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `DONE` | **`SEC-TDS-RPC-SQLI-1`** |  | Wire | P1 | TDS handleRPC 기본 폴백 SQL Injection 제거 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`SEED-EMBED-UNIFY-1`** | `Ecosystem` | --milestone | P1 | 데모 시드 스크립트(demo_seed.sql) 단일 바이너리 내장 및 Web Studio 시드 데이터 일치화 | [`--domain`](--domain) |  |
 | `COMPLETED` | **`SESSION-BARRIER-RACE-DETERMINISTIC-1`** | `v0.97.0` | Engine | P2 | 세션 임시 테이블 배리어 기반 결정적 레이스 테스트 및 케이스 정규화 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`SLT-DUALITY-DUALPATH-1`** | `1.0-GA` | Test | P2 | Duality SLT Scenario E: Protocol Dual-Path Symmetry SLT (TDS Batch/RPC & PGWire Simple/Extended) | [`doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md`](doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md) |  |
@@ -6715,8 +6715,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] 재기동 시 EnsureDefaultSuperuser 기존 비밀번호 덮어쓰기 방지 (P0) `SEC-AUTH-SUPERUSER-OVERWRITE-1`
-- **Domain**: Auth | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+### [DONE] 재기동 시 EnsureDefaultSuperuser 기존 비밀번호 덮어쓰기 방지 (P0) `SEC-AUTH-SUPERUSER-OVERWRITE-1`
+- **Domain**: Auth | **Priority**: P1 | **Updated**: 2026-12-18 03:17:58
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
@@ -6733,8 +6733,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] TDS handleRPC 기본 폴백 SQL Injection 제거 (P0) `SEC-TDS-RPC-SQLI-1`
-- **Domain**: Wire | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+### [DONE] TDS handleRPC 기본 폴백 SQL Injection 제거 (P0) `SEC-TDS-RPC-SQLI-1`
+- **Domain**: Wire | **Priority**: P1 | **Updated**: 2026-12-18 03:17:57
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
