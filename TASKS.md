@@ -20,6 +20,7 @@
 | `PENDING` | **`AI-STARTER-3`** | `v1.30.0` | Ecosystem | P2 | 호환성 매트릭스 문서 (되는 것/안 되는 것) | [`notes/AI_APP_STARTER_PLAN.ko.md`](notes/AI_APP_STARTER_PLAN.ko.md) |  |
 | `PENDING` | **`AI-STARTER-4`** | `v1.99.0` | Research | P3 | Go 임베디드 모드 타당성 조사 (SQLite 대비) | [`notes/AI_APP_STARTER_PLAN.ko.md`](notes/AI_APP_STARTER_PLAN.ko.md) |  |
 | `PENDING` | **`API-BINARY-COLUMN-UPDATE-1`** | `Post-1.0` | API | P2 | Go 임베디드 트랜잭션 부분 컬럼 업데이트 API (UpdateColumnsInTx) 및 바이너리/HTTP 확장 기반 | [`notes/TRANSACTIONAL_BINARY_COLUMN_UPDATE_API_PLAN.ko.md`](notes/TRANSACTIONAL_BINARY_COLUMN_UPDATE_API_PLAN.ko.md) |  |
+| `PENDING` | **`API-RESTORE-AUTH-STREAM-1`** |  | API | P2 | REST Restore 256MB, Replication auth, Export/Backup 에러 처리 및 ExecProc 보완 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`ARCH-ANTLR-ORACLE-1`** | `1.0-GA` | Architecture | P2 | ANTLR4 기반 T-SQL 문법 검증 및 미지원 기능 정밀 진단 오라클 아키텍처 | [`notes/plans/ANTLR4_SYNTAX_ORACLE_DIAGNOSTICS_PLAN.ko.md`](notes/plans/ANTLR4_SYNTAX_ORACLE_DIAGNOSTICS_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-ARIES-LOGGING-1`** |  | ARCH | P2 | Implement ARIES Physiological Undo/Redo Logging for Savepoints | [`notes/plans/ARCH_ARIES_LOGGING_PLAN.ko.md`](notes/plans/ARCH_ARIES_LOGGING_PLAN.ko.md) |  |
 | `DONE` | **`ARCH-AST-GUARD-1`** | `v0.94.0` | Engine | P2 | Phase 2 완료 후 go/ast 정적 분석 아키텍처 가드를 통한 엔진 수동 문자열 파싱 재유입 및 Lexer 캡슐화 침해 영구 차단 | [`notes/plans/ENGINE_AST_PARSER_MIGRATION_PLAN.ko.md`](notes/plans/ENGINE_AST_PARSER_MIGRATION_PLAN.ko.md) |  |
@@ -118,6 +119,7 @@
 | `DONE` | **`AUDIT-VOLCANO-EXPR-SHORT-CIRCUIT-FAILSAFE-1`** | `v1.0-GA` | Execution | P2 | 단축 평가 누락 및 표현식 런타임 패일세이프 감사 | [`notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/ROUND2_4_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUDIT-VOLCANO-WINDOW-FRAME-BOUNDS-1`** | `v1.0-GA` | --domain | P2 | 볼케이노 윈도우 함수 프레임 경계 및 음수 오프셋 패일세이프 감사 | [`--milestone`](--milestone) |  |
 | `DONE` | **`AUDIT-WIRE-PROTOCOL-DISCONNECT-AND-STREAMING-1`** | `v1.0-GA` | Wire | P1 | TDS/PG 와이어 프로토콜 비정상 단선 복원력 및 대용량 스트리밍 안정성 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
+| `PENDING` | **`AUTH-CLI-HARDENING-1`** |  | Auth | P2 | AuthenticateLogin 락 외부 호출, RNG 체크, CLI 정리 및 -seed 빈 카탈로그 가드 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`BENCH-ALL-IN-ONE-1`** |  | Durability | P2 | 원클릭 벤치마크 및 종합 검증 스위트 (`scripts/run_all_benchmarks.sh`) 구축 |  | - [x] **Phase 1~4 (성능/와이어 실측)**: Bank... |
 | `DONE` | **`BENCH-TPCH-1`** |  | Ecosystem | P3 | Mini TPC-H Benchmark Suite & CBO 서브쿼리 Decorrelation 영구 대체 기각 (Replaced by PERF-SUBQUERY-MEMO-1, Spec-Out) | [`notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md`](notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`BINDER-CONSOLIDATION-PHASE-1`** | `v0.95.0` | Architecture | P1 | 바인더 통합 1단계: 형상 및 차원 정합성 (INSERT 컬럼/값 불일치, 서브쿼리 단일 컬럼 제약) | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
@@ -277,6 +279,7 @@
 | `DONE` | **`BUG-WT-SWEEP-1`** |  | Integrity | P2 | WiredTiger 60분 유휴 세션 경고 방지 및 세션 리셋 (WT Sweep Server Bug) |  |  |
 | `DONE` | **`BUG-WT-SWEEP-3`** |  | Integrity | P2 | SessionPool 백그라운드 TTL/스윕 루프 및 유휴 ClientSession.Session 회수 |  |  |
 | `DONE` | **`BUG-WT-UNIQUE-INDEX-UNENFORCED-1`** |  | Integrity | P2 | WiredTiger 스토리지 엔진 보조 유니크 인덱스 제약 검증 및 색인 누락 방지 (WT Unique Index Bug) |  |  |
+| `PENDING` | **`CAT-SEQUENCE-LOCK-RACE-1`** |  | Catalog | P1 | SequenceDef 락 보호, 영속화 및 DumpSchemaDDL 레이스 해소 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `PENDING` | **`CBO-DPHYP-RESEARCH-1`** | `Post-1.0` | Planner | P3 | DPhyp(Hypergraph DP) 차세대 조인 열거 엔진 기술 검토 및 타당성 분석 | [`notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md`](notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md) |  |
 | `DONE` | **`CBO-GREEDY-JOIN-MIN-CARD-1`** | `v0.95.0` | Planner | P1 | Cost-Based Min-Card Greedy Join Ordering for 10+ Tables | [`notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md`](notes/TEN_PLUS_TABLES_JOIN_CBO_GREEDY_PLAN.ko.md) |  |
 | `DONE` | **`CBO-STATS-HISTOGRAM-1`** | `v0.95.0` | Planner | P1 | CBO 64-버킷 등고선 히스토그램 및 MCV 카디널리티 엔진 | [`--priority`](--priority) |  |
@@ -329,6 +332,10 @@
 | `DONE` | **`DURA-SLT-2`** |  | Durability | P2 | SQLLogicTest 1.0 릴리즈 풀 스위트 (60,000+ 쿼리) 전수 인증 | [`notes/plans/SQLLOGICTEST_FULL_SET_AND_USER_GUIDE_PLAN.ko.md`](notes/plans/SQLLOGICTEST_FULL_SET_AND_USER_GUIDE_PLAN.ko.md) |  |
 | `DONE` | **`DURA-SOAK-1`** | `v0.95.0` | Durability | P2 | 24h ~ 72h 장기 소크 테스트 |  |  |
 | `COMPLETED` | **`ELLE-WRITER-TEMPORAL-INTERVAL-1`** | `v0.97.0` | Tx | P1 | Elle 다중 Writer 시간 간격 기반 버전 해결 및 History 불변 복사 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
+| `PENDING` | **`ENG-FASTPATH-SESSION-RACE-1`** |  | Engine | P1 | execReadOnlySelectFast 세션/TxMgr 레이스 해소 및 토크나이저 전환 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `PENDING` | **`ENG-PANIC-ROLLBACK-DEADLOCK-1`** |  | Engine | P1 | ExecuteSessionSQLContext 패닉 복구 cs.Mu/TxMgr.Lock 데드락 해소 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `PENDING` | **`ENG-SESSION-FIELDS-RACE-1`** |  | Engine | P1 | ClientSession Database/Dialect/SkipRowMaps cs.Mu 동기화 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `PENDING` | **`EXEC-HASHJOIN-VALIDATOR-1`** |  | Planner | P1 | HashJoin 폴백 필터 보존 및 validator open*/MERGE 보완 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `PENDING` | **`EXEC-SIMPLIFIED-SPILL-HASH-JOIN-1`** | `Post-1.0` | Execution | P2 | Simplified Spill Hash Join (Fixed 16-Bucket Out-of-Core Spill Join) | [`notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md`](notes/plans/SIMPLIFIED_SPILL_HASH_JOIN_PLAN.ko.md) |  |
 | `PENDING` | **`EXT-LIONORM-INTEGRATION-1`** |  | ORM | P2 | Post-1.0 (FEAT-ATOMIC-PRIMITIVES-1 이후): LionORM Phase 2~3 구현 및 E2E 연동 (/Users/maro/Projects/LionORM) | [`notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md`](notes/LIONESS_SHARDING_ROUTER_PLAN.ko.md) |  |
 | `DONE` | **`FEAT-ALTER-COLUMN-ONLINE-EXPANSION-1`** | `v0.95.0` | Storage | P2 | ALTER TABLE ALTER COLUMN 가변길이 컬럼 온라인 확장 지원 |  |  |
@@ -578,6 +585,7 @@
 | `DONE` | **`M1`** |  | Ecosystem | P3 | v0.90.0 Feature Freeze & Production Hardening (100% PASS) |  |  |
 | `DONE` | **`M2`** |  | Ecosystem | P3 | v0.90.0 액티브 스프린트 완료 과제 (18개 전량 완료 아카이브) |  | - [x] **`PERF-PGWIRE-PREP-TX`**: PGWi... |
 | `DONE` | **`M3`** |  | Ecosystem | P3 | 내구성 및 신뢰성 1차 검증 완료 이력 |  |  |
+| `PENDING` | **`MEM-ENCODE-SILENT-DROP-1`** |  | Storage | P1 | memengine EncodeRowToFlat 에러 전파 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`OCC-HYPER-2`** |  | STORAGE | P2 | In-Memory OCC Pointer-Free Flat Record A/B Benchmark & Implementation | [`notes/plans/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md`](notes/plans/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md) |  |
 | `PENDING` | **`OLAP-CBO-EXTENDED-STATS-1`** | `Post-1.0` | Planner | P2 | 다중 컬럼 확장 통계 (CREATE STATISTICS) 및 함수 종속성 상관계수 | [`notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md`](notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`OLAP-CBO-HISTOGRAM-MCV-1`** | `Post-1.0` | Planner | P2 | Equi-depth 히스토그램 및 MCV 최빈값 통계 수집기 구현 | [`notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md`](notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md) |  |
@@ -720,8 +728,10 @@
 | `DONE` | **`ROUTING-AST-CATALOG-1`** |  | Durability | P2 | 심볼 테이블 & AST 기반 쿼리 라우팅 리팩토링 | [`notes/plans/AST_CATALOG_ROUTING_REFACTORING_PLAN.ko.md`](notes/plans/AST_CATALOG_ROUTING_REFACTORING_PLAN.ko.md) |  |
 | `DONE` | **`S-SYNTAX-EMPTY-PARENS`** | `v1.10.0` | Engine | P3 | 빈 괄호 IN () 문법 평가 정책 (미결 검토) | [`notes/plans/EMPTY_IN_PREDICATE_EVALUATION_PLAN.ko.md`](notes/plans/EMPTY_IN_PREDICATE_EVALUATION_PLAN.ko.md) |  |
 | `PENDING` | **`S3-1`** | `v1.30.0` | Cloud | P2 | 클라이언트 사이드 S3 Pre-signed URL 및 SigV4 서명기 | [`notes/plans/S3_PRESIGNED_STORAGE_PLAN.md`](notes/plans/S3_PRESIGNED_STORAGE_PLAN.md) |  |
+| `PENDING` | **`SEC-AUTH-SUPERUSER-OVERWRITE-1`** |  | Auth | P1 | 재기동 시 EnsureDefaultSuperuser 기존 비밀번호 덮어쓰기 방지 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`SEC-BOOT-DEFAULT-PASS-WARN`** |  | SEC | P2 | 초기 패스워드 미변경 시 부팅 출력 최후행 대문자 보안 경고 불변식 | [`notes/plans/BOOT_DEFAULT_PASSWORD_WARNING_PLAN.ko.md`](notes/plans/BOOT_DEFAULT_PASSWORD_WARNING_PLAN.ko.md) |  |
 | `DONE` | **`SEC-PGWIRE-PARAM-1`** |  | Wire | P2 | PGWire 달러 파라미터() 상태머신 토크나이저 전환 및 보안 강화 | [`notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md`](notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md) |  |
+| `PENDING` | **`SEC-TDS-RPC-SQLI-1`** |  | Wire | P1 | TDS handleRPC 기본 폴백 SQL Injection 제거 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`SEED-EMBED-UNIFY-1`** | `Ecosystem` | --milestone | P1 | 데모 시드 스크립트(demo_seed.sql) 단일 바이너리 내장 및 Web Studio 시드 데이터 일치화 | [`--domain`](--domain) |  |
 | `COMPLETED` | **`SESSION-BARRIER-RACE-DETERMINISTIC-1`** | `v0.97.0` | Engine | P2 | 세션 임시 테이블 배리어 기반 결정적 레이스 테스트 및 케이스 정규화 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`SLT-DUALITY-DUALPATH-1`** | `1.0-GA` | Test | P2 | Duality SLT Scenario E: Protocol Dual-Path Symmetry SLT (TDS Batch/RPC & PGWire Simple/Extended) | [`doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md`](doc/internal/DUALITY_DRIVEN_CROSS_VERIFICATION_SPEC.ko.md) |  |
@@ -737,12 +747,14 @@
 | `DONE` | **`SPEC-FUZZ-EXTREME-HARDCORE-5`** |  | Test | P2 | 11th Session 5 Apex Extreme Dimensions Fuzzing & SkipList Collation Parity | [`notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md`](notes/EXTREME_HARDCORE_FUZZING_PLAN.ko.md) |  |
 | `DONE` | **`SPEC-FUZZ-EXTREME-HARDCORE-6`** |  | P1 | P2 | Implement 12th session 5 Zenith Ultimate Dimensions hardcore fuzzing and resolve transaction rollback sync defects |  |  |
 | `DONE` | **`SQL-GOOSE-IDENTITY-1`** |  | Durability | P2 | PostgreSQL `GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY` 지원 및 goose 마이그레이션 호환 |  |  |
+| `PENDING` | **`SQL-INV12-ERR-TYPE-PARITY-1`** |  | Engine | P2 | Invariant 12 잔존 위반, sp_prepare/평가 에러, 타입 강제 및 DDL/커서 보완 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`SQL-WRITABLE-CTE-1`** |  | Durability | P2 | PostgreSQL Writable CTE (`WITH ... INSERT/UPDATE/DELETE ... RETURNING`) 및 `::type[]` 캐스트 지원 |  |  |
 | `DONE` | **`SSMS-OE-3PART-TOP`** | `1.0-GA` | Ecosystem | P2 | SSMS 테이블 우클릭 Select Top 1000 / Edit Top 200 3-Part 이름 정규화 및 실행 검증 | [`notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md`](notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md) |  |
 | `DONE` | **`SSMS-OE-COMPAT-1`** |  | Ecosystem | P2 | SSMS Object Explorer 호환성 (sys.resource_governor_configuration, HostPlatform 배치 및 가상 카탈로그 수식 평가) |  |  |
 | `DONE` | **`SSMS-OE-COMPAT-2`** | `1.0-GA` | Ecosystem | P2 | SSMS Object Explorer 호환성 고도화 (Phase 1~4 테이블 목록 표시 완료, Phase 5 SMO NullReferenceException 및 하위 노드 바인딩) | [`notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md`](notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md) |  |
 | `DONE` | **`SSMS-OE-SMO-VERIFY`** | `1.0-GA` | Ecosystem | P2 | SSMS SMO NullReferenceException v0.92.0 실측 및 BIT/NULL 강타입 TDS 프로젝션 정밀 매핑 | [`notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md`](notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md) |  |
 | `DONE` | **`SSMS-OE-SUBFOLDERS`** | `1.0-GA` | Ecosystem | P2 | SSMS 테이블 하위 폴더(Columns/Keys/Indexes/Triggers)용 MSSQL_SysColumnsJoinedTypes 가상 카탈로그 구축 | [`notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md`](notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md) |  |
+| `PENDING` | **`STOR-LOCK-BUILD-HYGIENE-1`** |  | Storage | P2 | WT 빌드 태그, memengine 락 순서/맵 레이스 및 ShadowSnapshots 정리 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`STUDIO-PERF-WIZARD-1`** |  | Studio | P2 | Web Studio 성능 진단(슬로우 쿼리/N+1) 및 인덱스 추천 위자드 | [`notes/STUDIO_PERF_WIZARD_PLAN.ko.md`](notes/STUDIO_PERF_WIZARD_PLAN.ko.md) |  |
 | `PENDING` | **`TDS-COMPAT-6`** | `v1.99.0` | Wire | P2 | TDS 7.x/8.0 MARS (Multiple Active Result Sets) 스트리밍 | [`notes/POST_1.0_CANDIDATES.ko.md`](notes/POST_1.0_CANDIDATES.ko.md) |  |
 | `DONE` | **`TDS-MOD-1`** |  | Architecture | P3 | TDS 대규모 파일 모듈 분할 기각 (Spec-Out) | [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md) |  |
@@ -785,11 +797,16 @@
 | `PENDING` | **`TYPE-CODEC-CONSOLIDATE-1`** |  | Engine | P2 | storage.Value 변환 함수 단일화 및 전 타입 라운드트립 테스트 (Post-1.0) | [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md) |  |
 | `PENDING` | **`TYPE-SWITCH-EXHAUSTIVE-1`** |  | Engine | P2 | DataType 변환 default 폴백 제거 및 exhaustive 정적 검사 (Post-1.0) | [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md) |  |
 | `PENDING` | **`VDBE-EVALROWEXPR-ELIM-1`** | `Post-1.0` | Runtime | P2 | [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) | [`notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md`](notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md) |  |
+| `PENDING` | **`VDBE-IDENTITY-FLAG-CHECK-1`** |  | Execution | P1 | VDBE @@IDENTITY/SCOPE_IDENTITY Identity 컬럼 플래그 검증 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `PENDING` | **`VDBE-VAR-SLOTS-1`** | `Post-1.0` | Runtime | P2 | [v0.97/v0.98] Replace string-keyed f.vars map (getVar/setVar) with compile-time integer variable slot array in VMFrame |  |  |
 | `DONE` | **`WAL-DELTA-1`** | `Spec-Out` | Engine | P2 | Partial / Delta WAL 로깅 (UPDATE 컬럼 차분 비트마스킹) |  |  |
 | `DONE` | **`WEB-SPA-1`** |  | Ecosystem | P3 | 단일 바이너리 내장 SPA 웹 서버 호스팅 | [`notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md`](notes/plans/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md) |  |
 | `PENDING` | **`WIRE-FLATBUFFERS-BINARY-RPC-1`** |  | --priority | P3 | FlatBuffers Zero-Copy Binary RPC Protocol for Game Servers (LionSQL & Lioness Shared) |  |  |
+| `PENDING` | **`WIRE-PG-RECOVER-SSL-RACE-1`** |  | Wire | P2 | PGWire recover(), requireSSL fail-closed, s.listener 락 및 COPY/BCP 권한 가드 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `PENDING` | **`WIRE-TDS-BCP-TX-PARITY-1`** |  | Wire | P2 | TDS BCP 미지 토큰 fail-closed 및 tmCommit/Rollback inTx 동기화 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `PENDING` | **`WT-BATCH-DURABILITY-ATOM-1`** |  | Storage | P1 | WiredTiger batchInsert 롤백, saveLSN/Catalog Sync 및 DDL 롤백 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `COMPLETED` | **`WT-COMMIT-SCHEMA-TOCTOU-LATCH-1`** | `v0.97.0` | Storage | P1 | WiredTiger SchemaEpoch RWMutex 동시성 래치 및 배리어 레이스 테스트 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
+| `PENDING` | **`WT-FK-CASCADE-DEPTH-ERR-1`** |  | Storage | P1 | WiredTiger FK 연쇄 깊이 전달 및 룩업 에러 전파 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `DONE` | **`WT-LOCKDOWN-1`** |  | Storage | P1 | WiredTiger 고동시성 4계층 잠금 및 transaction_sync 영구 배제 | [`notes/ENGINEERING_CONTEXT.ko.md`](notes/ENGINEERING_CONTEXT.ko.md) |  |
 
 ---
@@ -886,6 +903,12 @@
 - **Domain**: API | **Priority**: P2 | **Updated**: 2026-12-16 00:41:07
 - **Milestone**: `Post-1.0`
 - **Plan Doc**: [`notes/TRANSACTIONAL_BINARY_COLUMN_UPDATE_API_PLAN.ko.md`](notes/TRANSACTIONAL_BINARY_COLUMN_UPDATE_API_PLAN.ko.md)
+
+---
+
+### [PENDING] REST Restore 256MB, Replication auth, Export/Backup 에러 처리 및 ExecProc 보완 (P1) `API-RESTORE-AUTH-STREAM-1`
+- **Domain**: API | **Priority**: P2 | **Updated**: 2026-12-18 03:15:26
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
 
@@ -1707,6 +1730,12 @@
 - **Domain**: Wire | **Priority**: P1 | **Updated**: 2026-11-27 08:10:16
 - **Milestone**: `v1.0-GA`
 - **Plan Doc**: [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md)
+
+---
+
+### [PENDING] AuthenticateLogin 락 외부 호출, RNG 체크, CLI 정리 및 -seed 빈 카탈로그 가드 (P1) `AUTH-CLI-HARDENING-1`
+- **Domain**: Auth | **Priority**: P2 | **Updated**: 2026-12-18 03:15:26
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
 
@@ -3369,6 +3398,12 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
+### [PENDING] SequenceDef 락 보호, 영속화 및 DumpSchemaDDL 레이스 해소 (P0) `CAT-SEQUENCE-LOCK-RACE-1`
+- **Domain**: Catalog | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
 ### [PENDING] DPhyp(Hypergraph DP) 차세대 조인 열거 엔진 기술 검토 및 타당성 분석 `CBO-DPHYP-RESEARCH-1`
 - **Domain**: Planner | **Priority**: P3 | **Updated**: 2026-11-28 06:02:52
 - **Milestone**: `Post-1.0`
@@ -3817,6 +3852,30 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 - **Domain**: Tx | **Priority**: P1 | **Updated**: 2026-11-30 03:14:55
 - **Milestone**: `v0.97.0`
 - **Plan Doc**: [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md)
+
+---
+
+### [PENDING] execReadOnlySelectFast 세션/TxMgr 레이스 해소 및 토크나이저 전환 (P0) `ENG-FASTPATH-SESSION-RACE-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
+### [PENDING] ExecuteSessionSQLContext 패닉 복구 cs.Mu/TxMgr.Lock 데드락 해소 (P0) `ENG-PANIC-ROLLBACK-DEADLOCK-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
+### [PENDING] ClientSession Database/Dialect/SkipRowMaps cs.Mu 동기화 (P0) `ENG-SESSION-FIELDS-RACE-1`
+- **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
+### [PENDING] HashJoin 폴백 필터 보존 및 validator open*/MERGE 보완 (P0) `EXEC-HASHJOIN-VALIDATOR-1`
+- **Domain**: Planner | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
 
@@ -5592,6 +5651,12 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
+### [PENDING] memengine EncodeRowToFlat 에러 전파 (P0) `MEM-ENCODE-SILENT-DROP-1`
+- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
 ### [DONE] In-Memory OCC Pointer-Free Flat Record A/B Benchmark & Implementation `OCC-HYPER-2`
 - **Domain**: STORAGE | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
 - **Plan Doc**: [`notes/plans/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md`](notes/plans/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md)
@@ -6650,6 +6715,12 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
+### [PENDING] 재기동 시 EnsureDefaultSuperuser 기존 비밀번호 덮어쓰기 방지 (P0) `SEC-AUTH-SUPERUSER-OVERWRITE-1`
+- **Domain**: Auth | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
 ### [DONE] 초기 패스워드 미변경 시 부팅 출력 최후행 대문자 보안 경고 불변식 `SEC-BOOT-DEFAULT-PASS-WARN`
 - **Domain**: SEC | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
 - **Plan Doc**: [`notes/plans/BOOT_DEFAULT_PASSWORD_WARNING_PLAN.ko.md`](notes/plans/BOOT_DEFAULT_PASSWORD_WARNING_PLAN.ko.md)
@@ -6659,6 +6730,12 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ### [DONE] PGWire 달러 파라미터() 상태머신 토크나이저 전환 및 보안 강화 `SEC-PGWIRE-PARAM-1`
 - **Domain**: Wire | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
 - **Plan Doc**: [`notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md`](notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md)
+
+---
+
+### [PENDING] TDS handleRPC 기본 폴백 SQL Injection 제거 (P0) `SEC-TDS-RPC-SQLI-1`
+- **Domain**: Wire | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
 
@@ -6765,6 +6842,12 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
+### [PENDING] Invariant 12 잔존 위반, sp_prepare/평가 에러, 타입 강제 및 DDL/커서 보완 (P1) `SQL-INV12-ERR-TYPE-PARITY-1`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-18 03:15:26
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
 ### [DONE] PostgreSQL Writable CTE (`WITH ... INSERT/UPDATE/DELETE ... RETURNING`) 및 `::type[]` 캐스트 지원 `SQL-WRITABLE-CTE-1`
 - **Domain**: Durability | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
 
@@ -6835,6 +6918,12 @@ SSMS SMO SqlDataReader 강타입 판독기 호환 및 NullReferenceException/Inv
 
 **Details & Resolution**:
 SSMS Object Explorer 테이블 하위 트리(Columns, Keys, Indexes, Triggers) 확장 지원. 근거: notes/plans/SSMS_OBJECT_EXPLORER_COMPATIBILITY_PLAN.ko.md §4.3.
+
+---
+
+### [PENDING] WT 빌드 태그, memengine 락 순서/맵 레이스 및 ShadowSnapshots 정리 (P1) `STOR-LOCK-BUILD-HYGIENE-1`
+- **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-12-18 03:15:26
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
 
@@ -7165,6 +7254,12 @@ SQL Server 호환성 매트릭스 §9.9 잔여 항목(Post-1.0). 클라이언트
 
 ---
 
+### [PENDING] VDBE @@IDENTITY/SCOPE_IDENTITY Identity 컬럼 플래그 검증 (P0) `VDBE-IDENTITY-FLAG-CHECK-1`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
 ### [PENDING] [v0.97/v0.98] Replace string-keyed f.vars map (getVar/setVar) with compile-time integer variable slot array in VMFrame `VDBE-VAR-SLOTS-1`
 - **Domain**: Runtime | **Priority**: P2 | **Updated**: 2026-12-13 03:19:59
 - **Milestone**: `Post-1.0`
@@ -7191,10 +7286,34 @@ SQL Server 호환성 매트릭스 §9.9 잔여 항목(Post-1.0). 클라이언트
 
 ---
 
+### [PENDING] PGWire recover(), requireSSL fail-closed, s.listener 락 및 COPY/BCP 권한 가드 (P1) `WIRE-PG-RECOVER-SSL-RACE-1`
+- **Domain**: Wire | **Priority**: P2 | **Updated**: 2026-12-18 03:15:26
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
+### [PENDING] TDS BCP 미지 토큰 fail-closed 및 tmCommit/Rollback inTx 동기화 (P1) `WIRE-TDS-BCP-TX-PARITY-1`
+- **Domain**: Wire | **Priority**: P2 | **Updated**: 2026-12-18 03:15:26
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
+### [PENDING] WiredTiger batchInsert 롤백, saveLSN/Catalog Sync 및 DDL 롤백 (P0) `WT-BATCH-DURABILITY-ATOM-1`
+- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
 ### [COMPLETED] WiredTiger SchemaEpoch RWMutex 동시성 래치 및 배리어 레이스 테스트 `WT-COMMIT-SCHEMA-TOCTOU-LATCH-1`
 - **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-11-30 03:22:03
 - **Milestone**: `v0.97.0`
 - **Plan Doc**: [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md)
+
+---
+
+### [PENDING] WiredTiger FK 연쇄 깊이 전달 및 룩업 에러 전파 (P0) `WT-FK-CASCADE-DEPTH-ERR-1`
+- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-12-18 03:15:20
+- **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
 
 ---
 
