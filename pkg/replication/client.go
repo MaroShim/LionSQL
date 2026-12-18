@@ -173,11 +173,11 @@ func (c *ReplicationClient) sendAck(ctx context.Context, lsn int64) error {
 		return nil
 	}
 	payload, err := json.Marshal(struct {
-		ReplicaID string `json:"replica_id"`
-		LSN       int64  `json:"lsn"`
+		NodeID   string `json:"node_id"`
+		AckedLSN int64  `json:"acked_lsn"`
 	}{
-		ReplicaID: c.replicaID,
-		LSN:       lsn,
+		NodeID:   c.replicaID,
+		AckedLSN: lsn,
 	})
 	if err != nil {
 		return err

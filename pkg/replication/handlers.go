@@ -175,8 +175,10 @@ func (m *Manager) handleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 type ackRequest struct {
-	NodeID   string `json:"node_id"`
-	AckedLSN int64  `json:"acked_lsn"`
+	NodeID    string `json:"node_id"`
+	AckedLSN  int64  `json:"acked_lsn"`
+	ReplicaID string `json:"replica_id"`
+	LSN       int64  `json:"lsn"`
 }
 
 func (m *Manager) handleAck(w http.ResponseWriter, r *http.Request) {
@@ -189,6 +191,12 @@ func (m *Manager) handleAck(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+	if req.NodeID == "" && req.ReplicaID != "" {
+		req.NodeID = req.ReplicaID
+	}
+	if req.AckedLSN == 0 && req.LSN != 0 {
+		req.AckedLSN = req.LSN
 	}
 
 	if m.broadcaster != nil {

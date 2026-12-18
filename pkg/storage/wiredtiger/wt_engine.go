@@ -4788,7 +4788,7 @@ func (tx *WTTx) insertRowLocked(tableName string, tbl *storage.TableSchema, row 
 	}
 	tx.rowDeltas[tbl.Name]++
 	if tx.readCache != nil {
-		tx.readCache.PutRow(tableName, pkStr, row, 0)
+		tx.readCache.Put(tableName, pkStr, storage.CachedRowEntry{Row: row})
 	}
 
 	return nil
@@ -4965,7 +4965,7 @@ func (tx *WTTx) insertLocked(tableName string, tbl *storage.TableSchema, record 
 	}
 	tx.rowDeltas[tbl.Name]++
 	if tx.readCache != nil {
-		tx.readCache.PutRecord(tableName, pkStr, normalized)
+		tx.readCache.Put(tableName, pkStr, storage.CachedRowEntry{Record: normalized})
 	}
 
 	return nil
@@ -5118,7 +5118,7 @@ func (tx *WTTx) UpdateRow(tableName string, pk storage.Value, row storage.Row) e
 		}
 
 		if tx.readCache != nil {
-			tx.readCache.PutRow(tableName, pkStr, row, 0)
+			tx.readCache.Put(tableName, pkStr, storage.CachedRowEntry{Row: row})
 		}
 
 		return nil
@@ -5343,7 +5343,7 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 	}
 
 	if tx.readCache != nil {
-		tx.readCache.PutRecord(tableName, pk.String(), existing)
+		tx.readCache.Put(tableName, pk.String(), storage.CachedRowEntry{Record: existing})
 	}
 
 	return nil

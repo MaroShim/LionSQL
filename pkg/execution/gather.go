@@ -439,6 +439,7 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 					case g.errCh <- err:
 					default:
 					}
+					cancel()
 					if chunk != nil {
 						PutChunk(chunk)
 					}

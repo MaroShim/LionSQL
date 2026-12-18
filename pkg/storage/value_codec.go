@@ -169,7 +169,7 @@ func (v *Value) DecodeMsgpack(dec *msgpack.Decoder) error {
 		if err != nil {
 			return err
 		}
-		*v = Value{Type: TypeTime, SVal: s}
+		*v = TimeValueFromString(s)
 	case TypeUUID:
 		s, err := dec.DecodeString()
 		if err != nil {

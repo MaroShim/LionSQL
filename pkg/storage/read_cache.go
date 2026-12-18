@@ -1,6 +1,9 @@
 package storage
 
-import "sync"
+import (
+	"strings"
+	"sync"
+)
 
 // TxReadCache provides a bounded, zero-allocation transaction-local read cache
 // shared across storage engines (memengine OCC, WiredTiger MVCC) per [RULE:ModularAbstraction] and [RULE:BoundedBuffers].
@@ -75,7 +78,7 @@ func (c *TxReadCache) Get(table, pk string) (CachedRowEntry, bool) {
 	if c == nil || c.entries == nil {
 		return CachedRowEntry{}, false
 	}
-	entry, ok := c.entries[table+"\x00"+pk]
+	entry, ok := c.entries[strings.ToLower(table)+"\x00"+pk]
 	return entry, ok
 }
 
@@ -87,7 +90,7 @@ func (c *TxReadCache) Put(table, pk string, entry CachedRowEntry) {
 	if c.entries == nil {
 		c.entries = make(map[string]CachedRowEntry, 16)
 	}
-	c.entries[table+"\x00"+pk] = entry
+	c.entries[strings.ToLower(table)+"\x00"+pk] = entry
 }
 
 // PutRow caches a Row and version for a table and primary key.
@@ -98,10 +101,11 @@ func (c *TxReadCache) PutRow(table, pk string, row Row, ver int64) {
 	if c.entries == nil {
 		c.entries = make(map[string]CachedRowEntry, 16)
 	}
-	entry := c.entries[table+"\x00"+pk]
+	key := strings.ToLower(table) + "\x00" + pk
+	entry := c.entries[key]
 	entry.Row = row
 	entry.Ver = ver
-	c.entries[table+"\x00"+pk] = entry
+	c.entries[key] = entry
 }
 
 // PutRecord caches a Record for a table and primary key.
@@ -112,9 +116,10 @@ func (c *TxReadCache) PutRecord(table, pk string, rec Record) {
 	if c.entries == nil {
 		c.entries = make(map[string]CachedRowEntry, 16)
 	}
-	entry := c.entries[table+"\x00"+pk]
+	key := strings.ToLower(table) + "\x00" + pk
+	entry := c.entries[key]
 	entry.Record = rec
-	c.entries[table+"\x00"+pk] = entry
+	c.entries[key] = entry
 }
 
 // Invalidate removes the cached entry for the given table and primary key.
@@ -122,7 +127,7 @@ func (c *TxReadCache) Invalidate(table, pk string) {
 	if c == nil || c.entries == nil {
 		return
 	}
-	delete(c.entries, table+"\x00"+pk)
+	delete(c.entries, strings.ToLower(table)+"\x00"+pk)
 }
 
 // Clear clears all cached entries without reallocating map buckets.

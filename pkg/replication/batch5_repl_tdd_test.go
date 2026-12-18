@@ -1,6 +1,7 @@
 package replication
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -62,5 +63,12 @@ func TestBatch5_ReplicationClient_SendsAck(t *testing.T) {
 	}
 	if gotPath != "/api/replication/ack" || gotToken != "tok-secret" || len(gotBody) == 0 {
 		t.Fatalf("unexpected ack request path=%q tok=%q body=%q", gotPath, gotToken, string(gotBody))
+	}
+	var decoded ackRequest
+	if err := json.Unmarshal(gotBody, &decoded); err != nil {
+		t.Fatalf("failed to unmarshal ack body %q: %v", string(gotBody), err)
+	}
+	if decoded.NodeID != "rep-1" || decoded.AckedLSN != 42 {
+		t.Fatalf("ack payload mismatch: got NodeID=%q AckedLSN=%d, want 'rep-1'/42", decoded.NodeID, decoded.AckedLSN)
 	}
 }

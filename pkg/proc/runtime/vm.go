@@ -4342,13 +4342,13 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 		if len(argRegs) >= 3 {
 			paramDefStr := ""
 			batchStr := ""
-			if int(argRegs[1]) < len(f.regs) {
+			if argRegs[1] >= 0 && int(argRegs[1]) < len(f.regs) {
 				paramDefStr = f.regs[argRegs[1]].String()
 				if f.regs[argRegs[1]].Type == storage.TypeVarChar {
 					paramDefStr = f.regs[argRegs[1]].SVal
 				}
 			}
-			if int(argRegs[2]) < len(f.regs) {
+			if argRegs[2] >= 0 && int(argRegs[2]) < len(f.regs) {
 				batchStr = f.regs[argRegs[2]].String()
 				if f.regs[argRegs[2]].Type == storage.TypeVarChar {
 					batchStr = f.regs[argRegs[2]].SVal
@@ -4371,10 +4371,10 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 			handleStr := strconv.FormatInt(handle, 10)
 			f.executor.savePreparedStmt(handleStr, prog, paramNames)
 
-			if len(outSlots) > 0 && int(outSlots[0]) < len(f.slots) {
+			if len(outSlots) > 0 && outSlots[0] >= 0 && int(outSlots[0]) < len(f.slots) {
 				f.slots[outSlots[0]] = storage.IntValue(handle)
 			}
-			if int(argRegs[0]) < len(f.regs) {
+			if argRegs[0] >= 0 && int(argRegs[0]) < len(f.regs) {
 				f.regs[argRegs[0]] = storage.IntValue(handle)
 			}
 		}
@@ -4384,7 +4384,7 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 	if strings.EqualFold(procName, "sp_execute") {
 		if len(argRegs) >= 1 {
 			handleVal := int64(0)
-			if int(argRegs[0]) < len(f.regs) {
+			if argRegs[0] >= 0 && int(argRegs[0]) < len(f.regs) {
 				handleVal = f.regs[argRegs[0]].IVal
 				if f.regs[argRegs[0]].Type == storage.TypeVarChar {
 					if n, err := strconv.ParseInt(f.regs[argRegs[0]].SVal, 10, 64); err == nil {
@@ -4397,7 +4397,7 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 			if prog != nil {
 				paramMap := make(map[string]any)
 				for i, regIdx := range argRegs[1:] {
-					if int(regIdx) < len(f.regs) {
+					if regIdx >= 0 && int(regIdx) < len(f.regs) {
 						vAny := valToAny(f.regs[regIdx])
 						if i < len(paramNames) {
 							paramMap[paramNames[i]] = vAny
@@ -4420,7 +4420,7 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 	}
 
 	if strings.EqualFold(procName, "sp_unprepare") {
-		if len(argRegs) >= 1 && int(argRegs[0]) < len(f.regs) {
+		if len(argRegs) >= 1 && argRegs[0] >= 0 && int(argRegs[0]) < len(f.regs) {
 			handleStr := strconv.FormatInt(f.regs[argRegs[0]].IVal, 10)
 			f.executor.savePreparedStmt(handleStr, nil, nil)
 		}

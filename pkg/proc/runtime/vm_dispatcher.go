@@ -1210,14 +1210,30 @@ vmLoop:
 
 	case proc.OpTxSavepoint:
 		spName, _ := f.aux(&inst).(string)
+		if f.tx == nil {
+			if catchErr := f.handleCatch(fmt.Errorf("cannot create savepoint %q without an active transaction", spName), &pc); catchErr != nil {
+				return nil, catchErr
+			}
+			continue vmLoop
+		}
 		if err := f.tx.Savepoint(spName); err != nil {
-			return nil, err
+			if catchErr := f.handleCatch(err, &pc); catchErr != nil {
+				return nil, catchErr
+			}
 		}
 
 	case proc.OpTxRollbackTo:
 		spName, _ := f.aux(&inst).(string)
+		if f.tx == nil {
+			if catchErr := f.handleCatch(fmt.Errorf("cannot rollback to savepoint %q without an active transaction", spName), &pc); catchErr != nil {
+				return nil, catchErr
+			}
+			continue vmLoop
+		}
 		if err := f.tx.RollbackTo(spName); err != nil {
-			return nil, err
+			if catchErr := f.handleCatch(err, &pc); catchErr != nil {
+				return nil, catchErr
+			}
 		}
 
 
@@ -2752,6 +2768,12 @@ vmLoop:
 		}
 		sqlStr = strings.TrimSpace(sqlStr)
 		if sqlStr == "" {
+			continue vmLoop
+		}
+		if f.executor == nil {
+			if catchErr := f.handleCatch(fmt.Errorf("dynamic SQL executor is not initialized"), &pc); catchErr != nil {
+				return nil, catchErr
+			}
 			continue vmLoop
 		}
 

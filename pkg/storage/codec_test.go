@@ -50,7 +50,7 @@ func TestSerialization_AllTypesRoundTrip(t *testing.T) {
 		{"UUID", UUIDValue("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11")},
 		{"Binary", BinaryValue([]byte{0xDE, 0xAD, 0xBE, 0xEF})},
 		{"Date", DateValue(now)},
-		{"Time", Value{Type: TypeTime, SVal: "14:30:00"}},
+		{"Time", TimeValueFromString("14:30:00")},
 		{"NullInt", NullValue(TypeInt)},
 		{"NullVarChar", NullValue(TypeVarChar)},
 		{"NullDateTime", NullValue(TypeDateTime)},

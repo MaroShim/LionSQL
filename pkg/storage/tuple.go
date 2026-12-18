@@ -506,7 +506,7 @@ func DecodeTupleValue(colType DataType, data []byte, offset int) (Value, int, er
 		}
 		end := offset + n + int(strLen)
 		sVal := string(data[offset+n : end])
-		return Value{Type: TypeTime, SVal: sVal}, end, nil
+		return TimeValueFromString(sVal), end, nil
 
 	case TypeBinary:
 		binLen, n := binary.Uvarint(data[offset:])

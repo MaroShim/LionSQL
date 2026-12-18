@@ -616,13 +616,17 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		if start > len(runes) {
 			return storage.IntValue(0)
 		}
-		subSlice := string(runes[start-1:])
-		idx := strings.Index(strings.ToUpper(subSlice), strings.ToUpper(sub))
-		if idx == -1 {
-			return storage.IntValue(0)
+		subRunes := runes[start-1:]
+		needleRunes := []rune(sub)
+		if len(needleRunes) == 0 {
+			return storage.IntValue(int64(start))
 		}
-		runeOffset := len([]rune(subSlice[:idx]))
-		return storage.IntValue(int64(start + runeOffset))
+		for i := 0; i <= len(subRunes)-len(needleRunes); i++ {
+			if strings.EqualFold(string(subRunes[i:i+len(needleRunes)]), sub) {
+				return storage.IntValue(int64(start + i))
+			}
+		}
+		return storage.IntValue(0)
 
 	case "STUFF":
 		if len(args) < 4 || args[0].IsNull || args[1].IsNull || args[2].IsNull || args[3].IsNull {

@@ -315,6 +315,11 @@ func (h *HashJoinIterator) Open(ctx context.Context) error {
 
 	// 1. Build phase: drain build relation into hash table
 	if err := buildIter.Open(ctx); err != nil {
+		if h.ownedArena != nil {
+			storage.PutArena(h.ownedArena)
+			h.ownedArena = nil
+			h.arena = nil
+		}
 		return fmt.Errorf("hash join build open error: %w", err)
 	}
 
