@@ -91,8 +91,12 @@ LionSQL의 핵심 기능은 5대 아키텍처 축으로 체계화되어 있습�
   - 정수 오버플로 범위 및 트랜잭션 에러 중단 정책: PGWire(`INT32` 엄격 검사 및 `25P02` 트랜잭션 중단 상태) vs. TDS(구문 단위 / `XACT_ABORT` 시맨틱)
 
 > [!TIP]
-> **애플리케이션 권장 프로토콜: PostgreSQL Wire (`:5433`)**
-> LionSQL은 두 프로토콜을 동시에 완벽 지원하지만, **T-SQL 저장 프로시저(`EXEC sp_name @p1=$1;`)를 실행하는 환경에서도 일반 애플리케이션 연결에는 PGWire(:5433) 사용을 강력히 권장합니다.** PGWire는 Microsoft TDS의 무거운 바이너리 RPC 스트림 대비 프레임 오버헤드가 극히 적고 확장 쿼리 파이프라이닝(`Bind`+`Execute`+`Sync`)을 단일 TCP 패킷으로 일괄 처리하여 실측 처리량이 더 높으며(376,000+ tpmC / 13,900+ TPS), Go (`pgx`, `lib/pq`), Node.js, Python, Java 등 전 언어 생태계에서 인증서 신뢰 이슈 없는 성숙한 드라이버를 제공합니다. TDS(:1433)는 주로 SSMS, 레거시 .NET `SqlClient` 등 Microsoft 전용 도구 연동에 사용하는 것이 이상적입니다.
+> **프로토콜 선택: 애플리케이션이 필요로 하는 SQL 의미론에 맞춰 고르세요**
+> 두 프로토콜은 같은 엔진과 같은 VDBE 바이트코드 런타임 위에서 동작하며, 둘 다 T-SQL 저장 프로시저(`EXEC sp_name @p1=$1;`)를 실행할 수 있습니다. 위에 정리한 것처럼 프로토콜별 의미론이 다르므로, 처리 속도보다 애플리케이션의 SQL 방언에 맞는 쪽을 선택하는 것이 좋습니다.
+> - **PGWire (`:5433`)**: PostgreSQL 의미론. Go(`pgx`, `lib/pq`), Node.js, Python, Java, Rust 등 성숙한 드라이버와 `psql`, DBeaver, DbGate를 사용합니다.
+> - **TDS (`:1433`)**: T-SQL / SQL Server 의미론. SSMS, Azure Data Studio, .NET `SqlClient`를 사용합니다.
+>
+> 네트워크 TPC-C 벤치마크(`tpcc-client`)에서 두 프로토콜의 처리량 차이는 대략 2~17% 수준이며, 구성에 따라 TDS가 더 빠르기도 합니다([doc/BENCHMARK.ko.md](doc/BENCHMARK.ko.md) 참고).
 
 ### 2.2. 엔터프라이즈 T-SQL 절차적 런타임
 - **저장 프로시저, 함수 및 트리거**:

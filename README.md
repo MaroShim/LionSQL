@@ -93,8 +93,12 @@ LionSQL's core capabilities are organized across five foundational architectural
   - Integer overflow & transaction error abort policy (`25P02` aborted transaction block in PGWire vs. statement-level / `XACT_ABORT` semantics in TDS)
 
 > [!TIP]
-> **Recommended Application Protocol: PostgreSQL Wire (`:5433`)**
-> While LionSQL faithfully serves both protocols, **PGWire (`:5433`) is strongly recommended as the default application protocol**, even when executing T-SQL stored procedures (`EXEC sp_name @p1=$1;`). PGWire's lightweight framing and single-packet pipelining (`Parse` + `Bind` + `Execute` + `Sync`) deliver higher raw network throughput (376,000+ tpmC / 13,900+ TPS) with lower serialization latency than Microsoft TDS RPC streams, while offering universal, zero-quirk driver support across Go (`pgx`, `lib/pq`), Node.js, Python, Java, and Rust. TDS (`:1433`) is primarily intended for legacy Microsoft tooling (SSMS, legacy .NET `SqlClient`).
+> **Choosing a Protocol: pick by the SQL semantics your application needs**
+> Both protocols run on the same engine and the same VDBE bytecode runtime, and both can execute T-SQL stored procedures (`EXEC sp_name @p1=$1;`). Because the semantics listed above differ per protocol, choose the one that matches your application's SQL dialect rather than raw speed:
+> - **PGWire (`:5433`)**: PostgreSQL semantics. Mature drivers across Go (`pgx`, `lib/pq`), Node.js, Python, Java, and Rust, plus `psql`, DBeaver, and DbGate.
+> - **TDS (`:1433`)**: T-SQL / SQL Server semantics. SSMS, Azure Data Studio, and .NET `SqlClient`.
+>
+> In the network TPC-C benchmark (`tpcc-client`), the two protocols are within roughly 2-17% of each other, and TDS can be faster in some configurations (see [doc/BENCHMARK.md](doc/BENCHMARK.md)).
 
 ### 2. Enterprise T-SQL Procedural Runtime
 - **Stored Procedures, Functions & Triggers**:
