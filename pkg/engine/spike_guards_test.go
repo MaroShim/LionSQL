@@ -28,3 +28,15 @@ func TestResolveSessionWorkMemLocalPrecedence(t *testing.T) {
 		t.Fatalf("expected LocalVars work_mem 16MB to take precedence, got %d", got)
 	}
 }
+
+func TestValidateInsertValueExpr_QuoteWrappedCompoundRejected(t *testing.T) {
+	if err := ValidateInsertValueExpr("'abc'"); err != nil {
+		t.Fatalf("expected valid string literal to pass, got: %v", err)
+	}
+	if err := ValidateInsertValueExpr("N'abc'"); err != nil {
+		t.Fatalf("expected valid N-string literal to pass, got: %v", err)
+	}
+	if err := ValidateInsertValueExpr("'a' + ghost_col + 'b'"); err == nil {
+		t.Fatal("expected quote-wrapped compound expression referencing ghost_col to fail")
+	}
+}

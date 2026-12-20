@@ -293,10 +293,6 @@ func ValidateInsertValueExpr(valStr string) error {
 	if strings.HasPrefix(valStr, "@") {
 		return nil
 	}
-	if (strings.HasPrefix(valStr, "'") && strings.HasSuffix(valStr, "'")) ||
-		(strings.HasPrefix(valStr, "N'") && strings.HasSuffix(valStr, "'")) {
-		return nil
-	}
 	p := proc.NewParser(proc.NewLexer(valStr))
 	expr := p.ParseExpr()
 	if expr == nil {

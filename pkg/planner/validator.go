@@ -2214,6 +2214,46 @@ func validateConstantBounds(expr proc.Expr, inConditional bool, arithAbortOff bo
 		}
 		return validateConstantBounds(b.High, inConditional, arithAbortOff)
 	}
+	if colE, ok := expr.(*proc.CollateExpr); ok {
+		return validateConstantBounds(colE.Expr, inConditional, arithAbortOff)
+	}
+	if idE, ok := expr.(*proc.IsDistinctExpr); ok {
+		if err := validateConstantBounds(idE.Left, inConditional, arithAbortOff); err != nil {
+			return err
+		}
+		return validateConstantBounds(idE.Right, inConditional, arithAbortOff)
+	}
+	if lE, ok := expr.(*proc.LikeExpr); ok {
+		if err := validateConstantBounds(lE.Expr, inConditional, arithAbortOff); err != nil {
+			return err
+		}
+		if err := validateConstantBounds(lE.Pattern, inConditional, arithAbortOff); err != nil {
+			return err
+		}
+		if lE.Escape != nil {
+			return validateConstantBounds(lE.Escape, inConditional, arithAbortOff)
+		}
+		return nil
+	}
+	if tE, ok := expr.(*proc.TupleExpr); ok {
+		for _, elem := range tE.Elements {
+			if err := validateConstantBounds(elem, inConditional, arithAbortOff); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if qE, ok := expr.(*proc.QuantifiedComparisonExpr); ok {
+		if err := validateConstantBounds(qE.Expr, inConditional, arithAbortOff); err != nil {
+			return err
+		}
+		for _, itm := range qE.List {
+			if err := validateConstantBounds(itm, inConditional, arithAbortOff); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	return nil
 }
 
@@ -2345,9 +2385,13 @@ func validateProjectionUnderHaving(expr proc.Expr, inAggregate bool, inWindow bo
 			isTableColumn := isScopeTableColumn(scope, e.Name)
 			// Under Table Column Primacy: if it matches a real table column, it cannot resolve to a projection alias
 			if !isTableColumn && projections != nil {
-				for _, p := range projections {
-					if p.Alias != "" && strings.EqualFold(p.Alias, e.Name) {
-						if p.Expr != nil && validateProjectionUnderHaving(p.Expr, inAggregate, inWindow, projections, scope) == nil {
+				cleanName := sqlutil.CleanIdentifier(e.Name)
+				for idx, p := range projections {
+					if p.Alias != "" && strings.EqualFold(sqlutil.CleanIdentifier(p.Alias), cleanName) {
+						remaining := make([]proc.Projection, 0, len(projections)-1)
+						remaining = append(remaining, projections[:idx]...)
+						remaining = append(remaining, projections[idx+1:]...)
+						if p.Expr != nil && validateProjectionUnderHaving(p.Expr, inAggregate, inWindow, remaining, scope) == nil {
 							return nil
 						}
 						return fmt.Errorf("column %q must appear in the GROUP BY clause or be used in an aggregate function (SQLSTATE 42803)", e.Name)
@@ -2618,9 +2662,13 @@ func validateProjectionUnderGroupBy(expr proc.Expr, groupByExprs []proc.Expr, in
 			isTableColumn := isScopeTableColumn(scope, e.Name)
 			// Under Table Column Primacy: if it matches a real table column, it cannot resolve to a projection alias
 			if !isTableColumn && projections != nil {
-				for _, p := range projections {
-					if p.Alias != "" && strings.EqualFold(p.Alias, e.Name) {
-						if p.Expr != nil && validateProjectionUnderGroupBy(p.Expr, groupByExprs, inAggregate, inWindow, projections, scope) == nil {
+				cleanName := sqlutil.CleanIdentifier(e.Name)
+				for idx, p := range projections {
+					if p.Alias != "" && strings.EqualFold(sqlutil.CleanIdentifier(p.Alias), cleanName) {
+						remaining := make([]proc.Projection, 0, len(projections)-1)
+						remaining = append(remaining, projections[:idx]...)
+						remaining = append(remaining, projections[idx+1:]...)
+						if p.Expr != nil && validateProjectionUnderGroupBy(p.Expr, groupByExprs, inAggregate, inWindow, remaining, scope) == nil {
 							return nil
 						}
 						return fmt.Errorf("column %q must appear in the GROUP BY clause or be used in an aggregate function (SQLSTATE 42803)", e.Name)
@@ -2862,14 +2910,14 @@ func validateGeneralInsertStmt(s *proc.GeneralInsertStmt, schemas map[string]*st
 				if !ok {
 					return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", col, schema.Name)
 				}
-				if schemaCol.ComputedExpr != "" {
+				if schemaCol.HasComputedExpr() {
 					return fmt.Errorf("cannot insert into computed column %q", col)
 				}
 			}
 
 			// Validate NOT NULL constraints on missing columns
 			for _, col := range schema.Columns {
-				if !col.Nullable && col.Default == "" && !col.Identity && col.ComputedExpr == "" && !col.IsRowVersion {
+				if !col.Nullable && col.Default == "" && !col.Identity && !col.HasComputedExpr() && !col.IsRowVersion && !col.Hidden {
 					if !colSet[strings.ToLower(col.Name)] {
 						return storage.ClassErrorf(storage.ErrNotNullViolation, "column %q violates not-null constraint: no default value provided", col.Name)
 					}
@@ -2954,14 +3002,14 @@ func validateLegacyInsertStmt(s *proc.InsertStmt, schemas map[string]*storage.Ta
 				if !ok {
 					return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", col, schema.Name)
 				}
-				if schemaCol.ComputedExpr != "" {
+				if schemaCol.HasComputedExpr() {
 					return fmt.Errorf("cannot insert into computed column %q", col)
 				}
 			}
 
 			// Validate NOT NULL constraints on missing columns
 			for _, col := range schema.Columns {
-				if !col.Nullable && col.Default == "" && !col.Identity && col.ComputedExpr == "" && !col.IsRowVersion {
+				if !col.Nullable && col.Default == "" && !col.Identity && !col.HasComputedExpr() && !col.IsRowVersion && !col.Hidden {
 					if !colSet[strings.ToLower(col.Name)] {
 						return storage.ClassErrorf(storage.ErrNotNullViolation, "column %q violates not-null constraint: no default value provided", col.Name)
 					}
@@ -3138,7 +3186,19 @@ func validateMergeStmt(s *proc.MergeStmt, schemas map[string]*storage.TableSchem
 	if tok.Type == proc.TokenEOF || tok.Literal == "" {
 		return nil
 	}
-	target := sqlutil.CleanIdentifier(tok.Literal)
+	parts := []string{sqlutil.CleanIdentifier(tok.Literal)}
+	for {
+		dotTok := lex.NextToken()
+		if dotTok.Literal != "." {
+			break
+		}
+		nextTok := lex.NextToken()
+		if nextTok.Type == proc.TokenEOF || nextTok.Literal == "" {
+			break
+		}
+		parts = append(parts, sqlutil.CleanIdentifier(nextTok.Literal))
+	}
+	target := strings.Join(parts, ".")
 	if findSchemaFromMap(schemas, target) == nil {
 		return fmt.Errorf("table not found: %s", target)
 	}
