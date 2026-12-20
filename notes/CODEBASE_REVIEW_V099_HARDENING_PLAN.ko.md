@@ -1,18 +1,18 @@
 # 전수 코드 리뷰 잔여 P1/P2 엣지 케이스 보완 계획서 (`CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`)
 
-> - **태스크 ID**: `HARDEN-REVIEW-V099-1`
+> - **태스크 ID**: `HARDEN-REVIEW-V099-1` (`v0.99.0` 국소 P1/P2 수정) / `HARDEN-REVIEW-POST10-1` (`Post-1.0` 코어 락/구조 변경 이관)
 > - **작성일**: 2026-12-20
-> - **상태**: `PENDING` (`v0.99.0` 적용 예정)
-> - **목표**: `v0.98.0` 릴리즈 전 전체 코드 리뷰에서 식별된 P1/P2 잔여 엣지 케이스(Batch 1~3 제외분)를 `v0.99.0` 마일스톤에서 Red-Green TDD 및 `-race` 검증을 통해 순차 보완한다.
+> - **상태**: `PENDING` (`v0.99.0` / `Post-1.0` 분할)
+> - **목표**: `v0.98.0` 릴리즈 전 전체 코드 리뷰에서 식별된 P1/P2 잔여 엣지 케이스 중 국소 버그·정밀도·인증/와이어 수정은 `v0.99.0`에서 처리하고, 코어 락/카탈로그 구조 변경(WT `ALTER` 풀 스냅샷 롤백, FK Write Skew 락, 3-Tier `db.schema.table` 전반 재정비)은 `Post-1.0`으로 이관한다.
 
 ---
 
 ## 1. 스토리지 · 트랜잭션 · 롤백 (`pkg/storage`, `pkg/tx`)
 
-1. **WiredTiger 트랜잭션 내 `ALTER` / `DROP COLUMN` 롤백 손상 및 `ROLLBACK TO` 충돌**
+1. **[Post-1.0 이관: `HARDEN-REVIEW-POST10-1`] WiredTiger 트랜잭션 내 `ALTER` / `DROP COLUMN` 풀 스냅샷 롤백 및 `ROLLBACK TO` 정합성**
    - 대상: `pkg/storage/wiredtiger/wt_engine.go` (`AlterTableInTx`, `reencodeTableRowsLocked`, `WTTx.RollbackTo`), `pkg/tx/manager.go` (`Rollback`, `RollbackTo`), `pkg/engine/sqlexec_ddl.go`
-   - 보완: `AlterTableInTx` 재인코딩 시 undo 스냅샷 보존 또는 롤백 순서(`RollbackActions` vs `StorageTx.Rollback`) 정합화로 전체 `ROLLBACK` 및 세이브포인트 `ROLLBACK TO` 시 구 스키마/데이터 복원 보장.
-2. **WiredTiger 외래키 Write Skew 방지 (`wtLockShard` 참조 락 보완)**
+   - 보완: `AlterTableInTx` 재인코딩 시 undo 스냅샷 보존 또는 롤백 순서(`RollbackActions` vs `StorageTx.Rollback`) 정합화로 전체 `ROLLBACK` 및 세이브포인트 `ROLLBACK TO` 시 구 스키마/데이터 복원 보장 (`v0.99.0`에서는 우선 안전 가드만 유지).
+2. **[Post-1.0 이관: `HARDEN-REVIEW-POST10-1`] WiredTiger 외래키 Write Skew 방지 (`wtLockShard` 참조 락 보완)**
    - 대상: `pkg/storage/wiredtiger/wt_engine.go` (`checkForeignKeyFromRowLocked`), `wt_fk_adapter.go`
    - 보완: `memengine`과 동일하게 부모 행 참조 시 읽기/참조 락을 확보해 동시 부모 삭제·자식 삽입 간 Write Skew 차단.
 3. **`memengine.Transaction.Commit` WAL fsync 이후 PK 유니크 충돌 & `walHook` 정지**
@@ -35,7 +35,7 @@
 1. **세션 리퍼(`ReapIdleClientSessions`) / `CloseSession` vs 쿼리 실행 레이스**
    - 대상: `pkg/engine/coordinator_impl.go`, `sqlexec.go`, `session.go`, `prepared_dml.go`, `prepared_select.go`
    - 보완: `TxMgr.Lock()` 하에서 세션 정리/롤백 수행 및 `ExecuteSessionSQLContext`/패스트패스 진입 전 `cs.closed`·`activeQueries` 보호 일원화.
-2. **기본 DB에서 3-Tier `db.schema.table` 및 `USE <db>` 누락 경로 보완**
+2. **[Post-1.0 이관: `HARDEN-REVIEW-POST10-1`] 기본 DB에서 3-Tier `db.schema.table` 및 `USE <db>` 누락 경로 전반 재정비**
    - 대상: `pkg/engine/sqlexec_dml.go` (`execInsert`/`execUpdate`/`execDelete`), `sqlexec_pointlookup.go`, `sqlexec_merge.go`, `sqlexec_prepare.go` (`WithTableResolver`/`wrapSessionTx`), `sqlexec_sequence.go`, `sqlexec.go` (`SET IDENTITY_INSERT`), `sqlexec_select.go` (`SELECT INTO`, `OBJECT_ID`/`OBJECT_NAME`), `pkg/catalog/catalog.go` (`cleanCatalogIdent`)
    - 보완: `__db_` prefix 및 활성 논리 DB 컨텍스트를 DML/PointLookup/MERGE/Sequence/Introspection/Prepared 경로 전반에 일관 적용.
 3. **`ALTER TABLE` 하위 액션 & `DROP CASCADE` / 카탈로그 DDL `ROLLBACK` 훅 추가**

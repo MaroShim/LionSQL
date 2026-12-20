@@ -553,8 +553,10 @@
 | `DONE` | **`GATE-PROTOCOL-SYMMETRY-1`** | `1.0-GA` | Wire | P1 | Dual-Path Protocol Symmetry Universal Gate Test Suite (TDS Batch/RPC & PGWire Simple/Extended) | [`notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md`](notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md) |  |
 | `DONE` | **`GATE5-TSQL-1000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 1,000개 스위트 확장 (7,312 쿼리, 21,248 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`GATE5-TSQL-3000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 3,000개 스위트 확장 (13,418 쿼리, 47,660 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
+| `PENDING` | **`HARDEN-REVIEW-POST10-1`** | `Post-1.0` | ENGINE | P2 | 코어 락/구조 변경 이관: WT ALTER 풀 스냅샷 롤백, FK Write Skew 락, 3-Tier db.schema.table 전반 재정비 (Post-1.0) | [`notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`](notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md) |  |
 | `PENDING` | **`HARDEN-REVIEW-V099-1`** | `v0.99.0` | ENGINE | P2 | Remediate remaining P1/P2 codebase review edge cases (WT ALTER rollback, 3-tier USE DB, BIGINT precision, Auth/Catalog/Wire) | [`notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`](notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md) |  |
 | `PENDING` | **`HARDEN-SQL-SPIKE-V099-1`** | `v0.99.0` | ENGINE | P2 | SQL 문법 기반 메모리·스토리지·CPU·FD 급증 방어 (Batch 1~5: 내장함수/루프·재귀/조인·정렬·집계/CTE·MERGE/work_mem) | [`notes/SQL_RESOURCE_SPIKE_GUARD_V099_PLAN.ko.md`](notes/SQL_RESOURCE_SPIKE_GUARD_V099_PLAN.ko.md) |  |
+| `PENDING` | **`HARDEN-VALIDATOR-POST10-1`** | `Post-1.0` | PLANNER | P2 | Validator Batch D: Binder 프로덕션 연결 및 SELECT/우회 경로 단일 AST 검증 통합 (Post-1.0 이관) | [`notes/VALIDATOR_HARDENING_V099_PLAN.ko.md`](notes/VALIDATOR_HARDENING_V099_PLAN.ko.md) |  |
 | `PENDING` | **`HARDEN-VALIDATOR-V099-1`** | `v0.99.0` | PLANNER | P2 | Validator/Binder 단일화, nilerr 우회 제거, DML/타입 검증 하드닝 (Batch A~D) | [`notes/VALIDATOR_HARDENING_V099_PLAN.ko.md`](notes/VALIDATOR_HARDENING_V099_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-CATALOG-LEXER-1`** | `v0.98.0` | Catalog | P2 | [Post-0.98] 카탈로그 인터셉터 판별을 Lexer 기반 FROM/JOIN 대상 추출로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-DOT-COMMA-SPLIT-1`** | `v0.98.0` | Engine | P2 | [v0.98.0] 잔여 LastIndex(.)/Split(,)/ContainsAny SQL 휴리스틱을 ParseQualifiedIdent/SplitTopLevel로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
@@ -5352,6 +5354,13 @@ v1.0.0 정식 릴리즈 직전 필수 관문. 근거: doc/RELEASE_AUDIT_PROTOCOL
 
 ---
 
+### [PENDING] 코어 락/구조 변경 이관: WT ALTER 풀 스냅샷 롤백, FK Write Skew 락, 3-Tier db.schema.table 전반 재정비 (Post-1.0) `HARDEN-REVIEW-POST10-1`
+- **Domain**: ENGINE | **Priority**: P2 | **Updated**: 2026-12-20 13:23:34
+- **Milestone**: `Post-1.0`
+- **Plan Doc**: [`notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`](notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md)
+
+---
+
 ### [PENDING] Remediate remaining P1/P2 codebase review edge cases (WT ALTER rollback, 3-tier USE DB, BIGINT precision, Auth/Catalog/Wire) `HARDEN-REVIEW-V099-1`
 - **Domain**: ENGINE | **Priority**: P2 | **Updated**: 2026-12-20 01:04:01
 - **Milestone**: `v0.99.0`
@@ -5363,6 +5372,13 @@ v1.0.0 정식 릴리즈 직전 필수 관문. 근거: doc/RELEASE_AUDIT_PROTOCOL
 - **Domain**: ENGINE | **Priority**: P2 | **Updated**: 2026-12-20 01:11:52
 - **Milestone**: `v0.99.0`
 - **Plan Doc**: [`notes/SQL_RESOURCE_SPIKE_GUARD_V099_PLAN.ko.md`](notes/SQL_RESOURCE_SPIKE_GUARD_V099_PLAN.ko.md)
+
+---
+
+### [PENDING] Validator Batch D: Binder 프로덕션 연결 및 SELECT/우회 경로 단일 AST 검증 통합 (Post-1.0 이관) `HARDEN-VALIDATOR-POST10-1`
+- **Domain**: PLANNER | **Priority**: P2 | **Updated**: 2026-12-20 13:23:34
+- **Milestone**: `Post-1.0`
+- **Plan Doc**: [`notes/VALIDATOR_HARDENING_V099_PLAN.ko.md`](notes/VALIDATOR_HARDENING_V099_PLAN.ko.md)
 
 ---
 

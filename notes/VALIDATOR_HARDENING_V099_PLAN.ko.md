@@ -1,9 +1,9 @@
 # Validator & Binder 아키텍처 통합 및 하드닝 계획 (`v0.99.0`)
 
-- **Task ID**: `HARDEN-VALIDATOR-V099-1`
-- **Target Milestone**: `v0.99.0`
+- **Task ID**: `HARDEN-VALIDATOR-V099-1` (Batch A~C, `v0.99.0`) / `HARDEN-VALIDATOR-POST10-1` (Batch D, `Post-1.0`)
+- **Target Milestone**: `v0.99.0` (Batch A~C) / `Post-1.0` (Batch D)
 - **Priority**: `P1`
-- **Goal**: `pkg/planner/validator.go`, `pkg/planner/binder.go`, `pkg/engine/dml_validator.go`, `pkg/storage/type_validator.go`의 우회 경로·무음 에러 삼킴(`nilerr`)·이중 검증·타입 허점을 제거하고, `SELECT`·`DML`·`Prepared`·`Proc` 전역의 단일 AST 시맨틱 관문으로 통합
+- **Goal**: `v0.99.0`에서는 Batch A(선반영 완료) + Batch B~C(`nilerr` 제거, `validator.go` 버그 수정, `type_validator.go` 보완)를 완료하고, `Binder` 프로덕션 연결 및 `SELECT` 검증 관문 전면 교체를 수반하는 Batch D는 `Post-1.0`으로 이관한다.
 
 ---
 
@@ -17,7 +17,7 @@
 
 ## 2. Batch 구성 및 상세 계획
 
-### Batch A: 저위험 버그 및 우회 즉시 차단 (`v0.98.0` 직전 선반영 대상)
+### Batch A: 저위험 버그 및 우회 즉시 차단 (`Done` — `dcee5578`, `d95ee3d4` 선반영 완료)
 
 1. **`ValidateInsertValueExpr` 따옴표 우회 제거 (`pkg/engine/dml_validator.go:296-298`)**
    - `strings.HasPrefix(valStr, "'") && strings.HasSuffix(valStr, "'")` 조기 `return nil` 제거 -> `proc.ParseExpr` 기반 AST 검증을 항상 타도록 수정.
@@ -57,7 +57,7 @@
    - `TypeBinary`: `val.Type == TypeBinary` 확인(또는 변환/거부), `TypeVarChar` 태그 정규화, `TypeDecimal(Precision==0)` 검증, `TypeJSON`/`TypeUUID`/`TypeTime` 검증 추가.
    - `ValidateAndNormalizeRecord` 대소문자 무관 매칭 및 `ValidateAndNormalizeRow` 후행 `NOT NULL` 누락 검사.
 
-### Batch D: 단일 검증 관문 통합 (`Binder` 연결 & 문자열 검증 퇴역)
+### Batch D (`Post-1.0` 이관 — `HARDEN-VALIDATOR-POST10-1`): 단일 검증 관문 통합 (`Binder` 연결 & 문자열 검증 퇴역)
 
 1. **일반 `SELECT` 및 우회 경로(`PK bypass`, `CTE`, `SetOp`, `APPLY`, `Proc runtime`)를 `planner.ValidateQueryAST*` / `Binder` 단일 관문으로 통합**
    - `planner.FromASTWithArithAbort` (`planner.go:374`)에 카탈로그 스키마 전달.
