@@ -123,8 +123,8 @@ LionSQL's core capabilities are organized across five foundational architectural
 
 ### 4. High-Performance Storage & ACID Concurrency
 - **Dual Storage Backends**:
-  - **In-Memory OCC Engine**: Delivers 218,000+ TPS (and up to 1,066k tpmC in kernel TPC-C, 759k tpmC in T-SQL VDBE runtime, and 376k tpmC over network wire with an ultra-low 0.00%~3.4% abort rate) based on concurrent SkipList indexes and Optimistic Concurrency Control.
-  - **WiredTiger MVCC Disk Engine**: Delivers 141,000+ TPS (and up to 1,184k tpmC in kernel TPC-C, 863k tpmC in T-SQL VDBE runtime, and 352k tpmC over network wire) with full ACID durability backed by lock-free B+Trees.
+  - **In-Memory OCC Engine**: Delivers **285,000+ TPS** (TransferFunds SP) and up to **2,048k tpmC** in kernel TPC-C, **905k–981k tpmC** in T-SQL VDBE runtime, and **185k–203k tpmC** over network wire (`PGWire`/`TDS`) with an ultra-low 0.00%–0.16% abort rate based on concurrent SkipList indexes and Optimistic Concurrency Control.
+  - **WiredTiger MVCC Disk Engine**: Delivers **98,700+ TPS** (TransferFunds SP) and up to **1,850k tpmC** in kernel TPC-C, **869k–925k tpmC** in T-SQL VDBE runtime, and **253k–296k tpmC** over network wire (`TDS`/`PGWire`) with full ACID durability backed by lock-free B+Trees.
 - **Bloat-Free MVCC without Vacuum**:
   Multi-version update chains are maintained in memory and only latest committed versions are written to disk, completely eliminating table bloat and Autovacuum I/O storms.
 - **Non-Blocking Snapshot Isolation**:

@@ -504,8 +504,8 @@ Following the completion of **`PERF-PGWIRE-PREP-TX`** (PGWire PreparedStatement 
 > **Dual-Protocol 1:1 Comparative Parity (Identical Hardware & Test Conditions)**:
 > 
 > Under perfectly identical benchmark scale factors, concurrent TCP connections, and business logic execution across all concurrency tiers (32, 100, 200 workers):
-> 1. **Zero Protocol Discrimination**: Both wire protocols sustain **8,400 ~ 13,900 TPS** and **228,000 ~ 376,000 tpmC** over network TCP sockets.
-> 2. **Slight PGWire Edge**: PGWire v3 exhibits a 15% ~ 30% higher throughput primarily due to its lightweight 5-byte frame binary protocol compared to TDS's more elaborate multi-token stream format (`COLMETADATA`, `NBCROW`, `DONEPROC`) and UTF-16LE conversion overhead.
+> 1. **Zero Protocol Discrimination**: Both wire protocols sustain **6,910 ~ 10,940 TPS** and **185,000 ~ 296,000 tpmC** over network TCP sockets.
+> 2. **Balanced Protocol Throughput**: Across identical workloads, PGWire and TDS stay within roughly **2% ~ 17%** of each other—PGWire typically leads slightly on WiredTiger due to its 5-byte frame format, while TDS can edge ahead on high-concurrency `memory` runs.
 > 3. **High-Concurrency Resilience**: Under 200 concurrent TCP client sockets, serialization abort rates remain strictly bounded to **0.01% (OCC) and 0.44% (WiredTiger)**, delivering **over 117,000 ~ 122,000 committed ACID transactions in 10 seconds**.
 > 4. **Application Benefit**: Real-world applications connecting via PostgreSQL drivers (`pgx`, `lib/pq`) achieve identical, if not slightly superior, transaction execution throughput as native Microsoft SQL Server drivers.
 

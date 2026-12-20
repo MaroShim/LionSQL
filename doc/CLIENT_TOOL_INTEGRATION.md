@@ -20,16 +20,16 @@ LionSQL acts as a zero-external-dependency database engine that concurrently ser
 
 > Note: LionSQL enforces **Instance-Based Database Isolation** (GEMINI.md Section 3). Each server process hosts exactly one isolated database catalog per data directory (`--data-dir`).
 
-### 1.1. Recommended Protocol Selection Strategy
+### 1.1. Protocol Selection Strategy
 
 > [!TIP]
-> **Use PostgreSQL Wire Protocol (`:5433`) as the Default Application Protocol**
-> Even when executing **Microsoft T-SQL stored procedures** (`EXEC sp_name @p1=$1;`), **PostgreSQL Wire (`:5433`) is strongly recommended** as the primary application protocol:
+> **Choose PGWire (`:5433`) or TDS (`:1433`) Based on Required SQL Semantics**
+> Both protocols run on the same storage engine and VDBE bytecode VM, and both execute **Microsoft T-SQL stored procedures** (`EXEC sp_name @p1=$1;`):
 >
-> 1. **Higher Throughput & Lower Latency**: PGWire uses a lightweight frame structure (1-byte opcode + 4-byte length) and pipelines extended query messages (`Bind` + `Execute` + `Sync`) in a single TCP transmission. Live benchmarks demonstrate **352,000 ~ 376,000+ tpmC / 13,000 ~ 13,900+ TPS** over PGWire vs **228,000 ~ 315,000+ tpmC / 8,460 ~ 11,660+ TPS** over TDS.
-> 2. **Driver Maturity & Zero-Quirk Connectivity**: PGWire drivers (`pgx/v5`, `lib/pq`, `psycopg3`, `node-postgres`, `asyncpg`, `npgsql`) are exceptionally mature, universal across all platforms, and require no proprietary Microsoft encryption trust negotiation or connection string parameters (`TrustServerCertificate=true`).
-> 3. **Full T-SQL Parity**: LionSQL executes T-SQL grammar, stored procedures, control flow (`IF`, `WHILE`), and batch scripts transparently across PGWire. Stored procedures are NOT restricted to TDS.
-> 4. **When to Use TDS (`:1433`)**: Reserve TDS primarily for legacy Microsoft toolchains (SSMS, legacy .NET `System.Data.SqlClient`, older Dapper/EF workflows locked to MSSQL connection strings).
+> 1. **Comparable Network Throughput**: In `tpcc-client` network benchmarks, PGWire and TDS perform within roughly 2–17% of each other (**~186,000 ~ 296,000 tpmC / ~6,910 ~ 10,940 TPS** over PGWire vs **~197,000 ~ 262,000 tpmC / ~7,360 ~ 9,710 TPS** over TDS), and TDS can be faster under high-concurrency `memory` workloads.
+> 2. **When to Use PGWire (`:5433`)**: Choose PGWire for PostgreSQL semantics (`CS`/`NO PAD`, `NULLS LAST`, `25P02` aborted-tx behavior) and mature cross-platform drivers (`pgx/v5`, `lib/pq`, `psycopg3`, `node-postgres`, `asyncpg`, `npgsql`) without `TrustServerCertificate` quirks.
+> 3. **Full T-SQL Parity**: LionSQL executes T-SQL grammar, stored procedures, control flow (`IF`, `WHILE`), and batch scripts transparently across PGWire as well as TDS.
+> 4. **When to Use TDS (`:1433`)**: Choose TDS for T-SQL / SQL Server semantics (`CI`/`PAD SPACE`, `NULLS FIRST`, statement-level error semantics) and Microsoft toolchains (SSMS, Azure Data Studio, `.NET SqlClient`).
 
 ---
 

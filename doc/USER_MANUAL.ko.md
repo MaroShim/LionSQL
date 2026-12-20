@@ -191,8 +191,8 @@ LionSQL은 이러한 양극단의 장점을 단일 바이너리에 결합하여,
    - **Microsoft SQL Server TDS 7.x/8.0 (`TCP :1433`)**: `sqlcmd`, SSMS, Beekeeper Studio 등 표준 MSSQL 생태계 도구와 직결됩니다 (기본 카탈로그: `master`).
    - **HTTP REST & Server-Sent Events (`TCP :8090`)**: 무설정 자동 CRUD REST API, 실시간 SSE 스트림, 브라우저 기반 GUI 관리 스튜디오를 동시 제공합니다.
    > [!TIP]
-   > **애플리케이션 권장 프로토콜: PGWire (`:5433`)**
-   > T-SQL 저장 프로시저(`EXEC ...`)를 주로 사용하는 환경이더라도 백엔드 애플리케이션 및 마이크로서비스 연동 시에는 **PGWire(:5433) 프로토콜 사용을 강력히 권장**합니다. TDS 대비 패킷 오버헤드가 적고 파이프라이닝을 지원하여 실측 네트워크 처리량(376,000+ tpmC / 13,900+ TPS)이 더 높으며, 모든 언어 생태계(Go, Python, Node, Java)에서 가장 성숙한 드라이버 지원을 받을 수 있습니다. TDS(:1433)는 주로 SSMS 등 레거시 MS 관리 도구 전용으로 사용하는 것이 최적입니다.
+   > **프로토콜 선택: 애플리케이션의 SQL 의미론에 맞춰 선택**
+   > 두 프로토콜은 같은 엔진과 같은 VDBE 바이트코드 런타임 위에서 동작하며, 둘 다 T-SQL 저장 프로시저(`EXEC ...`)를 실행할 수 있습니다. 애플리케이션이 PostgreSQL 의미론과 드라이버(`pgx`, `lib/pq`, Node.js, Python, Java)를 기대하면 **PGWire(`:5433`)**를, T-SQL/SQL Server 의미론이나 Microsoft 도구(SSMS, Azure Data Studio, `.NET SqlClient`)가 필요하면 **TDS(`:1433`)**를 선택하십시오. `tpcc-client` 네트워크 벤치마크에서 두 프로토콜의 처리량 차이는 대략 2~17% 수준입니다(PGWire 최대 ~296,000 tpmC / ~10,940 TPS, TDS 최대 ~262,000 tpmC / ~9,710 TPS).
 3. **고동시성 듀얼 스토리지 엔진 (Dual Storage Engine)**:
    - 영속성 중심의 디스크 B+Tree MVCC 스토리지(WiredTiger)와 초고속 마이크로초 단위 응답을 보장하는 인메모리 OCC 스토리지(Pure-Go SkipList)를 상황에 맞게 플래그 하나로 선택할 수 있습니다.
 4. **마이크로초 T-SQL VDBE 바이트코드 가상 머신**:
@@ -202,7 +202,7 @@ LionSQL은 이러한 양극단의 장점을 단일 바이너리에 결합하여,
 6. **수퍼셋 SQL 방언 모델 (`PG ∪ T-SQL`)**:
    - LionSQL은 **PostgreSQL과 Microsoft SQL Server T-SQL의 통합 수퍼셋**으로 동작합니다. 한쪽 방언에서만 유효한 구문이나 함수(`LIMIT`/`OFFSET`, `ILIKE`, `||`, `::type`, `->>`, `TOP`, `ISNULL()`, `EXEC`, `TRY...CATCH`)는 PGWire(`:5433`)와 TDS(`:1433`) 어느 포트로 접속해도 동일하게 동작합니다.
    - 두 방언이 **동일한 문법에 서로 양립할 수 없는 의미를 부여한 경우**(`^` 거듭제곱 vs 비트 XOR, 문자열 Collation/Padding, `ORDER BY` 기본 `NULL` 정렬, `25P02` 트랜잭션 중단 vs 문장 단위 오류 정책)에만 접속 프로토콜에 따라 시맨틱이 분기됩니다.
-   - **권장 프로토콜**: 신규 애플리케이션은 T-SQL 저장 프로시저(`EXEC sp_name @p1=$1;`)를 호출할 때도 경량 프레이밍과 높은 네트워크 처리량을 제공하는 **PGWire(`:5433`)** 사용을 권장하며, **TDS(`:1433`)**는 SSMS나 레거시 `.NET SqlClient` 등 Microsoft 도구 연동에 사용합니다. 자세한 내용은 [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md)를 참고하십시오.
+   - **프로토콜 선택**: PostgreSQL 의미론과 드라이버 생태계(`pgx`, `psycopg3`, `node-postgres`)가 필요하면 **PGWire(`:5433`)**를, T-SQL/SQL Server 의미론이나 Microsoft 도구(SSMS, Azure Data Studio, `.NET SqlClient`) 연동이 필요하면 **TDS(`:1433`)**를 선택합니다. 두 프로토콜 모두 동일한 VDBE VM에서 T-SQL 저장 프로시저(`EXEC sp_name ...`)를 실행할 수 있습니다. 자세한 내용은 [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md)를 참고하십시오.
 
 ---
 

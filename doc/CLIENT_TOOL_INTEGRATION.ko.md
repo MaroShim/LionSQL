@@ -22,16 +22,16 @@ LionSQL은 외부 의존성이 전혀 없는 독립형 데이터베이스 엔진
 > **인스턴스 기반 데이터베이스 격리 (GEMINI.md 불변식 2)**:
 > LionSQL 프로세스당 하나의 데이터 디렉터리(`--dir`)에 정확히 하나의 독립된 데이터베이스 카탈로그를 호스팅합니다.
 
-### 1.1. 권장 프로토콜 선택 전략
+### 1.1. 프로토콜 선택 전략
 
 > [!TIP]
-> **기본 애플리케이션 프로토콜로 PostgreSQL Wire (`:5433`) 권장**  
-> **Microsoft T-SQL 저장 프로시저**(`EXEC sp_name @p1=$1;`)를 실행하는 경우에도, 애플리케이션 주 통신 프로토콜로 **PostgreSQL Wire (`:5433`)가 강력히 권장**됩니다:
+> **애플리케이션 SQL 의미론에 따라 PGWire (`:5433`) 또는 TDS (`:1433`) 선택**  
+> 두 프로토콜은 동일한 스토리지 엔진과 VDBE 바이트코드 VM 위에서 동작하며, 둘 다 **Microsoft T-SQL 저장 프로시저**(`EXEC sp_name @p1=$1;`)를 실행할 수 있습니다:
 >
-> 1. **더 높은 처리량 및 낮은 지연시간**: PGWire는 경량 프레임 구조(1바이트 Opcode + 4바이트 길이)를 채택하며 확장 쿼리 메시지(`Bind` + `Execute` + `Sync`)를 단일 TCP 패킷으로 파이프라이닝합니다. 실측 벤치마크 결과 PGWire는 **352,000 ~ 376,000+ tpmC / 13,000 ~ 13,900+ TPS**를 기록하여 TDS(**228,000 ~ 315,000+ tpmC / 8,460 ~ 11,660+ TPS**) 대비 높은 효율을 입증했습니다.
-> 2. **드라이버 성숙도 및 단순한 연결**: PGWire 드라이버(`pgx/v5`, `lib/pq`, `psycopg3`, `node-postgres`, `asyncpg`, `npgsql`)는 전 플랫폼에서 광범위하게 검증되어 있으며, 복잡한 인증서 신뢰 협상(`TrustServerCertificate=true`)이 불필요합니다.
-> 3. **완전한 T-SQL 패리티**: LionSQL은 PGWire 연결을 통해서도 T-SQL 문법, 저장 프로시저, 제어 흐름(`IF`, `WHILE`), 배치 스크립트를 완벽하게 실행합니다. 저장 프로시저 실행이 TDS에만 국한되지 않습니다.
-> 4. **TDS (`:1433`) 사용 권장 시나리오**: SSMS(SQL Server Management Studio), 기존 레거시 .NET `System.Data.SqlClient`, MSSQL 전용 연결 문자열에 의존하는 워크플로우에 최적입니다.
+> 1. **대등한 네트워크 처리량**: `tpcc-client` 네트워크 벤치마크에서 PGWire(**~186,000 ~ 296,000 tpmC / ~6,910 ~ 10,940 TPS**)와 TDS(**~197,000 ~ 262,000 tpmC / ~7,360 ~ 9,710 TPS**)의 처리량 차이는 대략 2~17% 수준이며, 고동시성 `memory` 구성에서는 TDS가 더 높게 측정되기도 합니다.
+> 2. **PGWire (`:5433`) 선택 기준**: PostgreSQL 의미론(`CS`/`NO PAD`, `NULLS LAST`, `25P02` 트랜잭션 중단 정책)이 필요하거나, 인증서 신뢰 협상(`TrustServerCertificate=true`) 없이 검증된 다국어 드라이버(`pgx/v5`, `lib/pq`, `psycopg3`, `node-postgres`, `asyncpg`, `npgsql`)를 사용할 때 적합합니다.
+> 3. **완전한 T-SQL 패리티**: LionSQL은 PGWire 연결을 통해서도 T-SQL 문법, 저장 프로시저, 제어 흐름(`IF`, `WHILE`), 배치 스크립트를 동일하게 실행합니다.
+> 4. **TDS (`:1433`) 선택 기준**: T-SQL / SQL Server 의미론(`CI`/`PAD SPACE`, `NULLS FIRST`, 구문 단위 오류 정책)이나 Microsoft 도구(SSMS, Azure Data Studio, `.NET SqlClient`) 연동이 필요할 때 선택하십시오.
 
 ---
 

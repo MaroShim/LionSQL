@@ -62,8 +62,8 @@ Frequently asked questions regarding LionSQL's design philosophy, internal archi
 
 ### Q13. What throughput (TPS / tpmC) does LionSQL achieve on a single node?
 > **A.** 
-> - **In-Memory OCC**: **218,000+ TPS** (TransferFunds SP), and on TPC-C sustains **1,066,000+ tpmC** / 39,700+ TPS (Storage Kernel), **759,000+ tpmC** / 28,100+ TPS (VDBE Runtime), and **376,000+ tpmC** / 13,900+ TPS over network wire (PGWire).
-> - **WiredTiger**: **141,000+ TPS** (TransferFunds SP), and on TPC-C sustains **1,184,000+ tpmC** / 41,900+ TPS (Storage Kernel), **863,000+ tpmC** / 31,700+ TPS (VDBE Runtime), and **352,000+ tpmC** / 13,000+ TPS over network wire (PGWire).  
+> - **In-Memory OCC**: **285,000+ TPS** (TransferFunds SP), and on TPC-C sustains **2,048,000+ tpmC** / 72,800+ TPS (Storage Kernel), **905,000 ~ 981,000+ tpmC** / 33,300 ~ 36,500+ TPS (VDBE Runtime), and **185,000 ~ 203,000+ tpmC** / 6,910 ~ 7,480+ TPS over network wire (PGWire / TDS).
+> - **WiredTiger**: **98,700+ TPS** (TransferFunds SP), and on TPC-C sustains **1,850,000+ tpmC** / 56,300+ TPS (Storage Kernel), **869,000 ~ 925,000+ tpmC** / 32,000 ~ 34,200+ TPS (VDBE Runtime), and **253,000 ~ 296,000+ tpmC** / 9,440 ~ 10,940+ TPS over network wire (TDS / PGWire).  
 > It maximizes multi-core hardware saturation without distributed network overhead.
 
 ### Q14. Why were regular expressions completely eliminated from query execution?
