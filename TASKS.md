@@ -553,6 +553,7 @@
 | `DONE` | **`GATE-PROTOCOL-SYMMETRY-1`** | `1.0-GA` | Wire | P1 | Dual-Path Protocol Symmetry Universal Gate Test Suite (TDS Batch/RPC & PGWire Simple/Extended) | [`notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md`](notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md) |  |
 | `DONE` | **`GATE5-TSQL-1000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 1,000개 스위트 확장 (7,312 쿼리, 21,248 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`GATE5-TSQL-3000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 3,000개 스위트 확장 (13,418 쿼리, 47,660 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
+| `PENDING` | **`HARDEN-LINT-SWALLOW-V099-1`** | `v0.99.0` | QUALITY | P2 | 무음 에러 삼킴(nilerr 19건, errcheck, arch_guard_test 확장) 전역 차단 (v0.99.0 최우선) | [`notes/LINT_SWALLOW_GUARD_V099_PLAN.ko.md`](notes/LINT_SWALLOW_GUARD_V099_PLAN.ko.md) |  |
 | `PENDING` | **`HARDEN-REVIEW-POST10-1`** | `Post-1.0` | ENGINE | P2 | 코어 락/구조 변경 이관: WT ALTER 풀 스냅샷 롤백, FK Write Skew 락, 3-Tier db.schema.table 전반 재정비 (Post-1.0) | [`notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`](notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md) |  |
 | `PENDING` | **`HARDEN-REVIEW-V099-1`** | `v0.99.0` | ENGINE | P2 | Remediate remaining P1/P2 codebase review edge cases (WT ALTER rollback, 3-tier USE DB, BIGINT precision, Auth/Catalog/Wire) | [`notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`](notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md) |  |
 | `PENDING` | **`HARDEN-SQL-SPIKE-V099-1`** | `v0.99.0` | ENGINE | P2 | SQL 문법 기반 메모리·스토리지·CPU·FD 급증 방어 (Batch 1~5: 내장함수/루프·재귀/조인·정렬·집계/CTE·MERGE/work_mem) | [`notes/SQL_RESOURCE_SPIKE_GUARD_V099_PLAN.ko.md`](notes/SQL_RESOURCE_SPIKE_GUARD_V099_PLAN.ko.md) |  |
@@ -5351,6 +5352,13 @@ v1.0.0 정식 릴리즈 직전 필수 관문. 근거: doc/RELEASE_AUDIT_PROTOCOL
 ### [DONE] Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 3,000개 스위트 확장 (13,418 쿼리, 47,660 레코드 100% PASS) `GATE5-TSQL-3000-SUITES`
 - **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-16 14:21:04
 - **Plan Doc**: [`1.0-GA`](1.0-GA)
+
+---
+
+### [PENDING] 무음 에러 삼킴(nilerr 19건, errcheck, arch_guard_test 확장) 전역 차단 (v0.99.0 최우선) `HARDEN-LINT-SWALLOW-V099-1`
+- **Domain**: QUALITY | **Priority**: P2 | **Updated**: 2026-12-20 13:29:34
+- **Milestone**: `v0.99.0`
+- **Plan Doc**: [`notes/LINT_SWALLOW_GUARD_V099_PLAN.ko.md`](notes/LINT_SWALLOW_GUARD_V099_PLAN.ko.md)
 
 ---
 
