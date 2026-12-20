@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-18
+> - **Last Synced**: 2026-12-20
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -553,6 +553,7 @@
 | `DONE` | **`GATE-PROTOCOL-SYMMETRY-1`** | `1.0-GA` | Wire | P1 | Dual-Path Protocol Symmetry Universal Gate Test Suite (TDS Batch/RPC & PGWire Simple/Extended) | [`notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md`](notes/DUAL_PATH_PROTOCOL_SYMMETRY_GATE_PLAN.ko.md) |  |
 | `DONE` | **`GATE5-TSQL-1000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 1,000개 스위트 확장 (7,312 쿼리, 21,248 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`GATE5-TSQL-3000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 3,000개 스위트 확장 (13,418 쿼리, 47,660 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
+| `PENDING` | **`HARDEN-REVIEW-V099-1`** | `v0.99.0` | ENGINE | P2 | Remediate remaining P1/P2 codebase review edge cases (WT ALTER rollback, 3-tier USE DB, BIGINT precision, Auth/Catalog/Wire) | [`notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`](notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-CATALOG-LEXER-1`** | `v0.98.0` | Catalog | P2 | [Post-0.98] 카탈로그 인터셉터 판별을 Lexer 기반 FROM/JOIN 대상 추출로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-DOT-COMMA-SPLIT-1`** | `v0.98.0` | Engine | P2 | [v0.98.0] 잔여 LastIndex(.)/Split(,)/ContainsAny SQL 휴리스틱을 ParseQualifiedIdent/SplitTopLevel로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-ERR-SENTINEL-1`** | `v0.98.0` | Engine | P2 | [v0.98.0] 에러 문자열 매칭 분기를 sentinel 에러 + errors.Is로 교체 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
@@ -5344,6 +5345,13 @@ v1.0.0 정식 릴리즈 직전 필수 관문. 근거: doc/RELEASE_AUDIT_PROTOCOL
 ### [DONE] Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 3,000개 스위트 확장 (13,418 쿼리, 47,660 레코드 100% PASS) `GATE5-TSQL-3000-SUITES`
 - **Domain**: Engine | **Priority**: P1 | **Updated**: 2026-11-16 14:21:04
 - **Plan Doc**: [`1.0-GA`](1.0-GA)
+
+---
+
+### [PENDING] Remediate remaining P1/P2 codebase review edge cases (WT ALTER rollback, 3-tier USE DB, BIGINT precision, Auth/Catalog/Wire) `HARDEN-REVIEW-V099-1`
+- **Domain**: ENGINE | **Priority**: P2 | **Updated**: 2026-12-20 01:04:01
+- **Milestone**: `v0.99.0`
+- **Plan Doc**: [`notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`](notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md)
 
 ---
 
