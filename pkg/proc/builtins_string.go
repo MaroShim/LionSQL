@@ -308,9 +308,10 @@ func evalStringBuiltinWithErr(upper string, args []storage.Value) (storage.Value
 			if int64(len(str))*2+2 > int64(storage.MaxRowSize) {
 				// Exact check using default/explicit quote char
 				q := "]"
-				if upper == "QUOTE_IDENT" {
+				switch upper {
+				case "QUOTE_IDENT":
 					q = "\""
-				} else if upper == "QUOTE_LITERAL" {
+				case "QUOTE_LITERAL":
 					q = "'"
 				}
 				if len(args) >= 2 && !args[1].IsNull {
