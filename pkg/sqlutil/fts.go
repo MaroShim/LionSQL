@@ -741,20 +741,26 @@ func TSRank(tsvStr, tsqStr string) float64 {
 
 // ArrayToString converts a slice or PostgreSQL "{a,b}" array string into delim-joined text.
 func ArrayToString(val any, delim string) string {
+	const maxArrayJoinBytes = 16 * 1024 * 1024
+	const maxArraySplitElems = 100000
 	if val == nil {
 		return ""
 	}
 	switch v := val.(type) {
 	case []string:
-		return strings.Join(v, delim)
+		return joinBounded(v, delim, maxArrayJoinBytes)
 	case []any:
-		parts := make([]string, 0, len(v))
-		for _, item := range v {
+		limit := len(v)
+		if limit > maxArraySplitElems {
+			limit = maxArraySplitElems
+		}
+		parts := make([]string, 0, limit)
+		for _, item := range v[:limit] {
 			if item != nil {
 				parts = append(parts, fmt.Sprint(item))
 			}
 		}
-		return strings.Join(parts, delim)
+		return joinBounded(parts, delim, maxArrayJoinBytes)
 	case string:
 		s := strings.TrimSpace(v)
 		if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
@@ -762,17 +768,47 @@ func ArrayToString(val any, delim string) string {
 			if inner == "" {
 				return ""
 			}
-			rawParts := strings.Split(inner, ",")
+			rawParts := strings.SplitN(inner, ",", maxArraySplitElems+1)
+			if len(rawParts) > maxArraySplitElems {
+				rawParts = rawParts[:maxArraySplitElems]
+			}
 			out := make([]string, 0, len(rawParts))
 			for _, part := range rawParts {
 				out = append(out, strings.Trim(strings.TrimSpace(part), `"`))
 			}
-			return strings.Join(out, delim)
+			return joinBounded(out, delim, maxArrayJoinBytes)
+		}
+		if len(v) > maxArrayJoinBytes {
+			return v[:maxArrayJoinBytes]
 		}
 		return v
 	default:
 		return fmt.Sprint(val)
 	}
+}
+
+func joinBounded(parts []string, delim string, maxBytes int) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i, p := range parts {
+		if i > 0 {
+			if b.Len()+len(delim) > maxBytes {
+				break
+			}
+			b.WriteString(delim)
+		}
+		if b.Len()+len(p) > maxBytes {
+			rem := maxBytes - b.Len()
+			if rem > 0 {
+				b.WriteString(p[:rem])
+			}
+			break
+		}
+		b.WriteString(p)
+	}
+	return b.String()
 }
 
 // TSHeadline extracts a search result snippet from doc highlighting terms matching tsqStr.
@@ -859,12 +895,19 @@ func TSHeadline(doc, tsqStr, opts string) string {
 	}
 
 	var sb strings.Builder
+	const maxHeadlineBytes = 16 * 1024 * 1024
 	for i := startIdx; i < endIdx; i++ {
+		if sb.Len() >= maxHeadlineBytes {
+			break
+		}
 		if i > startIdx {
 			sb.WriteByte(' ')
 		}
 		w := words[i]
 		if matchesTerm(w) {
+			if sb.Len()+len(startSel)+len(w)+len(stopSel) > maxHeadlineBytes {
+				break
+			}
 			sb.WriteString(startSel)
 			sb.WriteString(w)
 			sb.WriteString(stopSel)

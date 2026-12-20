@@ -18,3 +18,13 @@ func TestGenerateSeriesInt64Overflow(t *testing.T) {
 		t.Fatalf("unexpected normal generate_series(1, 3, 1): res=%v, err=%v", res, err)
 	}
 }
+
+func TestResolveSessionWorkMemLocalPrecedence(t *testing.T) {
+	cs := &ClientSession{
+		Vars:      map[string]any{"work_mem": "64MB"},
+		LocalVars: map[string]any{"work_mem": "16MB"},
+	}
+	if got := resolveSessionWorkMem(cs, 64*1024*1024); got != 16*1024*1024 {
+		t.Fatalf("expected LocalVars work_mem 16MB to take precedence, got %d", got)
+	}
+}

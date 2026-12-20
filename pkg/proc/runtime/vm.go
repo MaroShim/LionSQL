@@ -498,6 +498,8 @@ func (e *Executor) allocPrepHandle() int64 {
 	return e.nextPrepID.Add(1)
 }
 
+const maxPreparedStmts = 8192
+
 func (e *Executor) savePreparedStmt(handle string, prog *proc.Program, paramNames []string) {
 	e.prepMu.Lock()
 	defer e.prepMu.Unlock()
@@ -505,6 +507,19 @@ func (e *Executor) savePreparedStmt(handle string, prog *proc.Program, paramName
 		e.prepStmts = make(map[string]*prepStmtEntry)
 	}
 	e.prepStmts[handle] = &prepStmtEntry{prog: prog, paramNames: paramNames}
+}
+
+func (e *Executor) trySavePreparedStmt(handle string, prog *proc.Program, paramNames []string) error {
+	e.prepMu.Lock()
+	defer e.prepMu.Unlock()
+	if e.prepStmts == nil {
+		e.prepStmts = make(map[string]*prepStmtEntry)
+	}
+	if _, exists := e.prepStmts[handle]; !exists && len(e.prepStmts) >= maxPreparedStmts {
+		return fmt.Errorf("prepared statement limit (%d) exceeded; call sp_unprepare to release unused handles", maxPreparedStmts)
+	}
+	e.prepStmts[handle] = &prepStmtEntry{prog: prog, paramNames: paramNames}
+	return nil
 }
 
 func (e *Executor) deletePreparedStmt(handle string) {
@@ -1378,12 +1393,27 @@ func (e *Executor) ExecuteInTxContext(ctx context.Context, prog *proc.Program, p
 	return e.ExecuteInTxWithSessionContext(ctx, prog, params, tx, nil, transientTables)
 }
 
+func (f *VMFrame) childCtx() context.Context {
+	if f != nil && f.ctx != nil {
+		return f.ctx
+	}
+	return context.Background()
+}
+
 // ExecuteInTxWithSessionContext executes a program within an existing transaction, optional session, and cancellation context.
 func (e *Executor) ExecuteInTxWithSessionContext(ctx context.Context, prog *proc.Program, params map[string]any, tx storage.Transaction, session storage.Session, transientTables map[string][]map[string]any) (*ExecutionResult, error) {
+	return e.executeInTxChild(ctx, prog, params, tx, session, transientTables, 0)
+}
+
+func (e *Executor) executeInTxChild(ctx context.Context, prog *proc.Program, params map[string]any, tx storage.Transaction, session storage.Session, transientTables map[string][]map[string]any, callDepth int) (*ExecutionResult, error) {
+	if callDepth >= 64 {
+		return nil, fmt.Errorf("maximum procedure recursion depth (64) exceeded")
+	}
 	start := time.Now()
 	frame := e.newFrame(prog, tx)
 	frame.session = session
 	frame.ctx = ctx
+	frame.callDepth = callDepth
 	if tx != nil {
 		frame.tranCount = 1
 	}
@@ -2607,7 +2637,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 					paramMap[fmt.Sprintf("@p%d", pIdx)] = pVal
 				}
 			}
-			res, err := f.executor.ExecuteInTx(prog, paramMap, f.tx, f.transientTablesForChild())
+			res, err := f.executor.executeInTxChild(f.childCtx(), prog, paramMap, f.tx, f.session, f.transientTablesForChild(), f.callDepth+1)
 			if err != nil {
 				return 0, err
 			}
@@ -2641,7 +2671,9 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 			paramNames := parseSpParamNames(paramDefStr)
 			handle := f.executor.allocPrepHandle()
 			handleStr := strconv.FormatInt(handle, 10)
-			f.executor.savePreparedStmt(handleStr, prog, paramNames)
+			if err := f.executor.trySavePreparedStmt(handleStr, prog, paramNames); err != nil {
+				return 0, err
+			}
 
 			if varExpr, ok := execStmt.Args[0].(*proc.VariableExpr); ok {
 				f.setVar(varExpr.Name, storage.IntValue(handle))
@@ -2664,7 +2696,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 					paramMap[fmt.Sprintf("p%d", i+1)] = vAny
 					paramMap[fmt.Sprintf("@p%d", i+1)] = vAny
 				}
-				res, err := f.executor.ExecuteInTx(prog, paramMap, f.tx, f.transientTablesForChild())
+				res, err := f.executor.executeInTxChild(f.childCtx(), prog, paramMap, f.tx, f.session, f.transientTablesForChild(), f.callDepth+1)
 				if err != nil {
 					return 0, err
 				}
@@ -4375,7 +4407,9 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 			paramNames := parseSpParamNames(paramDefStr)
 			handle := f.executor.allocPrepHandle()
 			handleStr := strconv.FormatInt(handle, 10)
-			f.executor.savePreparedStmt(handleStr, prog, paramNames)
+			if err := f.executor.trySavePreparedStmt(handleStr, prog, paramNames); err != nil {
+				return storage.Value{IsNull: true}, err
+			}
 
 			if len(outSlots) > 0 && outSlots[0] >= 0 && int(outSlots[0]) < len(f.slots) {
 				f.slots[outSlots[0]] = storage.IntValue(handle)
@@ -4413,7 +4447,7 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 						paramMap[fmt.Sprintf("@p%d", i+1)] = vAny
 					}
 				}
-				res, err := f.executor.ExecuteInTx(prog, paramMap, f.tx, f.transientTablesForChild())
+				res, err := f.executor.executeInTxChild(f.childCtx(), prog, paramMap, f.tx, f.session, f.transientTablesForChild(), f.callDepth+1)
 				if err != nil {
 					return storage.NullValue(storage.TypeUnknown), err
 				}
@@ -4599,7 +4633,7 @@ func (f *VMFrame) callSpExecuteSql(argRegs []int32) error {
 		}
 	}
 
-	res, err := f.executor.ExecuteInTx(prog, paramMap, f.tx, f.transientTables)
+	res, err := f.executor.executeInTxChild(f.childCtx(), prog, paramMap, f.tx, f.session, f.transientTables, f.callDepth+1)
 	if err != nil {
 		return err
 	}

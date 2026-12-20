@@ -87,3 +87,44 @@ func TestJSONModifyDepthBounds(t *testing.T) {
 		t.Fatalf("unexpected normal modifyJSONByPath result: %q, err=%v", res, err)
 	}
 }
+
+func TestStuffCharindexSplitAndArrayBounds(t *testing.T) {
+	bigHalf := strings.Repeat("a", storage.MaxRowSize/2+1024)
+	if _, err := EvalBuiltinWithErr("STUFF", []storage.Value{
+		storage.StringValue(bigHalf), storage.IntValue(1), storage.IntValue(1), storage.StringValue(bigHalf),
+	}); err == nil {
+		t.Fatal("expected oversized STUFF to fail")
+	}
+	if _, err := EvalBuiltinWithErr("SPLIT_PART", []storage.Value{
+		storage.StringValue(strings.Repeat(",", 100001)), storage.StringValue(","), storage.IntValue(1),
+	}); err == nil {
+		t.Fatal("expected oversized SPLIT_PART to fail")
+	}
+
+	pos, err := EvalBuiltinWithErr("CHARINDEX", []storage.Value{storage.StringValue("abc"), storage.StringValue("xxABCyy")})
+	if err != nil || pos.IVal != 3 {
+		t.Fatalf("expected CHARINDEX('abc', 'xxABCyy') == 3, got %v, err=%v", pos, err)
+	}
+
+	bigElems := make([]string, 100050)
+	for i := range bigElems {
+		bigElems[i] = "x"
+	}
+	if got := extractArrayElements(bigElems); len(got) != 100000 {
+		t.Fatalf("expected extractArrayElements cap at 100000, got %d", len(got))
+	}
+}
+
+func TestSubqueryHashSetRegistryBounded(t *testing.T) {
+	first := RegisterSubqueryHashSet(NewSubqueryHashSet(1))
+	var last string
+	for i := 0; i < 1100; i++ {
+		last = RegisterSubqueryHashSet(NewSubqueryHashSet(1))
+	}
+	if _, ok := LookupSubqueryHashSet(first); ok {
+		t.Fatal("expected oldest subquery hashset token to be evicted")
+	}
+	if _, ok := LookupSubqueryHashSet(last); !ok {
+		t.Fatal("expected newest subquery hashset token to remain registered")
+	}
+}

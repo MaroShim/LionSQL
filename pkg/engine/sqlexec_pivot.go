@@ -1328,6 +1328,9 @@ func (s *Coordinator) execForJSONSelect(query string, start time.Time, cs *Clien
 		if err != nil {
 			return nil, fmt.Errorf("failed to format JSON: %w", err)
 		}
+		if len(jsonBytes) > storage.MaxRowSize {
+			return nil, fmt.Errorf("FOR JSON output size %d exceeds maximum row size %d", len(jsonBytes), storage.MaxRowSize)
+		}
 	} else {
 		jsonBytes = []byte("null")
 	}

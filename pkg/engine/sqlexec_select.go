@@ -196,25 +196,11 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 	defer storage.PutArena(arena)
 	opts.Arena = arena
 
-	if wm := s.DefaultWorkMem(); wm > 0 {
+	if wm := resolveSessionWorkMem(cs, s.DefaultWorkMem()); wm > 0 {
 		opts.WorkMem = wm
 	}
 	if cs != nil {
 		opts.SessionVars = cs.EvalContextMap()
-		cs.Mu.Lock()
-		if wmVal, ok := cs.Vars["work_mem"]; ok {
-			switch v := wmVal.(type) {
-			case int64:
-				opts.WorkMem = v
-			case int:
-				opts.WorkMem = int64(v)
-			case string:
-				if b, err := execution.ParseMemSize(v); err == nil {
-					opts.WorkMem = b
-				}
-			}
-		}
-		cs.Mu.Unlock()
 	}
 
 	ctx := cs.GetQueryContext()
@@ -4312,3 +4298,30 @@ func extractSingleCallArgs(trimmed, upper, funcPrefix string) ([]string, bool) {
 
 
 
+func resolveSessionWorkMem(cs *ClientSession, defaultWM int64) int64 {
+	wm := defaultWM
+	if cs == nil {
+		return wm
+	}
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	var wmVal any
+	var ok bool
+	if wmVal, ok = cs.LocalVars["work_mem"]; !ok {
+		wmVal, ok = cs.Vars["work_mem"]
+	}
+	if !ok {
+		return wm
+	}
+	switch v := wmVal.(type) {
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	case string:
+		if b, err := execution.ParseMemSize(v); err == nil {
+			return b
+		}
+	}
+	return wm
+}

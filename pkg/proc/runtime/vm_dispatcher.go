@@ -2788,7 +2788,7 @@ vmLoop:
 			}
 		}
 
-		res, err := f.executor.ExecuteInTx(prog, nil, f.tx, f.transientTablesForChild())
+		res, err := f.executor.executeInTxChild(f.childCtx(), prog, nil, f.tx, f.session, f.transientTablesForChild(), f.callDepth+1)
 		if err != nil {
 			if catchErr := f.handleCatch(fmt.Errorf("dynamic SQL execution error: %w", err), &pc); catchErr != nil {
 				return nil, catchErr

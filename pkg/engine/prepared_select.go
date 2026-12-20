@@ -361,7 +361,7 @@ func (s *Coordinator) ExecutePreparedSelectPlan(sessID string, prep *PreparedSel
 	arena := storage.GetArena()
 	defer storage.PutArena(arena)
 	opts.Arena = arena
-	if wm := s.DefaultWorkMem(); wm > 0 {
+	if wm := resolveSessionWorkMem(cs, s.DefaultWorkMem()); wm > 0 {
 		opts.WorkMem = wm
 	}
 

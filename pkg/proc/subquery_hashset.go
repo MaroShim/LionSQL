@@ -202,10 +202,16 @@ var (
 	subqueryTokenSeq        atomic.Uint64
 )
 
+const maxSubqueryHashSetRegistryEntries = 1024
+
 // RegisterSubqueryHashSet records a materialized subquery hashset and returns a unique query token.
 func RegisterSubqueryHashSet(set *SubqueryHashSet) string {
-	token := fmt.Sprintf("__subq_hashset_%d__", subqueryTokenSeq.Add(1))
+	seq := subqueryTokenSeq.Add(1)
+	token := fmt.Sprintf("__subq_hashset_%d__", seq)
 	subqueryHashSetRegistry.Store(token, set)
+	if seq > maxSubqueryHashSetRegistryEntries {
+		subqueryHashSetRegistry.Delete(fmt.Sprintf("__subq_hashset_%d__", seq-maxSubqueryHashSetRegistryEntries))
+	}
 	return token
 }
 

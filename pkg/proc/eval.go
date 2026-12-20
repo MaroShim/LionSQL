@@ -1138,6 +1138,7 @@ func EvalArrayOverlapOp(left, right any) (any, bool) {
 }
 
 func extractArrayElements(rightVal any) []string {
+	const maxArrayElements = 100000
 	if sv, ok := rightVal.(storage.Value); ok {
 		if sv.IsNull {
 			return nil
@@ -1147,9 +1148,16 @@ func extractArrayElements(rightVal any) []string {
 	var elements []string
 	switch arr := rightVal.(type) {
 	case []string:
+		if len(arr) > maxArrayElements {
+			return arr[:maxArrayElements]
+		}
 		elements = arr
 	case []any:
-		for _, item := range arr {
+		limit := len(arr)
+		if limit > maxArrayElements {
+			limit = maxArrayElements
+		}
+		for _, item := range arr[:limit] {
 			if isNullVal(item) {
 				elements = append(elements, "NULL")
 			} else if sv, ok := item.(storage.Value); ok {
@@ -1163,7 +1171,11 @@ func extractArrayElements(rightVal any) []string {
 		if strings.HasPrefix(raw, "[") && strings.HasSuffix(raw, "]") {
 			var jsonArr []any
 			if err := json.Unmarshal([]byte(raw), &jsonArr); err == nil {
-				for _, item := range jsonArr {
+				limit := len(jsonArr)
+				if limit > maxArrayElements {
+					limit = maxArrayElements
+				}
+				for _, item := range jsonArr[:limit] {
 					if item == nil {
 						elements = append(elements, "NULL")
 					} else {
@@ -1181,6 +1193,9 @@ func extractArrayElements(rightVal any) []string {
 		raw = strings.TrimPrefix(raw, "{")
 		raw = strings.TrimSuffix(raw, "}")
 		for _, item := range sqlutil.SplitTopLevel(raw, ',') {
+			if len(elements) >= maxArrayElements {
+				break
+			}
 			cleaned := strings.TrimSpace(strings.Trim(item, "'\""))
 			if cleaned != "" {
 				elements = append(elements, cleaned)

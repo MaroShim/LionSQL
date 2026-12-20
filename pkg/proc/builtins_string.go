@@ -388,6 +388,24 @@ func evalStringBuiltinWithErr(upper string, args []storage.Value) (storage.Value
 				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("FN_VARBINTOHEXSTR result exceeds maximum row size %d", storage.MaxRowSize)
 			}
 		}
+	case "STUFF":
+		if len(args) >= 4 && !args[0].IsNull && !args[3].IsNull {
+			if int64(len(valToString(args[0])))+int64(len(valToString(args[3]))) > int64(storage.MaxRowSize) {
+				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("STUFF result exceeds maximum row size %d", storage.MaxRowSize)
+			}
+		}
+	case "AWK", "SPLIT_PART":
+		if len(args) >= 2 && !args[0].IsNull {
+			const maxSplitElements = 100000
+			text := valToString(args[0])
+			delim := ""
+			if len(args) >= 3 && !args[1].IsNull {
+				delim = valToString(args[1])
+			}
+			if delim != "" && delim != " " && strings.Count(text, delim) >= maxSplitElements {
+				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("%s split element count exceeds maximum %d", upper, maxSplitElements)
+			}
+		}
 	}
 	return evalStringBuiltin(upper, args), nil
 }
@@ -419,6 +437,22 @@ func validateNumericFormatBounds(format string) error {
 		}
 	}
 	return nil
+}
+
+func equalFoldRunes(a, b []rune) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i, ra := range a {
+		rb := b[i]
+		if ra == rb {
+			continue
+		}
+		if unicode.ToLower(ra) != unicode.ToLower(rb) {
+			return false
+		}
+	}
+	return true
 }
 
 func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
@@ -792,7 +826,7 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.IntValue(int64(start))
 		}
 		for i := 0; i <= len(subRunes)-len(needleRunes); i++ {
-			if strings.EqualFold(string(subRunes[i:i+len(needleRunes)]), sub) {
+			if equalFoldRunes(subRunes[i:i+len(needleRunes)], needleRunes) {
 				return storage.IntValue(int64(start + i))
 			}
 		}
