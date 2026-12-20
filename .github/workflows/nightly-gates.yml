@@ -67,6 +67,7 @@ jobs:
         run: |
           mkdir -p bin
           CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/lionsql ./cmd/lionsql
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/tpcc-runtime ./cmd/tpcc_runtime
           CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/sqllogictest ./cmd/sqllogictest
           CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/spec_fuzz ./cmd/spec_fuzz
           ./bin/lionsql version | grep -q "WiredTiger"
@@ -124,6 +125,7 @@ jobs:
       - name: Build WiredTiger Binaries (Gates 4-5)
         run: |
           mkdir -p bin
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/lionsql ./cmd/lionsql
           CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/crashtest ./cmd/crashtest
           CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/soaktest ./cmd/soaktest
           CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/tpcc-runtime ./cmd/tpcc_runtime
