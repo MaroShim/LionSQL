@@ -24,7 +24,18 @@ func ApplyTopLimit(
 	rowCount := max(len(rows), len(values))
 	effectiveLimit := limitCount
 	if isTopPercent {
-		effectiveLimit = int64(math.Ceil(float64(rowCount) * float64(limitCount) / 100.0))
+		if limitCount >= 100 {
+			effectiveLimit = int64(rowCount)
+		} else {
+			fLimit := math.Ceil(float64(rowCount) * float64(limitCount) / 100.0)
+			if math.IsNaN(fLimit) || math.IsInf(fLimit, 0) || fLimit >= float64(rowCount) {
+				effectiveLimit = int64(rowCount)
+			} else if fLimit < 0 {
+				effectiveLimit = 0
+			} else {
+				effectiveLimit = int64(fLimit)
+			}
+		}
 	}
 	if isTopWithTies && effectiveLimit > 0 && effectiveLimit < int64(rowCount) && orderByClause != "" {
 		orderItems := sqlutil.ParseOrderBy(orderByClause)

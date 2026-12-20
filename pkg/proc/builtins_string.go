@@ -247,8 +247,178 @@ func evalStringBuiltinWithErr(upper string, args []storage.Value) (storage.Value
 				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("Msg 536, Level 16, State 5: Invalid length parameter passed to the LEFT or SUBSTRING function.")
 			}
 		}
+	case "FORMAT", "TO_CHAR":
+		if len(args) >= 2 && !args[0].IsNull && !args[1].IsNull {
+			if _, isDate := parseDateValue(args[0]); !isDate {
+				if _, isNum := toFloatNum(args[0]); isNum {
+					if err := validateNumericFormatBounds(valToString(args[1])); err != nil {
+						return storage.NullValue(storage.TypeVarChar), err
+					}
+				}
+			}
+		}
+	case "REPLACE":
+		if len(args) >= 3 && !args[0].IsNull && !args[1].IsNull && !args[2].IsNull {
+			str := valToString(args[0])
+			oldSub := valToString(args[1])
+			newSub := valToString(args[2])
+			if oldSub != "" && len(newSub) > len(oldSub) {
+				cnt := strings.Count(str, oldSub)
+				extra := int64(cnt) * int64(len(newSub)-len(oldSub))
+				if int64(len(str))+extra > int64(storage.MaxRowSize) {
+					return storage.NullValue(storage.TypeVarChar), fmt.Errorf("REPLACE result exceeds maximum row size %d", storage.MaxRowSize)
+				}
+			}
+		}
+	case "CONCAT":
+		var total int64
+		for _, a := range args {
+			if !a.IsNull {
+				total += int64(len(valToString(a)))
+				if total > int64(storage.MaxRowSize) {
+					return storage.NullValue(storage.TypeVarChar), fmt.Errorf("CONCAT result exceeds maximum row size %d", storage.MaxRowSize)
+				}
+			}
+		}
+	case "CONCAT_WS":
+		if len(args) >= 2 && !args[0].IsNull {
+			sepLen := int64(len(valToString(args[0])))
+			var total int64
+			var nonNull int64
+			for _, a := range args[1:] {
+				if !a.IsNull {
+					if nonNull > 0 {
+						total += sepLen
+					}
+					total += int64(len(valToString(a)))
+					nonNull++
+					if total > int64(storage.MaxRowSize) {
+						return storage.NullValue(storage.TypeVarChar), fmt.Errorf("CONCAT_WS result exceeds maximum row size %d", storage.MaxRowSize)
+					}
+				}
+			}
+		}
+	case "QUOTENAME", "QUOTE_IDENT", "QUOTE_LITERAL":
+		if len(args) >= 1 && !args[0].IsNull {
+			str := valToString(args[0])
+			if int64(len(str)) > int64(storage.MaxRowSize) {
+				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("%s result exceeds maximum row size %d", upper, storage.MaxRowSize)
+			}
+			// Worst-case doubling of closeChar plus 2 outer quote chars
+			if int64(len(str))*2+2 > int64(storage.MaxRowSize) {
+				// Exact check using default/explicit quote char
+				q := "]"
+				if upper == "QUOTE_IDENT" {
+					q = "\""
+				} else if upper == "QUOTE_LITERAL" {
+					q = "'"
+				}
+				if len(args) >= 2 && !args[1].IsNull {
+					if qs := valToString(args[1]); len(qs) > 0 {
+						q = string([]rune(qs)[0])
+						switch q {
+						case "[":
+							q = "]"
+						case "(":
+							q = ")"
+						case "{":
+							q = "}"
+						case "<":
+							q = ">"
+						}
+					}
+				}
+				outLen := int64(len(str)) + int64(strings.Count(str, q))*int64(len(q)) + 2
+				if outLen > int64(storage.MaxRowSize) {
+					return storage.NullValue(storage.TypeVarChar), fmt.Errorf("%s result exceeds maximum row size %d", upper, storage.MaxRowSize)
+				}
+			}
+		}
+	case "STRING_ESCAPE":
+		if len(args) >= 1 && !args[0].IsNull {
+			str := valToString(args[0])
+			var est int64
+			for _, r := range str {
+				switch r {
+				case '\\', '"', '\b', '\f', '\n', '\r', '\t':
+					est += 2
+				default:
+					if r < 0x20 {
+						est += 6
+					} else {
+						est += int64(len(string(r)))
+					}
+				}
+				if est > int64(storage.MaxRowSize) {
+					return storage.NullValue(storage.TypeVarChar), fmt.Errorf("STRING_ESCAPE result exceeds maximum row size %d", storage.MaxRowSize)
+				}
+			}
+		}
+	case "ENCODE":
+		if len(args) >= 2 && !args[0].IsNull && !args[1].IsNull {
+			var rawLen int64
+			if args[0].Type == storage.TypeBinary {
+				rawLen = int64(len(args[0].Bytes()))
+			} else {
+				rawLen = int64(len(valToString(args[0])))
+			}
+			fmtType := strings.ToLower(strings.TrimSpace(valToString(args[1])))
+			if fmtType == "hex" && rawLen*2 > int64(storage.MaxRowSize) {
+				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("ENCODE(hex) result exceeds maximum row size %d", storage.MaxRowSize)
+			}
+			if fmtType == "base64" && ((rawLen+2)/3)*4 > int64(storage.MaxRowSize) {
+				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("ENCODE(base64) result exceeds maximum row size %d", storage.MaxRowSize)
+			}
+		}
+	case "HEX":
+		if len(args) >= 1 && !args[0].IsNull && args[0].Type != storage.TypeInt {
+			if int64(len(valToString(args[0])))*2 > int64(storage.MaxRowSize) {
+				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("HEX result exceeds maximum row size %d", storage.MaxRowSize)
+			}
+		}
+	case "FN_VARBINTOHEXSTR":
+		if len(args) >= 1 && !args[0].IsNull {
+			var rawLen int64
+			if args[0].Type == storage.TypeBinary {
+				rawLen = int64(len(args[0].Bytes()))
+			} else {
+				rawLen = int64(len(valToString(args[0])))
+			}
+			if 2+rawLen*2 > int64(storage.MaxRowSize) {
+				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("FN_VARBINTOHEXSTR result exceeds maximum row size %d", storage.MaxRowSize)
+			}
+		}
 	}
 	return evalStringBuiltin(upper, args), nil
+}
+
+const (
+	maxFormatNumericWidth    = 1024
+	maxFormatNumericDecimals = 128
+)
+
+func validateNumericFormatBounds(format string) error {
+	f := strings.TrimSpace(format)
+	upper := strings.ToUpper(f)
+	switch {
+	case strings.HasPrefix(upper, "N"), strings.HasPrefix(upper, "C"), strings.HasPrefix(upper, "P"):
+		if len(upper) > 1 {
+			if d, err := strconv.Atoi(upper[1:]); err == nil && d > maxFormatNumericDecimals {
+				return fmt.Errorf("FORMAT numeric decimal precision %d exceeds maximum %d", d, maxFormatNumericDecimals)
+			}
+		}
+	case strings.HasPrefix(upper, "D"):
+		if len(upper) > 1 {
+			if w, err := strconv.Atoi(upper[1:]); err == nil && (w > maxFormatNumericWidth || w < -maxFormatNumericWidth) {
+				return fmt.Errorf("FORMAT numeric width %d exceeds maximum %d", w, maxFormatNumericWidth)
+			}
+		}
+	default:
+		if len(f) > maxFormatNumericWidth && strings.Count(f, "0") == len(f) {
+			return fmt.Errorf("FORMAT zero-padding width %d exceeds maximum %d", len(f), maxFormatNumericWidth)
+		}
+	}
+	return nil
 }
 
 func evalStringBuiltin(upper string, args []storage.Value) storage.Value {

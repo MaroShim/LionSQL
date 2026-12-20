@@ -3720,16 +3720,23 @@ func (s *Coordinator) execGenerateSeries(argsRaw string, qInfo *planner.QueryInf
 		stepVal = step
 	}
 
+	const maxGenerateSeriesRows = uint64(1000000)
 	var count int64
 	if stepVal > 0 && stopVal >= startVal {
-		count = (stopVal-startVal)/stepVal + 1
+		diff := uint64(stopVal) - uint64(startVal)
+		steps := diff / uint64(stepVal)
+		if steps >= maxGenerateSeriesRows {
+			return nil, fmt.Errorf("generate_series exceeded maximum row limit of 1,000,000")
+		}
+		count = int64(steps) + 1
 	} else if stepVal < 0 && stopVal <= startVal {
-		count = (startVal-stopVal)/(-stepVal) + 1
-	}
-
-	// Defensive resource bounds ([RULE:BoundedBuffers])
-	if count > 1000000 {
-		return nil, fmt.Errorf("generate_series exceeded maximum row limit of 1,000,000 (requested %d)", count)
+		diff := uint64(startVal) - uint64(stopVal)
+		absStep := uint64(-stepVal)
+		steps := diff / absStep
+		if steps >= maxGenerateSeriesRows {
+			return nil, fmt.Errorf("generate_series exceeded maximum row limit of 1,000,000")
+		}
+		count = int64(steps) + 1
 	}
 
 	alias := "generate_series"

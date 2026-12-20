@@ -2965,6 +2965,9 @@ func EvalCast(v storage.Value, targetType storage.DataType, prec, scale, style i
 			if len(runes) > prec {
 				str = string(runes[:prec])
 			} else if len(isFixed) > 0 && isFixed[0] && len(runes) < prec {
+				if prec > storage.MaxRowSize {
+					return storage.NullValue(storage.TypeVarChar), fmt.Errorf("CAST CHAR(%d) exceeds maximum row size %d", prec, storage.MaxRowSize)
+				}
 				str = str + strings.Repeat(" ", prec-len(runes))
 			}
 		}
@@ -3070,6 +3073,9 @@ func EvalCast(v storage.Value, targetType storage.DataType, prec, scale, style i
 		if prec > 0 {
 			raw := bv.Bytes()
 			if len(raw) < prec && fixed {
+				if prec > storage.MaxRowSize {
+					return storage.NullValue(storage.TypeBinary), fmt.Errorf("CAST BINARY(%d) exceeds maximum row size %d", prec, storage.MaxRowSize)
+				}
 				padded := make([]byte, prec)
 				copy(padded, raw)
 				return storage.BinaryValue(padded), nil

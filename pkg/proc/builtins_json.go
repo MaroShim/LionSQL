@@ -32,9 +32,13 @@ func modifyJSONByPath(doc, path string, newVal storage.Value) (string, error) {
 		return string(marshaled), err
 	}
 
+	const maxJSONModifyDepth = 128
 	segments := storage.ParsePathSegments(cleanPath)
 	if len(segments) == 0 {
 		return doc, nil
+	}
+	if len(segments) > maxJSONModifyDepth {
+		return doc, fmt.Errorf("JSON path depth %d exceeds maximum depth of %d", len(segments), maxJSONModifyDepth)
 	}
 
 	valToAdd := storageValueToInterface(newVal)
@@ -45,6 +49,9 @@ func modifyJSONByPath(doc, path string, newVal storage.Value) (string, error) {
 	marshaled, err := json.Marshal(resData)
 	if err != nil {
 		return doc, err
+	}
+	if len(marshaled) > storage.MaxRowSize {
+		return doc, fmt.Errorf("JSON result size %d exceeds maximum row size %d", len(marshaled), storage.MaxRowSize)
 	}
 	return string(marshaled), nil
 }

@@ -507,6 +507,12 @@ func (e *Executor) savePreparedStmt(handle string, prog *proc.Program, paramName
 	e.prepStmts[handle] = &prepStmtEntry{prog: prog, paramNames: paramNames}
 }
 
+func (e *Executor) deletePreparedStmt(handle string) {
+	e.prepMu.Lock()
+	defer e.prepMu.Unlock()
+	delete(e.prepStmts, handle)
+}
+
 func (e *Executor) getPreparedStmt(handle string) (*proc.Program, []string) {
 	e.prepMu.RLock()
 	defer e.prepMu.RUnlock()
@@ -2675,7 +2681,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 		if len(execStmt.Args) >= 1 {
 			handleVal, _ := proc.EvalRowExpr(execStmt.Args[0], f.buildRowEvalMap(nil), nil)
 			handleStr := fmt.Sprintf("%v", handleVal)
-			f.executor.savePreparedStmt(handleStr, nil, nil)
+			f.executor.deletePreparedStmt(handleStr)
 		}
 		return 0, nil
 	} else {
@@ -4422,7 +4428,7 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 	if strings.EqualFold(procName, "sp_unprepare") {
 		if len(argRegs) >= 1 && argRegs[0] >= 0 && int(argRegs[0]) < len(f.regs) {
 			handleStr := strconv.FormatInt(f.regs[argRegs[0]].IVal, 10)
-			f.executor.savePreparedStmt(handleStr, nil, nil)
+			f.executor.deletePreparedStmt(handleStr)
 		}
 		return storage.Value{Type: storage.TypeInt, IVal: 0}, nil
 	}

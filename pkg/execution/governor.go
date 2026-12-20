@@ -100,9 +100,17 @@ func ParseMemSize(s string) (int64, error) {
 
 	numStr := strings.TrimSpace(upper)
 	val, err := strconv.ParseInt(numStr, 10, 64)
+	const maxWorkMem = int64(1024 * 1024 * 1024) // 1GB upper clamp for work_mem
 	if err != nil {
 		if fVal, fErr := strconv.ParseFloat(numStr, 64); fErr == nil {
-			bytes := int64(fVal * float64(multiplier))
+			if fVal <= 0 {
+				return DefaultWorkMem, nil
+			}
+			scaled := fVal * float64(multiplier)
+			if math.IsNaN(scaled) || math.IsInf(scaled, 0) || scaled >= float64(maxWorkMem) {
+				return maxWorkMem, nil
+			}
+			bytes := int64(scaled)
 			if bytes <= 0 {
 				return DefaultWorkMem, nil
 			}
@@ -115,8 +123,8 @@ func ParseMemSize(s string) (int64, error) {
 		return DefaultWorkMem, nil
 	}
 	bytes := val * multiplier
-	if bytes <= 0 || bytes/multiplier != val {
-		return math.MaxInt64, nil
+	if bytes <= 0 || bytes/multiplier != val || bytes > maxWorkMem {
+		return maxWorkMem, nil
 	}
 	return bytes, nil
 }
