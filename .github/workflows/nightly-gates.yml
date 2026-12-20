@@ -10,10 +10,41 @@ permissions:
   contents: read
 
 jobs:
-  nightly-gates:
-    name: Release Gates 0-5 (Ubuntu WiredTiger)
+  gate-1:
+    name: Gate 1 - Packages, E2E & Spec Defects
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          check-latest: true
+
+      - name: Install WiredTiger Development Package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwiredtiger-dev
+
+      - name: Gate 0.2 - Zero-Tampering Oracle Check
+        run: bash scripts/verify_no_slt_mutation.sh
+
+      - name: Gate 1 - Semantic Binder, Core Packages, E2E and Spec Defects
+        run: |
+          go test -tags wiredtiger -race -timeout 5m -count=1 -run "TestMetaValidatorAndBinder|TestBinder_Phase1" ./pkg/engine/...
+          go test -tags wiredtiger -p 2 -timeout 10m -count=1 ./pkg/... ./test ./test/e2e/... ./test/spec_defects/...
+          go test -tags wiredtiger -race -timeout 5m -count=1 ./test/spec_defects/...
+
+  gate-2-3:
+    name: Gates 2-3 - Smoke, Black-Box UAT, SLT & Fuzz
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -32,26 +63,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwiredtiger-dev postgresql-client netcat-openbsd
 
-      - name: Gate 0.2 - Zero-Tampering Oracle Check
-        run: bash scripts/verify_no_slt_mutation.sh
-
-      - name: Build WiredTiger Binaries
+      - name: Build WiredTiger Binaries (Gates 2-3)
         run: |
           mkdir -p bin
           CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/lionsql ./cmd/lionsql
           CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/sqllogictest ./cmd/sqllogictest
-          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/tpcc-runtime ./cmd/tpcc_runtime
-          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/crashtest ./cmd/crashtest
-          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/soaktest ./cmd/soaktest
           CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/spec_fuzz ./cmd/spec_fuzz
-          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/speckit-oracle ./cmd/speckit_oracle
           ./bin/lionsql version | grep -q "WiredTiger"
-
-      - name: Gate 1 - Semantic Binder, Core Packages, E2E and Spec Defects
-        run: |
-          go test -tags wiredtiger -race -count=1 -run "TestMetaValidatorAndBinder|TestBinder_Phase1" ./pkg/engine/...
-          go test -tags wiredtiger -p 2 -count=1 ./pkg/... ./test ./test/e2e/... ./test/spec_defects/...
-          go test -tags wiredtiger -race -count=1 ./test/spec_defects/...
 
       - name: Gate 2 - 13-Domain Smoke (Memory & WiredTiger) and psql Compatibility
         run: |
@@ -77,13 +95,42 @@ jobs:
       - name: Gate 3 - SQLLogicTest, T-SQL Proc, PGWire DualPath and 5s Differential Fuzz
         run: |
           ./bin/sqllogictest -dir test/slt -parallel 16
-          go test -count=1 ./test/slt_proc/...
-          go test -count=1 ./test/slt -run TestSQLLogicTest_Duality_DualPath_PGWire
+          go test -timeout 5m -count=1 ./test/slt_proc/...
+          go test -timeout 5m -count=1 ./test/slt -run TestSQLLogicTest_Duality_DualPath_PGWire
           ./bin/spec_fuzz -duration 5s -workers 4 -oracle dualengine -v=false
+
+  gate-4-5:
+    name: Gates 4-5 - Chaos (-race), Crash, Soak & TPC-C
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          check-latest: true
+
+      - name: Install WiredTiger Development Package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwiredtiger-dev
+
+      - name: Build WiredTiger Binaries (Gates 4-5)
+        run: |
+          mkdir -p bin
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/crashtest ./cmd/crashtest
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/soaktest ./cmd/soaktest
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/tpcc-runtime ./cmd/tpcc_runtime
 
       - name: Gate 4 - Chaos Stress (-race), Kill -9 Crash Recovery and Soak
         run: |
-          go test -tags wiredtiger -race -count=1 -run "TestTxRigor_" ./pkg/engine/...
+          go test -tags wiredtiger -race -timeout 5m -count=1 -run "TestTxRigor_" ./pkg/engine/...
           ./bin/crashtest -rounds 3 -workers 4 -engine memory
           ./bin/crashtest -rounds 3 -workers 4 -engine wiredtiger
           ./bin/soaktest -duration 5s -engine memory -workers 4 -sample 1s
@@ -92,6 +139,34 @@ jobs:
         run: |
           ./bin/tpcc-runtime -engine memory -warehouses 2 -workers 10 -duration 5s
           ./bin/tpcc-runtime -engine wiredtiger -warehouses 2 -workers 10 -duration 5s
+
+  gate-6:
+    name: Gate 6 - PG16 & MSSQL SpecKit Differential Oracle
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          check-latest: true
+
+      - name: Install WiredTiger and CLI Test Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwiredtiger-dev netcat-openbsd
+
+      - name: Build WiredTiger Binaries (Gate 6)
+        run: |
+          mkdir -p bin
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/lionsql ./cmd/lionsql
+          CGO_ENABLED=1 go build -tags wiredtiger -ldflags "-s -w" -buildvcs=false -o bin/speckit-oracle ./cmd/speckit_oracle
 
       - name: Gate 6 - PG16 & MSSQL SpecKit Differential Oracle Gates
         run: |
