@@ -1114,3 +1114,7 @@ func (p *fastV2IntAggPlan) accumulate(tmpl *AggregateIterator, acc *groupAccumul
 	}
 	return nil
 }
+
+func (g *GatherIterator) ColumnRawType(colName string) string {
+	return lookupColumnRawType(g.schema, colName)
+}

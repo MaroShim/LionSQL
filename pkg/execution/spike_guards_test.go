@@ -3,6 +3,8 @@ package execution
 import (
 	"math"
 	"testing"
+
+	"lionsql/pkg/storage"
 )
 
 func TestParseMemSizeOverflow(t *testing.T) {
@@ -28,5 +30,25 @@ func TestApplyTopLimitPercentOverflow(t *testing.T) {
 	outRows, outVals := ApplyTopLimit(rows, vals, []string{"a"}, math.MaxInt64, true, false, "")
 	if len(outRows) != 3 || len(outVals) != 3 {
 		t.Fatalf("expected all 3 rows without panic, got %d/%d", len(outRows), len(outVals))
+	}
+}
+
+func TestColumnRawTypePropagation(t *testing.T) {
+	scan := &SeqScanIterator{
+		schema: &storage.TableSchema{
+			Name:    "t",
+			Columns: []storage.Column{{Name: "c5", Type: storage.TypeInt, RawType: "INT"}},
+		},
+	}
+	sortIter := &SortIterator{child: scan}
+	projIter := &ProjectionIterator{child: sortIter}
+	joinIter := &HashJoinIterator{left: projIter}
+	if !isTsqlInt32Column(joinIter, "c5", nil) {
+		t.Fatal("expected isTsqlInt32Column to propagate through SortIterator -> ProjectionIterator -> HashJoinIterator")
+	}
+
+	gatherIter := &GatherIterator{schema: scan.schema}
+	if !isTsqlInt32Column(gatherIter, "c5", nil) {
+		t.Fatal("expected isTsqlInt32Column to resolve on GatherIterator")
 	}
 }

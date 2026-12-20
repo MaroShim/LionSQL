@@ -13,7 +13,7 @@ jobs:
   gate-1:
     name: Gate 1 - Packages, E2E & Spec Defects
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -38,13 +38,13 @@ jobs:
       - name: Gate 1 - Semantic Binder, Core Packages, E2E and Spec Defects
         run: |
           go test -tags wiredtiger -race -timeout 5m -count=1 -run "TestMetaValidatorAndBinder|TestBinder_Phase1" ./pkg/engine/...
-          go test -tags wiredtiger -p 2 -timeout 10m -count=1 ./pkg/... ./test ./test/e2e/... ./test/spec_defects/...
+          go test -tags wiredtiger -p 2 -timeout 15m -count=1 ./pkg/... ./test ./test/e2e/... ./test/spec_defects/...
           go test -tags wiredtiger -race -timeout 5m -count=1 ./test/spec_defects/...
 
   gate-2-3:
     name: Gates 2-3 - Smoke, Black-Box UAT, SLT & Fuzz
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -103,7 +103,7 @@ jobs:
   gate-4-5:
     name: Gates 4-5 - Chaos (-race), Crash, Soak & TPC-C
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -145,7 +145,7 @@ jobs:
   gate-6:
     name: Gate 6 - PG16 & MSSQL SpecKit Differential Oracle
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository

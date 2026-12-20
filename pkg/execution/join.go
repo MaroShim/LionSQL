@@ -2195,3 +2195,10 @@ func isAntiJoin(jType string) bool {
 	u := strings.ToUpper(strings.TrimSpace(jType))
 	return sqlutil.HasPrefixKeyword(u, "ANTI") || u == "ANTI_NULL_AWARE"
 }
+
+func (h *HashJoinIterator) ColumnRawType(colName string) string {
+	if raw := resolveColumnRawType(h.left, colName); raw != "" {
+		return raw
+	}
+	return resolveColumnRawType(h.right, colName)
+}

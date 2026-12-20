@@ -1640,3 +1640,7 @@ func (s *SortIterator) ColIndexMap() *ColumnIndexMap {
 	}
 	return nil
 }
+
+func (s *SortIterator) ColumnRawType(colName string) string {
+	return resolveColumnRawType(s.child, colName)
+}

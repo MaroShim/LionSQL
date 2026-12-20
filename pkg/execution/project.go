@@ -445,3 +445,7 @@ func (p *ProjectionIterator) ColIndexMap() *ColumnIndexMap {
 	}
 	return p.colIndexMap
 }
+
+func (p *ProjectionIterator) ColumnRawType(colName string) string {
+	return resolveColumnRawType(p.child, colName)
+}
