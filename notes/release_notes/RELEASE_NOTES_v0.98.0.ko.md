@@ -3,7 +3,7 @@
 (English Release Notes: [RELEASE_NOTES_v0.98.0.md](https://github.com/MaroShim/LionSQL/blob/main/notes/release_notes/RELEASE_NOTES_v0.98.0.md))
 
 > - **작성일**: 2026-12-20
-> - **릴리즈 예정일**: 2026-12-21
+> - **릴리즈 일자**: 2026-12-21
 > - **릴리즈 버전**: `v0.98.0` (전수 완결성 감사 패치, 24시간 듀얼 엔진 소크 통과, Directus/GUI 호환성 및 성능 고도화)
 > - **마일스톤 테마**: **24시간 듀얼 엔진 무중단 소크 테스트 통과, 전 시스템 P0/P1 결함 패치, Directus 12.6.0 / SSMS / Azure Data Studio / DbGate 호환성, Phase 3 부분 `GROUP BY` & `RawBatchCursor`, 100단계 블랙박스 UAT 자동화**
 
