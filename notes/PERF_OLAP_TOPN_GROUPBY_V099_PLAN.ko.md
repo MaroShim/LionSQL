@@ -1,9 +1,9 @@
 # OLAP `GROUP BY` 및 `ORDER BY ... LIMIT N` 성능 가속 계획 (`v0.99.0`)
 
-- **Task ID**: `PERF-OLAP-TOPN-GROUPBY-1`
-- **Target Milestone**: `v0.99.0`
+- **Task ID**: `PERF-OLAP-TOPN-GROUPBY-1` (Stage 1, `v0.99.0`) / `PERF-OLAP-PARALLEL-PUSHDOWN-1` (Stage 2, `Post-1.0`)
+- **Target Milestone**: `v0.99.0` (Stage 1) / `Post-1.0` (Stage 2)
 - **Priority**: `P2`
-- **Goal**: `bench_users`(5만 행) `GROUP BY` 및 `bench_orders`(10만 행) `ORDER BY ... LIMIT 50`의 실행 지연시간을 PG16 대비 현행 `0.12x~0.15x`(`42~44ms`) 수준에서 `2~4배` 이상 가속(`~8~15ms`)
+- **Goal**: `v0.99.0`에서는 부작용 없는 경량 핫패스 최적화(Stage 1)만 선반영하고, 복잡도·OLTP 간섭·부동소수점/동점 리스크가 있는 병렬 Pushdown(Stage 2)은 `Post-1.0`으로 분리 이관한다.
 
 ---
 
@@ -31,13 +31,13 @@
 
 ## 3. 단계별 최적화 계획
 
-### Stage 1: 경량 핫패스 정리 (`pkg/execution/sort.go`, `pkg/execution/aggregate.go`)
+### Stage 1 (`v0.99.0` — `PERF-OLAP-TOPN-GROUPBY-1`): 경량 핫패스 정리 (`pkg/execution/sort.go`, `pkg/execution/aggregate.go`)
 1. `SortIterator` Top-N 루프에서 `EstimateTupleSize(tuple)`를 `h.Len() < s.limit` 또는 `compareTuples < 0` 통과 시에만 계산하도록 이동.
-2. 단일 `float64`/`int64` 정렬 키에 대한 `fastFloat` / `fastInt` 슬롯 직결 비교기 적용 (`s.hasExpr == false` & 단일 키).
+2. 단일 `float64`/`int64` 정렬 키에 대한 `fastFloat` / `fastInt` 슬롯 직결 비교기 적용 (`s.hasExpr == false` & 단일 키, 기존 `NULL`/`NaN`/혼합 타입 규약 100% 보존).
 
-### Stage 2: 병렬 Pushdown & 제로 박싱 (`pkg/execution/gather.go`, `pkg/execution/aggregate.go`, `pkg/planner/planner.go`)
-1. **Parallel Top-N Pushdown (`#7`)**: `GatherIterator` 각 스캔 워커가 로컬 Top-N(크기 `limit`) 힙만 유지해 상위 `SortIterator`로 전달함으로써 10만 행 `[]any` 박싱·전송을 제거.
-2. **Parallel `AVG` Partial Aggregation & Int-Key Direct Indexing (`#5`)**: `GatherIterator` 로컬 부분 집계에 `AVG`(`sum + count` 병합)를 포함하고, 정수 그룹키(`intGroups` / `storage.Value` `valBuf`) 직결 경로 활성화.
+### Stage 2 (`Post-1.0` 이관 — `PERF-OLAP-PARALLEL-PUSHDOWN-1`): 병렬 Pushdown & 제로 박싱 (`pkg/execution/gather.go`, `pkg/execution/aggregate.go`, `pkg/planner/planner.go`)
+1. **Parallel Top-N Pushdown (`#7`)**: `GatherIterator` 각 스캔 워커가 로컬 Top-N(크기 `limit`) 힙만 유지해 상위 `SortIterator`로 전달 (`WITH TIES`/`PERCENT` 제외, `k <= 1024` 상한 가드 필수).
+2. **Parallel `AVG` Partial Aggregation & Int-Key Direct Indexing (`#5`)**: `GatherIterator` 로컬 부분 집계에 `AVG`(`sum + count` 병합, T-SQL `INT32` 오버플로우 및 `FLOAT` 비결합성 가드)를 포함하고, 정수 그룹키(`span <= 4096` 가드 필수) 직접 슬라이스 인덱싱 활성화.
 
 ---
 
