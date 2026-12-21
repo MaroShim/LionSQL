@@ -31,7 +31,7 @@ func getPlatformPhysicalMemory() int64 {
 
 	// 3. Check /proc/meminfo MemTotal
 	if f, err := os.Open("/proc/meminfo"); err == nil {
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		scanner := bufio.NewScanner(f)
 		for scanner.Scan() {
 			line := scanner.Text()
