@@ -7,14 +7,13 @@ create table babel_3300 (a varchar(5) collate database_default, b char(5) collat
 statement ok
 insert into babel_3300 values ('abcd', 'abcd');
 
-statement ok
+statement error
 insert into babel_3300 values ('abcdef', 'abcdef');
 
 query TT
 select * from babel_3300;
 ----
-abcd abcd
-abcdef abcdef
+abcd "abcd "
 
 statement ok
 drop table babel_3300;
