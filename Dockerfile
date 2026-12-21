@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # ==============================================================================
-# LionSQL Official Multi-Stage Dockerfile (Alpine Runtime)
+# LionSQL Official Multi-Stage Dockerfile (Debian Bookworm Slim Runtime + WiredTiger)
 #
 # Ports exposed:
 #   - 5433: PostgreSQL v3 Wire Protocol
@@ -12,26 +12,23 @@
 # ==============================================================================
 
 # -------------------------------------------------------------
-# Stage 1: Build static executable (Native cross-compilation)
+# Stage 1: Build executable with WiredTiger Cgo static archive
 # -------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM golang:alpine AS builder
+FROM golang:1.26-bookworm AS builder
 
 WORKDIR /build
-
-RUN apk add --no-cache git make
 
 COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
 
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
 ARG VERSION=dev
 ARG COMMIT=none
 ARG BUILD_DATE=unknown
 
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
+RUN CGO_ENABLED=1 go build \
+    -tags wiredtiger \
     -buildvcs=false \
     -ldflags="-s -w -X 'lionsql/pkg/config.Version=${VERSION}' -X 'lionsql/pkg/config.GitCommit=${COMMIT}' -X 'lionsql/pkg/config.BuildDate=${BUILD_DATE}'" \
     -o /build/bin/lionsql ./cmd/lionsql
@@ -39,7 +36,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
 # -------------------------------------------------------------
 # Stage 2: Final runtime container
 # -------------------------------------------------------------
-FROM alpine:3.20
+FROM debian:bookworm-slim
 
 LABEL org.opencontainers.image.title="LionSQL" \
       org.opencontainers.image.description="Autonomous, high-concurrency embedded OLTP database engine" \
@@ -47,13 +44,14 @@ LABEL org.opencontainers.image.title="LionSQL" \
       org.opencontainers.image.source="https://github.com/MaroShim/LionSQL" \
       org.opencontainers.image.licenses="Apache-2.0"
 
-# Install CA certificates for TLS Database Mail and tzdata for T-SQL temporal functions
-RUN apk add --no-cache ca-certificates tzdata \
-    && rm -rf /var/cache/apk/*
+# Install CA certificates for TLS Database Mail, tzdata for T-SQL temporal functions, and wget for HEALTHCHECK
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates tzdata wget \
+    && rm -rf /var/lib/apt/lists/*
 
 # Create dedicated unprivileged user and persistent data volume directory (UID/GID 10001)
-RUN addgroup -g 10001 -S lionsql \
-    && adduser -u 10001 -S lionsql -G lionsql \
+RUN groupadd -g 10001 -r lionsql \
+    && useradd -u 10001 -r -g lionsql -d /data -s /sbin/nologin lionsql \
     && mkdir -p /data \
     && chown -R lionsql:lionsql /data
 
