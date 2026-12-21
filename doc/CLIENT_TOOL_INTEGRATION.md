@@ -26,7 +26,7 @@ LionSQL acts as a zero-external-dependency database engine that concurrently ser
 > **Choose PGWire (`:5433`) or TDS (`:1433`) Based on Required SQL Semantics**
 > Both protocols run on the same storage engine and VDBE bytecode VM, and both execute **Microsoft T-SQL stored procedures** (`EXEC sp_name @p1=$1;`):
 >
-> 1. **Comparable Network Throughput**: In `tpcc-client` network benchmarks, PGWire and TDS perform within roughly 2–17% of each other (**~186,000 ~ 296,000 tpmC / ~6,910 ~ 10,940 TPS** over PGWire vs **~197,000 ~ 262,000 tpmC / ~7,360 ~ 9,710 TPS** over TDS), and TDS can be faster under high-concurrency `memory` workloads.
+> 1. **Recommended for New Integrations (`PGWire :5433`)**: With direct VDBE prepared-slot binding and binary wire framing, **PGWire (`:5433`) is recommended for new integrations where either protocol can be chosen**, delivering ~40% higher network TPC-C throughput (`360,000+ tpmC / 13,390+ TPS` on WiredTiger) than TDS (`255,000+ tpmC / 9,440+ TPS`) while executing T-SQL stored procedures identically.
 > 2. **When to Use PGWire (`:5433`)**: Choose PGWire for PostgreSQL semantics (`CS`/`NO PAD`, `NULLS LAST`, `25P02` aborted-tx behavior) and mature cross-platform drivers (`pgx/v5`, `lib/pq`, `psycopg3`, `node-postgres`, `asyncpg`, `npgsql`) without `TrustServerCertificate` quirks.
 > 3. **Full T-SQL Parity**: LionSQL executes T-SQL grammar, stored procedures, control flow (`IF`, `WHILE`), and batch scripts transparently across PGWire as well as TDS.
 > 4. **When to Use TDS (`:1433`)**: Choose TDS for T-SQL / SQL Server semantics (`CI`/`PAD SPACE`, `NULLS FIRST`, statement-level error semantics) and Microsoft toolchains (SSMS, Azure Data Studio, `.NET SqlClient`).
