@@ -811,7 +811,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 			pendingPkt = nil
 		} else {
 			select {
-			case _ = <-errChan:
+			case <-errChan: //nolint:errcheck // EOF or read error terminates connection loop
 				return
 			case p = <-packetChan:
 			}
@@ -942,7 +942,7 @@ func (s *Server) runQueryWithAttention(
 		<-queryDone
 		return nextPkt, true
 
-	case _ = <-errChan:
+	case <-errChan: //nolint:errcheck // EOF or read error cancels active query
 		cancel()
 		<-queryDone
 		return nil, false

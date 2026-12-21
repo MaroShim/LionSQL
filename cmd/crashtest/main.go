@@ -631,12 +631,12 @@ func killNow(cmd *exec.Cmd, waitCh <-chan error) {
 		return
 	}
 	select {
-	case _ = <-waitCh:
+	case <-waitCh: //nolint:errcheck // child exit status ignored during teardown
 		return
 	default:
 	}
 	_ = cmd.Process.Kill()
-	_ = <-waitCh
+	<-waitCh //nolint:errcheck // child exit status ignored after SIGKILL
 }
 
 func gracefulStop(cmd *exec.Cmd, waitCh <-chan error) {
@@ -649,17 +649,17 @@ func gracefulStopTimed(cmd *exec.Cmd, waitCh <-chan error, limit time.Duration) 
 		return nil
 	}
 	select {
-	case _ = <-waitCh:
+	case <-waitCh: //nolint:errcheck // child exit status ignored during teardown
 		return nil
 	default:
 	}
 	_ = cmd.Process.Signal(syscall.SIGTERM)
 	select {
-	case _ = <-waitCh:
+	case <-waitCh: //nolint:errcheck // child exit status ignored during teardown
 		return nil
 	case <-time.After(limit):
 		_ = cmd.Process.Kill()
-		_ = <-waitCh
+		<-waitCh //nolint:errcheck // child exit status ignored after SIGKILL
 		return fmt.Errorf("process did not terminate within %s of SIGTERM", limit)
 	}
 }

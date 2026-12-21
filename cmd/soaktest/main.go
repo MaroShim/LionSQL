@@ -483,7 +483,7 @@ func stopServer(cmd *exec.Cmd, waitCh <-chan error) {
 		return
 	}
 	select {
-	case _ = <-waitCh:
+	case <-waitCh: //nolint:errcheck // child exit status ignored during teardown
 		return
 	default:
 	}
@@ -491,12 +491,12 @@ func stopServer(cmd *exec.Cmd, waitCh <-chan error) {
 		fmt.Fprintf(os.Stderr, "soaktest: SIGTERM: %v\n", err)
 	}
 	select {
-	case _ = <-waitCh:
+	case <-waitCh: //nolint:errcheck // child exit status ignored during teardown
 	case <-time.After(1500 * time.Millisecond):
 		if err := cmd.Process.Kill(); err != nil {
 			fmt.Fprintf(os.Stderr, "soaktest: SIGKILL: %v\n", err)
 		}
-		_ = <-waitCh
+		<-waitCh //nolint:errcheck // child exit status ignored after SIGKILL
 	}
 }
 
