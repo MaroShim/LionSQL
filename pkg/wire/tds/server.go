@@ -561,8 +561,33 @@ func (s *Server) getClientSession(sess *ConnectionSession) *engine.ClientSession
 	}
 	if s.coordinator != nil && sess.SessionID != "" {
 		cs := s.coordinator.GetSession(sess.SessionID)
+		if cs != nil {
+			cs.Mu.Lock()
+			cs.SkipRowMaps = true
+			cs.Mu.Unlock()
+		}
 		sess.clientSession = cs
 		return cs
+	}
+	return nil
+}
+
+func tdsResultRowCount(rows []map[string]any, values [][]any) int {
+	if len(values) > 0 {
+		return len(values)
+	}
+	return len(rows)
+}
+
+func tdsSampleRowVal(res *engine.QueryResult, rowIdx, colIdx int, colName string) any {
+	if rowIdx < len(res.Values) {
+		row := res.Values[rowIdx]
+		if colIdx >= 0 && colIdx < len(row) {
+			return row[colIdx]
+		}
+	}
+	if rowIdx < len(res.Rows) {
+		return res.Rows[rowIdx][colName]
 	}
 	return nil
 }
@@ -1837,7 +1862,7 @@ func (s *Server) respondExecutionResult(
 				return
 			}
 
-			lastRowCount = uint64(len(rs.Rows))
+			lastRowCount = uint64(tdsResultRowCount(rs.Rows, rs.Values))
 			WriteDoneDirect(buf, TokenDoneInProc, DoneMore|DoneCount, 0xC1, lastRowCount)
 		}
 
@@ -1894,18 +1919,19 @@ func (s *Server) respondExecutionResult(
 		if sess.inTx {
 			doneStatus |= DoneInXact
 		}
-		WriteDoneDirect(buf, TokenDoneInProc, DoneMore|DoneCount, 0xC1, uint64(len(res.Rows)))
+		doneRowCount := uint64(tdsResultRowCount(res.Rows, res.Values))
+		WriteDoneDirect(buf, TokenDoneInProc, DoneMore|DoneCount, 0xC1, doneRowCount)
 		WriteReturnStatusDirect(buf, returnStatus)
 		if extraTokens != nil {
 			extraTokens(buf)
 		}
-		WriteDoneDirect(buf, TokenDoneProc, doneStatus, 0xC1, uint64(len(res.Rows)))
+		WriteDoneDirect(buf, TokenDoneProc, doneStatus, 0xC1, doneRowCount)
 	} else {
 		WriteReturnStatusDirect(buf, returnStatus)
 		if extraTokens != nil {
 			extraTokens(buf)
 		}
-		rowCount := uint64(len(res.Rows))
+		rowCount := uint64(tdsResultRowCount(res.Rows, res.Values))
 		if rowCount == 0 && res.RowsAffected > 0 {
 			rowCount = uint64(res.RowsAffected)
 		}
@@ -2239,7 +2265,7 @@ func (s *Server) respondRPCQueryResult(conn net.Conn, res *engine.QueryResult, s
 	}
 
 	if len(res.Columns) > 0 {
-		WriteDoneDirect(buf, TokenDoneProc, doneStatus, 0xC1, uint64(len(res.Rows)))
+		WriteDoneDirect(buf, TokenDoneProc, doneStatus, 0xC1, uint64(tdsResultRowCount(res.Rows, res.Values)))
 	} else {
 		WriteDoneDirect(buf, TokenDoneProc, doneStatus|DoneCount, cmdCode, uint64(res.RowsAffected))
 	}
@@ -3586,8 +3612,9 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 		}
 
 		// Scan non-null sample values from rows
-		for _, row := range res.Rows {
-			if rawV, ok := row[colName]; ok && rawV != nil {
+		numSampleRows := tdsResultRowCount(res.Rows, res.Values)
+		for rowIdx := 0; rowIdx < numSampleRows; rowIdx++ {
+			if rawV := tdsSampleRowVal(res, rowIdx, i, colName); rawV != nil {
 				v := unwrapTdsOutputValue(rawV)
 				if v == nil {
 					continue
@@ -3723,9 +3750,9 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 
 		// Prevent TypeGuid / Date / Time silent data corruption when a VARCHAR column has mixed string values
 		if colType == TypeGuid || colType == TypeDateN || colType == TypeTimeN || colType == TypeDateTimeN || colType == TypeDateTime2N {
-			for _, row := range res.Rows {
-				rawV, ok := row[colName]
-				if !ok || rawV == nil {
+			for rowIdx := 0; rowIdx < numSampleRows; rowIdx++ {
+				rawV := tdsSampleRowVal(res, rowIdx, i, colName)
+				if rawV == nil {
 					continue
 				}
 				if strVal, isStr := unwrapTdsOutputValue(rawV).(string); isStr {
@@ -3764,9 +3791,9 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 
 		// Prevent TypeBitN / TypeIntN truncation when later rows promote to int, float, datetime, decimal, or string.
 		if colType == TypeIntN || colType == TypeBitN {
-			for _, row := range res.Rows {
-				rawV, ok := row[colName]
-				if !ok || rawV == nil {
+			for rowIdx := 0; rowIdx < numSampleRows; rowIdx++ {
+				rawV := tdsSampleRowVal(res, rowIdx, i, colName)
+				if rawV == nil {
 					continue
 				}
 				switch v := unwrapTdsOutputValue(rawV).(type) {
@@ -3818,9 +3845,9 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 			if colType == TypeNVarChar {
 				maxBytes = 4000
 			}
-			for _, row := range res.Rows {
-				rawV, ok := row[colName]
-				if !ok || rawV == nil {
+			for rowIdx := 0; rowIdx < numSampleRows; rowIdx++ {
+				rawV := tdsSampleRowVal(res, rowIdx, i, colName)
+				if rawV == nil {
 					continue
 				}
 				switch v := unwrapTdsOutputValue(rawV).(type) {
