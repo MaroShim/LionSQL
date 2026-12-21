@@ -50,7 +50,10 @@ func TestMarkdownDocLinks(t *testing.T) {
 		}
 		_ = filepath.Walk(dirPath, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
-				return nil
+				if os.IsNotExist(err) {
+					return nil
+				}
+				return err
 			}
 			if !info.IsDir() && strings.HasSuffix(strings.ToLower(info.Name()), ".md") {
 				mdFiles = append(mdFiles, path)

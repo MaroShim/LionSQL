@@ -122,7 +122,7 @@ func (s *Coordinator) execJdbcTempSpColumns(rawArgs, selectSQL, dbName string, s
 
 	res, err := virtual.FormatResultWithSQL(columns, allRows, selectSQL)
 	if err != nil || res == nil {
-		return &QueryResult{
+		return &QueryResult{ //nolint:nilerr // fallback to unformatted metadata rows
 			Success:      true,
 			Command:      "SELECT",
 			Columns:      columns,
@@ -191,7 +191,7 @@ func (s *Coordinator) execJdbcTempSpFkeys(rawArgs, selectSQL, dbName string, sta
 
 	res, err := virtual.FormatResultWithSQL(columns, allRows, selectSQL)
 	if err != nil || res == nil {
-		return &QueryResult{
+		return &QueryResult{ //nolint:nilerr // fallback to unformatted metadata rows
 			Success:      true,
 			Command:      "SELECT",
 			Columns:      columns,
@@ -246,7 +246,7 @@ func (s *Coordinator) execJdbcTempSpPkeys(rawArgs, selectSQL, dbName string, sta
 
 	res, err := virtual.FormatResultWithSQL(columns, allRows, selectSQL)
 	if err != nil || res == nil {
-		return &QueryResult{
+		return &QueryResult{ //nolint:nilerr // fallback to unformatted metadata rows
 			Success:      true,
 			Command:      "SELECT",
 			Columns:      columns,

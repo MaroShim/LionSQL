@@ -56,7 +56,7 @@ func CheckDualEngine(
 	}
 
 	if err1 != nil {
-		return nil, nil // Both errored consistently
+		return nil, nil //nolint:nilerr // Both errored consistently
 	}
 
 	// Compare row counts

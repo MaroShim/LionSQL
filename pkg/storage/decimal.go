@@ -547,7 +547,7 @@ func (d *Decimal) UnmarshalJSON(b []byte) error {
 		dec, pErr := ParseDecimal(s)
 		if pErr != nil {
 			*d = ZeroDecimal(2)
-			return nil
+			return nil //nolint:nilerr // UnmarshalJSON tolerates non-numeric legacy JSON values
 		}
 		*d = dec
 		return nil

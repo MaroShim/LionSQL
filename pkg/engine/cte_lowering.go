@@ -472,7 +472,7 @@ func (s *Coordinator) tryExecuteLoweredLinearWritableCTE(ctx context.Context, ct
 
 	prog, colNames, err := compileLinearWritableCTE(ctes, mainSQL)
 	if err != nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr // non-linear CTEs fall back to Volcano execution
 	}
 
 	return s.executeLoweredLinearCTEProgram(ctx, prog, colNames, nil, cs, start)

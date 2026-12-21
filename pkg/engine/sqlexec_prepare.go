@@ -643,7 +643,7 @@ func (s *Coordinator) validatePreparedStatementSchema(cs *ClientSession, query s
 	}
 	qInfo, err := p.ParseSelect(query)
 	if err != nil || qInfo == nil || qInfo.TableName == "" {
-		return nil // Non-SELECT statements or complex queries defer to execution-time validation
+		return nil //nolint:nilerr // Non-SELECT statements or complex queries defer to execution-time validation
 	}
 	if dialect == DialectPostgres {
 		qInfo.IsPostgres = true

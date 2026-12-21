@@ -34,11 +34,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwiredtiger-dev
 
-      - name: Run golangci-lint
+      - name: Run golangci-lint (new issues)
         uses: golangci/golangci-lint-action@v7
         with:
           version: v2.15
           only-new-issues: true
+
+      - name: Enforce Zero nilerr Repo-Wide
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.15
+          only-new-issues: false
+          args: --enable-only=nilerr
 
       - name: Run govulncheck
         run: |

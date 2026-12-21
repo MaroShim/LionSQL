@@ -571,7 +571,10 @@ func dirSize(root string) int64 {
 	var total int64
 	walkErr := filepath.WalkDir(root, func(_ string, d os.DirEntry, err error) error {
 		if err != nil {
-			return nil // files may vanish while the server rotates logs
+			if os.IsNotExist(err) {
+				return nil // files may vanish while the server rotates logs
+			}
+			return err
 		}
 		if d.Type().IsRegular() {
 			if info, ierr := d.Info(); ierr == nil {

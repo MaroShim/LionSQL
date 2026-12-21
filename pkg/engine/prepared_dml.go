@@ -79,13 +79,19 @@ func (s *Coordinator) PrepareDMLPlan(rawQuery string) (*PreparedDMLPlan, error) 
 	}
 
 	dml, parseErr := ParseDMLCommand(trimmed)
-	if parseErr != nil || dml.Table == "" || dml.From != "" || (dml.HasWhere && dml.Where == "") {
+	if parseErr != nil {
+		return nil, parseErr
+	}
+	if dml.Table == "" || dml.From != "" || (dml.HasWhere && dml.Where == "") {
 		return nil, nil
 	}
 
 	tableName := cleanIdentifier(dml.Table)
 	schema, err := s.getTable(nil, tableName)
-	if err != nil || schema == nil {
+	if err != nil {
+		return nil, err
+	}
+	if schema == nil {
 		return nil, nil
 	}
 	if s.executor != nil && s.executor.HasTriggers(tableName, "UPDATE") {

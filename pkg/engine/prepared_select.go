@@ -151,7 +151,10 @@ func (s *Coordinator) PrepareSelectPlanForDialect(rawQuery string, dialect Diale
 		p.Dialect = int(DialectPostgres)
 	}
 	qInfo, parseErr := p.ParseSelect(normalized)
-	if parseErr != nil || qInfo == nil {
+	if parseErr != nil {
+		return nil, parseErr
+	}
+	if qInfo == nil {
 		return nil, nil
 	}
 	if dialect == DialectPostgres {
@@ -181,32 +184,35 @@ func (s *Coordinator) PrepareSelectPlanForDialect(rawQuery string, dialect Diale
 		_, err := s.getTable(nil, cleanIdentifier(tbl))
 		return err == nil
 	}); err != nil {
-		return nil, nil
+		return nil, err
 	}
 
 	if qInfo.WhereClause != "" {
 		if err := ValidateWhereClause(qInfo.WhereClause); err != nil {
-			return nil, nil
+			return nil, err
 		}
 	}
 	if qInfo.HavingClause != "" {
 		if err := ValidateWhereClause(qInfo.HavingClause); err != nil {
-			return nil, nil
+			return nil, err
 		}
 	}
 	if qInfo.OrderByClause != "" {
 		if err := ValidateOrderByClause(qInfo.OrderByClause); err != nil {
-			return nil, nil
+			return nil, err
 		}
 	}
 	if len(qInfo.GroupByCols) > 0 {
 		if err := ValidateGroupByClause(strings.Join(qInfo.GroupByCols, ", ")); err != nil {
-			return nil, nil
+			return nil, err
 		}
 	}
 
 	leftSchema, err := s.getTable(nil, tableName)
-	if err != nil || leftSchema == nil {
+	if err != nil {
+		return nil, err
+	}
+	if leftSchema == nil {
 		return nil, nil
 	}
 
@@ -222,7 +228,10 @@ func (s *Coordinator) PrepareSelectPlanForDialect(rawQuery string, dialect Diale
 	for _, j := range joins {
 		rightTable := cleanIdentifier(j.Table)
 		rSchema, err := s.getTable(nil, rightTable)
-		if err != nil || rSchema == nil {
+		if err != nil {
+			return nil, err
+		}
+		if rSchema == nil {
 			return nil, nil
 		}
 		tableNames = append(tableNames, j.Table)
@@ -248,7 +257,7 @@ func (s *Coordinator) PrepareSelectPlanForDialect(rawQuery string, dialect Diale
 	}
 
 	if err := ValidateSelectScope(qInfo, allVolcanoSchemas, allJoinSchemas); err != nil {
-		return nil, nil
+		return nil, err
 	}
 
 	var leftStats *planner.TableStats

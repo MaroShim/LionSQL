@@ -655,7 +655,7 @@ func JSONQueryByPathStrict(doc string, path string) (string, bool, error) {
 	case map[string]any, []any:
 		b, err := json.Marshal(v)
 		if err != nil {
-			return "", false, nil
+			return "", false, nil //nolint:nilerr // non-strict JSON_QUERY returns missing on marshal error
 		}
 		return string(b), true, nil
 	default:
@@ -681,7 +681,7 @@ func navigatePathWithMode(doc string, path string) (any, bool, error) {
 
 	root, err := getParsedJSONDOM(doc)
 	if err != nil {
-		return nil, false, nil
+		return nil, false, nil //nolint:nilerr // non-strict navigatePath returns missing on invalid JSON
 	}
 
 	p := strings.TrimSpace(path)

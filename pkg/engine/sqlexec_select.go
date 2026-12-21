@@ -2541,7 +2541,7 @@ func (s *Coordinator) execSetOpExplain(setQuery *planner.SetOpQuery, analyze boo
 	plan, err := p.BuildSetOpPlan(setQuery, func(subSQL string) (*planner.PlanNode, error) {
 		qInfo, err := p.ParseSelect(subSQL)
 		if err != nil {
-			return &planner.PlanNode{
+			return &planner.PlanNode{ //nolint:nilerr // EXPLAIN cost estimation falls back to default scan node
 				Type:          planner.NodeTableScan,
 				Relation:      cleanIdentifier(subSQL),
 				TotalCost:     10.0,
@@ -2554,7 +2554,7 @@ func (s *Coordinator) execSetOpExplain(setQuery *planner.SetOpQuery, analyze boo
 		tblName := cleanIdentifier(qInfo.TableName)
 		schema, err := s.engine.GetTable(tblName)
 		if err != nil {
-			return &planner.PlanNode{
+			return &planner.PlanNode{ //nolint:nilerr // EXPLAIN cost estimation falls back to default scan node
 				Type:          planner.NodeTableScan,
 				Relation:      tblName,
 				TotalCost:     10.0,

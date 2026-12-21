@@ -39,7 +39,7 @@ func CheckAlgebraic(
 	}
 
 	if errA != nil {
-		return nil, nil // Both errored consistently
+		return nil, nil //nolint:nilerr // Both errored consistently
 	}
 
 	// Row count check
