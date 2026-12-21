@@ -65,6 +65,7 @@ type PreparedPlan struct {
 	PointLookup    *PreparedPointLookupPlan
 	Program        *proc.Program
 	ProcParamNames []string
+	ProcParamSlots []int32
 	ProcParamTypes []storage.DataType
 	ColumnTypes    []storage.DataType
 	SelectPlan     *PreparedSelectPlan
@@ -279,6 +280,10 @@ func (s *Coordinator) prepareQueryPlanWithDB(_ string, rawQuery string, dialect 
 				plan.Tier = PlanTierVDBE
 			}
 		}
+	}
+
+	if plan.Program != nil {
+		plan.ProcParamSlots = plan.Program.ResolvePositionalParamSlots(len(plan.ProcParamNames), plan.ProcParamNames)
 	}
 
 	// 3. LinearWritableCTE / SelectPlan / DMLPlan fast-paths

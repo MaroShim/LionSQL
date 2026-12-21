@@ -440,6 +440,7 @@ type PreparedStatement struct {
 	ParamTypes     []int32
 	Program        *proc.Program
 	ProcParamNames []string
+	ProcParamSlots []int32
 	Plan           *engine.PreparedPlan
 	ColumnNames    []string
 	ColumnOIDs     []int32
@@ -1181,6 +1182,7 @@ func (s *Server) handleParse(conn net.Conn, payload []byte, statements *Prepared
 		if prep.Plan != nil {
 			prep.Program = prep.Plan.Program
 			prep.ProcParamNames = prep.Plan.ProcParamNames
+			prep.ProcParamSlots = prep.Plan.ProcParamSlots
 			prep.SchemaVersion = prep.Plan.SchemaVersion
 			if pl := prep.Plan.PointLookup; pl != nil && pl.Schema != nil {
 				if pkCol, _ := pl.Schema.PrimaryKeyColumn(); pkCol != nil && pl.ParamIndex < len(prep.ParamTypes) && prep.ParamTypes[pl.ParamIndex] == 0 {
@@ -2166,6 +2168,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 				if portal.Statement.Plan != nil {
 					portal.Statement.Program = portal.Statement.Plan.Program
 					portal.Statement.ProcParamNames = portal.Statement.Plan.ProcParamNames
+					portal.Statement.ProcParamSlots = portal.Statement.Plan.ProcParamSlots
 					portal.Statement.SchemaVersion = portal.Statement.Plan.SchemaVersion
 				}
 			}
@@ -2194,48 +2197,84 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 			}
 		}
 		if !portal.Executed && portal.Statement != nil && portal.Statement.Program != nil && !hasBeforePGTrig {
-			paramMap := getParamMap()
-			paramMap["__postgres_compat__"] = true
-			for i, paramVal := range portal.Params {
-				pIdx := i + 1
-				pName, atName, dollarName := getParamNames(pIdx)
-				var anyVal any = paramVal
-				if i < len(portal.ParamValues) {
-					pv := portal.ParamValues[i]
-					if pv.IsNull {
-						anyVal = nil
-					} else if pv.Type != storage.TypeUnknown {
-						anyVal = pv
-					}
-				} else if strings.EqualFold(paramVal, "NULL") {
-					anyVal = nil
-				}
-				paramMap[pName] = anyVal
-				paramMap[atName] = anyVal
-				paramMap[dollarName] = anyVal
-
-				if portal.Statement != nil && i < len(portal.Statement.ProcParamNames) {
-					targetProcName := portal.Statement.ProcParamNames[i]
-					if targetProcName != "" {
-						clean := strings.TrimPrefix(targetProcName, "@")
-						paramMap[targetProcName] = anyVal
-						paramMap[clean] = anyVal
-						paramMap["@"+clean] = anyVal
-					}
-				}
-			}
-
-			paramMap["identity_insert_all"] = true
 			cs := s.coordinator.GetSession(sessID)
-			execRes, txAborted, execErr := cs.ExecuteProgram(context.Background(), portal.Statement.Program, s.executor, paramMap, s.engine, "PGWirePrepared")
-			if s.DevMode() {
-				var rowsAffected int64
-				if execRes != nil {
-					rowsAffected = execRes.RowsAffected
+			var execRes *runtime.ExecutionResult
+			var txAborted bool
+			var execErr error
+
+			useSlotFastPath := len(portal.Params) == 0 || (len(portal.Statement.ProcParamSlots) >= len(portal.Params) && len(portal.ParamValues) >= len(portal.Params))
+			if useSlotFastPath {
+				for i := range portal.Params {
+					if portal.Statement.ProcParamSlots[i] < 0 {
+						useSlotFastPath = false
+						break
+					}
+					pv := portal.ParamValues[i]
+					if !pv.IsNull && pv.Type == storage.TypeUnknown {
+						useSlotFastPath = false
+						break
+					}
 				}
-				log.Printf("[DEV][PGWire][ExecuteVDBE] query=%s params=%+v rowsAffected=%d err=%v", portal.Statement.Query, paramMap, rowsAffected, execErr)
 			}
-			putParamMap(paramMap)
+
+			if useSlotFastPath {
+				var slotsSlice []int32
+				var valsSlice []storage.Value
+				if len(portal.Params) > 0 {
+					slotsSlice = portal.Statement.ProcParamSlots[:len(portal.Params)]
+					valsSlice = portal.ParamValues[:len(portal.Params)]
+				}
+				execRes, txAborted, execErr = cs.ExecuteProgramWithSlots(context.Background(), portal.Statement.Program, s.executor, slotsSlice, valsSlice, s.engine, "PGWirePrepared")
+				if s.DevMode() {
+					var rowsAffected int64
+					if execRes != nil {
+						rowsAffected = execRes.RowsAffected
+					}
+					log.Printf("[DEV][PGWire][ExecuteVDBESlot] query=%s params=%d rowsAffected=%d err=%v", portal.Statement.Query, len(portal.Params), rowsAffected, execErr)
+				}
+			} else {
+				paramMap := getParamMap()
+				paramMap["__postgres_compat__"] = true
+				for i, paramVal := range portal.Params {
+					pIdx := i + 1
+					pName, atName, dollarName := getParamNames(pIdx)
+					var anyVal any = paramVal
+					if i < len(portal.ParamValues) {
+						pv := portal.ParamValues[i]
+						if pv.IsNull {
+							anyVal = nil
+						} else if pv.Type != storage.TypeUnknown {
+							anyVal = pv
+						}
+					} else if strings.EqualFold(paramVal, "NULL") {
+						anyVal = nil
+					}
+					paramMap[pName] = anyVal
+					paramMap[atName] = anyVal
+					paramMap[dollarName] = anyVal
+
+					if portal.Statement != nil && i < len(portal.Statement.ProcParamNames) {
+						targetProcName := portal.Statement.ProcParamNames[i]
+						if targetProcName != "" {
+							clean := strings.TrimPrefix(targetProcName, "@")
+							paramMap[targetProcName] = anyVal
+							paramMap[clean] = anyVal
+							paramMap["@"+clean] = anyVal
+						}
+					}
+				}
+
+				paramMap["identity_insert_all"] = true
+				execRes, txAborted, execErr = cs.ExecuteProgram(context.Background(), portal.Statement.Program, s.executor, paramMap, s.engine, "PGWirePrepared")
+				if s.DevMode() {
+					var rowsAffected int64
+					if execRes != nil {
+						rowsAffected = execRes.RowsAffected
+					}
+					log.Printf("[DEV][PGWire][ExecuteVDBE] query=%s params=%+v rowsAffected=%d err=%v", portal.Statement.Query, paramMap, rowsAffected, execErr)
+				}
+				putParamMap(paramMap)
+			}
 			if txAborted {
 				_ = WriteError(conn, "current transaction is aborted, commands ignored until end of transaction block")
 				return

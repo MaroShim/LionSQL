@@ -1581,7 +1581,9 @@ vmLoop:
 					identityInsertAllowed = true
 					}
 				}
-				if val, ok := f.vars["identity_insert_all"]; ok && val.Type == storage.TypeBool && val.BVal {
+				if f.identityInsertAll {
+					identityInsertAllowed = true
+				} else if val, ok := f.vars["identity_insert_all"]; ok && val.Type == storage.TypeBool && val.BVal {
 					identityInsertAllowed = true
 				}
 
@@ -2706,7 +2708,9 @@ vmLoop:
 			}
 		} else if strings.EqualFold(callData.Name, "DB_NAME") || strings.EqualFold(callData.Name, "CURRENT_DATABASE") || strings.EqualFold(callData.Name, "CURRENT_CATALOG") {
 			if len(args) == 0 {
-				if dbVal, ok := f.getVar("current_database"); ok && !dbVal.IsNull && dbVal.SVal != "" {
+				if f.currentDatabase != "" {
+					f.regs[inst.A] = storage.StringValue(f.currentDatabase)
+				} else if dbVal, ok := f.getVar("current_database"); ok && !dbVal.IsNull && dbVal.SVal != "" {
 					f.regs[inst.A] = dbVal
 				} else if dbVal, ok := f.getVar("db_name"); ok && !dbVal.IsNull && dbVal.SVal != "" {
 					f.regs[inst.A] = dbVal

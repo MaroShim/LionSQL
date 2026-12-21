@@ -1439,6 +1439,50 @@ func (cs *ClientSession) withoutSkipRowMaps() func() {
 	}
 }
 
+// ExecuteProgramWithSlots executes a precompiled program using pre-resolved
+// positional VDBE slot bindings, avoiding per-call paramMap boxing ([RULE:ZeroAllocation]).
+func (cs *ClientSession) ExecuteProgramWithSlots(
+	ctx context.Context,
+	prog *proc.Program,
+	exec *runtime.Executor,
+	slots []int32,
+	vals []storage.Value,
+	eng storage.Engine,
+	stmtLabel string,
+) (res *runtime.ExecutionResult, txAborted bool, err error) {
+	var env runtime.ProgramExecEnv
+	if cs != nil {
+		isPG := cs.IsPostgres()
+		env.IsPostgres = isPG
+		env.IdentityInsertAll = isPG
+		env.ParamSlots = slots
+		env.ParamValues = vals
+
+		cs.Mu.Lock()
+		if len(cs.TempTableMap) > 0 {
+			tempCopy := make(map[string]string, len(cs.TempTableMap))
+			for k, v := range cs.TempTableMap {
+				tempCopy[k] = v
+			}
+			env.SessionTempTables = tempCopy
+		}
+		if cs.sysRegs.LastIdentity > 0 {
+			env.LastIdentity = cs.sysRegs.LastIdentity
+		}
+		if (stmtLabel == "AnonymousBlock" || stmtLabel == "PGWirePrepared") && cs.sysRegs.ScopeIdentity > 0 {
+			env.ScopeIdentity = cs.sysRegs.ScopeIdentity
+		}
+		env.ArithAbortOff = !cs.arithAbort
+		env.SkipRowMaps = cs.SkipRowMaps
+		env.CurrentDatabase = cs.Database
+		cs.Mu.Unlock()
+	} else {
+		env.ParamSlots = slots
+		env.ParamValues = vals
+	}
+	return cs.executeProgramCore(ctx, prog, exec, nil, &env, eng, stmtLabel)
+}
+
 func (cs *ClientSession) ExecuteProgram(
 	ctx context.Context,
 	prog *proc.Program,
@@ -1499,6 +1543,18 @@ func (cs *ClientSession) ExecuteProgram(
 		}
 		cs.Mu.Unlock()
 	}
+	return cs.executeProgramCore(ctx, prog, exec, paramMap, nil, eng, stmtLabel)
+}
+
+func (cs *ClientSession) executeProgramCore(
+	ctx context.Context,
+	prog *proc.Program,
+	exec *runtime.Executor,
+	paramMap map[string]any,
+	env *runtime.ProgramExecEnv,
+	eng storage.Engine,
+	stmtLabel string,
+) (res *runtime.ExecutionResult, txAborted bool, err error) {
 	if cs == nil {
 		if eng == nil || exec == nil {
 			return nil, false, fmt.Errorf("storage engine or executor not configured")
@@ -1508,7 +1564,11 @@ func (cs *ClientSession) ExecuteProgram(
 			return nil, false, err
 		}
 		defer func() { _ = sess.Close() }()
-		res, err = exec.RunContext(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess))
+		if env != nil {
+			res, err = exec.RunContextWithEnv(ctx, prog, stmtLabel, env, wrapSessionForTTL(cs, sess), storage.TxOptions{})
+		} else {
+			res, err = exec.RunContext(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess))
+		}
 		return res, false, err
 	}
 
@@ -1543,7 +1603,11 @@ func (cs *ClientSession) ExecuteProgram(
 		cs.Mu.Unlock()
 
 		wrappedTx := wrapSessionTx(cs, tx)
-		res, err = exec.ExecuteInTxWithSessionContext(ctx, prog, paramMap, wrappedTx, wrapSessionForTTL(cs, sess), nil)
+		if env != nil {
+			res, err = exec.ExecuteInTxWithEnvContext(ctx, prog, env, wrappedTx, wrapSessionForTTL(cs, sess))
+		} else {
+			res, err = exec.ExecuteInTxWithSessionContext(ctx, prog, paramMap, wrappedTx, wrapSessionForTTL(cs, sess), nil)
+		}
 
 		cs.Mu.Lock()
 		needRollback := false
@@ -1621,7 +1685,11 @@ func (cs *ClientSession) ExecuteProgram(
 		if cs != nil {
 			txOpts = cs.TxOptions()
 		}
-		res, err = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess), txOpts)
+		if env != nil {
+			res, err = exec.RunContextWithEnv(ctx, prog, stmtLabel, env, wrapSessionForTTL(cs, sess), txOpts)
+		} else {
+			res, err = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess), txOpts)
+		}
 		return res, false, err
 	}
 	pool := cs.pool
@@ -1633,7 +1701,12 @@ func (cs *ClientSession) ExecuteProgram(
 		if err != nil {
 			return nil, false, err
 		}
-		res, runErr := exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess), txOpts)
+		var runErr error
+		if env != nil {
+			res, runErr = exec.RunContextWithEnv(ctx, prog, stmtLabel, env, wrapSessionForTTL(cs, sess), txOpts)
+		} else {
+			res, runErr = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess), txOpts)
+		}
 		if runErr != nil {
 			pool.ReleaseSession(sess)
 		} else {
@@ -1651,7 +1724,11 @@ func (cs *ClientSession) ExecuteProgram(
 			return nil, false, err
 		}
 		defer func() { _ = sess.Close() }()
-		res, err = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess), txOpts)
+		if env != nil {
+			res, err = exec.RunContextWithEnv(ctx, prog, stmtLabel, env, wrapSessionForTTL(cs, sess), txOpts)
+		} else {
+			res, err = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess), txOpts)
+		}
 		cs.Mu.Lock()
 		syncIdentity(res)
 		cs.Mu.Unlock()

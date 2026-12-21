@@ -691,7 +691,7 @@
 | `DONE` | **`PERF-VECTOR-PRIMITIVE-ACCUM-1`** | `v0.95.0` | Execution | P1 | Vectorized Primitive Accumulator: Interface 언박싱 제거 및 타입 특화 집계 루프 | [`notes/plans/VECTOR_PRIMITIVE_ACCUM_PLAN.ko.md`](notes/plans/VECTOR_PRIMITIVE_ACCUM_PLAN.ko.md) |  |
 | `DONE` | **`PERF-VIRTUAL-CATALOG-GETTABLE-1`** | `v0.97.0` | Catalog | P2 | 가상 카탈로그(pg.go) 단일 테이블 GetTable Fast-Path | [`notes/IN_MULTISEEK_AND_VIRTUAL_GETTABLE_PLAN.ko.md`](notes/IN_MULTISEEK_AND_VIRTUAL_GETTABLE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WAL-ZERO-ALLOC-1`** | `v1.10.0` | Storage | P2 | In-Memory OCC WAL 단일 풀 버퍼 직렬화 및 writeFrame Zero-Alloc | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
-| `PENDING` | **`PERF-WIRE-VDBE-SLOT-1`** | `v0.99.0` | WIRE | P2 | Wire-to-VDBE direct parameter slot binding (zero paramMap boxing) | [`notes/WIRE_VDBE_DIRECT_PARAM_SLOT_BINDING_PLAN.ko.md`](notes/WIRE_VDBE_DIRECT_PARAM_SLOT_BINDING_PLAN.ko.md) |  |
+| `DONE` | **`PERF-WIRE-VDBE-SLOT-1`** | `v0.99.0` | WIRE | P2 | Wire-to-VDBE direct parameter slot binding (zero paramMap boxing) | [`notes/WIRE_VDBE_DIRECT_PARAM_SLOT_BINDING_PLAN.ko.md`](notes/WIRE_VDBE_DIRECT_PARAM_SLOT_BINDING_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WIRE-ZEROALLOC-1`** |  | Wire | P1 | 와이어 프로토콜(PGWire / TDS) 직렬화 제로 할당 및 청크 스트리밍 버퍼 결합 | [`notes/plans/WIRE_PROTOCOL_ZERO_ALLOC_STREAMING_PLAN.ko.md`](notes/plans/WIRE_PROTOCOL_ZERO_ALLOC_STREAMING_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WT-ARENA-SLAB-DECODE-1`** | `v0.95.0` | Storage | P2 | WiredTiger sync.Pool/Arena 기반 고정 버퍼 디코딩 및 C.GoBytes 절감 | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WT-BEGINTX-SNAPTABLES-1`** |  | Engine | P2 | Replace ReadOnly BeginTx ListTables() deep-clone with CoW atomic.Pointer snapshot in WiredTiger |  |  |
@@ -6452,8 +6452,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] Wire-to-VDBE direct parameter slot binding (zero paramMap boxing) `PERF-WIRE-VDBE-SLOT-1`
-- **Domain**: WIRE | **Priority**: P2 | **Updated**: 2026-12-18 13:42:58
+### [DONE] Wire-to-VDBE direct parameter slot binding (zero paramMap boxing) `PERF-WIRE-VDBE-SLOT-1`
+- **Domain**: WIRE | **Priority**: P2 | **Updated**: 2026-12-21 13:47:33
 - **Milestone**: `v0.99.0`
 - **Plan Doc**: [`notes/WIRE_VDBE_DIRECT_PARAM_SLOT_BINDING_PLAN.ko.md`](notes/WIRE_VDBE_DIRECT_PARAM_SLOT_BINDING_PLAN.ko.md)
 

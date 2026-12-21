@@ -601,55 +601,109 @@ func (s *Server) executeVDBEPreparedFastPath(
 	sess *ConnectionSession,
 	extraTokens func(*bytes.Buffer),
 	procParamNames []string,
+	procParamSlots []int32,
 ) bool {
-	paramMap := getParamMap()
-	defer putParamMap(paramMap)
-
-	for i, p := range boundParams {
-		if p.Name != "" {
+	// Validate explicit named RPC parameters against declared procedure params upfront.
+	for _, p := range boundParams {
+		if p.Name != "" && prog != nil && len(prog.Params) > 0 && procParamNames == nil {
 			cleanName := strings.TrimPrefix(p.Name, "@")
-			if prog != nil && len(prog.Params) > 0 && procParamNames == nil {
-				matched := false
-				for _, pd := range prog.Params {
-					if strings.EqualFold(strings.TrimPrefix(pd.Name, "@"), cleanName) {
-						matched = true
-						break
-					}
-				}
-				if !matched {
-					var buf bytes.Buffer
-					msg := fmt.Sprintf("@%s is not a parameter for procedure %s.", cleanName, prog.Name)
-					buf.Write(BuildError(8145, 1, 16, msg, "LionSQL", prog.Name, 1))
-					buf.Write(BuildDoneProc(DoneFinal|DoneError, 0, 0))
-					_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
-					return true
+			matched := false
+			for _, pd := range prog.Params {
+				if strings.EqualFold(strings.TrimPrefix(pd.Name, "@"), cleanName) {
+					matched = true
+					break
 				}
 			}
-			paramMap[cleanName] = p.Value
-			paramMap["@"+cleanName] = p.Value
-			paramMap[strings.ToLower(cleanName)] = p.Value
-			paramMap["@"+strings.ToLower(cleanName)] = p.Value
-		}
-		pIdx := i + 1
-		pName, atName := getParamNames(pIdx)
-		paramMap[pName] = p.Value
-		paramMap[atName] = p.Value
-
-		if procParamNames != nil && i < len(procParamNames) {
-			targetProcName := procParamNames[i]
-			if targetProcName != "" {
-				clean := strings.TrimPrefix(targetProcName, "@")
-				paramMap[targetProcName] = p.Value
-				paramMap[clean] = p.Value
-				paramMap["@"+clean] = p.Value
-				paramMap[strings.ToLower(clean)] = p.Value
-				paramMap["@"+strings.ToLower(clean)] = p.Value
+			if !matched {
+				var buf bytes.Buffer
+				msg := fmt.Sprintf("@%s is not a parameter for procedure %s.", cleanName, prog.Name)
+				buf.Write(BuildError(8145, 1, 16, msg, "LionSQL", prog.Name, 1))
+				buf.Write(BuildDoneProc(DoneFinal|DoneError, 0, 0))
+				_ = sess.writePacket(conn, PacketTabular, buf.Bytes())
+				return true
 			}
 		}
 	}
 
 	cs := s.getClientSession(sess)
-	res, txAborted, runErr := cs.ExecuteProgram(ctx, prog, s.executor, paramMap, s.engine, "TdsPrepared")
+	var res *runtime.ExecutionResult
+	var txAborted bool
+	var runErr error
+
+	// Try zero-allocation slot binding fast-path ([RULE:ZeroAllocation]).
+	var slotBuf [16]int32
+	var valBuf [16]storage.Value
+	var slots []int32
+	var vals []storage.Value
+	if len(boundParams) <= len(slotBuf) {
+		slots = slotBuf[:len(boundParams)]
+		vals = valBuf[:len(boundParams)]
+	} else {
+		slots = make([]int32, len(boundParams))
+		vals = make([]storage.Value, len(boundParams))
+	}
+
+	useSlotFastPath := prog != nil
+	if useSlotFastPath {
+		for i, p := range boundParams {
+			var slot int32
+			if p.Name != "" {
+				slot = prog.ResolveVarSlot(p.Name)
+			} else if i < len(procParamSlots) {
+				slot = procParamSlots[i]
+			} else {
+				var fallbackName string
+				if i < len(procParamNames) && procParamNames[i] != "" {
+					fallbackName = procParamNames[i]
+				} else {
+					fallbackName = fmt.Sprintf("p%d", i+1)
+				}
+				slot = prog.ResolveVarSlot(fallbackName)
+				if slot < 0 && i < len(prog.Params) && prog.Params[i].Name != "" {
+					slot = prog.ResolveVarSlot(prog.Params[i].Name)
+				}
+			}
+			if slot < 0 {
+				useSlotFastPath = false
+				break
+			}
+			slots[i] = slot
+			vals[i] = runtime.ToStorageValue(p.Value)
+		}
+	}
+
+	if useSlotFastPath {
+		res, txAborted, runErr = cs.ExecuteProgramWithSlots(ctx, prog, s.executor, slots, vals, s.engine, "TdsPrepared")
+	} else {
+		paramMap := getParamMap()
+		for i, p := range boundParams {
+			if p.Name != "" {
+				cleanName := strings.TrimPrefix(p.Name, "@")
+				paramMap[cleanName] = p.Value
+				paramMap["@"+cleanName] = p.Value
+				paramMap[strings.ToLower(cleanName)] = p.Value
+				paramMap["@"+strings.ToLower(cleanName)] = p.Value
+			}
+			pIdx := i + 1
+			pName, atName := getParamNames(pIdx)
+			paramMap[pName] = p.Value
+			paramMap[atName] = p.Value
+
+			if procParamNames != nil && i < len(procParamNames) {
+				targetProcName := procParamNames[i]
+				if targetProcName != "" {
+					clean := strings.TrimPrefix(targetProcName, "@")
+					paramMap[targetProcName] = p.Value
+					paramMap[clean] = p.Value
+					paramMap["@"+clean] = p.Value
+					paramMap[strings.ToLower(clean)] = p.Value
+					paramMap["@"+strings.ToLower(clean)] = p.Value
+				}
+			}
+		}
+		res, txAborted, runErr = cs.ExecuteProgram(ctx, prog, s.executor, paramMap, s.engine, "TdsPrepared")
+		putParamMap(paramMap)
+	}
 	if ctx.Err() != nil {
 		// Query canceled via Attention packet; do not write error packet
 		return true
@@ -1393,7 +1447,7 @@ func (s *Server) handleRPC(conn net.Conn, pkt *Packet, sess *ConnectionSession, 
 									declared[i] = pd.Name
 								}
 							}
-							if s.executeVDBEPreparedFastPath(ctx, conn, prog, rpc.Params, sess, nil, declared) {
+							if s.executeVDBEPreparedFastPath(ctx, conn, prog, rpc.Params, sess, nil, declared, nil) {
 								return
 							}
 						}
@@ -1556,7 +1610,7 @@ func (s *Server) executeTdsPreparedFastPath(
 		return false
 	}
 	if prep.Plan.Tier == engine.PlanTierVDBE && prep.Plan.Program != nil {
-		return s.executeVDBEPreparedFastPath(ctx, conn, prep.Plan.Program, boundParams, sess, extraTokens, prep.Plan.ProcParamNames)
+		return s.executeVDBEPreparedFastPath(ctx, conn, prep.Plan.Program, boundParams, sess, extraTokens, prep.Plan.ProcParamNames, prep.Plan.ProcParamSlots)
 	}
 	paramNames, paramVals, paramStrs := rpcParamsToStorageArgs(boundParams)
 	res, handled, err := s.coordinator.ExecutePreparedNonVDBEPlan(sess.SessionID, prep.Plan, paramNames, paramVals, paramStrs)
@@ -1951,7 +2005,7 @@ func (s *Server) handleRPCExecuteSQL(conn net.Conn, rpc *parsedRPC, sess *Connec
 						}
 					}
 				}
-				if s.executeVDBEPreparedFastPath(ctx, conn, plan.Program, boundParams, sess, nil, procParamNames) {
+				if s.executeVDBEPreparedFastPath(ctx, conn, plan.Program, boundParams, sess, nil, procParamNames, plan.ProcParamSlots) {
 					return
 				}
 			} else if plan.Tier != engine.PlanTierFallback {

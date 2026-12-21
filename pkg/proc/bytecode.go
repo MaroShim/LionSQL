@@ -623,6 +623,86 @@ type Program struct {
 	WireColMeta  atomic.Value // Thread-safe cached wire protocol column metadata
 }
 
+var positionalParamNames = [...]string{
+	"p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8",
+	"p9", "p10", "p11", "p12", "p13", "p14", "p15", "p16",
+}
+
+// ResolveVarSlot resolves a variable or parameter name (with or without leading '@')
+// to its compiled VDBE slot index, returning -1 if unmapped or out of bounds.
+func (p *Program) ResolveVarSlot(name string) int32 {
+	if p == nil || p.VarSlots == nil || name == "" {
+		return -1
+	}
+	clean := strings.TrimPrefix(strings.TrimSpace(name), "@")
+	if clean == "" {
+		return -1
+	}
+	if s, ok := p.VarSlots[clean]; ok && s >= 0 && s < p.SlotCount {
+		return s
+	}
+	if lower := strings.ToLower(clean); lower != clean {
+		if s, ok := p.VarSlots[lower]; ok && s >= 0 && s < p.SlotCount {
+			return s
+		}
+	}
+	return -1
+}
+
+// ResolvePositionalParamSlots pre-resolves positional wire parameter slots at prepare time.
+// If numParams == 0, it infers positional parameters from procParamNames, p.Params, or
+// contiguous p1..pN entries in p.VarSlots. Unmapped positions are marked -1.
+func (p *Program) ResolvePositionalParamSlots(numParams int, procParamNames []string) []int32 {
+	if p == nil || p.VarSlots == nil || p.SlotCount <= 0 {
+		return nil
+	}
+	if numParams <= 0 {
+		switch {
+		case len(procParamNames) > 0:
+			numParams = len(procParamNames)
+		case len(p.Params) > 0:
+			numParams = len(p.Params)
+		default:
+			for k := 1; k <= len(p.VarSlots); k++ {
+				var pName string
+				if k <= len(positionalParamNames) {
+					pName = positionalParamNames[k-1]
+				} else {
+					pName = fmt.Sprintf("p%d", k)
+				}
+				if p.ResolveVarSlot(pName) < 0 {
+					break
+				}
+				numParams = k
+			}
+		}
+	}
+	if numParams <= 0 {
+		return nil
+	}
+	slots := make([]int32, numParams)
+	for i := 0; i < numParams; i++ {
+		slot := int32(-1)
+		if i < len(procParamNames) && procParamNames[i] != "" {
+			slot = p.ResolveVarSlot(procParamNames[i])
+		}
+		if slot < 0 {
+			var pName string
+			if i < len(positionalParamNames) {
+				pName = positionalParamNames[i]
+			} else {
+				pName = fmt.Sprintf("p%d", i+1)
+			}
+			slot = p.ResolveVarSlot(pName)
+		}
+		if slot < 0 && i < len(p.Params) && p.Params[i].Name != "" {
+			slot = p.ResolveVarSlot(p.Params[i].Name)
+		}
+		slots[i] = slot
+	}
+	return slots
+}
+
 // ComputeRetrySafety reports whether an ambient execution of this compiled program
 // can be safely retried from scratch on a transient write-write conflict.
 // Programs containing explicit transaction control, dynamic SQL, nested procedure calls,

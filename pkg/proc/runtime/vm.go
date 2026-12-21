@@ -799,9 +799,11 @@ type VMFrame struct {
 	lastErrorMsg    string
 	lastErrorLine   int
 	callDepth       int
-	isPostgres      bool
-	arithAbortOff   bool
-	ctx             context.Context
+	isPostgres        bool
+	arithAbortOff     bool
+	identityInsertAll bool
+	currentDatabase   string
+	ctx               context.Context
 	lastWriteTable  string
 	lastWritePK     []byte
 	skipContendLock bool
@@ -811,6 +813,101 @@ type VMFrame struct {
 func (f *VMFrame) recordWriteTarget(tableName string, pkVal storage.Value) {
 	f.lastWriteTable = tableName
 	f.lastWritePK = append(f.lastWritePK[:0], pkVal.String()...)
+}
+
+// ProgramExecEnv holds pre-resolved session environment flags and optional
+// positional parameter slot bindings to bypass map[string]any allocation ([RULE:ZeroAllocation]).
+type ProgramExecEnv struct {
+	IsPostgres        bool
+	ArithAbortOff     bool
+	SkipRowMaps       bool
+	IdentityInsertAll bool
+	LastIdentity      int64
+	ScopeIdentity     int64
+	RowCount          int64
+	TranCount         int
+	CurrentDatabase   string
+	SessionTempTables map[string]string
+	ParamSlots        []int32
+	ParamValues       []storage.Value
+}
+
+// ToStorageValue converts a Go or wire parameter value into a canonical storage.Value.
+func ToStorageValue(v any) storage.Value {
+	return toStorageValue(v)
+}
+
+func (f *VMFrame) bindExecEnv(env *ProgramExecEnv) {
+	if env == nil {
+		return
+	}
+	f.isPostgres = env.IsPostgres
+	f.arithAbortOff = env.ArithAbortOff
+	f.skipRowMaps = env.SkipRowMaps
+	f.identityInsertAll = env.IdentityInsertAll
+	f.currentDatabase = env.CurrentDatabase
+	if len(env.SessionTempTables) > 0 {
+		f.sessionTempTables = env.SessionTempTables
+	}
+	if env.LastIdentity > 0 && f.lastIdentity == 0 {
+		f.lastIdentity = env.LastIdentity
+	}
+	if env.ScopeIdentity > 0 && f.scopeIdentity == 0 {
+		f.scopeIdentity = env.ScopeIdentity
+	}
+	if env.RowCount != 0 {
+		f.rowCount = env.RowCount
+	}
+	if env.TranCount != 0 {
+		f.tranCount = env.TranCount
+	}
+	bound := false
+	for i, val := range env.ParamValues {
+		if i >= len(env.ParamSlots) {
+			break
+		}
+		slot := env.ParamSlots[i]
+		if slot >= 0 && int(slot) < len(f.slots) {
+			f.slots[slot] = val
+			bound = true
+		}
+	}
+	if f.prog != nil && len(f.prog.Params) > 0 {
+		f.bindDeclaredDefaultsFromEnv(env)
+	}
+	if bound || env.CurrentDatabase != "" {
+		f.evalCtxDirty = true
+	}
+}
+
+func (f *VMFrame) bindDeclaredDefaultsFromEnv(env *ProgramExecEnv) {
+	if f.prog == nil {
+		return
+	}
+	for _, pd := range f.prog.Params {
+		if pd.Default == nil {
+			continue
+		}
+		targetSlot := f.prog.ResolveVarSlot(pd.Name)
+		provided := false
+		if targetSlot >= 0 {
+			for i := 0; i < len(env.ParamValues) && i < len(env.ParamSlots); i++ {
+				if env.ParamSlots[i] == targetSlot {
+					provided = true
+					break
+				}
+			}
+		}
+		if provided {
+			continue
+		}
+		val, err := proc.EvalRowExpr(pd.Default, nil, nil)
+		if err != nil {
+			continue
+		}
+		f.setParamVar(cleanSymbol(pd.Name), toStorageValue(val))
+		f.evalCtxDirty = true
+	}
 }
 
 func (f *VMFrame) bindParams(params map[string]any) {
@@ -1194,12 +1291,14 @@ func (e *Executor) extractDMLKeyFromInst(inst *proc.Instruction, prog *proc.Prog
 		return "", nil, false
 	}
 	if v, isVar := valExpr.(*proc.VariableExpr); isVar {
-		clean := strings.TrimPrefix(v.Name, "@")
-		for _, key := range []string{v.Name, "@" + clean, clean, strings.ToLower(clean), strings.ToLower("@" + clean)} {
-			if raw, exists := params[key]; exists && raw != nil {
-				sv := toStorageValue(raw)
-				if !sv.IsNull {
-					return tblName, []byte(sv.String()), true
+		if params != nil {
+			clean := strings.TrimPrefix(v.Name, "@")
+			for _, key := range []string{v.Name, "@" + clean, clean, strings.ToLower(clean), strings.ToLower("@" + clean)} {
+				if raw, exists := params[key]; exists && raw != nil {
+					sv := toStorageValue(raw)
+					if !sv.IsNull {
+						return tblName, []byte(sv.String()), true
+					}
 				}
 			}
 		}
@@ -1209,15 +1308,53 @@ func (e *Executor) extractDMLKeyFromInst(inst *proc.Instruction, prog *proc.Prog
 	return "", nil, false
 }
 
+func (e *Executor) extractDMLKeyFromInstEnv(inst *proc.Instruction, prog *proc.Program, env *ProgramExecEnv) (string, []byte, bool) {
+	if env == nil || int(inst.Aux) <= 0 || int(inst.Aux) >= len(prog.AuxData) {
+		return "", nil, false
+	}
+	if tbl, pkBytes, ok := e.extractDMLKeyFromInst(inst, prog, nil); ok {
+		return tbl, pkBytes, true
+	}
+	data, ok := prog.AuxData[inst.Aux].(*proc.DMLData)
+	if !ok || data == nil {
+		return "", nil, false
+	}
+	tblName := strings.Trim(data.Table, "[]\"`")
+	var valExpr proc.Expr
+	if data.WhereVal != nil {
+		valExpr = data.WhereVal
+	} else if data.WhereExpr != nil {
+		if _, ve, eqOK := extractSimpleEq(data.WhereExpr); eqOK {
+			valExpr = ve
+		}
+	}
+	if v, isVar := valExpr.(*proc.VariableExpr); isVar {
+		targetSlot := prog.ResolveVarSlot(v.Name)
+		if targetSlot >= 0 {
+			for i := 0; i < len(env.ParamValues) && i < len(env.ParamSlots); i++ {
+				if env.ParamSlots[i] == targetSlot && !env.ParamValues[i].IsNull {
+					return tblName, []byte(env.ParamValues[i].String()), true
+				}
+			}
+		}
+	}
+	return "", nil, false
+}
+
 // If the program is marked RetrySafe at compile time and encounters a transient write-write conflict,
 // it performs bounded zero-sleep micro-yield retries (runtime.Gosched) with a fresh transaction snapshot.
-func (e *Executor) extractAmbientDMLKey(prog *proc.Program, params map[string]any) (string, []byte, bool) {
+func (e *Executor) extractAmbientDMLKey(prog *proc.Program, params map[string]any, env *ProgramExecEnv) (string, []byte, bool) {
 	if prog == nil {
 		return "", nil, false
 	}
 	for i := range prog.Instructions {
 		inst := &prog.Instructions[i]
 		if inst.Op == proc.OpUpdateWhere || inst.Op == proc.OpUpdate || inst.Op == proc.OpDelete {
+			if env != nil {
+				if tbl, pkBytes, ok := e.extractDMLKeyFromInstEnv(inst, prog, env); ok {
+					return tbl, pkBytes, true
+				}
+			}
 			if tbl, pkBytes, ok := e.extractDMLKeyFromInst(inst, prog, params); ok {
 				return tbl, pkBytes, true
 			}
@@ -1227,7 +1364,16 @@ func (e *Executor) extractAmbientDMLKey(prog *proc.Program, params map[string]an
 	return "", nil, false
 }
 
+// RunContextWithEnv executes a precompiled program using pre-resolved slot bindings ([RULE:ZeroAllocation]).
+func (e *Executor) RunContextWithEnv(ctx context.Context, prog *proc.Program, procName string, env *ProgramExecEnv, session storage.Session, opts storage.TxOptions) (*ExecutionResult, error) {
+	return e.runContextCore(ctx, prog, procName, nil, env, session, opts)
+}
+
 func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program, procName string, params map[string]any, session storage.Session, opts storage.TxOptions) (*ExecutionResult, error) {
+	return e.runContextCore(ctx, prog, procName, params, nil, session, opts)
+}
+
+func (e *Executor) runContextCore(ctx context.Context, prog *proc.Program, procName string, params map[string]any, env *ProgramExecEnv, session storage.Session, opts storage.TxOptions) (*ExecutionResult, error) {
 	maxRetries := 0
 	if prog != nil && prog.RetrySafe {
 		if budget := int(e.maxConflictSpinRetries.Load()); budget > 0 {
@@ -1246,7 +1392,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 	commitsAtStart := e.commitSeq.Load()
 	for attempt := 0; attempt <= effectiveMaxRetries; attempt++ {
 		if attempt == 0 && e.rowLockQueue != nil && e.rowLockQueue.HasActiveOrHot() {
-			if tbl, pkBytes, ok := e.extractAmbientDMLKey(prog, params); ok {
+			if tbl, pkBytes, ok := e.extractAmbientDMLKey(prog, params, env); ok {
 				tok, lockErr := e.rowLockQueue.AcquireIfContended(ctx, tbl, pkBytes, storage.DefaultRowLockTimeout)
 				if lockErr != nil {
 					return nil, lockErr
@@ -1264,7 +1410,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 			}
 		}
 
-		res, conflictTbl, conflictPK, err := e.runAmbientOnce(ctx, prog, params, session, opts, heldLock.Acquired())
+		res, conflictTbl, conflictPK, err := e.runAmbientOnce(ctx, prog, params, env, session, opts, heldLock.Acquired())
 		if err == nil {
 			if attempt > 0 {
 				e.emitRetryEvent(ConflictRetryRecovered)
@@ -1300,7 +1446,7 @@ func (e *Executor) RunContextWithOptions(ctx context.Context, prog *proc.Program
 	return nil, storage.ErrSerializationFailure
 }
 
-func (e *Executor) runAmbientOnce(ctx context.Context, prog *proc.Program, params map[string]any, session storage.Session, opts storage.TxOptions, skipContendLock bool) (*ExecutionResult, string, []byte, error) {
+func (e *Executor) runAmbientOnce(ctx context.Context, prog *proc.Program, params map[string]any, env *ProgramExecEnv, session storage.Session, opts storage.TxOptions, skipContendLock bool) (*ExecutionResult, string, []byte, error) {
 	start := time.Now()
 
 	tx, err := session.BeginTx(opts)
@@ -1327,7 +1473,11 @@ func (e *Executor) runAmbientOnce(ctx context.Context, prog *proc.Program, param
 	}()
 
 	// Bind parameters
-	frame.bindParams(params)
+	if env != nil {
+		frame.bindExecEnv(env)
+	} else {
+		frame.bindParams(params)
+	}
 
 	retVal, err := frame.Execute(0)
 	if err != nil {
@@ -1405,7 +1555,16 @@ func (e *Executor) ExecuteInTxWithSessionContext(ctx context.Context, prog *proc
 	return e.executeInTxChild(ctx, prog, params, tx, session, transientTables, 0)
 }
 
+// ExecuteInTxWithEnvContext executes a program in an existing transaction using pre-resolved slot bindings ([RULE:ZeroAllocation]).
+func (e *Executor) ExecuteInTxWithEnvContext(ctx context.Context, prog *proc.Program, env *ProgramExecEnv, tx storage.Transaction, session storage.Session) (*ExecutionResult, error) {
+	return e.executeInTxChildWithEnv(ctx, prog, nil, env, tx, session, nil, 0)
+}
+
 func (e *Executor) executeInTxChild(ctx context.Context, prog *proc.Program, params map[string]any, tx storage.Transaction, session storage.Session, transientTables map[string][]map[string]any, callDepth int) (*ExecutionResult, error) {
+	return e.executeInTxChildWithEnv(ctx, prog, params, nil, tx, session, transientTables, callDepth)
+}
+
+func (e *Executor) executeInTxChildWithEnv(ctx context.Context, prog *proc.Program, params map[string]any, env *ProgramExecEnv, tx storage.Transaction, session storage.Session, transientTables map[string][]map[string]any, callDepth int) (*ExecutionResult, error) {
 	if callDepth >= 64 {
 		return nil, fmt.Errorf("maximum procedure recursion depth (64) exceeded")
 	}
@@ -1425,7 +1584,11 @@ func (e *Executor) executeInTxChild(ctx context.Context, prog *proc.Program, par
 		}
 	}
 
-	frame.bindParams(params)
+	if env != nil {
+		frame.bindExecEnv(env)
+	} else {
+		frame.bindParams(params)
+	}
 
 	retVal, err := frame.Execute(0)
 	if err != nil {
@@ -1605,6 +1768,8 @@ func (e *Executor) newFrame(prog *proc.Program, tx storage.Transaction) *VMFrame
 	f.ctx = nil
 	f.isPostgres = false
 	f.arithAbortOff = false
+	f.identityInsertAll = false
+	f.currentDatabase = ""
 	f.rows = nil
 	f.columns = nil
 	f.values = nil
@@ -4072,7 +4237,7 @@ func (f *VMFrame) syncEvalCtx() {
 		for slot, varName := range f.prog.VarNames {
 			if slot < len(f.slots) {
 				stVal := f.slots[slot]
-				if !stVal.IsNull || stVal.Type != storage.TypeUnknown {
+				if !stVal.IsNull || stVal.Type != storage.TypeUnknown || slot < len(f.prog.Params) {
 					anyVal := valToAny(stVal)
 					clean := cleanSymbol(varName)
 					lower := strings.ToLower(clean)
