@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -62,5 +63,53 @@ func TestRecursiveCTE_ErrorPropagationAndMemoryCap(t *testing.T) {
 	`)
 	if err == nil {
 		t.Fatal("expected explosive recursive CTE with MAXRECURSION 0 to return an explicit error")
+	}
+}
+
+func TestApplyInnerLoopMaxRowsGuard(t *testing.T) {
+	origMax := maxApplyRows
+	maxApplyRows = 5
+	defer func() { maxApplyRows = origMax }()
+
+	eng := memengine.New()
+	defer func() { _ = eng.Close() }()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer func() { _ = coord.Close() }()
+
+	if _, err := coord.ExecuteSQL("CREATE TABLE t_apply_guard (id INT PRIMARY KEY);"); err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+	for i := 1; i <= 10; i++ {
+		if _, err := coord.ExecuteSQL("INSERT INTO t_apply_guard VALUES (" + string(rune('0'+i/10)) + string(rune('0'+i%10)) + ");"); err != nil {
+			t.Fatalf("INSERT failed: %v", err)
+		}
+	}
+
+	_, err := coord.ExecuteSQL("SELECT a.id FROM t_apply_guard t CROSS APPLY (SELECT id FROM t_apply_guard) a;")
+	if err == nil || !strings.Contains(err.Error(), "exceeds the row limit") {
+		t.Fatalf("expected APPLY inner loop to abort at maxApplyRows=5, got err=%v", err)
+	}
+}
+
+func TestSpikeGuards_SetOpAndGroupingSetsE2E(t *testing.T) {
+	eng := memengine.New()
+	defer func() { _ = eng.Close() }()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer func() { _ = coord.Close() }()
+
+	if _, err := coord.ExecuteSQL("CREATE TABLE t_cov_a (id INT PRIMARY KEY, dept VARCHAR(10), v INT);"); err != nil {
+		t.Fatalf("CREATE TABLE failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL("INSERT INTO t_cov_a VALUES (1, 'eng', 10), (2, 'eng', 20), (3, 'ops', 5);"); err != nil {
+		t.Fatalf("INSERT failed: %v", err)
+	}
+	if _, err := coord.ExecuteSQL("SELECT dept, SUM(v) FROM t_cov_a GROUP BY GROUPING SETS ((dept), ());"); err != nil {
+		t.Fatalf("GROUPING SETS failed: %v", err)
+	}
+	res, err := coord.ExecuteSQL("SELECT id FROM t_cov_a WHERE id <= 2 UNION SELECT id FROM t_cov_a WHERE id >= 2;")
+	if err != nil || len(res.Rows) != 3 {
+		t.Fatalf("expected UNION to return 3 rows, got %v (err=%v)", res, err)
 	}
 }

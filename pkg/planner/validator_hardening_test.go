@@ -1,6 +1,7 @@
 package planner
 
 import (
+	"math"
 	"testing"
 
 	"lionsql/pkg/proc"
@@ -109,5 +110,66 @@ func TestValidatorHardening_BatchC(t *testing.T) {
 	}
 	if err := ValidateQueryAST(stmtTuple.(*proc.GeneralSelectStmt), schemas); err != nil {
 		t.Fatalf("expected (id, v) IN (SELECT * FROM t1) to pass arity check, got: %v", err)
+	}
+
+	// 4. INSERT VALUES and UPDATE SET constant domain bounds (1/0) must be rejected
+	for _, dmlSQL := range []string{
+		"INSERT INTO t1 VALUES (1, 1/0)",
+		"UPDATE t1 SET v = 1/0 WHERE id = 1",
+	} {
+		dmlStmt, err := proc.ParseSQL(dmlSQL)
+		if err != nil {
+			t.Fatalf("ParseSQL(%q) failed: %v", dmlSQL, err)
+		}
+		if err := ValidateDMLStmt(dmlStmt, schemas); err == nil {
+			t.Fatalf("expected %q to fail constant domain bounds in ValidateDMLStmt", dmlSQL)
+		}
+	}
+
+	// 5. RegisterWithOpen must not overwrite bare table entry on dbo.users JOIN public.users
+	s1 := &storage.TableSchema{Name: "dbo.users", Columns: []storage.Column{{Name: "a", Type: storage.TypeInt}}}
+	s2 := &storage.TableSchema{Name: "public.users", Columns: []storage.Column{{Name: "b", Type: storage.TypeInt}}}
+	multiScope := NewTableScope()
+	if err := multiScope.Register("dbo.users", "", s1); err != nil {
+		t.Fatalf("Register dbo.users failed: %v", err)
+	}
+	if err := multiScope.Register("public.users", "", s2); err != nil {
+		t.Fatalf("Register public.users failed: %v", err)
+	}
+	if multiScope.schemas["users"] != s1 {
+		t.Fatalf("expected bare 'users' schema to preserve first registered dbo.users, got %v", multiScope.schemas["users"])
+	}
+	if multiScope.schemas["dbo.users"] != s1 || multiScope.schemas["public.users"] != s2 {
+		t.Fatalf("expected qualified dbo.users and public.users schemas to coexist")
+	}
+
+	// 6. CROSS join estimated rows must saturate at math.MaxInt64 on overflow
+	leftNode := &PlanNode{EstimatedRows: 1 << 40}
+	rightStats := map[string]*TableStats{"t2": {RowCount: 1 << 40}}
+	_, estRows := buildSingleJoinNode(leftNode, 1<<40, &JoinInfo{Type: "CROSS", Table: "t2"}, schemas, rightStats, nil, &QueryInfo{})
+	if estRows != math.MaxInt64 {
+		t.Fatalf("expected CROSS join overflow to saturate at math.MaxInt64, got %d", estRows)
+	}
+
+	// 7. Additional planner validation coverage: ORDER BY out-of-range ordinal, GROUP BY aggregate, DELETE unknown col
+	for _, badSQL := range []string{
+		"SELECT id FROM t1 GROUP BY 99",
+		"SELECT COUNT(*) FROM t1 GROUP BY COUNT(*)",
+		"SELECT id FROM t1 HAVING missing_col > 0",
+	} {
+		s, err := proc.ParseSQL(badSQL)
+		if err != nil {
+			t.Fatalf("ParseSQL(%q) failed: %v", badSQL, err)
+		}
+		if err := ValidateQueryAST(s.(*proc.GeneralSelectStmt), schemas); err == nil {
+			t.Fatalf("expected %q to fail ValidateQueryAST", badSQL)
+		}
+	}
+	delStmt, err := proc.ParseSQL("DELETE FROM t1 WHERE missing_col = 1")
+	if err != nil {
+		t.Fatalf("ParseSQL DELETE failed: %v", err)
+	}
+	if err := ValidateDMLStmt(delStmt, schemas); err == nil {
+		t.Fatalf("expected DELETE referencing missing_col to fail ValidateDMLStmt")
 	}
 }

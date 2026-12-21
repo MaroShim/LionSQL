@@ -148,3 +148,31 @@ func TestJSON_Path_Exists(t *testing.T) {
 		t.Fatalf("expected 0, got %v", r4)
 	}
 }
+
+func TestPostgresPathToJSONPath_Coverage(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"$.a.b", "$.a.b"},
+		{"{a,b,0,c}", "$.a.b[0].c"},
+		{"{ \"items\" , 2 , \"name\" }", "$.items[2].name"},
+		{"foo.bar", "$.foo.bar"},
+	}
+	for _, tc := range cases {
+		if got := postgresPathToJSONPath(tc.in); got != tc.want {
+			t.Errorf("postgresPathToJSONPath(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	// JSONB_SET exercising postgresPathToJSONPath + storageValueToInterface
+	res := evalJSONBuiltin("JSONB_SET", []storage.Value{
+		storage.StringValue(`{"user":{"name":"alice"}}`),
+		storage.StringValue("{user,name}"),
+		storage.StringValue(`"bob"`),
+	})
+	if res.SVal != `{"user":{"name":"bob"}}` {
+		t.Fatalf("expected JSONB_SET result to update name to bob, got %q", res.SVal)
+	}
+}

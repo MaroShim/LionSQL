@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"math"
+	"os"
 	"testing"
 
 	"lionsql/pkg/storage"
@@ -84,6 +85,72 @@ func TestSortIterator_TopN_SingleFloatKey(t *testing.T) {
 	}
 	if gotIDs[0] != 6 && gotIDs[0] != 3 {
 		t.Fatalf("unexpected top row id: %v", gotIDs)
+	}
+
+	// ASC NULLS FIRST LIMIT 2 (singleFloatKey ASC)
+	childAsc := &sliceTupleIter{tuples: rows, idxMap: idxMap}
+	sortAsc := NewSortIterator(childAsc, "amount ASC NULLS FIRST")
+	sortAsc.SetLimit(2)
+	if err := sortAsc.Open(context.Background()); err != nil {
+		t.Fatalf("Open ASC failed: %v", err)
+	}
+	defer func() { _ = sortAsc.Close() }()
+	firstAsc, err := sortAsc.Next(context.Background())
+	if err != nil {
+		t.Fatalf("Next ASC failed: %v", err)
+	}
+	if v, _ := firstAsc.GetIdx(0); v.(storage.Value).IVal != 2 {
+		t.Fatalf("expected NULL row (id=2) first with NULLS FIRST, got id=%d", v.(storage.Value).IVal)
+	}
+
+	// Expression Top-N (hasExpr == true) deferred EstimateTupleSize path
+	childExpr := &sliceTupleIter{tuples: rows[:5], idxMap: idxMap}
+	sortExpr := NewSortIterator(childExpr, "amount + 1 DESC")
+	sortExpr.SetLimit(2)
+	if err := sortExpr.Open(context.Background()); err != nil {
+		t.Fatalf("Open expr Top-N failed: %v", err)
+	}
+	defer func() { _ = sortExpr.Close() }()
+	if !sortExpr.hasExpr {
+		t.Fatalf("expected hasExpr=true for 'amount + 1 DESC'")
+	}
+	topExpr, err := sortExpr.Next(context.Background())
+	if err != nil {
+		t.Fatalf("Next expr Top-N failed: %v", err)
+	}
+	if v, _ := topExpr.GetIdx(0); v.(storage.Value).IVal != 3 {
+		t.Fatalf("expected id=3 (amount=99.25) first, got id=%d", v.(storage.Value).IVal)
+	}
+}
+
+func TestSortIterator_CompactSpillRuns_OddBatchRemainder(t *testing.T) {
+	idxMap := newSortTestSchemaMap()
+	tmpDir := t.TempDir()
+	child := &sliceTupleIter{idxMap: idxMap}
+	sortIt := NewSortIterator(child, "amount ASC")
+	sortIt.SetTempDir(tmpDir)
+	sortIt.childIndexMap = idxMap
+	if sortIt.Schema() == nil || sortIt.ColIndexMap() == nil {
+		t.Fatalf("expected Schema and ColIndexMap to delegate to child")
+	}
+
+	// Create 5 spill runs and compact with fanIn=2 so the 5th run hits len(batch)==1 remainder path
+	for i := 0; i < 5; i++ {
+		sortIt.tuples = []Tuple{
+			{Values: []any{storage.IntValue(int64(10 - i)), storage.FloatValue(float64(10 - i))}, Index: idxMap},
+		}
+		if err := sortIt.spillRun(); err != nil {
+			t.Fatalf("spillRun %d failed: %v", i, err)
+		}
+	}
+	if err := sortIt.compactSpillRuns(2); err != nil {
+		t.Fatalf("compactSpillRuns failed: %v", err)
+	}
+	if len(sortIt.runFiles) != 2 {
+		t.Fatalf("expected 2 compacted run files after fanIn=2 pass on 5 runs, got %d", len(sortIt.runFiles))
+	}
+	for _, p := range sortIt.runFiles {
+		_ = os.Remove(p)
 	}
 }
 

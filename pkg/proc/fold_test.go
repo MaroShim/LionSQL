@@ -170,3 +170,41 @@ func TestFoldConstants_UnchangedColumnExpressions(t *testing.T) {
 		}
 	}
 }
+
+func TestIsConstantExpr_Coverage(t *testing.T) {
+	if !proc.IsConstantExpr(nil) {
+		t.Errorf("expected nil expr to be constant")
+	}
+	constCases := []string{
+		"1 + 2 * 3",
+		"-42",
+		"1 IS NULL",
+		"1 IS DISTINCT FROM 2",
+		"5 BETWEEN 1 AND 10",
+		"2 IN (1, 2, 3)",
+		"CASE WHEN 1 = 1 THEN 'a' ELSE 'b' END",
+		"UPPER('abc')",
+	}
+	for _, sql := range constCases {
+		expr := parseExprStr(t, sql)
+		if !proc.IsConstantExpr(expr) {
+			t.Errorf("expected %q to be constant", sql)
+		}
+	}
+	nonConstCases := []string{
+		"col_a + 1",
+		"@x + 1",
+		"GETDATE()",
+		"col_a IN (1, 2)",
+		"1 IN (col_a, 2)",
+		"CASE col_a WHEN 1 THEN 'a' ELSE 'b' END",
+		"CASE WHEN 1 = 1 THEN col_a ELSE 'b' END",
+		"CASE WHEN 1 = 1 THEN 'a' ELSE col_a END",
+	}
+	for _, sql := range nonConstCases {
+		expr := parseExprStr(t, sql)
+		if proc.IsConstantExpr(expr) {
+			t.Errorf("expected %q to be non-constant", sql)
+		}
+	}
+}

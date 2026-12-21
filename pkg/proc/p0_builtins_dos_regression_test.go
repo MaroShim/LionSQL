@@ -85,3 +85,24 @@ func TestMathBuiltins_DivMinInt64ByMinusOne_NoNegativeWrap(t *testing.T) {
 		t.Fatalf("expected positive float64 promotion for DIV(MinInt64, -1), got %+v", v)
 	}
 }
+
+func TestFormatNumberCustom_Coverage(t *testing.T) {
+	cases := []struct {
+		num  float64
+		fmt  string
+		want string
+	}{
+		{1234.567, "N2", "1,234.57"},
+		{-1234.5, "N1", "-1,234.5"},
+		{1234.5, "C2", "$1,234.50"},
+		{0.256, "P1", "25.6%"},
+		{42, "D5", "00042"},
+		{7, "000", "007"},
+		{3.14, "G", "3.14"},
+	}
+	for _, tc := range cases {
+		if got := formatNumberCustom(tc.num, tc.fmt); got != tc.want {
+			t.Errorf("formatNumberCustom(%v, %q) = %q, want %q", tc.num, tc.fmt, got, tc.want)
+		}
+	}
+}

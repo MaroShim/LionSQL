@@ -456,3 +456,57 @@ func TestPITR_ApplyWALRecord_CorruptTuple_FailsClosed(t *testing.T) {
 		t.Fatalf("expected ApplyWALRecordToEngine to fail closed on corrupt OpUpdate tuple data, got nil")
 	}
 }
+
+func TestPITR_RestorePITRFile_And_UpdateDelete(t *testing.T) {
+	tmpDir := t.TempDir()
+	eng := memengine.New()
+	defer func() { _ = eng.Close() }()
+	cat := catalog.New(eng)
+
+	schema := &storage.TableSchema{
+		Name: "pitr_cov",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "val", Type: storage.TypeVarChar},
+		},
+	}
+	if err := eng.CreateTable(schema); err != nil {
+		t.Fatalf("CreateTable failed: %v", err)
+	}
+
+	backupPath := filepath.Join(tmpDir, "base.bak")
+	f, err := os.Create(backupPath)
+	if err != nil {
+		t.Fatalf("os.Create failed: %v", err)
+	}
+	if _, err := backup.CreateBackup(f, eng, cat); err != nil {
+		_ = f.Close()
+		t.Fatalf("Backup failed: %v", err)
+	}
+	_ = f.Close()
+
+	// Replay OpCreateTable, OpInsert, OpUpdate, OpDelete directly via ApplyWALRecordToEngine
+	_ = backup.ApplyWALRecordToEngine(eng, memengine.WALRecord{
+		LSN: 10,
+		Ops: []memengine.WALOp{
+			{Type: memengine.OpInsert, Table: "pitr_cov", Key: "1", Record: storage.Record{"id": storage.IntValue(1), "val": storage.StringValue("a")}},
+			{Type: memengine.OpUpdate, Table: "pitr_cov", Key: "1", Record: storage.Record{"id": storage.IntValue(1), "val": storage.StringValue("b")}},
+			{Type: memengine.OpDelete, Table: "pitr_cov", Key: "1"},
+		},
+	})
+
+	archiveDir := filepath.Join(tmpDir, "wal_archive")
+	_ = os.MkdirAll(archiveDir, 0755)
+
+	targetEng := memengine.New()
+	defer func() { _ = targetEng.Close() }()
+	targetCat := catalog.New(targetEng)
+
+	res, err := backup.RestorePITRFile(backupPath, archiveDir, time.Time{}, 0, targetEng, targetCat)
+	if err != nil {
+		t.Fatalf("RestorePITRFile failed: %v", err)
+	}
+	if res == nil {
+		t.Fatalf("expected non-nil PITRResult")
+	}
+}

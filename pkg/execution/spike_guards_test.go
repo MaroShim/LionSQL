@@ -81,4 +81,18 @@ func TestSpikeGuards_Batch3_SortTopNAndGroupingSets(t *testing.T) {
 	if err := sortIt.Open(context.Background()); err == nil {
 		t.Fatal("expected SortIterator Top-N to fail when curMem exceeds tiny workMem")
 	}
+
+	// 3. SetOpIterator SetWorkMem & toFloat64Fast float32/*storage.Value coverage
+	sOp := &SetOpIterator{workMem: DefaultWorkMem}
+	sOp.SetWorkMem(4 * 1024 * 1024)
+	if sOp.workMem != 4*1024*1024 {
+		t.Fatalf("expected SetOpIterator workMem=4MB, got %d", sOp.workMem)
+	}
+	sv := storage.RealValue(2.5)
+	if f, ok := toFloat64Fast(float32(1.5)); !ok || f != 1.5 {
+		t.Fatalf("expected toFloat64Fast(float32(1.5))=1.5, got %v/%v", f, ok)
+	}
+	if f, ok := toFloat64Fast(&sv); !ok || f != 2.5 {
+		t.Fatalf("expected toFloat64Fast(&sv)=2.5, got %v/%v", f, ok)
+	}
 }
