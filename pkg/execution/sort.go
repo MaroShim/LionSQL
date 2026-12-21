@@ -137,10 +137,14 @@ type SortIterator struct {
 	outChunk       Chunk
 	outIdx         int
 	arena          *storage.Arena
-	singleIntKey   bool // True if sorting by exactly 1 key which is int64
-	singleIntIdx   int  // Physical column index for single int64 column
-	singleIntDesc  bool
-	singleIntNulls *bool
+	singleIntKey     bool // True if sorting by exactly 1 key which is int64
+	singleIntIdx     int  // Physical column index for single int64 column
+	singleIntDesc    bool
+	singleIntNulls   *bool
+	singleFloatKey   bool // True if sorting by exactly 1 key which is float64/float32
+	singleFloatIdx   int  // Physical column index for single float column
+	singleFloatDesc  bool
+	singleFloatNulls *bool
 	childIndexMap  *ColumnIndexMap
 	subqueryExec   proc.SubqueryExecutor
 	sessionVars    map[string]any
@@ -308,6 +312,14 @@ func (s *SortIterator) bindSortSlots(firstTuple Tuple) {
 					item.sType = sortTypeInt
 					return
 				}
+				if _, isFloat := toFloat64Fast(val); isFloat {
+					s.singleFloatKey = true
+					s.singleFloatIdx = targetIdx
+					s.singleFloatDesc = item.descending
+					s.singleFloatNulls = item.nullsFirst
+					item.sType = sortTypeFloat
+					return
+				}
 			}
 		}
 	}
@@ -349,6 +361,55 @@ func isSortNull(v any) bool {
 	return false
 }
 
+func compareSortNulls(nullA, nullB, desc bool, nullsFirst *bool) (int, bool) {
+	if !nullA && !nullB {
+		return 0, false
+	}
+	if nullA && nullB {
+		return 0, true
+	}
+	if nullsFirst != nil {
+		if *nullsFirst {
+			if nullA {
+				return -1, true
+			}
+			return 1, true
+		}
+		if nullA {
+			return 1, true
+		}
+		return -1, true
+	}
+	if nullA {
+		if desc {
+			return 1, true
+		}
+		return -1, true
+	}
+	if desc {
+		return -1, true
+	}
+	return 1, true
+}
+
+func toFloat64Fast(v any) (float64, bool) {
+	switch val := v.(type) {
+	case float64:
+		return val, true
+	case float32:
+		return float64(val), true
+	case storage.Value:
+		if !val.IsNull && (val.Type == storage.TypeFloat || val.Type == storage.TypeReal) {
+			return val.FVal, true
+		}
+	case *storage.Value:
+		if val != nil && !val.IsNull && (val.Type == storage.TypeFloat || val.Type == storage.TypeReal) {
+			return val.FVal, true
+		}
+	}
+	return 0, false
+}
+
 func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 	// [PERF-SORT-PREBOUND-COMPARATOR-1] Fast-path single int64 column comparison:
 	// Completely bypasses strconv.Atoi, lookupVal string searching, and dynamic CompareValues reflection.
@@ -356,34 +417,8 @@ func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 		idx := s.singleIntIdx
 		vA, _ := tA.GetIdx(idx)
 		vB, _ := tB.GetIdx(idx)
-		nullA := isSortNull(vA)
-		nullB := isSortNull(vB)
-		if nullA && nullB {
-			return 0
-		}
-		if (nullA || nullB) && s.singleIntNulls != nil {
-			if *s.singleIntNulls {
-				if nullA {
-					return -1
-				}
-				return 1
-			}
-			if nullA {
-				return 1
-			}
-			return -1
-		}
-		if nullA {
-			if s.singleIntDesc {
-				return 1
-			}
-			return -1
-		}
-		if nullB {
-			if s.singleIntDesc {
-				return -1
-			}
-			return 1
+		if cmp, handled := compareSortNulls(isSortNull(vA), isSortNull(vB), s.singleIntDesc, s.singleIntNulls); handled {
+			return cmp
 		}
 		iA, isIntA := toInt64Fast(vA)
 		iB, isIntB := toInt64Fast(vB)
@@ -396,6 +431,30 @@ func (s *SortIterator) compareTuples(tA, tB Tuple) int {
 			}
 			if iA > iB {
 				if s.singleIntDesc {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		}
+	} else if s.singleFloatKey {
+		idx := s.singleFloatIdx
+		vA, _ := tA.GetIdx(idx)
+		vB, _ := tB.GetIdx(idx)
+		if cmp, handled := compareSortNulls(isSortNull(vA), isSortNull(vB), s.singleFloatDesc, s.singleFloatNulls); handled {
+			return cmp
+		}
+		fA, isFloatA := toFloat64Fast(vA)
+		fB, isFloatB := toFloat64Fast(vB)
+		if isFloatA && isFloatB && !math.IsNaN(fA) && !math.IsNaN(fB) {
+			if fA < fB {
+				if s.singleFloatDesc {
+					return 1
+				}
+				return -1
+			}
+			if fA > fB {
+				if s.singleFloatDesc {
 					return -1
 				}
 				return 1
@@ -1247,11 +1306,12 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 						return err
 					}
 					entry := sortEntry{tuple: tuple, keys: keys}
-					tSize := EstimateTupleSize(tuple)
 					if int64(h.Len()) < s.limit {
+						tSize := EstimateTupleSize(tuple)
 						heap.Push(h, entry)
 						curMem += tSize
 					} else if s.compareKeys(entry.keys, h.items[0].keys) < 0 {
+						tSize := EstimateTupleSize(tuple)
 						oldSize := EstimateTupleSize(h.items[0].tuple)
 						h.items[0] = entry
 						heap.Fix(h, 0)
@@ -1300,11 +1360,12 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 					s.bindSortSlots(tuple)
 					firstBound = true
 				}
-				tSize := EstimateTupleSize(tuple)
 				if int64(h.Len()) < s.limit {
+					tSize := EstimateTupleSize(tuple)
 					heap.Push(h, tuple)
 					curMem += tSize
 				} else if s.compareTuples(tuple, h.items[0]) < 0 {
+					tSize := EstimateTupleSize(tuple)
 					oldSize := EstimateTupleSize(h.items[0])
 					h.items[0] = tuple
 					heap.Fix(h, 0)

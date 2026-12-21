@@ -648,7 +648,7 @@
 | `SPEC-OUT` | **`PERF-OCC-INSTANT-DROP-COL-1`** | `Spec-Out` | Storage | P2 | In-Memory OCC FlatRecordLayout 컬럼 가상 스킵 마스킹을 통한 Instant DROP COLUMN (O(1) DDL) 지원 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `DONE` | **`PERF-OCC-ZERO-LOCK-1`** | `Spec-Out` | Storage | P3 | In-Memory OCC Generation/Epoch 기반 Zero-Lock 스냅샷 영구 기각 (Spec-Out) | [`notes/plans/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md`](notes/plans/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-OLAP-PARALLEL-PUSHDOWN-1`** | `Post-1.0` | PERFORMANCE | P2 | OLAP Stage 2: Parallel Top-N Pushdown 및 Parallel AVG 부분집계/정수키 직접 인덱싱 (Post-1.0 이관) | [`notes/PERF_OLAP_TOPN_GROUPBY_V099_PLAN.ko.md`](notes/PERF_OLAP_TOPN_GROUPBY_V099_PLAN.ko.md) |  |
-| `PENDING` | **`PERF-OLAP-TOPN-GROUPBY-1`** | `v0.99.0` | PERFORMANCE | P2 | GROUP BY(#5) 및 ORDER BY LIMIT(#7) 가속 (Top-N Pushdown, EstimateTupleSize 지연, Parallel AVG 부분집계) | [`notes/PERF_OLAP_TOPN_GROUPBY_V099_PLAN.ko.md`](notes/PERF_OLAP_TOPN_GROUPBY_V099_PLAN.ko.md) |  |
+| `DONE` | **`PERF-OLAP-TOPN-GROUPBY-1`** | `v0.99.0` | PERFORMANCE | P2 | GROUP BY(#5) 및 ORDER BY LIMIT(#7) 가속 (Top-N Pushdown, EstimateTupleSize 지연, Parallel AVG 부분집계) | [`notes/PERF_OLAP_TOPN_GROUPBY_V099_PLAN.ko.md`](notes/PERF_OLAP_TOPN_GROUPBY_V099_PLAN.ko.md) |  |
 | `DONE` | **`PERF-OPT-AGGREGATE-GROUP-SLICES-1`** | `1` | --domain | P2 | AggregateIterator 그룹당 9개 map 할당을 고정 슬라이스로 전환 (P1) | [`--prio`](--prio) |  |
 | `DONE` | **`PERF-OPT-FILTER-PROJECT-EVALMAP-1`** | `1` | --domain | P2 | Filter/Project 무조건 ToEvalMap() 및 Materialize() 지연화로 불필요한 디코딩/할당 제거 (P0) | [`--prio`](--prio) |  |
 | `DONE` | **`PERF-OPT-GROUP-BY-INT-FASTPATH-1`** | `v0.99.0` | Execution | P2 | AggregateIterator 단일 정수 키 Fast-Path 및 문자열 직렬화 바이패스 | [`notes/plans/20261119_PERFORMANCE_OPTIMIZATION_PLAN.ko.md`](notes/plans/20261119_PERFORMANCE_OPTIMIZATION_PLAN.ko.md) |  |
@@ -6134,8 +6134,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] GROUP BY(#5) 및 ORDER BY LIMIT(#7) 가속 (Top-N Pushdown, EstimateTupleSize 지연, Parallel AVG 부분집계) `PERF-OLAP-TOPN-GROUPBY-1`
-- **Domain**: PERFORMANCE | **Priority**: P2 | **Updated**: 2026-12-20 05:00:39
+### [DONE] GROUP BY(#5) 및 ORDER BY LIMIT(#7) 가속 (Top-N Pushdown, EstimateTupleSize 지연, Parallel AVG 부분집계) `PERF-OLAP-TOPN-GROUPBY-1`
+- **Domain**: PERFORMANCE | **Priority**: P2 | **Updated**: 2026-12-21 06:11:49
 - **Milestone**: `v0.99.0`
 - **Plan Doc**: [`notes/PERF_OLAP_TOPN_GROUPBY_V099_PLAN.ko.md`](notes/PERF_OLAP_TOPN_GROUPBY_V099_PLAN.ko.md)
 
