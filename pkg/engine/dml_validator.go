@@ -202,23 +202,37 @@ func (s *Coordinator) validateUpdateFromAST(query string, cs *ClientSession) err
 		if exprVal == "" {
 			return fmt.Errorf("invalid empty expression in SET assignment for column %q", targetCol)
 		}
-		if rhsParser := proc.NewParser(proc.NewLexer(exprVal)); rhsParser != nil {
-			if rhsExpr := rhsParser.ParseExpr(); rhsExpr != nil && len(rhsParser.Errors()) == 0 {
-				if err := planner.CheckDisallowedExprs(rhsExpr, planner.ScopeUpdateSet); err != nil {
-					return err
-				}
-			}
+		rhsParser := proc.NewParser(proc.NewLexer(exprVal))
+		if rhsParser == nil {
+			return fmt.Errorf("failed to initialize SET expression parser for column %q", targetCol)
+		}
+		rhsExpr := rhsParser.ParseExpr()
+		if len(rhsParser.Errors()) > 0 {
+			return fmt.Errorf("SET expression syntax error for column %q: %s", targetCol, rhsParser.Errors()[0])
+		}
+		if rhsExpr == nil {
+			return fmt.Errorf("invalid SET expression for column %q", targetCol)
+		}
+		if err := planner.CheckDisallowedExprs(rhsExpr, planner.ScopeUpdateSet); err != nil {
+			return err
 		}
 		selectExprs = append(selectExprs, fmt.Sprintf("(%s) AS __upd_%d__", exprVal, i))
 	}
 
 	if dml.Where != "" {
-		if whereParser := proc.NewParser(proc.NewLexer(dml.Where)); whereParser != nil {
-			if whereExpr := whereParser.ParseExpr(); whereExpr != nil && len(whereParser.Errors()) == 0 {
-				if err := planner.CheckDisallowedExprs(whereExpr, planner.ScopeWhere); err != nil {
-					return err
-				}
-			}
+		whereParser := proc.NewParser(proc.NewLexer(dml.Where))
+		if whereParser == nil {
+			return fmt.Errorf("failed to initialize WHERE parser")
+		}
+		whereExpr := whereParser.ParseExpr()
+		if len(whereParser.Errors()) > 0 {
+			return fmt.Errorf("WHERE syntax error: %s", whereParser.Errors()[0])
+		}
+		if whereExpr == nil {
+			return fmt.Errorf("invalid WHERE expression")
+		}
+		if err := planner.CheckDisallowedExprs(whereExpr, planner.ScopeWhere); err != nil {
+			return err
 		}
 	}
 
