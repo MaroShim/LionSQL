@@ -4,7 +4,7 @@
 > - **Last Updated**: 2026-12-21
 > - **Engine Release**: v0.98.0+ (Wire-to-VDBE Direct Slot Binding, TDS SkipRowMaps & Core Hardening)
 > - **한국어 문서**: [doc/BENCHMARK.ko.md](BENCHMARK.ko.md)
-> - **Historical Baseline Archives**: [v0.92.0](history/BENCHMARK_20261124.md) | [v0.90.0](history/BENCHMARK_20261031.md)
+> - **Historical Baseline Archives**: [v0.96.0](history/BENCHMARK_20261207.md) | [v0.92.0](history/BENCHMARK_20261124.md) | [v0.90.0](history/BENCHMARK_20261031.md)
 
 This document outlines the benchmark methodology, workload profiles, command-line arguments, and tuning recommendations for LionSQL under high-concurrency OLTP workloads.
 

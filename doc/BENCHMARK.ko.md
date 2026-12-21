@@ -4,7 +4,7 @@
 > - **최종 갱신일**: 2026-12-21
 > - **엔진 릴리즈**: v0.98.0+ (Wire-to-VDBE 직접 슬롯 바인딩, TDS SkipRowMaps 및 코어 안정화)
 > - **English**: [doc/BENCHMARK.md](BENCHMARK.md)
-> - **과거 기준선 아카이브**: [v0.92.0](history/BENCHMARK_20261124.ko.md) | [v0.90.0](history/BENCHMARK_20261031.md)
+> - **과거 기준선 아카이브**: [v0.96.0](history/BENCHMARK_20261207.ko.md) | [v0.92.0](history/BENCHMARK_20261124.ko.md) | [v0.90.0](history/BENCHMARK_20261031.md)
 
 ---
 
