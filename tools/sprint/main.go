@@ -80,7 +80,7 @@ func main() {
 	flag.Parse()
 
 	backend := NewSQLiteBackend(*dbPath)
-	defer backend.Close()
+	defer func() { _ = backend.Close() }()
 
 	core.RunCLI(backend, "Sprint Task Tracker (SQLite) (tools/sprint)", flag.Args())
 }

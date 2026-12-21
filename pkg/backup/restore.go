@@ -218,7 +218,7 @@ func RestoreBackup(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts R
 		if preRestorePath != "" {
 			pf, err := os.Open(preRestorePath)
 			if err == nil {
-				defer pf.Close()
+				defer func() { _ = pf.Close() }()
 				_, rbErr := restoreCore(pf, eng, cat, RestoreOptions{
 					DropExisting: true,
 					BatchSize:    opts.BatchSize,
@@ -244,13 +244,13 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 	if err != nil {
 		return nil, fmt.Errorf("failed to create temp restore directory: %w", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	gr, err := gzip.NewReader(r)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open gzip stream: %w", err)
 	}
-	defer gr.Close()
+	defer func() { _ = gr.Close() }()
 
 	tr := tar.NewReader(gr)
 	const maxRestoreTotalBytes int64 = 16 << 30 // 16 GiB cumulative decompression bomb guard
@@ -378,7 +378,7 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 	if err != nil {
 		return nil, fmt.Errorf("failed to open session for data restore: %w", err)
 	}
-	defer sess.Close()
+	defer func() { _ = sess.Close() }()
 
 	for _, schema := range tables {
 		if err := validateTableArchiveName(schema.Name); err != nil {
@@ -526,7 +526,7 @@ func RestoreBackupFile(filePath string, eng storage.Engine, cat *catalog.Catalog
 	if err != nil {
 		return nil, fmt.Errorf("failed to open backup file %s: %w", cleanPath, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	return RestoreBackup(f, eng, cat, opts)
 }
@@ -537,7 +537,7 @@ func ReadBackupManifest(r io.Reader) (*Manifest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open gzip stream: %w", err)
 	}
-	defer gz.Close()
+	defer func() { _ = gz.Close() }()
 
 	tr := tar.NewReader(gz)
 	for {
@@ -575,7 +575,7 @@ func ReadBackupManifestFile(filePath string) (*Manifest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open backup file %s: %w", cleanPath, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	return ReadBackupManifest(f)
 }
 

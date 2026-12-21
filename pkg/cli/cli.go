@@ -41,7 +41,9 @@ func FormatQueryResult(w io.Writer, res *engine.QueryResult) {
 				}
 				fmt.Fprintln(tw, strings.Join(vals, "\t"))
 			}
-			tw.Flush()
+			if err := tw.Flush(); err != nil {
+				_, _ = fmt.Fprintf(w, "flush error: %v\n", err)
+			}
 		}
 		for _, msg := range cur.Messages {
 			if strings.TrimSpace(msg) != "" {

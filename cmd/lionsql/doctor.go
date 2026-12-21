@@ -336,7 +336,7 @@ END;
 		if sErr != nil {
 			d.addResult(cat, "VDBE Virtual Machine", fmt.Sprintf("Session error: %v", sErr), "FAIL", sErr)
 		} else {
-			defer sess.Close()
+			defer func() { _ = sess.Close() }()
 			res, rErr := executor.Run(prog, "DoctorVDBE", nil, sess)
 			if rErr != nil || fmt.Sprint(res.ReturnValue) != "30" {
 				d.addResult(cat, "VDBE Virtual Machine", fmt.Sprintf("Execution returned %v, err: %v", res, rErr), "FAIL", rErr)

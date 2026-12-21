@@ -178,7 +178,7 @@ func (s *Server) handleBulkLoad(conn net.Conn, pkt *Packet, sess *ConnectionSess
 			s.sendBulkError(conn, sess, fmt.Sprintf("failed to open session: %v", err))
 			return
 		}
-		defer localSess.Close()
+		defer func() { _ = localSess.Close() }()
 
 		var txOpts storage.TxOptions
 		if s.coordinator != nil {

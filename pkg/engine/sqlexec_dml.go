@@ -23,7 +23,7 @@ func scanMaxIdentity(tx storage.Transaction, tableName, colName string) (int64, 
 		log.Printf("[WARN] identity scan open failed on %s: %v", tableName, err)
 		return 0, false
 	}
-	defer cur.Close()
+	defer func() { _ = cur.Close() }()
 	for cur.Next() {
 		r, recErr := cur.Record()
 		if recErr != nil {
@@ -593,7 +593,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 		}
 		tx = wrapSessionTx(cs, t)
 		isEphemeral = true
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 	}
 
 	var nextAllocID int64 = 0
@@ -836,7 +836,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 								}
 							}
 							curErr := cur.Err()
-							cur.Close()
+							_ = cur.Close()
 							if curErr != nil {
 								if isEphemeral {
 									_ = tx.Rollback()
@@ -874,7 +874,7 @@ func (s *Coordinator) execInsert(query string, start time.Time, cs *ClientSessio
 							}
 						}
 						curErr := cur.Err()
-						cur.Close()
+						_ = cur.Close()
 						if curErr != nil {
 							if isEphemeral {
 								_ = tx.Rollback()
@@ -1187,7 +1187,7 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 		}
 		tx = wrapSessionTx(cs, t)
 		isEphemeral = true
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 	}
 
 	var nextAllocID int64 = 0
@@ -1387,7 +1387,7 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 								}
 							}
 							curErr := cur.Err()
-							cur.Close()
+							_ = cur.Close()
 							if curErr != nil {
 								if isEphemeral {
 									_ = tx.Rollback()
@@ -1425,7 +1425,7 @@ func (s *Coordinator) execInsertSelect(rawTable, rawCols, rawOutput, rawSelect s
 							}
 						}
 						curErr := cur.Err()
-						cur.Close()
+						_ = cur.Close()
 						if curErr != nil {
 							if isEphemeral {
 								_ = tx.Rollback()
@@ -1727,7 +1727,9 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 	if dml.From == "" {
 		updateScope = planner.NewTableScope()
 		if targetSchema != nil {
-			updateScope.Register(dml.Table, dml.TableAlias, targetSchema)
+			if err := updateScope.Register(dml.Table, dml.TableAlias, targetSchema); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -1845,7 +1847,7 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 	setPairs := sqlutil.SplitSetClauses(setClause)
 	for _, pair := range setPairs {
 		if _, _, found := schema.FindColumn(pair.Column); !found {
-			cursor.Close()
+			_ = cursor.Close()
 			if isEphemeral && tx != nil {
 				_ = tx.Rollback()
 				if closeFn != nil {
@@ -1977,7 +1979,7 @@ func (s *Coordinator) execUpdate(query string, start time.Time, cs *ClientSessio
 	if scanErr == nil {
 		scanErr = cursor.Err()
 	}
-	cursor.Close()
+	_ = cursor.Close()
 
 	if scanErr != nil {
 		if isEphemeral && tx != nil {
@@ -2175,7 +2177,9 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 	if dml.From == "" {
 		deleteScope = planner.NewTableScope()
 		if len(updateSchemas) > 0 && updateSchemas[0] != nil {
-			deleteScope.Register(dml.Table, dml.TableAlias, updateSchemas[0])
+			if err := deleteScope.Register(dml.Table, dml.TableAlias, updateSchemas[0]); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if deleteScope != nil {
@@ -2246,7 +2250,7 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 		}
 		tx = wrapSessionTx(cs, t)
 		isEphemeral = true
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 	}
 
 	cursor, err := s.openDMLScanCursor(tx, schema, tableName, whereClause)
@@ -2256,7 +2260,7 @@ func (s *Coordinator) execDelete(query string, start time.Time, cs *ClientSessio
 		}
 		return nil, err
 	}
-	defer cursor.Close()
+	defer func() { _ = cursor.Close() }()
 
 	type deleteEntry struct {
 		pk   storage.Value

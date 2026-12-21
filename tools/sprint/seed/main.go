@@ -21,7 +21,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Cannot open TODO.md: %v\n", err)
 		os.Exit(1)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	scanner := bufio.NewScanner(f)
 	currentDomain := "Core"

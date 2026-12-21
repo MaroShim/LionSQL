@@ -1409,7 +1409,7 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		if err != nil {
 			return storage.NullValue(storage.TypeBinary)
 		}
-		defer zr.Close()
+		defer func() { _ = zr.Close() }()
 		// Bound decompression output to MaxRowSize to prevent gzip-bomb OOM ([RULE:BoundedBuffers]).
 		decompressed, err := io.ReadAll(io.LimitReader(zr, int64(storage.MaxRowSize)+1))
 		if err != nil || len(decompressed) > storage.MaxRowSize {

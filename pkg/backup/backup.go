@@ -46,7 +46,7 @@ func CreateBackup(w io.Writer, eng storage.Engine, cat *catalog.Catalog) (*Manif
 	if err != nil {
 		return nil, fmt.Errorf("failed to open backup session: %w", err)
 	}
-	defer sess.Close()
+	defer func() { _ = sess.Close() }()
 
 	tx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -67,7 +67,7 @@ func CreateBackup(w io.Writer, eng storage.Engine, cat *catalog.Catalog) (*Manif
 	if err != nil {
 		return nil, fmt.Errorf("failed to create backup temp dir: %w", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	snapLSN := tx.SnapshotLSN()
 	if snapLSN == 0 {

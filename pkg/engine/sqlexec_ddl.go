@@ -156,7 +156,7 @@ func (s *Coordinator) recordDDLRestoreTableSchema(cs *ClientSession, tableName s
 			})
 			if err == nil && len(origRows) > 0 {
 				if sess, serr := s.engine.NewSession(); serr == nil {
-					defer sess.Close()
+					defer func() { _ = sess.Close() }()
 					if rtx, berr := sess.BeginTx(storage.TxOptions{}); berr == nil {
 						if sch, gerr := s.engine.GetTable(tableName); gerr == nil && sch != nil {
 							if pkCol, perr := sch.PrimaryKeyColumn(); perr == nil && pkCol != nil {
@@ -909,7 +909,7 @@ func (s *Coordinator) execTruncateTable(query string, start time.Time, cs *Clien
 				}
 			}
 			curErr := cur.Err()
-			cur.Close()
+			_ = cur.Close()
 			if curErr != nil {
 				return nil, curErr
 			}
@@ -2621,7 +2621,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 						}
 					}
 					scanErr := cur.Err()
-					cur.Close()
+					_ = cur.Close()
 					if scanErr != nil {
 						return nil, fmt.Errorf("alter table %s: snapshot scan failed: %w", tableName, scanErr)
 					}
@@ -2946,17 +2946,17 @@ func (s *Coordinator) validateColumnLengthUnderLimit(tableName string, colIdx in
 	if err != nil {
 		return nil
 	}
-	defer sess.Close()
+	defer func() { _ = sess.Close() }()
 	tx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	cur, err := tx.Scan(tableName)
 	if err != nil {
 		return nil
 	}
-	defer cur.Close()
+	defer func() { _ = cur.Close() }()
 	for cur.Next() {
 		row, err := cur.Row()
 		if err != nil {

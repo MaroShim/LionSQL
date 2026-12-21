@@ -88,7 +88,7 @@ func ParseFileWithOptions(path string, opts ParseOptions) ([]Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	return ParseWithOptions(f, path, opts)
 }
 

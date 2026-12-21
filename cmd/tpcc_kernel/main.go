@@ -94,7 +94,7 @@ func main() {
 	}
 	fmt.Println("--------------------------------------------------------------------------------")
 	defer func() {
-		eng.Close()
+		_ = eng.Close()
 	}()
 
 	// 2. Create TPC-C Tables
@@ -141,7 +141,7 @@ func main() {
 			if err != nil {
 				return
 			}
-			defer sess.Close()
+			defer func() { _ = sess.Close() }()
 
 			rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(workerID*7919)))
 
@@ -338,7 +338,7 @@ func createTPCCTables(eng storage.Engine) {
 
 func seedTPCCData(eng storage.Engine, warehouses, items, custPerDist int) {
 	sess, _ := eng.NewSession()
-	defer sess.Close()
+	defer func() { _ = sess.Close() }()
 
 	// 1. Items
 	tx, _ := sess.BeginTx(storage.TxOptions{})
@@ -412,7 +412,7 @@ func execNewOrder(sess storage.Session, rng *rand.Rand, wID, dID, cID, totalItem
 	if err != nil {
 		return false
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	// 1. Get warehouse tax
 	_, err = tx.GetRow("warehouse", storage.IntValue(int64(wID)))
@@ -517,7 +517,7 @@ func execPayment(sess storage.Session, rng *rand.Rand, wID, dID, cID int) bool {
 	if err != nil {
 		return false
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	amount := float64(rng.Intn(50000)+100) / 100.0 // $1.00 to $500.00
 
@@ -578,7 +578,7 @@ func execOrderStatus(sess storage.Session, wID, dID, cID int) bool {
 	if err != nil {
 		return false
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	cKey := fmt.Sprintf("%d_%d_%d", wID, dID, cID)
 	if _, err := tx.GetRow("customer", storage.StringValue(cKey)); err != nil {
@@ -594,7 +594,7 @@ func execDelivery(sess storage.Session, wID int) bool {
 	if err != nil {
 		return false
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	// Process oldest new_order across districts
 	for d := 1; d <= 10; d++ {
@@ -613,7 +613,7 @@ func execStockLevel(sess storage.Session, rng *rand.Rand, wID, dID, totalItems i
 	if err != nil {
 		return false
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	dKey := fmt.Sprintf("%d_%d", wID, dID)
 	if _, err := tx.GetRow("district", storage.StringValue(dKey)); err != nil {

@@ -288,7 +288,7 @@ func (s *Coordinator) execPreparedStatement(prep *PreparedStatement, rawArgs []s
 		if err != nil {
 			return nil, err
 		}
-		defer session.Close()
+		defer func() { _ = session.Close() }()
 
 		t, err := session.BeginTx(cs.TxOptions())
 		if err != nil {

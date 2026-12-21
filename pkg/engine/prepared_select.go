@@ -363,7 +363,7 @@ func (s *Coordinator) ExecutePreparedSelectPlan(sessID string, prep *PreparedSel
 			return nil, err
 		}
 		tx = wrapSessionTx(cs, t)
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 	}
 
 	opts := execution.DefaultExecutorOptions()

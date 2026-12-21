@@ -557,7 +557,7 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 				}
 				tx, err = session.BeginTx(storage.TxOptions{})
 				if err != nil {
-					session.Close()
+					_ = session.Close()
 					return "", createdTables, err
 				}
 				shouldCommit = true
@@ -589,17 +589,17 @@ func (s *Coordinator) resolveDerivedTables(query string, start time.Time, cs *Cl
 				if err := tx.Insert(tempName, rec); err != nil {
 					if shouldCommit {
 						_ = tx.Rollback()
-						session.Close()
+						_ = session.Close()
 					}
 					return "", createdTables, fmt.Errorf("failed to populate derived table %q: %w", tempName, err)
 				}
 			}
 			if shouldCommit {
 				if err := tx.Commit(); err != nil {
-					session.Close()
+					_ = session.Close()
 					return "", createdTables, fmt.Errorf("failed to commit derived table %q: %w", tempName, err)
 				}
-				session.Close()
+				_ = session.Close()
 			}
 		}
 

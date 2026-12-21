@@ -40,12 +40,12 @@ jobs:
           version: v2.15
           only-new-issues: true
 
-      - name: Enforce Zero nilerr Repo-Wide
+      - name: Enforce Zero nilerr & Production errcheck Repo-Wide
         uses: golangci/golangci-lint-action@v7
         with:
           version: v2.15
           only-new-issues: false
-          args: --enable-only=nilerr
+          args: --enable-only=nilerr,errcheck
 
       - name: Run govulncheck
         run: |

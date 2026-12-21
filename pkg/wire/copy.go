@@ -440,7 +440,7 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 			_ = s.writeReady(conn, sessID)
 			return
 		}
-		defer localSess.Close()
+		defer func() { _ = localSess.Close() }()
 
 		var txOpts storage.TxOptions
 		if s.coordinator != nil {
@@ -525,7 +525,7 @@ func (s *Server) handleCopyIn(conn net.Conn, stmt *CopyStmt, sessID string) {
 									}
 								}
 								_ = cur.Err()
-								cur.Close()
+								_ = cur.Close()
 							}
 							return scanMax
 						})
@@ -764,7 +764,7 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 			_ = s.writeReady(conn, sessID)
 			return
 		}
-		defer localSess.Close()
+		defer func() { _ = localSess.Close() }()
 
 		tx, err = localSess.BeginTx(storage.TxOptions{ReadOnly: true})
 		if err != nil {
@@ -772,7 +772,7 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 			_ = s.writeReady(conn, sessID)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 	}
 
 	// 4. Send CopyOutResponse ('H')
@@ -811,7 +811,7 @@ func (s *Server) handleCopyOut(conn net.Conn, stmt *CopyStmt, sessID string) {
 		_ = s.writeReady(conn, sessID)
 		return
 	}
-	defer cur.Close()
+	defer func() { _ = cur.Close() }()
 
 	var rowCount int64
 	var chunkBuf bytes.Buffer

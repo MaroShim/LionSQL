@@ -202,7 +202,7 @@ func compressLogFile(srcPath, dstPath string) error {
 		}
 		return fmt.Errorf("failed to open rotated log for compression %q: %w", srcPath, err)
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 
 	tmpDst := dstPath + ".tmp"
 	dst, err := os.OpenFile(tmpDst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)

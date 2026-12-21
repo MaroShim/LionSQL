@@ -92,7 +92,7 @@ func StartDualServer(t *testing.T, sType StorageType) *DualServerInstance {
 	// TDS listener
 	tdsSrv := tds.NewServer("127.0.0.1:0", cat, eng)
 	if err := tdsSrv.Start(); err != nil {
-		pgSrv.Close()
+		_ = pgSrv.Close()
 		_ = eng.Close()
 		if tempDir != "" {
 			_ = os.RemoveAll(tempDir)
@@ -115,10 +115,10 @@ func StartDualServer(t *testing.T, sType StorageType) *DualServerInstance {
 	inst.Cleanup = func() {
 		inst.closeOnce.Do(func() {
 			if inst.tdsServer != nil {
-				inst.tdsServer.Close()
+				_ = inst.tdsServer.Close()
 			}
 			if inst.pgServer != nil {
-				inst.pgServer.Close()
+				_ = inst.pgServer.Close()
 			}
 			if inst.Engine != nil {
 				_ = inst.Engine.Close()

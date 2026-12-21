@@ -129,10 +129,10 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 			// Primary Engine: In-Memory OCC
 			eng := memengine.New()
 			_ = eng.Open("")
-			defer eng.Close()
+			defer func() { _ = eng.Close() }()
 			cat := catalog.New(eng)
 			coord := engine.NewCoordinator(cat, eng, engine.Config{})
-			defer coord.Close()
+			defer func() { _ = coord.Close() }()
 
 			var protoH *oracle.ProtocolHarness
 			if cfg.ProtocolParity || strings.EqualFold(cfg.OracleType, "protocol") {
@@ -182,7 +182,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 					wtEng = nil
 					eng2 := memengine.New()
 					_ = eng2.Open("")
-					defer eng2.Close()
+					defer func() { _ = eng2.Close() }()
 					cat2 = catalog.New(eng2)
 					coord2 = engine.NewCoordinator(cat2, eng2, engine.Config{})
 					engine2Name = "MemEngine2"
@@ -190,7 +190,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 				// Register coord2.Close() after engine Close() so LIFO runs coord2.Close() first.
 				defer func() {
 					if coord2 != nil {
-						coord2.Close()
+						_ = coord2.Close()
 					}
 				}()
 				sessID2 = fmt.Sprintf("spec_runner_worker2_%d", wid)
@@ -1083,7 +1083,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 
 					// Dimension 5: Crash & Reopen Duality (WiredTiger Runtime Engine Reopen)
 					if disc == nil && coord2 != nil && engine2Name == "WiredTiger" && wtEng != nil && wtDir != "" && rng.Float64() < 0.05 {
-						coord2.Close()
+						_ = coord2.Close()
 						coord2 = nil
 						_ = wtEng.Close()
 						wtEng = wiredtiger.New()

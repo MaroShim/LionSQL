@@ -337,7 +337,7 @@ func RestorePITR(baseBackupPath string, archiveDir string, eng storage.Engine, c
 		if preRestorePath != "" {
 			pf, err := os.Open(preRestorePath)
 			if err == nil {
-				defer pf.Close()
+				defer func() { _ = pf.Close() }()
 				_, rbErr := restoreCore(pf, eng, cat, RestoreOptions{
 					DropExisting: true,
 					BatchSize:    opts.RestoreOptions.BatchSize,

@@ -405,7 +405,7 @@ func (m *Manager) requestVote(ctx context.Context, peerURL string, req VoteReque
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("vote request returned status %d", resp.StatusCode)

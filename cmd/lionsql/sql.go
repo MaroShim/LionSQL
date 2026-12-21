@@ -62,8 +62,8 @@ func runSQL(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer eng.Close()
-	defer coord.Close()
+	defer func() { _ = eng.Close() }()
+	defer func() { _ = coord.Close() }()
 
 	if *fileSQL != "" {
 		return cli.RunCLI(cli.Config{

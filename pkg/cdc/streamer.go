@@ -412,7 +412,7 @@ func (s *Streamer) serveArrowHTTP(
 	defer enc.Release()
 
 	aw := NewArrowStreamWriter(w, enc.Schema())
-	defer aw.Close()
+	defer func() { _ = aw.Close() }()
 
 	cpStore := s.CheckpointStore()
 	var lastFlushedLSN int64

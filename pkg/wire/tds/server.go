@@ -691,7 +691,14 @@ func (sess *ConnectionSession) writePacket(w io.Writer, pType byte, payload []by
 const HandshakeTimeout = 10 * time.Second
 
 func (s *Server) handleConnection(conn net.Conn) {
-	defer conn.Close()
+	origConn := conn
+	defer func() {
+		if conn != nil {
+			_ = conn.Close()
+		} else if origConn != nil {
+			_ = origConn.Close()
+		}
+	}()
 
 	var remoteAddr string
 	if conn != nil && conn.RemoteAddr() != nil {
@@ -804,7 +811,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 			pendingPkt = nil
 		} else {
 			select {
-			case <-errChan:
+			case _ = <-errChan:
 				return
 			case p = <-packetChan:
 			}
@@ -935,7 +942,7 @@ func (s *Server) runQueryWithAttention(
 		<-queryDone
 		return nextPkt, true
 
-	case <-errChan:
+	case _ = <-errChan:
 		cancel()
 		<-queryDone
 		return nil, false

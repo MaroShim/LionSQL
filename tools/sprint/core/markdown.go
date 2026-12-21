@@ -97,21 +97,21 @@ func BackupToFile(backend Backend, filename string) error {
 	}
 	tmpName := tmpFile.Name()
 	if _, err := tmpFile.WriteString(sb.String()); err != nil {
-		tmpFile.Close()
-		os.Remove(tmpName)
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpName)
 		return err
 	}
 	if err := tmpFile.Chmod(0444); err != nil {
-		tmpFile.Close()
-		os.Remove(tmpName)
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpName)
 		return err
 	}
 	if err := tmpFile.Close(); err != nil {
-		os.Remove(tmpName)
+		_ = os.Remove(tmpName)
 		return err
 	}
 	if err := os.Rename(tmpName, filename); err != nil {
-		os.Remove(tmpName)
+		_ = os.Remove(tmpName)
 		return err
 	}
 	_ = os.Chmod(filename, 0444)
@@ -124,7 +124,7 @@ func RestoreFromFile(backend Backend, filename string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	// Ensure table and milestone column exist before restoring
 	_ = backend.Init()

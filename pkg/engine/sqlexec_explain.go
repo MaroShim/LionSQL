@@ -172,12 +172,12 @@ func (s *Coordinator) execExplain(query string, start time.Time) (*QueryResult, 
 	} else {
 		session, err := s.engine.NewSession()
 		if err == nil {
-			defer session.Close()
+			defer func() { _ = session.Close() }()
 			tx, err := session.BeginTx(storage.TxOptions{ReadOnly: true})
 			if err == nil {
-				defer tx.Rollback()
+				defer func() { _ = tx.Rollback() }()
 				if cur, err := tx.Scan(tableName); err == nil {
-					defer cur.Close()
+					defer func() { _ = cur.Close() }()
 					for cur.Next() {
 						totalRows++
 					}
@@ -218,11 +218,11 @@ func (s *Coordinator) execExplain(query string, start time.Time) (*QueryResult, 
 				var rRows int64 = 0
 				if session, err := s.engine.NewSession(); err == nil {
 					func() {
-						defer session.Close()
+						defer func() { _ = session.Close() }()
 						if rTx, err := session.BeginTx(storage.TxOptions{ReadOnly: true}); err == nil {
-							defer rTx.Rollback()
+							defer func() { _ = rTx.Rollback() }()
 							if rCur, err := rTx.Scan(rTable); err == nil {
-								defer rCur.Close()
+								defer func() { _ = rCur.Close() }()
 								for rCur.Next() {
 									rRows++
 								}
@@ -254,9 +254,9 @@ func (s *Coordinator) execExplain(query string, start time.Time) (*QueryResult, 
 		// 1. Try running Volcano execution engine with real-time operator instrumentation
 		if session, sessErr := s.engine.NewSession(); sessErr == nil {
 			func() {
-				defer session.Close()
+				defer func() { _ = session.Close() }()
 				if tx, txErr := session.BeginTx(storage.TxOptions{ReadOnly: true}); txErr == nil {
-					defer tx.Rollback()
+					defer func() { _ = tx.Rollback() }()
 
 					execOpts := execution.DefaultExecutorOptions()
 					if s.defaultWorkMem > 0 {
@@ -267,7 +267,7 @@ func (s *Coordinator) execExplain(query string, start time.Time) (*QueryResult, 
 					if buildErr == nil && it != nil {
 						ctx := context.Background()
 						if openErr := it.Open(ctx); openErr == nil {
-							defer it.Close()
+							defer func() { _ = it.Close() }()
 							chunk := execution.GetChunk()
 							defer execution.PutChunk(chunk)
 
@@ -851,19 +851,19 @@ func (s *Coordinator) AnalyzeTable(tbl string) (*planner.TableStats, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ANALYZE session error: %w", err)
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 
 	tx, err := session.BeginTx(storage.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("ANALYZE transaction error: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	cursor, err := tx.Scan(tbl)
 	if err != nil {
 		return nil, fmt.Errorf("ANALYZE scan error on %q: %w", tbl, err)
 	}
-	defer cursor.Close()
+	defer func() { _ = cursor.Close() }()
 
 	// Enforce 30,000-row bounded Vitter reservoir sampling ([RULE:BoundedBuffers]).
 	const maxAnalyzeSampleRows int64 = 30000

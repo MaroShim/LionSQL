@@ -44,14 +44,14 @@ func (g *SnapshotGenerator) GenerateTableSnapshot(
 	if err != nil {
 		return 0, 0, fmt.Errorf("failed to create storage session: %w", err)
 	}
-	defer sess.Close()
+	defer func() { _ = sess.Close() }()
 
 	// Begin ReadOnly transaction to capture point-in-time snapshot
 	tx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
 	if err != nil {
 		return 0, 0, fmt.Errorf("failed to begin snapshot transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	snapshotLSN = tx.SnapshotLSN()
 	if snapshotLSN <= 0 {
@@ -71,7 +71,7 @@ func (g *SnapshotGenerator) GenerateTableSnapshot(
 	if err != nil {
 		return 0, 0, fmt.Errorf("failed to scan table %q: %w", tableName, err)
 	}
-	defer cursor.Close()
+	defer func() { _ = cursor.Close() }()
 
 	count := 0
 	for cursor.Next() {

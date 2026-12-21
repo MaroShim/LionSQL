@@ -67,7 +67,7 @@ func main() {
 	fmt.Println("--------------------------------------------------------------------------------")
 	fmt.Printf("Seeding %d accounts... ", *numAccounts)
 	defer func() {
-		eng.Close()
+		_ = eng.Close()
 	}()
 
 	_ = eng.CreateTable(&storage.TableSchema{
@@ -92,7 +92,7 @@ func main() {
 		})
 	}
 	_ = tx.Commit()
-	initSession.Close()
+	_ = initSession.Close()
 	fmt.Printf("Done. (Total assets: %s)\n", formatNumber(initialTotalBalance))
 
 	// 2. Parse & Precompile T-SQL Stored Procedure
@@ -155,7 +155,7 @@ END;
 			if err != nil {
 				return
 			}
-			defer workerSession.Close()
+			defer func() { _ = workerSession.Close() }()
 
 			latencies := make([]time.Duration, 0, opsPerWorker)
 			r := rand.New(rand.NewSource(time.Now().UnixNano() + int64(workerID*1000)))
@@ -235,9 +235,9 @@ END;
 		rec, _ := cur.Record()
 		finalTotalBalance += rec["balance"].IVal
 	}
-	cur.Close()
+	_ = cur.Close()
 	_ = checkTx.Rollback()
-	checkSession.Close()
+	_ = checkSession.Close()
 
 	invariantPassed := finalTotalBalance == initialTotalBalance
 

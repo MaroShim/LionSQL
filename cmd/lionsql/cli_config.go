@@ -38,7 +38,7 @@ func runGet(args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to connect to LionSQL at %s: %w", *addr, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -149,7 +149,7 @@ func runSet(args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to authenticate against %s: %w", *addr, err)
 	}
-	defer loginResp.Body.Close()
+	defer func() { _ = loginResp.Body.Close() }()
 
 	loginBody, _ := io.ReadAll(loginResp.Body)
 	if loginResp.StatusCode != http.StatusOK {
@@ -185,7 +185,7 @@ func runSet(args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to set config on %s: %w", *addr, err)
 	}
-	defer setResp.Body.Close()
+	defer func() { _ = setResp.Body.Close() }()
 
 	setBody, _ := io.ReadAll(setResp.Body)
 	if setResp.StatusCode != http.StatusOK {

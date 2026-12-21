@@ -163,7 +163,7 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 			return nil, err
 		}
 		tx = wrapSessionTx(cs, t)
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 	}
 
 	var leftStats *planner.TableStats
@@ -282,7 +282,7 @@ func (s *Coordinator) runVolcanoPlan(ctx context.Context, plan *planner.PlanNode
 		}
 		return nil, fmt.Errorf("volcano execution open error: %w", err)
 	}
-	defer exec.Close()
+	defer func() { _ = exec.Close() }()
 
 	skipRowMaps := cs != nil && cs.SkipRowMaps && !qInfo.Distinct
 	var rows []map[string]any
@@ -2140,7 +2140,7 @@ func (s *Coordinator) execSelectInto(targetTable, projections, fromClause string
 			}
 			tx = t
 			isEphemeral = true
-			defer tx.Rollback()
+			defer func() { _ = tx.Rollback() }()
 		}
 
 		for idx, row := range selRes.Rows {
@@ -2353,7 +2353,7 @@ func (s *Coordinator) execVDBESelect(cleaned string, start time.Time, cs *Client
 			return nil, err
 		}
 		tx = wrapSessionTx(cs, t)
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 	}
 
 	ctx := context.Background()
@@ -2509,7 +2509,7 @@ func (s *Coordinator) execSetOpSelect(setQuery *planner.SetOpQuery, start time.T
 		}
 		return nil, fmt.Errorf("set operation execution open error: %w", err)
 	}
-	defer currIter.Close()
+	defer func() { _ = currIter.Close() }()
 
 	var finalRows []map[string]any
 	for {
@@ -2858,12 +2858,12 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		scope := BuildTableScope(qInfo, schemas)
 		for _, j := range qInfo.Joins {
 			if jSch, err := s.getTable(cs, cleanIdentifier(j.Table)); err == nil && jSch != nil {
-				scope.Register(j.Table, j.Alias, jSch)
+				_ = scope.Register(j.Table, j.Alias, jSch)
 			}
 		}
 		if qInfo.Join != nil {
 			if jSch, err := s.getTable(cs, cleanIdentifier(qInfo.Join.Table)); err == nil && jSch != nil {
-				scope.Register(qInfo.Join.Table, qInfo.Join.Alias, jSch)
+				_ = scope.Register(qInfo.Join.Table, qInfo.Join.Alias, jSch)
 			}
 		}
 
@@ -3501,14 +3501,14 @@ func parseSelectVarAssignments(query string) (assignments []selectVarAssignment,
 	return nil, "", false, nil
 }
 
-func (s *Coordinator) setSessionVar(cs *ClientSession, varName string, val any) {
+func (s *Coordinator) setSessionVar(cs *ClientSession, varName string, val any) error {
 	if cs == nil {
-		return
+		return nil
 	}
 	if sv, ok := val.(storage.Value); ok {
 		val = formatStorageValue(sv)
 	}
-	cs.CoerceAndSetVar(varName, val)
+	return cs.CoerceAndSetVar(varName, val)
 }
 
 func (s *Coordinator) tryExecSelectVarAssignment(query string, start time.Time, cs *ClientSession) (bool, *QueryResult, error) {
@@ -3553,7 +3553,9 @@ func (s *Coordinator) tryExecSelectVarAssignment(query string, start time.Time, 
 					}
 				}
 			}
-			s.setSessionVar(cs, a.varName, val)
+			if err := s.setSessionVar(cs, a.varName, val); err != nil {
+				return true, nil, err
+			}
 		}
 
 		return true, &QueryResult{
@@ -3631,7 +3633,9 @@ func (s *Coordinator) tryExecSelectVarAssignment(query string, start time.Time, 
 				}
 			}
 
-			s.setSessionVar(cs, a.varName, finalVal)
+			if err := s.setSessionVar(cs, a.varName, finalVal); err != nil {
+				return true, nil, err
+			}
 			clean := strings.TrimPrefix(a.varName, "@")
 			evalMap["@"+clean] = finalVal
 			evalMap[clean] = finalVal

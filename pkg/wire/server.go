@@ -634,7 +634,7 @@ func (s *Server) handleCancelRequest(conn net.Conn) {
 }
 
 func (s *Server) handleConnection(conn net.Conn) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	connID := atomic.AddUint64(&s.connCounter, 1)
 	sessID := fmt.Sprintf("pg-%d", connID)

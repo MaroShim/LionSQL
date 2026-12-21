@@ -187,7 +187,7 @@ func (m *Mailer) sendRealSMTP(cfg SMTPConfig, to string, payload []byte) error {
 			return fmt.Errorf("SMTP dial failed: %w", err)
 		}
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	if err := conn.SetDeadline(time.Now().Add(mailerSMTPIOTimeout)); err != nil {
 		return fmt.Errorf("SMTP set deadline failed: %w", err)
@@ -197,7 +197,7 @@ func (m *Mailer) sendRealSMTP(cfg SMTPConfig, to string, payload []byte) error {
 	if err != nil {
 		return fmt.Errorf("SMTP client initialization failed: %w", err)
 	}
-	defer client.Quit()
+	defer func() { _ = client.Quit() }()
 
 	if auth != nil {
 		if ok, _ := client.Extension("AUTH"); ok {

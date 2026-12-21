@@ -19,7 +19,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Cannot open BUG_ARCHIVE.ko.md: %v\n", err)
 		os.Exit(1)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	scanner := bufio.NewScanner(f)
 	count := 0

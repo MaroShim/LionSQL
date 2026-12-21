@@ -56,11 +56,11 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Println("--------------------------------------------------------------------------------")
-	defer eng.Close()
+	defer func() { _ = eng.Close() }()
 
 	cat := catalog.New(eng)
 	coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
-	defer coord.Close()
+	defer func() { _ = coord.Close() }()
 
 	fmt.Print("Creating SSB Star Schema tables (customer, supplier, part, date, lineorder)... ")
 	tables := []string{

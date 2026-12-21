@@ -457,7 +457,7 @@ func runServer(args []string) error {
 			fmt.Println()
 			os.Exit(1)
 		}
-		defer dirLock.Release()
+		defer func() { _ = dirLock.Release() }()
 	}
 
 	var fgLogWriter *api.RotatingLogWriter
@@ -1024,7 +1024,7 @@ func runServer(args []string) error {
 			_ = eng.Close()
 			log.Fatalf("Failed to start PostgreSQL wire protocol listener: %v", err)
 		}
-		defer wireServer.Close()
+		defer func() { _ = wireServer.Close() }()
 	}
 
 	if tdsServer != nil {
@@ -1047,7 +1047,7 @@ func runServer(args []string) error {
 			_ = eng.Close()
 			log.Fatalf("Failed to start TDS wire protocol listener: %v", err)
 		}
-		defer tdsServer.Close()
+		defer func() { _ = tdsServer.Close() }()
 	}
 
 	// 10. Graceful Shutdown Notification Channel

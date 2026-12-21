@@ -30,14 +30,14 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 
 	tx, err := session.BeginTx(storage.TxOptions{ReadOnly: true})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	authCtx := s.extractAuthContext(r)
 	var listExpr FilterExpr
@@ -55,7 +55,7 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}
-	defer cursor.Close()
+	defer func() { _ = cursor.Close() }()
 
 	if format == "json" {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -194,7 +194,7 @@ func (s *Server) handleImportTable(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("file field is required in multipart upload: %w", err))
 			return
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 		reader = file
 	} else if strings.Contains(contentType, "application/json") {
 		var body any
@@ -228,14 +228,14 @@ func (s *Server) handleImportTable(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusInternalServerError, err)
 				return
 			}
-			defer session.Close()
+			defer func() { _ = session.Close() }()
 
 			tx, err := session.BeginTx(storage.TxOptions{ReadOnly: false})
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, err)
 				return
 			}
-			defer tx.Rollback()
+			defer func() { _ = tx.Rollback() }()
 
 			imported := 0
 			for idx, row := range recordList {
@@ -259,7 +259,7 @@ func (s *Server) handleImportTable(w http.ResponseWriter, r *http.Request) {
 										if err := cur.Err(); err != nil {
 											log.Printf("[import] identity scan error on %q: %v", tableName, err)
 										}
-										cur.Close()
+										_ = cur.Close()
 									}
 									return scanMax
 								})
@@ -364,14 +364,14 @@ func (s *Server) handleImportTable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 
 	tx, err := session.BeginTx(storage.TxOptions{ReadOnly: false})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	imported := 0
 	rowIdx := 0
@@ -418,7 +418,7 @@ func (s *Server) handleImportTable(w http.ResponseWriter, r *http.Request) {
 								if err := cur.Err(); err != nil {
 									log.Printf("[import] identity scan error on %q: %v", tableName, err)
 								}
-								cur.Close()
+								_ = cur.Close()
 							}
 							return scanMax
 						})

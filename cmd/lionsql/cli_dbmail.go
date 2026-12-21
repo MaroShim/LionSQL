@@ -58,7 +58,7 @@ func runDbMailWorker(args []string) error {
 	}
 
 	client := dbmail.NewSQLDBClient(db)
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 	worker := dbmail.NewWorker(cfg, client)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

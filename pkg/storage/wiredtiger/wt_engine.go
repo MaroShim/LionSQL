@@ -5774,7 +5774,7 @@ func (tx *WTTx) parentRecordExistsUnderLock(pTbl *storage.TableSchema, pCols []s
 	if err != nil {
 		return false, err
 	}
-	defer cur.Close()
+	defer func() { _ = cur.Close() }()
 	for cur.Next() {
 		r, rErr := cur.Row()
 		if rErr != nil {

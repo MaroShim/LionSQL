@@ -385,18 +385,18 @@ func (s *Coordinator) execBuiltinSystemProc(procLower string, rawArgs []string, 
 			if err != nil {
 				return nil, err
 			}
-			defer sess.Close()
+			defer func() { _ = sess.Close() }()
 			tx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
 			if err != nil {
 				return nil, err
 			}
-			defer tx.Rollback()
+			defer func() { _ = tx.Rollback() }()
 
 			cur, err := tx.Scan(objName)
 			if err != nil {
 				return nil, err
 			}
-			defer cur.Close()
+			defer func() { _ = cur.Close() }()
 			rowCount := int64(0)
 			for cur.Next() {
 				rowCount++
@@ -1200,7 +1200,10 @@ func (s *Coordinator) execProcedureCall(query string, start time.Time, cs *Clien
 					found = true
 				}
 				if found {
-					cs.CoerceAndSetVarLocked(callerVar, outVal)
+					if err := cs.CoerceAndSetVarLocked(callerVar, outVal); err != nil {
+						cs.Mu.Unlock()
+						return nil, err
+					}
 				}
 			}
 		}
@@ -1499,7 +1502,10 @@ func (s *Coordinator) execSpExecuteSQL(args []string, rawArgs []string, start ti
 				found = true
 			}
 			if found {
-				cs.CoerceAndSetVarLocked(callerVar, outVal)
+				if err := cs.CoerceAndSetVarLocked(callerVar, outVal); err != nil {
+					cs.Mu.Unlock()
+					return nil, err
+				}
 			}
 		}
 		cs.Mu.Unlock()

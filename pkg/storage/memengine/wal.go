@@ -802,7 +802,7 @@ func ReplayWAL(path string, applyFn func(rec WALRecord) error) (int64, error) {
 			return 0, err
 		}
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	stat, err := file.Stat()
 	if err != nil {

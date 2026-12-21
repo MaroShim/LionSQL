@@ -631,12 +631,12 @@ func killNow(cmd *exec.Cmd, waitCh <-chan error) {
 		return
 	}
 	select {
-	case <-waitCh:
+	case _ = <-waitCh:
 		return
 	default:
 	}
 	_ = cmd.Process.Kill()
-	<-waitCh
+	_ = <-waitCh
 }
 
 func gracefulStop(cmd *exec.Cmd, waitCh <-chan error) {
@@ -649,17 +649,17 @@ func gracefulStopTimed(cmd *exec.Cmd, waitCh <-chan error, limit time.Duration) 
 		return nil
 	}
 	select {
-	case <-waitCh:
+	case _ = <-waitCh:
 		return nil
 	default:
 	}
 	_ = cmd.Process.Signal(syscall.SIGTERM)
 	select {
-	case <-waitCh:
+	case _ = <-waitCh:
 		return nil
 	case <-time.After(limit):
 		_ = cmd.Process.Kill()
-		<-waitCh
+		_ = <-waitCh
 		return fmt.Errorf("process did not terminate within %s of SIGTERM", limit)
 	}
 }

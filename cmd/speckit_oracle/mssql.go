@@ -384,13 +384,13 @@ func runMSSQL(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 				errOnce.Do(func() { firstErr = fmt.Errorf("mssql conn: %w", err) })
 				return
 			}
-			defer msConn.Close()
+			defer func() { _ = msConn.Close() }()
 			lionConn, err := lionDB.Conn(ctx)
 			if err != nil {
 				errOnce.Do(func() { firstErr = fmt.Errorf("lionsql tds conn: %w", err) })
 				return
 			}
-			defer lionConn.Close()
+			defer func() { _ = lionConn.Close() }()
 
 			rngSetup := rand.New(rand.NewSource(cfg.seed + int64(wid)*1009))
 			multi, err := setupMSSQLMultiTable(ctx, msConn, rngSetup, wid)

@@ -178,7 +178,7 @@ func (f *VMFrame) routeOutputRow(data *proc.DMLData, oldRec, newRec storage.Reco
 									if err := cur.Err(); err != nil {
 										log.Printf("[vm] identity scan error on %q: %v", targetPhys, err)
 									}
-									cur.Close()
+									_ = cur.Close()
 								}
 								return maxID, hasRows
 							})
@@ -1821,7 +1821,7 @@ vmLoop:
 								}
 							}
 							_ = cur.Err()
-							cur.Close()
+							_ = cur.Close()
 						}
 						return maxID, hasRows
 					})

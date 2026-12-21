@@ -233,7 +233,7 @@ func main() {
 			if err != nil {
 				return
 			}
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 
 			stmts := prepareWorkerStmts(ctx, conn, protocol)
 			defer stmts.close()
@@ -625,7 +625,7 @@ func seedTPCCData(db *sql.DB, numWarehouses, numItems, numCustPerDist int) error
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	for i := 1; i <= numItems; i += 50 {
 		end := i + 50
@@ -655,7 +655,7 @@ func seedTPCCData(db *sql.DB, numWarehouses, numItems, numCustPerDist int) error
 		if err != nil {
 			return err
 		}
-		defer wTx.Rollback()
+		defer func() { _ = wTx.Rollback() }()
 
 		if _, err := wTx.Exec(fmt.Sprintf("INSERT INTO warehouse (w_id, w_name, w_tax, w_ytd) VALUES (%d, 'wh_%d', 0.0825, 300000.0);", w, w)); err != nil {
 			return err
@@ -730,19 +730,19 @@ type workerStmts struct {
 
 func (ws *workerStmts) close() {
 	if ws.stmtPayment != nil {
-		ws.stmtPayment.Close()
+		_ = ws.stmtPayment.Close()
 	}
 	if ws.stmtOrderStatus != nil {
-		ws.stmtOrderStatus.Close()
+		_ = ws.stmtOrderStatus.Close()
 	}
 	if ws.stmtStockLevel != nil {
-		ws.stmtStockLevel.Close()
+		_ = ws.stmtStockLevel.Close()
 	}
 	if ws.stmtDelivery != nil {
-		ws.stmtDelivery.Close()
+		_ = ws.stmtDelivery.Close()
 	}
 	if ws.stmtNewOrder != nil {
-		ws.stmtNewOrder.Close()
+		_ = ws.stmtNewOrder.Close()
 	}
 }
 

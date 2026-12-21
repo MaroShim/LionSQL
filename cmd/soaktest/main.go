@@ -173,7 +173,7 @@ func run(binPath, engine string, duration, sampleEvery time.Duration, workers, r
 	if err != nil {
 		return 2, err
 	}
-	defer logFile.Close()
+	defer func() { _ = logFile.Close() }()
 	srv.Stdout, srv.Stderr = logFile, logFile
 	if err := srv.Start(); err != nil {
 		return 2, fmt.Errorf("start server: %w", err)
@@ -483,7 +483,7 @@ func stopServer(cmd *exec.Cmd, waitCh <-chan error) {
 		return
 	}
 	select {
-	case <-waitCh:
+	case _ = <-waitCh:
 		return
 	default:
 	}
@@ -491,12 +491,12 @@ func stopServer(cmd *exec.Cmd, waitCh <-chan error) {
 		fmt.Fprintf(os.Stderr, "soaktest: SIGTERM: %v\n", err)
 	}
 	select {
-	case <-waitCh:
+	case _ = <-waitCh:
 	case <-time.After(1500 * time.Millisecond):
 		if err := cmd.Process.Kill(); err != nil {
 			fmt.Fprintf(os.Stderr, "soaktest: SIGKILL: %v\n", err)
 		}
-		<-waitCh
+		_ = <-waitCh
 	}
 }
 
@@ -532,7 +532,7 @@ func scrapeRuntimeMetrics(httpPort int) (heapKB int64, goroutines int) {
 	if err != nil {
 		return 0, 0
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return 0, 0
@@ -607,7 +607,7 @@ func writeCSV(path string, samples []sample) error {
 	}
 	w.Flush()
 	if err := w.Error(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	return f.Close()

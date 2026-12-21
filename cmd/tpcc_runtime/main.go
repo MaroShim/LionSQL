@@ -158,7 +158,7 @@ func main() {
 	fmt.Printf(" [Duration]       %v\n", *durationFlag)
 	fmt.Println("--------------------------------------------------------------------------------")
 	defer func() {
-		eng.Close()
+		_ = eng.Close()
 	}()
 
 	// 2. Create 9 TPC-C Tables
@@ -247,7 +247,7 @@ func main() {
 			if err != nil {
 				return
 			}
-			defer sess.Close()
+			defer func() { _ = sess.Close() }()
 
 			for {
 				select {
@@ -460,7 +460,7 @@ func runVDBENewOrder(exec *runtime.Executor, cache *runtime.PlanCache, sess stor
 	if err != nil {
 		return false
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	// 1. Run header via VDBE Bytecode within atomic tx
 	_, _, err = exec.RunInTx(progHeader, map[string]any{
@@ -546,7 +546,7 @@ func runVDBEDelivery(exec *runtime.Executor, cache *runtime.PlanCache, sess stor
 	if err != nil {
 		return false
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	for d := 1; d <= 10; d++ {
 		noKey := fmt.Sprintf("%d_%d_1001", wID, d)
@@ -567,7 +567,7 @@ func runVDBEStockLevel(exec *runtime.Executor, cache *runtime.PlanCache, sess st
 	if err != nil {
 		return false
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	dKey := fmt.Sprintf("%d_%d", wID, dID)
 	for k := 0; k < 5; k++ {
@@ -712,7 +712,7 @@ func createTPCCTables(eng storage.Engine) {
 
 func seedTPCCData(eng storage.Engine, warehouses, items, custPerDist int) {
 	sess, _ := eng.NewSession()
-	defer sess.Close()
+	defer func() { _ = sess.Close() }()
 
 	// 1. Items
 	tx, _ := sess.BeginTx(storage.TxOptions{})

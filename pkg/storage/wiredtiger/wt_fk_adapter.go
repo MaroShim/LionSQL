@@ -73,7 +73,7 @@ func (a *wtFkAdapter) SeekUniqueIndex(tableName string, cols []string, vals []st
 	if err != nil {
 		return false, err
 	}
-	defer cur.Close()
+	defer func() { _ = cur.Close() }()
 	found := cur.Next()
 	if err := cur.Err(); err != nil {
 		return false, err
@@ -86,7 +86,7 @@ func (a *wtFkAdapter) ScanRowsForFK(tableName string, matchFunc func(row storage
 	if err != nil {
 		return false, err
 	}
-	defer cur.Close()
+	defer func() { _ = cur.Close() }()
 
 	for cur.Next() {
 		row, rErr := cur.Row()
@@ -116,7 +116,7 @@ func (a *wtFkAdapter) FindChildPKs(childTable string, fk storage.ForeignKeySchem
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close()
+	defer func() { _ = cur.Close() }()
 
 	var matchingPKs []storage.Value
 	for cur.Next() {

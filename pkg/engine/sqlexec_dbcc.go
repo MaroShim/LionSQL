@@ -125,13 +125,13 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 		if err != nil {
 			return nil, err
 		}
-		defer session.Close()
+		defer func() { _ = session.Close() }()
 
 		tx, err := session.BeginTx(storage.TxOptions{ReadOnly: true})
 		if err != nil {
 			return nil, err
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 
 		rowCount := int64(0)
 		pkSet := make(map[storage.Value]struct{})
@@ -159,7 +159,7 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 			if cur.Err() != nil {
 				consistErrors++
 			}
-			cur.Close()
+			_ = cur.Close()
 		}
 
 		for _, idx := range schema.Indexes {
@@ -169,7 +169,7 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 				if cur.Err() != nil {
 					consistErrors++
 				}
-				cur.Close()
+				_ = cur.Close()
 			}
 		}
 
@@ -208,13 +208,13 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 		if err != nil {
 			return nil, err
 		}
-		defer session.Close()
+		defer func() { _ = session.Close() }()
 
 		tx, err := session.BeginTx(storage.TxOptions{ReadOnly: true})
 		if err != nil {
 			return nil, err
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 
 		totalAllocErrors := 0
 		totalConsistErrors := 0
@@ -248,7 +248,7 @@ func (s *Coordinator) execDBCC(query string, start time.Time, cs *ClientSession)
 				if cur.Err() != nil {
 					totalConsistErrors++
 				}
-				cur.Close()
+				_ = cur.Close()
 			}
 			messages = append(messages, fmt.Sprintf("There are %d rows in 1 pages for object %q.", rowCount, tbl.Name))
 		}

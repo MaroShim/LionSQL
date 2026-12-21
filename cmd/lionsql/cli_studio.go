@@ -63,7 +63,7 @@ func runStudioProxyWithContext(ctx context.Context, args []string) error {
 		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 		w.Header().Set("Pragma", "no-cache")
 		w.Header().Set("Expires", "0")
-		w.Write(html)
+		_, _ = w.Write(html)
 	})
 
 	// 2. Proxy all /api/ endpoints to target LionSQL server

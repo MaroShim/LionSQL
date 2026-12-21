@@ -182,7 +182,7 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 				undos = append(undos, func() {
 					for i, k := range savedKeys {
 						if r, err := savedEntries[i].materialize(targetTd); err == nil {
-							targetTd.putRowAndVer(k, r, 1)
+							_ = targetTd.putRowAndVer(k, r, 1)
 						}
 					}
 					targetTd.Keys = savedKeys
@@ -305,7 +305,9 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 			if !hadKey {
 				td.Keys = append(td.Keys, op.Key)
 			}
-			td.putRowAndVer(op.Key, row, 1)
+			if err := td.putRowAndVer(op.Key, row, 1); err != nil {
+				return rollback(fmt.Errorf("memengine: wal replay OpInsert on table %q failed (pk=%s): %w", td.Schema.Name, op.Key, err))
+			}
 			if td.Schema.IsPartitioned() {
 				if pKey, err := td.Schema.ComputePartitionKeyFromRow(row); err == nil {
 					td.addPartitionKey(pKey, op.Key)
@@ -316,7 +318,7 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 			insertedRow := row
 			undos = append(undos, func() {
 				if hadOld {
-					targetTd.putRowAndVer(pkVal, oldRow, oldVer)
+					_ = targetTd.putRowAndVer(pkVal, oldRow, oldVer)
 				} else {
 					targetTd.deleteRowAndVer(pkVal)
 					if !hadKey {
@@ -372,7 +374,9 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 			if !hadKey {
 				td.Keys = append(td.Keys, op.Key)
 			}
-			td.putRowAndVer(op.Key, row, op.BaseVer+1)
+			if err := td.putRowAndVer(op.Key, row, op.BaseVer+1); err != nil {
+				return rollback(fmt.Errorf("memengine: wal replay OpUpdate on table %q failed (pk=%s): %w", td.Schema.Name, op.Key, err))
+			}
 			var oldPKey, newPKey string
 			if td.Schema.IsPartitioned() {
 				if hadOld {
@@ -396,7 +400,7 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 			savedNewPKey := newPKey
 			undos = append(undos, func() {
 				if hadOld {
-					targetTd.putRowAndVer(pkVal, savedOldRow, savedOldVer)
+					_ = targetTd.putRowAndVer(pkVal, savedOldRow, savedOldVer)
 					if targetTd.Schema.IsPartitioned() {
 						if savedNewPKey != "" {
 							targetTd.removePartitionKey(savedNewPKey, pkVal)
@@ -461,7 +465,7 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 				savedRow := oldRow
 				savedVer := oldVer
 				undos = append(undos, func() {
-					targetTd.putRowAndVer(pkVal, savedRow, savedVer)
+					_ = targetTd.putRowAndVer(pkVal, savedRow, savedVer)
 					if hadKey && !targetTd.hasKey(pkVal) {
 						targetTd.Keys = append(targetTd.Keys, pkVal)
 					}

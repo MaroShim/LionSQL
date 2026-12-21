@@ -151,7 +151,7 @@ func (s *Server) handleExecProc(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 
 	res, err := s.executor.Run(prog, procName, normalizedArgs, session)
 	if err != nil {

@@ -1507,7 +1507,7 @@ func (cs *ClientSession) ExecuteProgram(
 		if err != nil {
 			return nil, false, err
 		}
-		defer sess.Close()
+		defer func() { _ = sess.Close() }()
 		res, err = exec.RunContext(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess))
 		return res, false, err
 	}
@@ -1650,7 +1650,7 @@ func (cs *ClientSession) ExecuteProgram(
 		if err != nil {
 			return nil, false, err
 		}
-		defer sess.Close()
+		defer func() { _ = sess.Close() }()
 		res, err = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess), txOpts)
 		cs.Mu.Lock()
 		syncIdentity(res)

@@ -79,7 +79,7 @@ func (s *Coordinator) tryMinMaxIndexSeek(qInfo *planner.QueryInfo, tblSch *stora
 			return nil, err, true
 		}
 		tx = t
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 	}
 
 	outCols := make([]string, 0, len(qInfo.Projections))

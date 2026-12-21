@@ -151,7 +151,7 @@ func (s *Server) handleGetRecords(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 
 	tx, err := session.BeginTx(storage.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -170,7 +170,7 @@ func (s *Server) handleGetRecords(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}
-	defer cursor.Close()
+	defer func() { _ = cursor.Close() }()
 
 	const maxRecordsScanLimit = 1000
 
@@ -446,7 +446,7 @@ func (s *Server) handleGetSingleRecord(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 
 	tx, err := session.BeginTx(storage.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -497,7 +497,7 @@ func (s *Server) handleCreateRecord(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 
 	tx, err := session.BeginTx(storage.TxOptions{ReadOnly: false})
 	if err != nil {
@@ -610,7 +610,7 @@ func (s *Server) handleUpdateRecord(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 
 	tx, err := session.BeginTx(storage.TxOptions{ReadOnly: false})
 	if err != nil {
@@ -695,7 +695,7 @@ func (s *Server) handleDeleteRecord(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 
 	tx, err := session.BeginTx(storage.TxOptions{ReadOnly: false})
 	if err != nil {

@@ -40,7 +40,7 @@ func apiRequest(method, endpoint string, payload any) (int, []byte, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBytes, err := io.ReadAll(resp.Body)
 	return resp.StatusCode, respBytes, err

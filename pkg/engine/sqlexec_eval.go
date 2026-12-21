@@ -185,7 +185,7 @@ func ValidateWhereClauseWithSchemas(whereStr string, schemas ...*storage.TableSc
 	scope := planner.NewTableScope()
 	for _, sch := range schemas {
 		if sch != nil {
-			scope.Register(sch.Name, "", sch)
+			_ = scope.Register(sch.Name, "", sch)
 		}
 	}
 
@@ -297,9 +297,9 @@ func ValidateJoinScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchema)
 
 	joinScope := planner.NewTableScope()
 	if qInfo.TableName != "" {
-		joinScope.Register(qInfo.TableName, qInfo.TableAlias, findSchema(qInfo.TableName))
+		_ = joinScope.Register(qInfo.TableName, qInfo.TableAlias, findSchema(qInfo.TableName))
 	} else if len(schemas) == 1 && qInfo.TableAlias != "" {
-		joinScope.Register("", qInfo.TableAlias, schemas[0])
+		_ = joinScope.Register("", qInfo.TableAlias, schemas[0])
 	}
 
 	validateKey := func(key string, scope *planner.TableScope) error {
@@ -323,7 +323,7 @@ func ValidateJoinScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchema)
 			if j == nil {
 				continue
 			}
-			joinScope.Register(j.Table, j.Alias, findSchema(j.Table))
+			_ = joinScope.Register(j.Table, j.Alias, findSchema(j.Table))
 			if err := validateKey(j.LeftKey, joinScope); err != nil {
 				return err
 			}
@@ -337,7 +337,7 @@ func ValidateJoinScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchema)
 			}
 		}
 	} else if qInfo.Join != nil {
-		joinScope.Register(qInfo.Join.Table, qInfo.Join.Alias, findSchema(qInfo.Join.Table))
+		_ = joinScope.Register(qInfo.Join.Table, qInfo.Join.Alias, findSchema(qInfo.Join.Table))
 		if err := validateKey(qInfo.Join.LeftKey, joinScope); err != nil {
 			return err
 		}
@@ -414,9 +414,9 @@ func BuildTableScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchema) *
 		if priSch == nil && len(schemas) == 1 && len(qInfo.Joins) == 0 && qInfo.Join == nil {
 			priSch = schemas[0]
 		}
-		scope.Register(qInfo.TableName, qInfo.TableAlias, priSch)
+		_ = scope.Register(qInfo.TableName, qInfo.TableAlias, priSch)
 	} else if len(schemas) == 1 && qInfo.TableAlias != "" {
-		scope.Register("", qInfo.TableAlias, schemas[0])
+		_ = scope.Register("", qInfo.TableAlias, schemas[0])
 	}
 	// 2. Joins
 	for _, j := range qInfo.Joins {
@@ -434,7 +434,7 @@ func BuildTableScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchema) *
 				break
 			}
 		}
-		scope.Register(j.Table, j.Alias, jSch)
+		_ = scope.Register(j.Table, j.Alias, jSch)
 	}
 	if qInfo.Join != nil && !strings.EqualFold(qInfo.Join.Type, "SEMI") && !strings.EqualFold(qInfo.Join.Type, "ANTI") && !strings.EqualFold(qInfo.Join.Type, "ANTI_NULL_AWARE") {
 		var jSch *storage.TableSchema
@@ -445,11 +445,11 @@ func BuildTableScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchema) *
 				break
 			}
 		}
-		scope.Register(qInfo.Join.Table, qInfo.Join.Alias, jSch)
+		_ = scope.Register(qInfo.Join.Table, qInfo.Join.Alias, jSch)
 	}
 	// 3. CTEs
 	for _, cte := range qInfo.CTEs {
-		scope.Register(cte.Name, "", nil)
+		_ = scope.Register(cte.Name, "", nil)
 	}
 	// 4. Projection aliases and output column names
 	for _, proj := range qInfo.Projections {
@@ -712,7 +712,7 @@ func ValidateOrderByClauseWithSchemas(orderStr string, schemas ...*storage.Table
 	scope := planner.NewTableScope()
 	for _, sch := range schemas {
 		if sch != nil {
-			scope.Register(sch.Name, "", sch)
+			_ = scope.Register(sch.Name, "", sch)
 		}
 	}
 	return ValidateOrderByClauseWithScope(orderStr, scope)
@@ -786,7 +786,7 @@ func ValidateGroupByClauseWithSchemas(groupStr string, schemas ...*storage.Table
 	scope := planner.NewTableScope()
 	for _, sch := range schemas {
 		if sch != nil {
-			scope.Register(sch.Name, "", sch)
+			_ = scope.Register(sch.Name, "", sch)
 		}
 	}
 	return ValidateGroupByClauseWithScope(groupStr, scope)
@@ -1426,13 +1426,13 @@ func (s *Coordinator) execIndexSelect(qInfo *planner.QueryInfo, tableName string
 		if err != nil {
 			return nil, false
 		}
-		defer session.Close()
+		defer func() { _ = session.Close() }()
 		t, err := session.BeginTx(storage.TxOptions{ReadOnly: true})
 		if err != nil {
 			return nil, false
 		}
 		tx = t
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 	}
 
 	eqColVals, _ := parseWhereConditions(whereClause)
@@ -1448,7 +1448,7 @@ func (s *Coordinator) execIndexSelect(qInfo *planner.QueryInfo, tableName string
 	if err != nil {
 		return nil, false
 	}
-	defer cursor.Close()
+	defer func() { _ = cursor.Close() }()
 
 	// Determine projection columns.
 	projections := qInfo.Projections

@@ -106,7 +106,9 @@ func (s *Coordinator) PrepareDMLPlan(rawQuery string) (*PreparedDMLPlan, error) 
 	}
 
 	scope := planner.NewTableScope()
-	scope.Register(dml.Table, dml.TableAlias, schema)
+	if err := scope.Register(dml.Table, dml.TableAlias, schema); err != nil {
+		return nil, err
+	}
 	if err := ValidateSetClauseWithScope(dml.Set, schema, scope); err != nil {
 		return nil, err
 	}
@@ -508,7 +510,7 @@ func (s *Coordinator) execPreparedDMLPlanOnce(cs *ClientSession, plan *PreparedD
 	if scanErr == nil {
 		scanErr = cursor.Err()
 	}
-	cursor.Close()
+	_ = cursor.Close()
 
 	if scanErr != nil {
 		rollbackEphemeral()

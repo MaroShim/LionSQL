@@ -196,7 +196,7 @@ func (w *WebhookSink) Publish(ctx context.Context, msg *OutboxMessage) error {
 	if err != nil {
 		return fmt.Errorf("webhook http dispatch error: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
@@ -323,7 +323,7 @@ func (k *KafkaRESTSink) Publish(ctx context.Context, msg *OutboxMessage) error {
 	if err != nil {
 		return fmt.Errorf("kafka rest request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
@@ -471,7 +471,7 @@ func (r *RabbitMQHTTPSink) Publish(ctx context.Context, msg *OutboxMessage) erro
 	if err != nil {
 		return fmt.Errorf("rabbitmq request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))

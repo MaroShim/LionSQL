@@ -302,7 +302,7 @@ func (g *GatherIterator) Open(ctx context.Context) error {
 	go func() {
 		defer g.wg.Done()
 		defer close(jobCh)
-		defer cursor.Close()
+		defer func() { _ = cursor.Close() }()
 
 		batchCur, hasBatchRaw := cursor.(storage.RawBatchCursor)
 		rawCur, hasRaw := cursor.(storage.RawTupleCursor)

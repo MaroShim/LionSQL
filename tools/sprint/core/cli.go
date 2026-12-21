@@ -155,7 +155,10 @@ func RunCLI(backend Backend, appTitle string, args []string) {
 			domain = args[3]
 		}
 		if len(args) >= 5 {
-			fmt.Sscanf(args[4], "%d", &prio)
+			if _, err := fmt.Sscanf(args[4], "%d", &prio); err != nil {
+				fmt.Printf("Error: invalid priority %q: %v\n", args[4], err)
+				os.Exit(1)
+			}
 		}
 		if len(args) >= 6 {
 			planDoc = args[5]

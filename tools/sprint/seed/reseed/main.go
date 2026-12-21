@@ -31,11 +31,14 @@ func main() {
 		fmt.Printf("Login err: %v\n", err)
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var authRes struct {
 		Token string `json:"token"`
 	}
-	json.NewDecoder(resp.Body).Decode(&authRes)
+	if err := json.NewDecoder(resp.Body).Decode(&authRes); err != nil {
+		fmt.Printf("auth decode error: %v\n", err)
+		return
+	}
 
 	token := authRes.Token
 	execSQL := func(query string) error {
@@ -47,12 +50,14 @@ func main() {
 		if err != nil {
 			return err
 		}
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
 		var qResp struct {
 			Success bool   `json:"success"`
 			Error   string `json:"error"`
 		}
-		json.NewDecoder(res.Body).Decode(&qResp)
+		if err := json.NewDecoder(res.Body).Decode(&qResp); err != nil {
+			return fmt.Errorf("decode SQL response error: %w", err)
+		}
 		if !qResp.Success && qResp.Error != "" {
 			return fmt.Errorf("SQL error: %s", qResp.Error)
 		}

@@ -81,7 +81,7 @@ func (h *singleFileHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to read app file", http.StatusInternalServerError)
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	fi, err := f.Stat()
 	if err != nil {
@@ -175,7 +175,7 @@ func (h *SandboxSPAHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f, err := h.fsys.Open(clean)
 		if err == nil {
-			defer f.Close()
+			defer func() { _ = f.Close() }()
 			if fi, sErr := f.Stat(); sErr == nil && fi.Mode().IsRegular() {
 				if rsc, ok := f.(io.ReadSeeker); ok {
 					if ctype := mime.TypeByExtension(path.Ext(clean)); ctype != "" {
@@ -205,7 +205,7 @@ func (h *SandboxSPAHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to read index.html", http.StatusInternalServerError)
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	fi, err := f.Stat()
 	if err != nil {

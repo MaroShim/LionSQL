@@ -656,7 +656,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("missing backup archive file (field 'backup' or 'file')"))
 			return
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 
 		res, err := backup.RestoreBackup(file, s.engine, s.catalog, opts)
 		if err != nil {

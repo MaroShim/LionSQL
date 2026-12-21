@@ -456,7 +456,7 @@ func (s *Coordinator) tryPKLookupBypass(query string, start time.Time, cs *Clien
 			return nil, nil, false
 		}
 		tx = t
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 	}
 
 	// Query storage engine directly via primary key

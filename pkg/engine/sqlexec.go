@@ -1393,7 +1393,7 @@ func (s *Coordinator) commitSessionTxUnderTxMgrLock(cs *ClientSession) error {
 	if txMgr != nil {
 		commitErr = txMgr.Commit(context.Background())
 	} else if tx != nil {
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		commitErr = tx.Commit()
 	}
 

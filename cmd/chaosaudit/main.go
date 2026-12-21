@@ -177,7 +177,7 @@ func runSingleEngine(parentCtx context.Context, engName string, cfg Config) (Eng
 
 	cat := catalog.New(eng)
 	coord := engine.NewCoordinator(cat, eng, engine.Config{})
-	defer coord.Close()
+	defer func() { _ = coord.Close() }()
 
 	setupSess := "chaos_setup"
 	if _, err := coord.GetOrCreateSession(setupSess); err != nil {
@@ -460,12 +460,12 @@ func runInvariantAudit(eng storage.Engine, cat *catalog.Catalog, coord *engine.C
 	if err != nil {
 		return fmt.Errorf("storage NewSession: %w", err)
 	}
-	defer sess.Close()
+	defer func() { _ = sess.Close() }()
 	tx, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
 	if err != nil {
 		return fmt.Errorf("storage BeginTx: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	tbls, err := tx.ListTables()
 	if err != nil {

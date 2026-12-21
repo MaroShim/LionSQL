@@ -86,8 +86,8 @@ func runMigrateUp(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer eng.Close()
-	defer coord.Close()
+	defer func() { _ = eng.Close() }()
+	defer func() { _ = coord.Close() }()
 
 	ctx := context.Background()
 	fmt.Printf("[lionsql] Applying migrations from %s...\n", *migrationsDir)
@@ -132,8 +132,8 @@ func runMigrateDown(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer eng.Close()
-	defer coord.Close()
+	defer func() { _ = eng.Close() }()
+	defer func() { _ = coord.Close() }()
 
 	ctx := context.Background()
 	fmt.Printf("[lionsql] Rolling back migrations from %s...\n", *migrationsDir)
@@ -176,8 +176,8 @@ func runMigrateStatus(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer eng.Close()
-	defer coord.Close()
+	defer func() { _ = eng.Close() }()
+	defer func() { _ = coord.Close() }()
 
 	ctx := context.Background()
 	statuses, err := migrate.Status(ctx, coord, *migrationsDir)
@@ -203,6 +203,8 @@ func runMigrateStatus(args []string) error {
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", s.Version, s.Name, statusStr, appliedAtStr, durStr)
 	}
-	w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
 	return nil
 }

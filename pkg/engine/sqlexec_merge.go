@@ -503,7 +503,7 @@ if err := tx.Update(parsed.targetTable, pkVal, updatedRec); err != nil {
 									if err := cur.Err(); err != nil {
 										log.Printf("[merge] identity scan error on %q: %v", parsed.targetTable, err)
 									}
-									cur.Close()
+									_ = cur.Close()
 								}
 								return scanMax
 							})
@@ -583,7 +583,7 @@ if err := tx.Insert(parsed.targetTable, newRec); err != nil {
 	if err != nil {
 		return nil, fmt.Errorf("failed to scan target table %q: %w", parsed.targetTable, err)
 	}
-	defer targetCursor.Close()
+	defer func() { _ = targetCursor.Close() }()
 
 	var targetRows []storage.Record
 	for targetCursor.Next() {
@@ -742,7 +742,7 @@ if err := tx.Update(parsed.targetTable, pkVal, updatedRec); err != nil {
 								if err := cur.Err(); err != nil {
 									log.Printf("[merge] identity scan error on %q: %v", parsed.targetTable, err)
 								}
-								cur.Close()
+								_ = cur.Close()
 							}
 							return scanMax
 						})
@@ -906,7 +906,7 @@ func (s *Coordinator) loadMergeSourceRows(parsed *parsedMerge, tx storage.Transa
 	if err != nil {
 		return nil, fmt.Errorf("source table %q not found: %w", sourceTable, err)
 	}
-	defer cur.Close()
+	defer func() { _ = cur.Close() }()
 
 	var rows []map[string]any
 	for cur.Next() {

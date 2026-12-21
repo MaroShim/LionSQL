@@ -117,7 +117,7 @@ func (a *WALArchiver) ArchiveSegment(walPath string) (*ArchivedSegment, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 
 	// [RULE:PathSecurity] Enforce 0600 permissions on WAL archive segments
 	dst, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)

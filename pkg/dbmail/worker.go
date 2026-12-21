@@ -387,7 +387,7 @@ func (w *Worker) defaultSendMail(addr string, a smtp.Auth, from string, to []str
 		_ = conn.Close()
 		return fmt.Errorf("smtp client init failed: %w", err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	if w.cfg.UseTLS {
 		tlsConfig := &tls.Config{

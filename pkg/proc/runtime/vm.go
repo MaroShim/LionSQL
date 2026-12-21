@@ -2105,7 +2105,7 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 	if err := exec.Open(ctx); err != nil {
 		return nil, nil, nil, fmt.Errorf("volcano execution open error: %w", err)
 	}
-	defer exec.Close()
+	defer func() { _ = exec.Close() }()
 
 	skipRowMaps := f.skipRowMaps && (queryData == nil || queryData.IntoVar == "") && !qInfo.Distinct
 	var rows []map[string]any
@@ -2491,7 +2491,7 @@ func (f *VMFrame) execInsertSelect(data *proc.DMLData) (int64, error) {
 						maxID = 0
 						hasRows = false
 					}
-					cur.Close()
+					_ = cur.Close()
 				}
 				return maxID, hasRows
 			})
@@ -2833,7 +2833,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 						maxID = 0
 						hasRows = false
 					}
-					cur.Close()
+					_ = cur.Close()
 				}
 				return maxID, hasRows
 			})
@@ -3156,7 +3156,7 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 			return 0, fmt.Errorf("updateWhere scan error on %s: %w", targetTable, err)
 		}
 	}
-	defer cursor.Close()
+	defer func() { _ = cursor.Close() }()
 
 	tableSchema, _ = f.getTableSchema(targetTable)
 	hasTriggers = f.executor != nil && f.executor.HasTriggers(targetTable, "UPDATE")
@@ -3386,7 +3386,7 @@ func (f *VMFrame) execDeleteWhere(data *proc.DMLData) (int64, error) {
 			return 0, fmt.Errorf("deleteWhere scan error on %s: %w", targetTable, err)
 		}
 	}
-	defer cursor.Close()
+	defer func() { _ = cursor.Close() }()
 
 	tableSchema, _ := f.getTableSchema(targetTable)
 	hasTriggers := f.executor != nil && f.executor.HasTriggers(targetTable, "DELETE")
@@ -3499,7 +3499,7 @@ func (f *VMFrame) execTruncate(tableName string) error {
 	if err != nil {
 		return fmt.Errorf("truncate scan error on %s: %w", tblName, err)
 	}
-	defer cursor.Close()
+	defer func() { _ = cursor.Close() }()
 
 	tableSchema, _ := f.getTableSchema(tblName)
 
@@ -3619,7 +3619,7 @@ func (f *VMFrame) execSelectInto(data *proc.SelectIntoData) (storage.Value, erro
 	if err != nil {
 		return storage.NullValue(storage.TypeUnknown), err
 	}
-	defer cursor.Close()
+	defer func() { _ = cursor.Close() }()
 
 	// P-2 Optimization: Lazy decoding & selective filter for RawTupleCursor
 	tableSchema, _ := f.getTableSchema(targetTable)
@@ -3943,7 +3943,7 @@ func (f *VMFrame) scanCursorRows(tableName string, whereExpr proc.Expr, userCols
 			return nil, nil, err
 		}
 	}
-	defer cursor.Close()
+	defer func() { _ = cursor.Close() }()
 
 	// P-2 Optimization: Lazy decoding & selective filter for RawTupleCursor
 	tableSchema, _ := f.getTableSchema(tableName)
