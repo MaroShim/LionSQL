@@ -558,7 +558,7 @@
 | `PENDING` | **`HARDEN-REVIEW-V099-1`** | `v0.99.0` | ENGINE | P2 | Remediate remaining P1/P2 codebase review edge cases (WT ALTER rollback, 3-tier USE DB, BIGINT precision, Auth/Catalog/Wire) | [`notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`](notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md) |  |
 | `PENDING` | **`HARDEN-SQL-SPIKE-V099-1`** | `v0.99.0` | ENGINE | P2 | SQL 문법 기반 메모리·스토리지·CPU·FD 급증 방어 (Batch 1~5: 내장함수/루프·재귀/조인·정렬·집계/CTE·MERGE/work_mem) | [`notes/SQL_RESOURCE_SPIKE_GUARD_V099_PLAN.ko.md`](notes/SQL_RESOURCE_SPIKE_GUARD_V099_PLAN.ko.md) |  |
 | `PENDING` | **`HARDEN-VALIDATOR-POST10-1`** | `Post-1.0` | PLANNER | P2 | Validator Batch D: Binder 프로덕션 연결 및 SELECT/우회 경로 단일 AST 검증 통합 (Post-1.0 이관) | [`notes/VALIDATOR_HARDENING_V099_PLAN.ko.md`](notes/VALIDATOR_HARDENING_V099_PLAN.ko.md) |  |
-| `PENDING` | **`HARDEN-VALIDATOR-V099-1`** | `v0.99.0` | PLANNER | P2 | Validator/Binder 단일화, nilerr 우회 제거, DML/타입 검증 하드닝 (Batch A~D) | [`notes/VALIDATOR_HARDENING_V099_PLAN.ko.md`](notes/VALIDATOR_HARDENING_V099_PLAN.ko.md) |  |
+| `DONE` | **`HARDEN-VALIDATOR-V099-1`** | `v0.99.0` | PLANNER | P2 | Validator/Binder 단일화, nilerr 우회 제거, DML/타입 검증 하드닝 (Batch A~D) | [`notes/VALIDATOR_HARDENING_V099_PLAN.ko.md`](notes/VALIDATOR_HARDENING_V099_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-CATALOG-LEXER-1`** | `v0.98.0` | Catalog | P2 | [Post-0.98] 카탈로그 인터셉터 판별을 Lexer 기반 FROM/JOIN 대상 추출로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-DOT-COMMA-SPLIT-1`** | `v0.98.0` | Engine | P2 | [v0.98.0] 잔여 LastIndex(.)/Split(,)/ContainsAny SQL 휴리스틱을 ParseQualifiedIdent/SplitTopLevel로 전환 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
 | `DONE` | **`HEUR-ERR-SENTINEL-1`** | `v0.98.0` | Engine | P2 | [v0.98.0] 에러 문자열 매칭 분기를 sentinel 에러 + errors.Is로 교체 | [`notes/HEURISTIC_CLEANUP_PLAN.ko.md`](notes/HEURISTIC_CLEANUP_PLAN.ko.md) |  |
@@ -5390,8 +5390,8 @@ v1.0.0 정식 릴리즈 직전 필수 관문. 근거: doc/RELEASE_AUDIT_PROTOCOL
 
 ---
 
-### [PENDING] Validator/Binder 단일화, nilerr 우회 제거, DML/타입 검증 하드닝 (Batch A~D) `HARDEN-VALIDATOR-V099-1`
-- **Domain**: PLANNER | **Priority**: P2 | **Updated**: 2026-12-20 03:47:06
+### [DONE] Validator/Binder 단일화, nilerr 우회 제거, DML/타입 검증 하드닝 (Batch A~D) `HARDEN-VALIDATOR-V099-1`
+- **Domain**: PLANNER | **Priority**: P2 | **Updated**: 2026-12-21 01:37:31
 - **Milestone**: `v0.99.0`
 - **Plan Doc**: [`notes/VALIDATOR_HARDENING_V099_PLAN.ko.md`](notes/VALIDATOR_HARDENING_V099_PLAN.ko.md)
 

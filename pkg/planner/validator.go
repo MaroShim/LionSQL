@@ -677,6 +677,9 @@ func validateGroupByClause(stmt *proc.GeneralSelectStmt, scope *TableScope, sche
 			if hasTopLevelAggregateExpr(proj.Expr) {
 				return nil, fmt.Errorf("aggregate functions are not allowed in GROUP BY (cannot group by aggregate column position %d)", ord)
 			}
+			if hasTopLevelWindowExpr(proj.Expr) {
+				return nil, fmt.Errorf("window functions are not allowed in GROUP BY (cannot group by window column position %d)", ord)
+			}
 		}
 	}
 
@@ -1018,9 +1021,11 @@ func (s *TableScope) RegisterWithOpen(table, alias string, schema *storage.Table
 			s.openTables[cleanTbl] = true
 		}
 		if bareTbl != "" && bareTbl != cleanTbl {
-			s.schemas[bareTbl] = schema
-			if isOpen {
-				s.openTables[bareTbl] = true
+			if _, exists := s.schemas[bareTbl]; !exists {
+				s.schemas[bareTbl] = schema
+				if isOpen {
+					s.openTables[bareTbl] = true
+				}
 			}
 		}
 		s.instances = append(s.instances, TableInstance{
@@ -1535,10 +1540,21 @@ func (s *TableScope) isNumericExpr(expr proc.Expr) bool {
 	}
 	if col, ok := expr.(*proc.ColumnRefExpr); ok {
 		cleanCol := sqlutil.CleanIdentifier(col.Name)
-		if _, bare, ok := proc.ParseQualifiedIdent(col.Name); ok {
+		var qual string
+		if q, bare, hasQual := proc.ParseQualifiedIdent(col.Name); hasQual {
+			qual = strings.ToLower(sqlutil.CleanIdentifier(q))
 			cleanCol = sqlutil.CleanIdentifier(bare)
 		}
 		for cur := s; cur != nil; cur = cur.parent {
+			if qual != "" {
+				if sch, exists := cur.schemas[qual]; exists && sch != nil {
+					if c, _, found := sch.FindColumn(cleanCol); found {
+						return isNumericType(c.Type)
+					}
+					return false
+				}
+				continue
+			}
 			for _, inst := range cur.instances {
 				if inst.Schema != nil {
 					if c, _, found := inst.Schema.FindColumn(cleanCol); found {
@@ -1802,15 +1818,15 @@ func ValidateSubqueryExprsWithParent(expr proc.Expr, schemas map[string]*storage
 						clean := strings.TrimSpace(colRef.Name)
 						if clean == "*" {
 							arityInfo := countSubqueryWildcardColumns(subQuery, schemas)
-							if arityInfo.KnownCount > 1 {
-								return fmt.Errorf("subquery must return only one column, returned %d (SQLSTATE 42601)", arityInfo.KnownCount)
+							if arityInfo.KnownCount > 0 {
+								arity = arityInfo.KnownCount
 							}
 						} else if strings.HasSuffix(clean, ".*") {
 							tblPrefix := strings.TrimSuffix(clean, ".*")
 							tblSch, isTblOpen := findSubqueryTableSchema(subQuery, tblPrefix, schemas)
 							_ = isTblOpen
-							if tblSch != nil && len(tblSch.Columns) > 1 {
-								return fmt.Errorf("subquery must return only one column, returned %d (SQLSTATE 42601)", len(tblSch.Columns))
+							if tblSch != nil && len(tblSch.Columns) > 0 {
+								arity = len(tblSch.Columns)
 							}
 						}
 					}
@@ -2877,12 +2893,24 @@ func validateDMLTargetTable(rawTable string, schemas map[string]*storage.TableSc
 }
 
 func validateGeneralInsertStmt(s *proc.GeneralInsertStmt, schemas map[string]*storage.TableSchema) error {
-	schema, _, err := validateDMLTargetTable(s.Table, schemas)
+	return validateInsertCommon(s.Table, s.Columns, s.Tuples, s.Select, schemas)
+}
+
+func validateLegacyInsertStmt(s *proc.InsertStmt, schemas map[string]*storage.TableSchema) error {
+	var tuples [][]proc.Expr
+	if len(s.Values) > 0 {
+		tuples = [][]proc.Expr{s.Values}
+	}
+	return validateInsertCommon(s.Table, s.Columns, tuples, nil, schemas)
+}
+
+func validateInsertCommon(table string, columns []string, tuples [][]proc.Expr, selectStmt *proc.GeneralSelectStmt, schemas map[string]*storage.TableSchema) error {
+	schema, _, err := validateDMLTargetTable(table, schemas)
 	if err != nil {
 		return err
 	}
 
-	targetCols := s.Columns
+	targetCols := columns
 	if len(targetCols) == 0 && schema != nil {
 		targetCols = make([]string, 0, len(schema.Columns))
 		for _, col := range schema.Columns {
@@ -2893,9 +2921,9 @@ func validateGeneralInsertStmt(s *proc.GeneralInsertStmt, schemas map[string]*st
 		}
 	}
 
-	if len(s.Columns) > 0 {
+	if len(columns) > 0 {
 		colSet := make(map[string]bool)
-		for _, col := range s.Columns {
+		for _, col := range columns {
 			norm := strings.ToLower(proc.CleanSchemaPrefix(col))
 			if colSet[norm] {
 				return fmt.Errorf("column %q specified more than once in INSERT", col)
@@ -2904,7 +2932,7 @@ func validateGeneralInsertStmt(s *proc.GeneralInsertStmt, schemas map[string]*st
 		}
 
 		if schema != nil {
-			for _, col := range s.Columns {
+			for _, col := range columns {
 				norm := strings.ToLower(proc.CleanSchemaPrefix(col))
 				schemaCol, _, ok := schema.FindColumn(norm)
 				if !ok {
@@ -2926,30 +2954,23 @@ func validateGeneralInsertStmt(s *proc.GeneralInsertStmt, schemas map[string]*st
 		}
 	}
 
-	// Arity and value validation for VALUES
-	if len(s.Tuples) > 0 {
-		for _, tuple := range s.Tuples {
-			if len(tuple) != len(targetCols) {
-				return storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: expected %d columns, got %d expressions", len(targetCols), len(tuple))
-			}
-			for _, expr := range tuple {
-				if err := CheckDisallowedExprs(expr, ScopeValues); err != nil {
-					return err
-				}
-				if err := validateDMLValueExpr(expr); err != nil {
-					return err
-				}
+	for _, tuple := range tuples {
+		if len(tuple) != len(targetCols) {
+			return storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: expected %d columns, got %d expressions", len(targetCols), len(tuple))
+		}
+		for _, expr := range tuple {
+			if err := validateDMLValueExpr(expr, schemas); err != nil {
+				return err
 			}
 		}
 	}
 
-	// Arity and query validation for SELECT
-	if s.Select != nil {
-		if err := ValidateQueryAST(s.Select, schemas); err != nil {
+	if selectStmt != nil {
+		if err := ValidateQueryAST(selectStmt, schemas); err != nil {
 			return err
 		}
 		hasWildcard := false
-		for _, p := range s.Select.Projections {
+		for _, p := range selectStmt.Projections {
 			if p.Expr != nil {
 				if colRef, ok := p.Expr.(*proc.ColumnRefExpr); ok {
 					clean := strings.TrimSpace(colRef.Name)
@@ -2960,73 +2981,8 @@ func validateGeneralInsertStmt(s *proc.GeneralInsertStmt, schemas map[string]*st
 				}
 			}
 		}
-		if !hasWildcard && len(s.Select.Projections) != len(targetCols) {
-			return storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: target has %d columns, but query returns %d columns", len(targetCols), len(s.Select.Projections))
-		}
-	}
-
-	return nil
-}
-
-func validateLegacyInsertStmt(s *proc.InsertStmt, schemas map[string]*storage.TableSchema) error {
-	schema, _, err := validateDMLTargetTable(s.Table, schemas)
-	if err != nil {
-		return err
-	}
-
-	targetCols := s.Columns
-	if len(targetCols) == 0 && schema != nil {
-		targetCols = make([]string, 0, len(schema.Columns))
-		for _, col := range schema.Columns {
-			if col.Hidden || col.HasComputedExpr() || col.IsRowVersion || col.Identity {
-				continue
-			}
-			targetCols = append(targetCols, col.Name)
-		}
-	}
-
-	if len(s.Columns) > 0 {
-		colSet := make(map[string]bool)
-		for _, col := range s.Columns {
-			norm := strings.ToLower(proc.CleanSchemaPrefix(col))
-			if colSet[norm] {
-				return fmt.Errorf("column %q specified more than once in INSERT", col)
-			}
-			colSet[norm] = true
-		}
-
-		if schema != nil {
-			for _, col := range s.Columns {
-				norm := strings.ToLower(proc.CleanSchemaPrefix(col))
-				schemaCol, _, ok := schema.FindColumn(norm)
-				if !ok {
-					return storage.ClassErrorf(storage.ErrObjectNotFound, "column %q does not exist in table %q", col, schema.Name)
-				}
-				if schemaCol.HasComputedExpr() {
-					return fmt.Errorf("cannot insert into computed column %q", col)
-				}
-			}
-
-			// Validate NOT NULL constraints on missing columns
-			for _, col := range schema.Columns {
-				if !col.Nullable && col.Default == "" && !col.Identity && !col.HasComputedExpr() && !col.IsRowVersion && !col.Hidden {
-					if !colSet[strings.ToLower(col.Name)] {
-						return storage.ClassErrorf(storage.ErrNotNullViolation, "column %q violates not-null constraint: no default value provided", col.Name)
-					}
-				}
-			}
-		}
-	}
-
-	if len(s.Values) != len(targetCols) {
-		return storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: expected %d columns, got %d expressions", len(targetCols), len(s.Values))
-	}
-	for _, expr := range s.Values {
-		if err := CheckDisallowedExprs(expr, ScopeValues); err != nil {
-			return err
-		}
-		if err := validateDMLValueExpr(expr); err != nil {
-			return err
+		if !hasWildcard && len(selectStmt.Projections) != len(targetCols) {
+			return storage.ClassErrorf(storage.ErrSemanticError, "column count mismatch: target has %d columns, but query returns %d columns", len(targetCols), len(selectStmt.Projections))
 		}
 	}
 
@@ -3115,6 +3071,9 @@ func validateUpdateAssignments(assignments []proc.UpdateAssignment, schema *stor
 		}
 
 		if err := CheckDisallowedExprs(a.Value, ScopeUpdateSet); err != nil {
+			return err
+		}
+		if err := ValidateConstantDomainBounds(a.Value); err != nil {
 			return err
 		}
 		if err := validateDMLScopeExpr(a.Value, schema, schemas); err != nil {
@@ -3223,8 +3182,28 @@ func validateDMLWhereExpr(whereExpr proc.Expr, schema *storage.TableSchema, sche
 	return validateDMLScopeExpr(whereExpr, schema, schemas)
 }
 
-func validateDMLValueExpr(expr proc.Expr) error {
+func hasTopLevelWindowExpr(expr proc.Expr) bool {
+	if expr == nil {
+		return false
+	}
+	found := false
+	_ = WalkAST(expr, func(node proc.Expr) error {
+		if fn, ok := node.(*proc.FunctionCallExpr); ok && (fn.HasOver || sqlutil.ContainsKeyword(fn.OverClause, "OVER", true)) {
+			found = true
+		}
+		return nil
+	})
+	return found
+}
+
+func validateDMLValueExpr(expr proc.Expr, schemas map[string]*storage.TableSchema) error {
 	if err := CheckDisallowedExprs(expr, ScopeValues); err != nil {
+		return err
+	}
+	if err := ValidateConstantDomainBounds(expr); err != nil {
+		return err
+	}
+	if err := ValidateSubqueryExprs(expr, schemas); err != nil {
 		return err
 	}
 	return WalkAST(expr, func(node proc.Expr) error {

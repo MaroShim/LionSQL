@@ -1,8 +1,10 @@
 package storage
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -58,6 +60,9 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 		case TypeInt:
 			i = val.IVal
 		case TypeFloat, TypeReal:
+			if math.IsNaN(val.FVal) || math.IsInf(val.FVal, 0) || val.FVal < float64(math.MinInt64) || val.FVal >= 9223372036854775808.0 {
+				return val, ClassErrorf(ErrArithmeticOverflow, "arithmetic overflow converting %v to data type integer (table %q, column %q)", val.FVal, tableName, col.Name)
+			}
 			i = int64(val.FVal)
 		case TypeBool:
 			if val.BVal {
@@ -66,7 +71,12 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 				i = 0
 			}
 		case TypeDecimal:
-			i = val.Decimal().Int64()
+			dec := val.Decimal()
+			intPart := new(big.Int).Quo(dec.UnscaledValue(), exp10(dec.scale))
+			if !intPart.IsInt64() {
+				return val, ClassErrorf(ErrArithmeticOverflow, "arithmetic overflow converting %s to data type integer (table %q, column %q)", dec.String(), tableName, col.Name)
+			}
+			i = intPart.Int64()
 		case TypeVarChar:
 			parsed, err := strconv.ParseInt(strings.TrimSpace(val.SVal), 10, 64)
 			if err != nil {
@@ -74,7 +84,7 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 			}
 			i = parsed
 		default:
-			return val, nil
+			return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type integer: %q (table %q, column %q)", val.String(), tableName, col.Name)
 		}
 
 		if raw == "TINYINT" {
@@ -102,50 +112,23 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 		return val, nil
 
 	case TypeFloat:
-		if val.Type != TypeFloat {
-			if val.Type == TypeInt {
-				return FloatValue(float64(val.IVal)), nil
-			} else if val.Type == TypeReal {
-				return FloatValue(val.FVal), nil
-			} else if val.Type == TypeDecimal {
-				return FloatValue(val.FVal), nil
-			} else if val.Type == TypeVarChar {
-				if f, err := strconv.ParseFloat(val.SVal, 64); err == nil {
-					return FloatValue(f), nil
-				}
-			}
-		}
-		return val, nil
+		return normalizeFloatValue(col, val, tableName, false)
 
 	case TypeReal:
-		if val.Type != TypeReal {
-			if val.Type == TypeInt {
-				return RealValue(float32(val.IVal)), nil
-			} else if val.Type == TypeFloat {
-				return RealValue(float32(val.FVal)), nil
-			} else if val.Type == TypeDecimal {
-				return RealValue(float32(val.FVal)), nil
-			} else if val.Type == TypeVarChar {
-				if f, err := strconv.ParseFloat(val.SVal, 64); err == nil {
-					return RealValue(float32(f)), nil
-				}
-			}
-		}
-		return val, nil
+		return normalizeFloatValue(col, val, tableName, true)
 
 	case TypeDecimal:
-		if col.Precision > 0 {
-			var dec Decimal
-			if val.Type == TypeDecimal {
-				dec = val.Decimal()
-			} else {
-				var err error
-				dec, err = ParseDecimal(val.String())
-				if err != nil {
-					return val, fmt.Errorf("invalid decimal value %q for column %q: %w", val.String(), col.Name, err)
-				}
+		var dec Decimal
+		if val.Type == TypeDecimal {
+			dec = val.Decimal()
+		} else {
+			var err error
+			dec, err = ParseDecimal(val.String())
+			if err != nil {
+				return val, ClassErrorf(ErrInvalidDataType, "invalid decimal value %q for column %q: %v", val.String(), col.Name, err)
 			}
-
+		}
+		if col.Precision > 0 {
 			// Rescale to column scale
 			rescaled := dec.Rescale(int32(col.Scale))
 
@@ -173,9 +156,20 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 
 			return DecimalValueFromDecimal(rescaled), nil
 		}
-		return val, nil
+		return DecimalValueFromDecimal(dec), nil
 
 	case TypeBinary:
+		if val.Type != TypeBinary {
+			if val.Type == TypeVarChar {
+				b, err := ParseBinaryBytes(val.SVal)
+				if err != nil {
+					return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type bytea: %q (table %q, column %q)", val.SVal, tableName, col.Name)
+				}
+				val = BinaryValue(b)
+			} else {
+				return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type bytea: %q (table %q, column %q)", val.String(), tableName, col.Name)
+			}
+		}
 		if col.Precision > 0 {
 			byteLen := len(val.BinVal)
 			if byteLen > col.Precision {
@@ -188,6 +182,42 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 			}
 		}
 		return val, nil
+
+	case TypeJSON:
+		if val.Type != TypeJSON && val.Type != TypeVarChar {
+			return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type json: %q (table %q, column %q)", val.String(), tableName, col.Name)
+		}
+		if !json.Valid([]byte(val.SVal)) {
+			return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type json: %q (table %q, column %q)", val.SVal, tableName, col.Name)
+		}
+		return Value{Type: TypeJSON, SVal: val.SVal}, nil
+
+	case TypeUUID:
+		if val.Type != TypeUUID && val.Type != TypeVarChar {
+			return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type uuid: %q (table %q, column %q)", val.String(), tableName, col.Name)
+		}
+		norm, err := ParseUUID(val.SVal)
+		if err != nil {
+			return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type uuid: %q (table %q, column %q)", val.SVal, tableName, col.Name)
+		}
+		return Value{Type: TypeUUID, SVal: norm}, nil
+
+	case TypeTime:
+		switch val.Type {
+		case TypeTime:
+			return val, nil
+		case TypeDateTime:
+			return TimeValue(val.TVal), nil
+		case TypeVarChar:
+			clean := strings.Trim(strings.TrimSpace(val.SVal), "'\"")
+			t, _, err := ParseTime(clean)
+			if err != nil {
+				return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type time: %q (table %q, column %q)", val.SVal, tableName, col.Name)
+			}
+			return TimeValue(t), nil
+		default:
+			return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type time: %q (table %q, column %q)", val.String(), tableName, col.Name)
+		}
 
 	case TypeDate:
 		dVal, err := DateValueFromAnyStrict(val)
@@ -216,12 +246,24 @@ func ValidateAndNormalizeRecord(schema *TableSchema, rec Record) (Record, error)
 		return rec, nil
 	}
 	for _, col := range schema.Columns {
-		if val, exists := rec[col.Name]; exists {
+		key := col.Name
+		val, exists := rec[key]
+		if !exists {
+			for k, v := range rec {
+				if strings.EqualFold(k, col.Name) {
+					key = k
+					val = v
+					exists = true
+					break
+				}
+			}
+		}
+		if exists {
 			norm, err := ValidateAndNormalizeValue(&col, val, schema.Name)
 			if err != nil {
 				return nil, err
 			}
-			rec[col.Name] = norm
+			rec[key] = norm
 		} else {
 			if !col.Nullable && !col.Identity && !col.Hidden && !col.IsRowVersion && !col.HasComputedExpr() && col.Default == "" {
 				return nil, fmt.Errorf("null value in column %q of relation %q violates not-null constraint (%w)", col.Name, schema.Name, ErrNotNullViolation)
@@ -243,5 +285,43 @@ func ValidateAndNormalizeRow(schema *TableSchema, row Row) (Row, error) {
 		}
 		row.Values[i] = norm
 	}
+	for i := len(row.Values); i < len(schema.Columns); i++ {
+		col := schema.Columns[i]
+		if !col.Nullable && !col.Identity && !col.Hidden && !col.IsRowVersion && !col.HasComputedExpr() && col.Default == "" {
+			return row, fmt.Errorf("null value in column %q of relation %q violates not-null constraint (%w)", col.Name, schema.Name, ErrNotNullViolation)
+		}
+	}
 	return row, nil
+}
+
+func normalizeFloatValue(col *Column, val Value, tableName string, isReal bool) (Value, error) {
+	var f float64
+	switch val.Type {
+	case TypeFloat, TypeReal:
+		f = val.FVal
+	case TypeInt:
+		f = float64(val.IVal)
+	case TypeBool:
+		if val.BVal {
+			f = 1
+		}
+	case TypeDecimal:
+		f = val.Decimal().Float64()
+	case TypeVarChar:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(val.SVal), 64)
+		if err != nil {
+			return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type double precision: %q (table %q, column %q)", val.SVal, tableName, col.Name)
+		}
+		f = parsed
+	default:
+		return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type double precision: %q (table %q, column %q)", val.String(), tableName, col.Name)
+	}
+	if isReal {
+		f32 := float32(f)
+		if !math.IsInf(f, 0) && math.IsInf(float64(f32), 0) {
+			return val, ClassErrorf(ErrArithmeticOverflow, "arithmetic overflow converting %v to data type real (table %q, column %q)", f, tableName, col.Name)
+		}
+		return RealValue(f32), nil
+	}
+	return FloatValue(f), nil
 }

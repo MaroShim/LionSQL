@@ -63,3 +63,51 @@ func TestValidatorHardening_ConstantBoundsNestedExprs(t *testing.T) {
 		}
 	}
 }
+
+func TestValidatorHardening_BatchC(t *testing.T) {
+	schemas := map[string]*storage.TableSchema{
+		"t1": {
+			Name: "t1",
+			Columns: []storage.Column{
+				{Name: "id", Type: storage.TypeInt},
+				{Name: "v", Type: storage.TypeInt},
+			},
+		},
+		"t2": {
+			Name: "t2",
+			Columns: []storage.Column{
+				{Name: "id", Type: storage.TypeInt},
+				{Name: "v", Type: storage.TypeVarChar},
+			},
+		},
+	}
+
+	// 1. GROUP BY ordinal referencing a window function must be rejected
+	stmt, err := proc.ParseSQL("SELECT ROW_NUMBER() OVER (ORDER BY id) AS rn FROM t1 GROUP BY 1")
+	if err != nil {
+		t.Fatalf("ParseSQL failed: %v", err)
+	}
+	if err := ValidateQueryAST(stmt.(*proc.GeneralSelectStmt), schemas); err == nil {
+		t.Fatalf("expected GROUP BY 1 referencing window function to fail")
+	}
+
+	// 2. Qualified column in isNumericExpr must respect table qualifier
+	scope := NewTableScope()
+	_ = scope.Register("t1", "t1", schemas["t1"])
+	_ = scope.Register("t2", "t2", schemas["t2"])
+	if !scope.isNumericExpr(&proc.ColumnRefExpr{Name: "t1.v"}) {
+		t.Errorf("expected t1.v to be numeric")
+	}
+	if scope.isNumericExpr(&proc.ColumnRefExpr{Name: "t2.v"}) {
+		t.Errorf("expected t2.v (varchar) not to be misclassified as numeric")
+	}
+
+	// 3. Tuple IN with SELECT * wildcard must expand arity accurately
+	stmtTuple, err := proc.ParseSQL("SELECT id FROM t1 WHERE (id, v) IN (SELECT * FROM t1)")
+	if err != nil {
+		t.Fatalf("ParseSQL tuple IN failed: %v", err)
+	}
+	if err := ValidateQueryAST(stmtTuple.(*proc.GeneralSelectStmt), schemas); err != nil {
+		t.Fatalf("expected (id, v) IN (SELECT * FROM t1) to pass arity check, got: %v", err)
+	}
+}
