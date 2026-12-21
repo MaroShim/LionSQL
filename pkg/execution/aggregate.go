@@ -295,6 +295,16 @@ func (a *AggregateIterator) SetArena(ar *storage.Arena) {
 	a.arena = ar
 }
 
+// SetWorkMem overrides the memory budget in bytes for AggregateIterator.
+func (a *AggregateIterator) SetWorkMem(bytes int64) {
+	if bytes > 0 {
+		a.workMem = bytes
+	}
+}
+
+// maxGroupingSets caps the number of GROUPING SETS / ROLLUP / CUBE combinations.
+const maxGroupingSets = 64
+
 // SetGroupingSets configures explicit grouping sets for GROUP BY GROUPING SETS.
 func (a *AggregateIterator) SetGroupingSets(sets [][]string) {
 	a.groupingSets = sets
@@ -1819,6 +1829,9 @@ func (a *AggregateIterator) mergeGroupAccumulator(dst, src *groupAccumulator) er
 }
 
 func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
+	if len(a.groupingSets) > maxGroupingSets {
+		return fmt.Errorf("GROUPING SETS count (%d) exceeds maximum allowed (%d)", len(a.groupingSets), maxGroupingSets)
+	}
 	if a.initErr != nil {
 		return a.initErr
 	}

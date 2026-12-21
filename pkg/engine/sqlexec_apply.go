@@ -123,6 +123,9 @@ func (s *Coordinator) execApplySelect(query string, start time.Time, cs *ClientS
 					}
 					matchedAny = true
 					nextRows = append(nextRows, combined)
+					if len(nextRows) > maxApplyRows {
+						return nil, fmt.Errorf("APPLY result exceeds the row limit of %d rows; add a selective predicate or TOP/LIMIT to the APPLY subquery", maxApplyRows)
+					}
 				}
 			}
 			if !matchedAny && isOuter {

@@ -281,6 +281,9 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 		if len(plan.GroupingSets) > 0 {
 			aIter.SetGroupingSets(plan.GroupingSets)
 		}
+		if opts.WorkMem > 0 {
+			aIter.SetWorkMem(opts.WorkMem)
+		}
 		if opts.Arena != nil {
 			aIter.SetArena(opts.Arena)
 		}
@@ -513,7 +516,11 @@ func buildExecutorRecursive(plan *planner.PlanNode, tx storage.Transaction, getT
 			_ = rightIter.Close()
 			return nil, sErr
 		}
-		op = NewSetOpIterator(leftIter, rightIter, setOpType)
+		sOp := NewSetOpIterator(leftIter, rightIter, setOpType)
+		if opts.WorkMem > 0 {
+			sOp.SetWorkMem(opts.WorkMem)
+		}
+		op = sOp
 
 	default:
 		return nil, fmt.Errorf("unsupported plan node type: %s", plan.Type)

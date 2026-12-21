@@ -1889,6 +1889,12 @@ func (s *Coordinator) execCTEOnce(query string, ctes []planner.CTEInfo, mainSQL 
 			}
 
 			maxRecursion := parseMaxRecursion(query)
+			const maxRecursiveCTERows = 100000
+			maxRecursiveCTEBytes := resolveSessionWorkMem(cs, int64(execution.DefaultWorkMem))
+			if maxRecursiveCTEBytes < int64(execution.DefaultWorkMem) {
+				maxRecursiveCTEBytes = int64(execution.DefaultWorkMem)
+			}
+			var accumCTEBytes int64
 			recSQLWithWork := replaceIdentOutsideQuotes(recSQL, cte.Name, workTempName)
 			for iter := 0; ; iter++ {
 				if cs != nil {
@@ -1906,8 +1912,26 @@ func (s *Coordinator) execCTEOnce(query string, ctes []planner.CTEInfo, mainSQL 
 					return nil, fmt.Errorf("The statement terminated. The maximum recursion %d has been exhausted before statement completion.", maxRecursion)
 				}
 				recRes, recErr := s.execSingleStatement(cs, recSQLWithWork)
-				if recErr != nil || recRes == nil || len(recRes.Rows) == 0 {
+				if recErr != nil {
+					return nil, recErr
+				}
+				if recRes == nil || len(recRes.Rows) == 0 {
 					break
+				}
+				if len(res.Rows)+len(recRes.Rows) > maxRecursiveCTERows {
+					return nil, fmt.Errorf("recursive CTE %q exceeded cumulative row limit (%d rows)", cte.Name, maxRecursiveCTERows)
+				}
+				for _, r := range recRes.Rows {
+					for _, v := range r {
+						if sv, ok := v.(string); ok {
+							accumCTEBytes += int64(len(sv)) + 32
+						} else {
+							accumCTEBytes += 32
+						}
+					}
+				}
+				if accumCTEBytes > maxRecursiveCTEBytes {
+					return nil, fmt.Errorf("recursive CTE %q exceeded cumulative memory limit (%d bytes > %d bytes)", cte.Name, accumCTEBytes, maxRecursiveCTEBytes)
 				}
 				if isUnionDistinct {
 					var distinctRows []map[string]any

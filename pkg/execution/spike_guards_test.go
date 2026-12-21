@@ -1,6 +1,7 @@
 package execution
 
 import (
+	"context"
 	"math"
 	"testing"
 
@@ -50,5 +51,34 @@ func TestColumnRawTypePropagation(t *testing.T) {
 	gatherIter := &GatherIterator{schema: scan.schema}
 	if !isTsqlInt32Column(gatherIter, "c5", nil) {
 		t.Fatal("expected isTsqlInt32Column to resolve on GatherIterator")
+	}
+}
+
+func TestSpikeGuards_Batch3_SortTopNAndGroupingSets(t *testing.T) {
+	// 1. AggregateIterator SetWorkMem & maxGroupingSets
+	agg := &AggregateIterator{}
+	agg.SetWorkMem(8 * 1024 * 1024)
+	if agg.workMem != 8*1024*1024 {
+		t.Fatalf("expected AggregateIterator workMem=8MB, got %d", agg.workMem)
+	}
+	tooManySets := make([][]string, maxGroupingSets+1)
+	agg.SetGroupingSets(tooManySets)
+	if err := agg.Open(context.Background()); err == nil {
+		t.Fatal("expected AggregateIterator.Open to fail when grouping sets exceed maxGroupingSets")
+	}
+
+	// 2. SortIterator Top-N enforces work_mem budget
+	idxMap := newSortTestSchemaMap()
+	rows := []Tuple{
+		{Values: []any{storage.IntValue(1), storage.FloatValue(1.0)}, Index: idxMap},
+		{Values: []any{storage.IntValue(2), storage.FloatValue(2.0)}, Index: idxMap},
+		{Values: []any{storage.IntValue(3), storage.FloatValue(3.0)}, Index: idxMap},
+	}
+	child := &sliceTupleIter{tuples: rows, idxMap: idxMap}
+	sortIt := NewSortIterator(child, "amount DESC")
+	sortIt.SetLimit(3)
+	sortIt.SetWorkMem(10) // tiny budget to force failure
+	if err := sortIt.Open(context.Background()); err == nil {
+		t.Fatal("expected SortIterator Top-N to fail when curMem exceeds tiny workMem")
 	}
 }

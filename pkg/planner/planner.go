@@ -3421,9 +3421,13 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 
 	joinEstRows := currentEstimatedRows
 	if join.Type == "CROSS" {
-		joinEstRows = currentEstimatedRows * rRows
-		if joinEstRows < 1 {
-			joinEstRows = 1
+		if rRows > 0 && currentEstimatedRows > math.MaxInt64/rRows {
+			joinEstRows = math.MaxInt64
+		} else {
+			joinEstRows = currentEstimatedRows * rRows
+			if joinEstRows < 1 {
+				joinEstRows = 1
+			}
 		}
 	} else if join.Type == "INNER" || join.Type == "SEMI" {
 		joinEstRows = int64(math.Min(float64(currentEstimatedRows), float64(rRows)))

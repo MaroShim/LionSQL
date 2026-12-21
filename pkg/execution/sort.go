@@ -1320,6 +1320,9 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 					if curMem > s.peakMemory {
 						s.peakMemory = curMem
 					}
+					if s.workMem > 0 && curMem > s.workMem {
+						return fmt.Errorf("sort top-N memory (%d bytes) exceeded work_mem (%d bytes)", curMem, s.workMem)
+					}
 				}
 
 				if err == io.EOF {
@@ -1374,6 +1377,9 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 				if curMem > s.peakMemory {
 					s.peakMemory = curMem
 				}
+				if s.workMem > 0 && curMem > s.workMem {
+					return fmt.Errorf("sort top-N memory (%d bytes) exceeded work_mem (%d bytes)", curMem, s.workMem)
+				}
 			}
 
 			if err == io.EOF {
@@ -1422,6 +1428,9 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 				curMem += tSize
 				if curMem > s.peakMemory {
 					s.peakMemory = curMem
+				}
+				if s.workMem > 0 && curMem > s.workMem {
+					return fmt.Errorf("sort top-N memory (%d bytes) exceeded work_mem (%d bytes)", curMem, s.workMem)
 				}
 			}
 
@@ -1533,6 +1542,11 @@ func (s *SortIterator) Open(ctx context.Context) (retErr error) {
 			return err
 		}
 		s.tuples = nil
+	}
+
+	const maxMergeFanIn = 64
+	if err := s.compactSpillRuns(maxMergeFanIn); err != nil {
+		return err
 	}
 
 	s.sortMethod = "external merge"
@@ -1704,4 +1718,100 @@ func (s *SortIterator) ColIndexMap() *ColumnIndexMap {
 
 func (s *SortIterator) ColumnRawType(colName string) string {
 	return resolveColumnRawType(s.child, colName)
+}
+
+// compactSpillRuns performs multi-pass N-way merges whenever runFiles exceeds fanIn,
+// bounding concurrent open file descriptors during external sort ([RULE:HandleHygiene]).
+func (s *SortIterator) compactSpillRuns(fanIn int) error {
+	for len(s.runFiles) > fanIn {
+		var nextRuns []string
+		for i := 0; i < len(s.runFiles); i += fanIn {
+			end := i + fanIn
+			if end > len(s.runFiles) {
+				end = len(s.runFiles)
+			}
+			batch := s.runFiles[i:end]
+			if len(batch) == 1 {
+				nextRuns = append(nextRuns, batch[0])
+				continue
+			}
+			mergedPath, err := s.mergeSpillBatch(batch)
+			if err != nil {
+				for _, p := range nextRuns {
+					_ = os.Remove(p)
+				}
+				return err
+			}
+			for _, oldPath := range batch {
+				_ = os.Remove(oldPath)
+			}
+			nextRuns = append(nextRuns, mergedPath)
+		}
+		s.runFiles = nextRuns
+	}
+	return nil
+}
+
+func (s *SortIterator) mergeSpillBatch(batch []string) (string, error) {
+	files := make([]*os.File, 0, len(batch))
+	decs := make([]*spillDecoder, 0, len(batch))
+	defer func() {
+		for _, f := range files {
+			_ = f.Close()
+		}
+	}()
+
+	mHeap := &tupleMergeHeap{cmp: s.compareTuples}
+	heap.Init(mHeap)
+
+	for i, runPath := range batch {
+		f, err := os.Open(runPath)
+		if err != nil {
+			return "", fmt.Errorf("failed to open sort run %q: %w", runPath, err)
+		}
+		files = append(files, f)
+		dec := newSpillDecoder(f)
+		decs = append(decs, dec)
+		tup, err := dec.Decode(s.childIndexMap)
+		if err != nil {
+			if err != io.EOF {
+				return "", fmt.Errorf("sort merge decode run file %q failed: %w", runPath, err)
+			}
+			continue
+		}
+		heap.Push(mHeap, heapItem{tuple: tup, runIdx: i})
+	}
+
+	out, err := os.CreateTemp(s.tempDir, "lionsql-sort-run-*.tmp")
+	if err != nil {
+		return "", fmt.Errorf("failed to create merged sort spill file: %w", err)
+	}
+	w := bufio.NewWriterSize(out, 64*1024)
+	var scratch [16]byte
+	for mHeap.Len() > 0 {
+		top := heap.Pop(mHeap).(heapItem)
+		if err := encodeSpillTuple(w, top.tuple, scratch[:]); err != nil {
+			_ = out.Close()
+			_ = os.Remove(out.Name())
+			return "", fmt.Errorf("failed to encode merged sort tuple: %w", err)
+		}
+		nextTup, err := decs[top.runIdx].Decode(s.childIndexMap)
+		if err == nil {
+			heap.Push(mHeap, heapItem{tuple: nextTup, runIdx: top.runIdx})
+		} else if err != io.EOF {
+			_ = out.Close()
+			_ = os.Remove(out.Name())
+			return "", fmt.Errorf("sort merge decode failed: %w", err)
+		}
+	}
+	if err := w.Flush(); err != nil {
+		_ = out.Close()
+		_ = os.Remove(out.Name())
+		return "", err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(out.Name())
+		return "", err
+	}
+	return out.Name(), nil
 }

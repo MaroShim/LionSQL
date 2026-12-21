@@ -3,6 +3,9 @@ package engine
 import (
 	"testing"
 	"time"
+
+	"lionsql/pkg/catalog"
+	"lionsql/pkg/storage/memengine"
 )
 
 func TestGenerateSeriesInt64Overflow(t *testing.T) {
@@ -38,5 +41,26 @@ func TestValidateInsertValueExpr_QuoteWrappedCompoundRejected(t *testing.T) {
 	}
 	if err := ValidateInsertValueExpr("'a' + ghost_col + 'b'"); err == nil {
 		t.Fatal("expected quote-wrapped compound expression referencing ghost_col to fail")
+	}
+}
+
+func TestRecursiveCTE_ErrorPropagationAndMemoryCap(t *testing.T) {
+	eng := memengine.New()
+	defer func() { _ = eng.Close() }()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer func() { _ = coord.Close() }()
+
+	// Recursive CTE that doubles string length until MaxRowSize fails must propagate error (not silently stop)
+	_, err := coord.ExecuteSQL(`
+		WITH cte AS (
+			SELECT CAST('aaaaaaaaaa' AS VARCHAR(MAX)) AS s
+			UNION ALL
+			SELECT s + s FROM cte
+		)
+		SELECT LEN(s) FROM cte OPTION (MAXRECURSION 0);
+	`)
+	if err == nil {
+		t.Fatal("expected explosive recursive CTE with MAXRECURSION 0 to return an explicit error")
 	}
 }
