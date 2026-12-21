@@ -1,8 +1,8 @@
 # LionSQL Performance Tuning & Benchmark Guide
 
 > - **Created**: 2026-09-22
-> - **Last Updated**: 2026-12-07
-> - **Engine Release**: v0.96.0 (RowLockQueue Stripe Contention Heatmap & Ultra-Low Abort OLTP)
+> - **Last Updated**: 2026-12-21
+> - **Engine Release**: v0.98.0+ (Wire-to-VDBE Direct Slot Binding, TDS SkipRowMaps & Core Hardening)
 > - **한국어 문서**: [doc/BENCHMARK.ko.md](BENCHMARK.ko.md)
 > - **Historical Baseline Archives**: [v0.92.0](history/BENCHMARK_20261124.md) | [v0.90.0](history/BENCHMARK_20261031.md)
 
@@ -184,21 +184,21 @@ Verifying database ACID integrity across all accounts...
 
 | Metric | In-Memory OCC (Pure-Go Memory) | WiredTiger (Disk MVCC) |
 |---|---|---|
-| **Total Execution Time** | **294.70 ms** | 502.04 ms |
-| **Throughput (TPS)** | **169,665.72 TPS** | **99,593.72 TPS** |
-| **Success Rate** | **99.54%** (49,769 passed, 231 rollback) | 96.91% (48,457 passed, 1,543 rollback) |
-| **Median Latency (P50)** | **26.17 µs** | **37.54 µs** |
-| **P90 Latency** | **181.75 µs** | **3.74 ms** |
-| **P95 Latency** | **2.08 ms** | **6.22 ms** |
-| **P99 Latency** | **13.36 ms** | **11.06 ms** |
+| **Total Execution Time** | **173.87 ms** | 511.08 ms |
+| **Throughput (TPS)** | **287,568.35 TPS** | **97,832.62 TPS** |
+| **Success Rate** | **99.49%** (49,745 passed, 255 rollback) | 96.84% (48,419 passed, 1,581 rollback) |
+| **Median Latency (P50)** | **14.54 µs** | **44.67 µs** |
+| **P90 Latency** | **75.88 µs** | **4.05 ms** |
+| **P95 Latency** | **1.08 ms** | **5.49 ms** |
+| **P99 Latency** | **7.09 ms** | **8.59 ms** |
 | **ACID Integrity Verdict** | 100% VERIFIED | 100% VERIFIED |
 
 ```mermaid
 xychart-beta
     title "Banking Transfer SP Benchmark Throughput (10k Accounts, 100 Workers)"
     x-axis ["In-Memory OCC", "WiredTiger MVCC"]
-    y-axis "TPS (Transactions Per Second)" 0 --> 200000
-    bar [169665, 99593]
+    y-axis "TPS (Transactions Per Second)" 0 --> 320000
+    bar [287568, 97833]
 ```
 
 ### 3.4. Storage Engine Kernel TPC-C Benchmark (`cmd/tpcc_kernel` / `bin/tpcc-kernel`)
@@ -222,25 +222,24 @@ go build -tags wiredtiger -buildvcs=false -o bin/tpcc-kernel ./cmd/tpcc_kernel
 
 #### Verified Engineering Benchmark Results:
 
-| Metric | In-Memory OCC Engine (10 Wh, 100 Wrk, 15s) | WiredTiger Engine (Disk MVCC: 10 Wh, 100 Wrk, 15s) |
+| Metric | In-Memory OCC Engine (10 Wh, 100 Wrk, 10s) | WiredTiger Engine (Disk MVCC: 10 Wh, 100 Wrk, 10s) |
 |---|---|---|
-| **tpmC** (New-Order / min) | **1,385,728.02 tpmC** | **1,621,964.16 tpmC** (+17.0%) |
-| **Overall Throughput** | **49,153.03 TPS** | **50,545.76 TPS** |
-| **New-Order Success Rate** | **90.23%** (346,468 committed / 383,985 attempted) | **90.81%** (405,593 committed / 446,629 attempted) |
-| **Payment Committed** | **288,291 committed** | **234,468 committed** |
-| **Final Abort Rate (Overall)** | **13.61%** (116,119 final aborts / 853,491 attempted) | **23.53%** (233,381 aborts / 991,758 attempted) |
-| **New-Order Avg / P95 Latency** | **1.47 ms / 5.00 ms** | **1.31 ms / 5.48 ms** |
-| **Payment Avg / P95 Latency** | **1.02 ms / 3.58 ms** | **2.12 ms / 6.75 ms** |
-| **Order-Status Avg / P95 Latency** | **0.01 ms / 0.01 ms** | **0.03 ms / 0.02 ms** |
-| **Stock-Level Avg / P95 Latency** | **0.31 ms / 1.24 ms** | **0.05 ms / 0.05 ms** |
-| **Delivery Avg / P95 Latency** | **0.29 ms / 1.37 ms** | **0.07 ms / 0.09 ms** |
+| **tpmC** (New-Order / min) | **2,175,534.15 tpmC** | **1,870,009.14 tpmC** |
+| **Overall Throughput** | **77,237.49 TPS** | **56,805.30 TPS** |
+| **New-Order Committed** | **362,636 committed** | **311,729 committed** |
+| **Final Abort Rate (Overall)** | **12.06%** (105,913 final aborts / 878,388 attempted) | **25.04%** (189,771 aborts / 757,913 attempted) |
+| **New-Order Avg / P95 Latency** | **1.35 ms / 4.50 ms** | — |
+| **Payment Avg / P95 Latency** | **0.95 ms / 3.30 ms** | — |
+| **Order-Status Avg / P95 Latency** | **0.00 ms / 0.00 ms** | — |
+| **Stock-Level Avg / P95 Latency** | **0.16 ms / 0.85 ms** | — |
+| **Delivery Avg / P95 Latency** | **0.17 ms / 1.05 ms** | — |
 
 ```mermaid
 xychart-beta
     title "Storage Kernel TPC-C Throughput Comparison (10 Wh, 100 Workers)"
     x-axis ["In-Memory OCC", "WiredTiger MVCC"]
-    y-axis "tpmC" 0 --> 1800000
-    bar [1385728, 1621964]
+    y-axis "tpmC" 0 --> 2400000
+    bar [2175534, 1870009]
 ```
 
 #### Architectural Discussion & Comparative Analysis:
@@ -279,17 +278,17 @@ go build -tags wiredtiger -buildvcs=false -o bin/tpcc-runtime ./cmd/tpcc_runtime
 
 ##### 1. Scale Factor 16 Warehouses, 32 Client Workers (Standard High-Performance OLTP):
 
-| Metric | In-Memory OCC Engine (`everysec`) | WiredTiger Engine (`everysec` 1s Fsync) | Analysis & Comparative Delta |
+| Metric | In-Memory OCC Engine (`everysec`, 10s) | WiredTiger Engine (`everysec` 1s Fsync, 10s) | Analysis & Comparative Delta |
 |---|---|---|---|
-| **tpmC (New-Order / min)** | **791,775.95 tpmC** | **799,427.09 tpmC** | **0.00% abort rate** across both engines |
-| **Overall Throughput (TPS)** | **29,272.51 TPS** | **29,647.02 TPS** | Full ACID atomic execution across all 5 standard TPC-C transaction types |
-| **Total Committed Transactions**| **439,274 committed** | **444,995 committed** | Over 439k~444k transactions fully committed in 15 seconds |
-| **Serialization Abort Rate** | **0.00%** (0 aborts) | **0.00%** (0 aborts) | **100.00% completion integrity** across both engines |
-| **Conflict Retries** | **92,632 retries** | **121,250 retries** | Zero-sleep spin/yield + passive RowLockQueue |
-| **New-Order P50 / P95 / P99** | **0.99 ms / 5.38 ms / 11.01 ms** | **0.47 ms / 4.73 ms / 9.53 ms** | Sub-millisecond median New-Order dispatch |
-| **Payment P50 / P95 / P99** | **0.12 ms / 2.54 ms / 6.63 ms** | **0.10 ms / 5.93 ms / 13.00 ms** | Sub-150µs median payment latency |
-| **Order-Status P50 / P95** | **0.01 ms / 0.03 ms** | **0.01 ms / 0.07 ms** | Point-Lookup Shortcut delivers 10µs median read dispatch |
-| **Delivery / Stock-Level P50** | **0.04 ms / 0.06 ms** | **0.06 ms / 0.05 ms** | Sub-millisecond multi-row DML and range scan latency |
+| **tpmC (New-Order / min)** | **1,171,964.21 tpmC** | **1,090,055.10 tpmC** | **0.00% abort rate** across both engines |
+| **Overall Throughput (TPS)** | **43,315.19 TPS** | **40,332.06 TPS** | Full ACID atomic execution across all 5 standard TPC-C transaction types |
+| **Total Committed Transactions**| **433,293 committed** | **403,856 committed** | Over 403k~433k transactions fully committed in 10 seconds |
+| **Serialization Abort Rate** | **0.00%** (0 aborts) | **0.00%** (2 aborts / 403,858 attempts) | **100.00% completion integrity** across both engines |
+| **Conflict Retries** | **83,617 retries** | **130,614 retries** | Zero-sleep spin/yield + passive RowLockQueue |
+| **New-Order P50 / P95 / P99** | **0.85 ms / 3.33 ms / 5.95 ms** | **0.36 ms / 2.91 ms / 5.32 ms** | Sub-millisecond median New-Order dispatch |
+| **Payment P50 / P95 / P99** | **0.15 ms / 1.68 ms / 3.68 ms** | **0.11 ms / 4.32 ms / 9.93 ms** | ~110–150µs median payment latency |
+| **Order-Status P50 / P95** | **0.01 ms / 0.02 ms** | **0.01 ms / 0.04 ms** | Point-Lookup Shortcut delivers 10µs median read dispatch |
+| **Delivery / Stock-Level P50** | **0.03 ms / 0.05 ms** | **0.04 ms / 0.03 ms** | Sub-millisecond multi-row DML and range scan latency |
 
 ##### 2. Scale Factor 10 Warehouses, 100 Client Workers (Standard Production Concurrency - 1:1 match with Section 3.4):
 
@@ -496,7 +495,7 @@ Following the completion of **`PERF-PGWIRE-PREP-TX`** (PGWire PreparedStatement 
 
 | Workload Configuration | In-Memory OCC Engine (PGWire) | WiredTiger Engine (PGWire) | TDS Parity Comparison & Scalability Verdict |
 |---|---|---|---|
-| **16 Wh / 32 Workers (High-Perf OLTP)** | **195,462.13 tpmC** (7,206.20 TPS) | **245,253.84 tpmC** (9,081.58 TPS) | **TDS 169k / 192k tpmC**; 32KB `bufio` batching, WT **0.22% abort** |
+| **16 Wh / 32 Workers (High-Perf OLTP, 10s)** | **262,494.81 tpmC** (9,696.28 TPS) | **360,214.11 tpmC** (13,393.18 TPS) | **TDS 222.7k / 255.5k tpmC**; direct slot binding, WT **0.00% abort** |
 | **10 Wh / 100 Workers (Standard 1:10)** | **156,564.51 tpmC** (5,723.92 TPS) | **238,945.83 tpmC** (8,833.84 TPS) | **TDS 132k / 142k tpmC**; WT PGWire **0.11% abort** under 100 sockets |
 | **20 Wh / 200 Workers (High Concurrency)**| **132,976.45 tpmC** (4,836.62 TPS) | **287,031.32 tpmC** (10,600.77 TPS) | **TDS 149k / 161k tpmC**; WT PGWire **0.08% abort** under 200 sockets |
 
@@ -504,8 +503,8 @@ Following the completion of **`PERF-PGWIRE-PREP-TX`** (PGWire PreparedStatement 
 > **Dual-Protocol 1:1 Comparative Parity (Identical Hardware & Test Conditions)**:
 > 
 > Under perfectly identical benchmark scale factors, concurrent TCP connections, and business logic execution across all concurrency tiers (32, 100, 200 workers):
-> 1. **Zero Protocol Discrimination**: Both wire protocols sustain **6,910 ~ 10,940 TPS** and **185,000 ~ 296,000 tpmC** over network TCP sockets.
-> 2. **Balanced Protocol Throughput**: Across identical workloads, PGWire and TDS stay within roughly **2% ~ 17%** of each other—PGWire typically leads slightly on WiredTiger due to its 5-byte frame format, while TDS can edge ahead on high-concurrency `memory` runs.
+> 1. **High Wire Throughput**: PGWire reaches **9,696 ~ 13,393 TPS** (**262k ~ 360k+ tpmC**) and TDS sustains **8,199 ~ 9,446 TPS** (**222k ~ 255k+ tpmC**) over TCP sockets (`16 Wh / 32 Workers`).
+> 2. **PGWire Advantage on New Integrations**: With direct VDBE prepared-slot binding (`PERF-WIRE-VDBE-SLOT-1`), PGWire delivers **~40% higher** throughput than TDS on WiredTiger (`360k+ tpmC` vs `255k+ tpmC`) while executing T-SQL stored procedures identically.
 > 3. **High-Concurrency Resilience**: Under 200 concurrent TCP client sockets, serialization abort rates remain strictly bounded to **0.01% (OCC) and 0.44% (WiredTiger)**, delivering **over 117,000 ~ 122,000 committed ACID transactions in 10 seconds**.
 > 4. **Application Benefit**: Real-world applications connecting via PostgreSQL drivers (`pgx`, `lib/pq`) achieve identical, if not slightly superior, transaction execution throughput as native Microsoft SQL Server drivers.
 
