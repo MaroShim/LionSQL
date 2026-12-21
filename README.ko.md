@@ -96,7 +96,7 @@ LionSQL의 핵심 기능은 5대 아키텍처 축으로 체계화되어 있습�
 > - **PGWire (`:5433`)**: PostgreSQL 의미론. Go(`pgx`, `lib/pq`), Node.js, Python, Java, Rust 등 성숙한 드라이버와 `psql`, DBeaver, DbGate를 사용합니다.
 > - **TDS (`:1433`)**: T-SQL / SQL Server 의미론. SSMS, Azure Data Studio, .NET `SqlClient`를 사용합니다.
 >
-> 네트워크 TPC-C 벤치마크(`tpcc-client`)에서 두 프로토콜의 처리량 차이는 대략 2~17% 수준이며, 구성에 따라 TDS가 더 빠르기도 합니다([doc/BENCHMARK.ko.md](doc/BENCHMARK.ko.md) 참고).
+> **둘 중 하나를 자유롭게 선택할 수 있는 신규 연동 상황이라면 `PGWire (:5433)`를 권장합니다.** 프리페어드 슬롯 직결 경로와 바이너리 프로토콜 덕분에 네트워크 TPC-C(`tpcc-client`, WiredTiger) 기준으로도 PGWire가 TDS 대비 약 40% 높은 처리량(`360,000+ tpmC` vs `255,000+ tpmC`)을 제공하며, PGWire에서도 T-SQL 저장 프로시저(`EXEC ...`)를 그대로 호출할 수 있습니다. 기존 SQL Server 앱·SSMS·`.NET SqlClient` 호환이 목적일 때는 `TDS (:1433)`를 사용하세요([doc/BENCHMARK.ko.md](doc/BENCHMARK.ko.md) 참고).
 
 ### 2.2. 엔터프라이즈 T-SQL 절차적 런타임
 - **저장 프로시저, 함수 및 트리거**:
@@ -122,7 +122,7 @@ LionSQL의 핵심 기능은 5대 아키텍처 축으로 체계화되어 있습�
 ### 2.4. 고성능 스토리지 & ACID 트랜잭션
 - **이중 스토리지 백엔드**:
   - **In-Memory OCC 엔진**: 동시성 SkipList 인덱스와 낙관적 동시성 제어(OCC)를 기반으로 계좌 이체(TransferFunds SP) **285,000+ TPS**, 스토리지 커널 TPC-C **2,048,000+ tpmC**, T-SQL VDBE 런타임 **905,000~981,000+ tpmC**, 네트워크 유선(`PGWire`/`TDS`) **185,000~203,000+ tpmC** (0.00%~0.16% 초저 Abort율)을 처리합니다.
-  - **WiredTiger MVCC 디스크 엔진**: 락프리 B+Tree 구조로 완전한 ACID 내구성을 보장하며 계좌 이체 **98,700+ TPS**, 스토리지 커널 TPC-C **1,850,000+ tpmC**, T-SQL VDBE 런타임 **869,000~925,000+ tpmC**, 네트워크 유선(`TDS`/`PGWire`) **253,000~296,000+ tpmC**을 안정적으로 처리합니다.
+  - **WiredTiger MVCC 디스크 엔진**: 락프리 B+Tree 구조로 완전한 ACID 내구성을 보장하며 계좌 이체 **98,700+ TPS**, 스토리지 커널 TPC-C **1,850,000+ tpmC**, T-SQL VDBE 런타임 **869,000~925,000+ tpmC**, 네트워크 유선(`TDS`/`PGWire`) **255,000~360,000+ tpmC**을 안정적으로 처리합니다.
 - **테이블 팽창 없는 무중단 MVCC**:
   다중 버전 업데이트 체인을 메모리에서 관리하여 최신 커밋 버전만 디스크에 기록하므로, 별도의 Vacuum 프로세스나 테이블 팽창(Bloat)으로 인한 성능 저하가 발생하지 않습니다.
 - **비차단 스냅샷 격리 (Snapshot Isolation)**:

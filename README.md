@@ -98,7 +98,7 @@ LionSQL's core capabilities are organized across five foundational architectural
 > - **PGWire (`:5433`)**: PostgreSQL semantics. Mature drivers across Go (`pgx`, `lib/pq`), Node.js, Python, Java, and Rust, plus `psql`, DBeaver, and DbGate.
 > - **TDS (`:1433`)**: T-SQL / SQL Server semantics. SSMS, Azure Data Studio, and .NET `SqlClient`.
 >
-> In the network TPC-C benchmark (`tpcc-client`), the two protocols are within roughly 2-17% of each other, and TDS can be faster in some configurations (see [doc/BENCHMARK.md](doc/BENCHMARK.md)).
+> **For new integrations where you can freely choose either protocol, `PGWire (:5433)` is recommended.** Thanks to direct VDBE prepared-slot binding and its binary wire format, PGWire delivers ~40% higher network TPC-C throughput (`360k+ tpmC` vs `255k+ tpmC` on WiredTiger) while still supporting T-SQL stored procedures (`EXEC ...`). Use `TDS (:1433)` when integrating existing SQL Server applications, SSMS, or `.NET SqlClient` (see [doc/BENCHMARK.md](doc/BENCHMARK.md)).
 
 ### 2. Enterprise T-SQL Procedural Runtime
 - **Stored Procedures, Functions & Triggers**:
@@ -124,7 +124,7 @@ LionSQL's core capabilities are organized across five foundational architectural
 ### 4. High-Performance Storage & ACID Concurrency
 - **Dual Storage Backends**:
   - **In-Memory OCC Engine**: Delivers **285,000+ TPS** (TransferFunds SP) and up to **2,048k tpmC** in kernel TPC-C, **905k–981k tpmC** in T-SQL VDBE runtime, and **185k–203k tpmC** over network wire (`PGWire`/`TDS`) with an ultra-low 0.00%–0.16% abort rate based on concurrent SkipList indexes and Optimistic Concurrency Control.
-  - **WiredTiger MVCC Disk Engine**: Delivers **98,700+ TPS** (TransferFunds SP) and up to **1,850k tpmC** in kernel TPC-C, **869k–925k tpmC** in T-SQL VDBE runtime, and **253k–296k tpmC** over network wire (`TDS`/`PGWire`) with full ACID durability backed by lock-free B+Trees.
+  - **WiredTiger MVCC Disk Engine**: Delivers **98,700+ TPS** (TransferFunds SP) and up to **1,850k tpmC** in kernel TPC-C, **869k–925k tpmC** in T-SQL VDBE runtime, and **255k–360k+ tpmC** over network wire (`TDS`/`PGWire`) with full ACID durability backed by lock-free B+Trees.
 - **Bloat-Free MVCC without Vacuum**:
   Multi-version update chains are maintained in memory and only latest committed versions are written to disk, completely eliminating table bloat and Autovacuum I/O storms.
 - **Non-Blocking Snapshot Isolation**:
