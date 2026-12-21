@@ -3,6 +3,7 @@ package execution
 import (
 	"testing"
 
+	"lionsql/pkg/planner"
 	"lionsql/pkg/proc"
 	"lionsql/pkg/storage"
 )
@@ -230,5 +231,36 @@ func TestExecution_IteratorHelpers_And_ExtractTupleKey(t *testing.T) {
 	is.SetRuntimeBloomFilter("id", NewFastBloomFilter(16))
 	if len(is.runtimeFilters) != 1 {
 		t.Fatalf("expected 1 runtime filter registered")
+	}
+
+	// SortIterator.PeakMemory
+	srt := &SortIterator{peakMemory: 4096}
+	if srt.PeakMemory() != 4096 {
+		t.Fatalf("PeakMemory = %d, want 4096", srt.PeakMemory())
+	}
+
+	// WindowIterator.computeWindowPercentile & coerceDefaultValue
+	w := &WindowIterator{
+		rows: []Tuple{
+			{Values: []any{float64(10)}, Index: idxMap, Schema: sch},
+			{Values: []any{float64(20)}, Index: idxMap, Schema: sch},
+			{Values: []any{float64(30)}, Index: idxMap, Schema: sch},
+		},
+	}
+	winValsCont := make([]any, 3)
+	w.computeWindowPercentile(planner.WindowDef{Function: "PERCENTILE_CONT", Args: []string{"id", "0.5"}}, []int{0, 1, 2}, winValsCont)
+	if winValsCont[0] != int64(20) && winValsCont[0] != float64(20) {
+		t.Fatalf("PERCENTILE_CONT(0.5) = %#v, want 20", winValsCont[0])
+	}
+	winValsDisc := make([]any, 3)
+	w.computeWindowPercentile(planner.WindowDef{Function: "PERCENTILE_DISC", Args: []string{"id", "0.5"}}, []int{0, 1, 2}, winValsDisc)
+	if winValsDisc[0] != int64(20) && winValsDisc[0] != float64(20) {
+		t.Fatalf("PERCENTILE_DISC(0.5) = %#v, want 20", winValsDisc[0])
+	}
+	if v := coerceDefaultValue(float64(1.0), int64(5)); v != float64(5) {
+		t.Fatalf("coerceDefaultValue float64 = %#v", v)
+	}
+	if v := coerceDefaultValue(float32(1.0), float64(2.5)); v != float32(2.5) {
+		t.Fatalf("coerceDefaultValue float32 = %#v", v)
 	}
 }
