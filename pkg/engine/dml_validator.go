@@ -517,12 +517,40 @@ func (s *Coordinator) validateDialectDMLFallback(query string, parseErr error, c
 			sqlutil.ContainsKeyword(trimmed, "NEXT", true) ||
 			strings.Contains(errMsg, "got (") ||
 			strings.Contains(errMsg, "expressions than target columns") ||
-			strings.Contains(errMsg, "target columns than expressions"))) ||
-		(sqlutil.HasPrefixKeyword(upper, "UPDATE") && (dml.TableAlias != "" || strings.Contains(errMsg, "expected SET in UPDATE"))) ||
-		(sqlutil.HasPrefixKeyword(upper, "DELETE") && sqlutil.FindTopLevelKeyword(trimmed, "USING") != -1)
+			strings.Contains(errMsg, "target columns than expressions") ||
+			strings.Contains(errMsg, "expected value expression in INSERT tuple") ||
+			strings.Contains(errMsg, "expected column name in INSERT"))) ||
+		(sqlutil.HasPrefixKeyword(upper, "UPDATE") && (dml.TableAlias != "" || strings.Contains(errMsg, "expected SET in UPDATE") || strings.Contains(errMsg, "expected column name in UPDATE SET"))) ||
+		(sqlutil.HasPrefixKeyword(upper, "DELETE") && sqlutil.FindTopLevelKeyword(trimmed, "USING") != -1) ||
+		strings.Contains(errMsg, `unexpected trailing token "WITH"`) ||
+		strings.Contains(errMsg, `unexpected trailing token "SELECT"`) ||
+		strings.Contains(errMsg, `unexpected trailing token "("`)
 
 	if !isSupportedDialect {
 		return fmt.Errorf("DML parse error: %w", parseErr)
+	}
+	if strings.Contains(errMsg, "expected value expression in INSERT tuple") &&
+		dml.Values != "" &&
+		!sqlutil.ContainsKeyword(trimmed, "NEXT", true) &&
+		!strings.Contains(dml.Values, "::") {
+		for _, tup := range splitValues(dml.Values) {
+			tup = strings.TrimSpace(tup)
+			if strings.HasPrefix(tup, "(") && strings.HasSuffix(tup, ")") {
+				tup = tup[1 : len(tup)-1]
+			}
+			for _, v := range splitValues(tup) {
+				v = strings.TrimSpace(v)
+				if strings.EqualFold(v, "0x") {
+					continue
+				}
+				vp := proc.NewParser(proc.NewLexer(v))
+				expr := vp.ParseExpr()
+				vp.NextToken()
+				if expr == nil || len(vp.Errors()) > 0 || vp.CurrentToken().Type != proc.TokenEOF {
+					return fmt.Errorf("DML parse error: %w", parseErr)
+				}
+			}
+		}
 	}
 
 	if err := s.ValidateDMLTableTarget(dml.Table); err != nil {
