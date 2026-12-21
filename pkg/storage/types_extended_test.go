@@ -40,6 +40,20 @@ func TestTypeUUID_ParsingAndComparison(t *testing.T) {
 	if err == nil {
 		t.Errorf("expected error parsing invalid UUID, got nil")
 	}
+
+	// T-SQL UNIQUEIDENTIFIER truncation and brace parity
+	if got, err := storage.ParseUUID("6F9619FF-8B86-D011-B42D-00C04FC964FFwrong"); err != nil || got != "6f9619ff-8b86-d011-b42d-00c04fc964ff" {
+		t.Errorf("expected trailing chars truncated to canonical UUID, got %q (err=%v)", got, err)
+	}
+	if got, err := storage.ParseUUID("6F9619FF-8B86-D011-B42D-00C04FC964FF}"); err != nil || got != "6f9619ff-8b86-d011-b42d-00c04fc964ff" {
+		t.Errorf("expected trailing lone brace truncated, got %q (err=%v)", got, err)
+	}
+	if got, err := storage.ParseUUID("{6F9619FF-8B86-D011-B42D-00C04FC964FF}wrong"); err != nil || got != "6f9619ff-8b86-d011-b42d-00c04fc964ff" {
+		t.Errorf("expected braced UUID with trailing chars truncated, got %q (err=%v)", got, err)
+	}
+	if _, err := storage.ParseUUID("{6F9619FF-8B86-D011-B42D-00C04FC964FFwrong"); err == nil {
+		t.Errorf("expected unclosed braced UUID to fail")
+	}
 }
 
 func TestTypeBinary_HexAndByteSlice(t *testing.T) {

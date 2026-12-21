@@ -9,12 +9,32 @@ import (
 )
 
 // ParseUUID normalizes a UUID string into canonical 8-4-4-4-12 lowercase format.
+// Matches T-SQL UNIQUEIDENTIFIER conversion rules: braced forms require a
+// matching closing brace at position 37, while unbraced canonical 8-4-4-4-12
+// inputs truncate trailing characters beyond 36 bytes.
 func ParseUUID(s string) (string, error) {
-	cleaned := strings.Trim(strings.TrimSpace(s), "'\"{}")
-	cleaned = strings.ReplaceAll(cleaned, "-", "")
-	if len(cleaned) != 32 {
-		return "", fmt.Errorf("invalid UUID length %d: %q", len(cleaned), s)
+	trimmed := strings.Trim(strings.TrimSpace(s), "'\"")
+	if strings.HasPrefix(trimmed, "{") {
+		if len(trimmed) < 38 || trimmed[37] != '}' {
+			return "", fmt.Errorf("invalid braced UUID %q", s)
+		}
+		trimmed = trimmed[1:37]
+	} else if len(trimmed) > 36 && trimmed[8] == '-' && trimmed[13] == '-' && trimmed[18] == '-' && trimmed[23] == '-' {
+		trimmed = trimmed[:36]
 	}
+
+	var cleaned string
+	if len(trimmed) == 36 {
+		if trimmed[8] != '-' || trimmed[13] != '-' || trimmed[18] != '-' || trimmed[23] != '-' {
+			return "", fmt.Errorf("invalid UUID hyphen layout: %q", s)
+		}
+		cleaned = trimmed[0:8] + trimmed[9:13] + trimmed[14:18] + trimmed[19:23] + trimmed[24:36]
+	} else if len(trimmed) == 32 {
+		cleaned = trimmed
+	} else {
+		return "", fmt.Errorf("invalid UUID length %d: %q", len(trimmed), s)
+	}
+
 	if _, err := hex.DecodeString(cleaned); err != nil {
 		return "", fmt.Errorf("invalid hex in UUID %q: %w", s, err)
 	}

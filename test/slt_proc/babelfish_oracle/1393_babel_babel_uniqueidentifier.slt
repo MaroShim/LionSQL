@@ -73,7 +73,7 @@ insert into t4 values ('6F9619FF-8B86-D011-B42D-00C04FC964FFwrong'); -- characte
 statement ok
 insert into t4 values ('{6F9619FF-8B86-D011-B42D-00C04FC964FF}'); -- with braces
 
-statement ok
+statement error
 insert into t4 values ('{6F9619FF-8B86-D011-B42D-00C04FC964FFwrong'); -- error due to no matching brace
 
 statement ok
@@ -83,9 +83,8 @@ query T
 select * from t4;
 ----
 6f9619ff-8b86-d011-b42d-00c04fc964ff
-6f9619ff-8b86-d011-b42d-00c04fc964ffwrong
 6f9619ff-8b86-d011-b42d-00c04fc964ff
-{6f9619ff-8b86-d011-b42d-00c04fc964ffwrong
+6f9619ff-8b86-d011-b42d-00c04fc964ff
 6f9619ff-8b86-d011-b42d-00c04fc964ff
 
 statement ok
@@ -107,7 +106,7 @@ insert into t5 values (cast('6F9619FF-8B86-D011-B42D-00C04FC964FFwrong' as varch
 statement ok
 insert into t5 values (cast('{6F9619FF-8B86-D011-B42D-00C04FC964FF}' as varchar(50))); -- with braces
 
-statement ok
+statement error
 insert into t5 values (cast('{6F9619FF-8B86-D011-B42D-00C04FC964FFwrong' as varchar(50))); -- error due to no matching brace
 
 statement ok
@@ -122,7 +121,7 @@ insert into t5 values (cast('6F9619FF-8B86-D011-B42D-00C04FC964FFwrong' as nvarc
 statement ok
 insert into t5 values (cast('{6F9619FF-8B86-D011-B42D-00C04FC964FF}' as nvarchar(50))); -- with braces
 
-statement ok
+statement error
 insert into t5 values (cast('{6F9619FF-8B86-D011-B42D-00C04FC964FFwrong' as nvarchar(50))); -- error due to no matching brace
 
 statement ok
@@ -137,10 +136,14 @@ select * from t5 where a = cast('6F9619FF-8B86-D011-B42D-00C04FC964FF' as varcha
 6f9619ff-8b86-d011-b42d-00c04fc964ff
 6f9619ff-8b86-d011-b42d-00c04fc964ff
 6f9619ff-8b86-d011-b42d-00c04fc964ff
+6f9619ff-8b86-d011-b42d-00c04fc964ff
+6f9619ff-8b86-d011-b42d-00c04fc964ff
 
 query T
 select * from t5 where a = cast('6F9619FF-8B86-D011-B42D-00C04FC964FF' as nvarchar(50));
 ----
+6f9619ff-8b86-d011-b42d-00c04fc964ff
+6f9619ff-8b86-d011-b42d-00c04fc964ff
 6f9619ff-8b86-d011-b42d-00c04fc964ff
 6f9619ff-8b86-d011-b42d-00c04fc964ff
 6f9619ff-8b86-d011-b42d-00c04fc964ff
