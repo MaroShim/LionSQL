@@ -1,0 +1,172 @@
+package execution
+
+import (
+	"testing"
+
+	"lionsql/pkg/proc"
+	"lionsql/pkg/storage"
+)
+
+func TestExecution_BloomFilterRaw_And_Row(t *testing.T) {
+	sch := &storage.TableSchema{
+		Name: "bf_t",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "tag", Type: storage.TypeVarChar},
+		},
+	}
+	bf := NewFastBloomFilter(64)
+	bf.AddInt(42)
+
+	rowHit := storage.Row{Values: []storage.Value{storage.IntValue(42), storage.StringValue("ok")}}
+	rowMiss := storage.Row{Values: []storage.Value{storage.IntValue(999999), storage.StringValue("no")}}
+
+	rawHit, err := storage.EncodeRowToBuffer(sch, rowHit, nil)
+	if err != nil {
+		t.Fatalf("EncodeRowToBuffer hit: %v", err)
+	}
+	rawMiss, err := storage.EncodeRowToBuffer(sch, rowMiss, nil)
+	if err != nil {
+		t.Fatalf("EncodeRowToBuffer miss: %v", err)
+	}
+
+	filters := []RuntimeBloomFilter{
+		{ColIdx: -1, Filter: bf}, // skipped
+		{ColIdx: 0, Filter: bf},
+	}
+	if !matchRuntimeFiltersRaw(sch, rawHit, filters) {
+		t.Fatalf("expected rawHit to pass bloom filter")
+	}
+	if matchRuntimeFiltersRaw(sch, rawMiss, filters) {
+		t.Fatalf("expected rawMiss to be rejected by bloom filter")
+	}
+	// Corrupt raw bytes must fail-open
+	if !matchRuntimeFiltersRaw(sch, []byte{0x00}, filters) {
+		t.Fatalf("expected corrupt raw bytes to fail-open")
+	}
+
+	if !matchRuntimeFiltersRow(rowHit, filters) {
+		t.Fatalf("expected rowHit to pass bloom filter")
+	}
+	if matchRuntimeFiltersRow(rowMiss, filters) {
+		t.Fatalf("expected rowMiss to be rejected by bloom filter")
+	}
+	if matchRuntimeFiltersRow(storage.Row{Values: []storage.Value{}}, filters) {
+		t.Fatalf("expected short row to return false")
+	}
+}
+
+func TestExecution_Filter_And_TupleBinaryHelpers(t *testing.T) {
+	sch := &storage.TableSchema{
+		Name: "flt_t",
+		Columns: []storage.Column{
+			{Name: "a", Type: storage.TypeInt},
+			{Name: "b", Type: storage.TypeVarChar},
+		},
+	}
+	idxMap := NewColumnIndexMap(sch, "")
+	tup := Tuple{
+		Values: []any{int64(10), "hello"},
+		Index:  idxMap,
+		Schema: sch,
+	}
+
+	// FilterIterator.evaluate + ColIndexMap
+	fConstTrue := &FilterIterator{condition: "1 = 1"}
+	if !fConstTrue.evaluate(tup) {
+		t.Fatalf("expected 1=1 to evaluate true")
+	}
+	fConstFalse := &FilterIterator{condition: "1 = 0"}
+	if fConstFalse.evaluate(tup) {
+		t.Fatalf("expected 1=0 to evaluate false")
+	}
+	fCond := NewFilterIterator(nil, "a > 5 AND b = 'hello'")
+	if !fCond.evaluate(tup) {
+		t.Fatalf("expected parsed condition to evaluate true")
+	}
+	if fCond.ColIndexMap() != nil {
+		t.Fatalf("expected nil ColIndexMap for nil child")
+	}
+
+	// Subquery path in evaluateErr
+	fSub := NewFilterIterator(nil, "a IN (SELECT 10)")
+	fSub.SetSubqueryExecutor(func(sql string) ([]map[string]any, []string, error) {
+		return []map[string]any{{"c1": int64(10)}}, []string{"c1"}, nil
+	})
+	if !fSub.evaluate(tup) {
+		t.Fatalf("expected subquery filter to evaluate true")
+	}
+
+	// evalTupleBinaryExpr & evalTupleBinaryExprWithSubquery
+	binExpr := &proc.BinaryExpr{
+		Op:    proc.TokenPlus,
+		Left:  &proc.ColumnRefExpr{Name: "a"},
+		Right: &proc.LiteralExpr{Val: storage.IntValue(5)},
+	}
+	if v, ok := evalTupleBinaryExpr(tup, binExpr); !ok || v != int64(15) {
+		t.Fatalf("evalTupleBinaryExpr = (%v, %v), want (15, true)", v, ok)
+	}
+	if v, ok := evalTupleBinaryExprWithSubquery(tup, binExpr, nil); !ok || v != int64(15) {
+		t.Fatalf("evalTupleBinaryExprWithSubquery = (%v, %v), want (15, true)", v, ok)
+	}
+
+	// filter.go utility functions
+	if !isPureInteger("-42") || isPureInteger("42.5") || isPureInteger("") {
+		t.Fatalf("isPureInteger mismatch")
+	}
+	if v := parseLiteralValue("'hi'"); v != "'hi'" {
+		t.Fatalf("parseLiteralValue string = %v", v)
+	}
+	if v := parseLiteralValue("true"); v != true {
+		t.Fatalf("parseLiteralValue bool = %v", v)
+	}
+	if v := parseLiteralValue("NULL"); v != nil {
+		t.Fatalf("parseLiteralValue null = %v", v)
+	}
+	if parts := splitLogicalParts("a = 1 AND b = 2", "AND"); len(parts) != 2 {
+		t.Fatalf("splitLogicalParts = %v, want 2 parts", parts)
+	}
+	if !isErrorFreeSimpleExpr(&proc.FunctionCallExpr{
+		Name: "COALESCE",
+		Args: []proc.Expr{&proc.ColumnRefExpr{Name: "a"}, &proc.LiteralExpr{Val: storage.IntValue(1)}},
+	}, 0) {
+		t.Fatalf("expected COALESCE(a, 1) to be error-free")
+	}
+	if isErrorFreeSimpleExpr(binExpr, 0) {
+		t.Fatalf("expected BinaryExpr not to be classified as simple error-free")
+	}
+}
+
+func TestExecution_Aggregate_FusionAndConstHelpers(t *testing.T) {
+	agg := &AggregateIterator{
+		groupByMod: proc.GroupByNormal,
+		groupKeys:  []string{"k"},
+		fields:     []aggField{{parsed: &proc.ColumnRefExpr{Name: "v"}}},
+	}
+	hjValid := &HashJoinIterator{joinType: "INNER"}
+	if !agg.canFuseWithHashJoin(hjValid) {
+		t.Fatalf("expected valid INNER HashJoin to be fusable")
+	}
+	if agg.canFuseWithHashJoin(nil) {
+		t.Fatalf("expected nil HashJoin not fusable")
+	}
+	if agg.canFuseWithHashJoin(&HashJoinIterator{joinType: "LEFT"}) {
+		t.Fatalf("expected LEFT HashJoin not fusable")
+	}
+	if agg.canFuseWithHashJoin(&HashJoinIterator{joinType: "INNER", parsedJoinFilter: &proc.LiteralExpr{Val: storage.BoolValue(true)}}) {
+		t.Fatalf("expected filtered HashJoin not fusable")
+	}
+
+	if exprHasWindow(&proc.ColumnRefExpr{Name: "a"}) {
+		t.Fatalf("expected ColumnRefExpr not to have window")
+	}
+	if !isConstant(&proc.LiteralExpr{Val: storage.IntValue(1)}) || isConstant(&proc.ColumnRefExpr{Name: "a"}) {
+		t.Fatalf("isConstant mismatch")
+	}
+	if !isConstantNonNull(&proc.LiteralExpr{Val: storage.IntValue(1)}) || isConstantNonNull(&proc.LiteralExpr{Val: storage.NullValue(storage.TypeInt)}) {
+		t.Fatalf("isConstantNonNull mismatch")
+	}
+	if !isConstantNull(&proc.LiteralExpr{Val: storage.NullValue(storage.TypeInt)}) || isConstantNull(&proc.LiteralExpr{Val: storage.IntValue(1)}) {
+		t.Fatalf("isConstantNull mismatch")
+	}
+}
