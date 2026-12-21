@@ -32,14 +32,13 @@ func (s *Coordinator) ValidateDMLStatementAST(query string, cs *ClientSession) e
 			return s.validateUpdateFromAST(query, cs)
 		}
 		if sqlutil.HasPrefixKeyword(upper, "DELETE") && sqlutil.FindTopLevelKeyword(query, "JOIN") != -1 {
-			return nil
+			return s.validateDeleteJoinAST(query, cs)
 		}
 	}
 
 	parsed, err := proc.ParseSQL(query)
 	if err != nil {
-		// Non-standard vendor syntax or expressions fallback gracefully to string-based checks
-		return nil
+		return s.validateDialectDMLFallback(query, err, cs)
 	}
 	var schemas map[string]*storage.TableSchema
 	if !sqlutil.ContainsKeyword(query, "SELECT", true) && !sqlutil.ContainsKeyword(query, "EXISTS", true) && !sqlutil.ContainsKeyword(query, "MERGE", true) {
@@ -169,15 +168,9 @@ func (s *Coordinator) validateUpdateFromAST(query string, cs *ClientSession) err
 	}
 
 	targetTable, targetRef, fromClause := resolveTargetTableAndRef(dml.Table, dml.TableAlias, dml.From, s.engine)
-	schema, tblErr := s.getTable(cs, targetTable)
-	if tblErr != nil || schema == nil {
-		if baseSch, _, _, ok := s.resolveUpdatableView(cs, dml.Table); ok && baseSch != nil {
-			schema = baseSch
-		} else if tblErr != nil {
-			return fmt.Errorf("table %q not found: %w", targetTable, tblErr)
-		} else {
-			return fmt.Errorf("table %q not found", targetTable)
-		}
+	schema, err := s.resolveDMLTargetSchema(cs, dml.Table, targetTable)
+	if err != nil {
+		return err
 	}
 
 	assignments := splitAssignments(dml.Set)
@@ -239,12 +232,98 @@ func (s *Coordinator) validateUpdateFromAST(query string, cs *ClientSession) err
 	if dml.Where != "" {
 		drivingQuery += " WHERE " + dml.Where
 	}
-	if parsedSel, selErr := proc.ParseSQL(drivingQuery); selErr == nil {
-		if selStmt, ok := parsedSel.(*proc.GeneralSelectStmt); ok {
-			schemas := s.buildValidationSchemas(cs)
-			if err := planner.ValidateQueryAST(selStmt, schemas); err != nil {
+	parsedSel, selErr := proc.ParseSQL(drivingQuery)
+	if selErr != nil {
+		return fmt.Errorf("UPDATE FROM driving query parse error: %w", selErr)
+	}
+	if selStmt, ok := parsedSel.(*proc.GeneralSelectStmt); ok {
+		schemas := s.buildValidationSchemas(cs)
+		if err := planner.ValidateQueryAST(selStmt, schemas); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Coordinator) resolveDMLTargetSchema(cs *ClientSession, rawTable, targetTable string) (*storage.TableSchema, error) {
+	schema, tblErr := s.getTable(cs, targetTable)
+	if tblErr == nil && schema != nil {
+		return schema, nil
+	}
+	if baseSch, _, _, ok := s.resolveUpdatableView(cs, rawTable); ok && baseSch != nil {
+		return baseSch, nil
+	}
+	if tblErr != nil {
+		return nil, fmt.Errorf("table %q not found: %w", targetTable, tblErr)
+	}
+	return nil, fmt.Errorf("table %q not found", targetTable)
+}
+
+func (s *Coordinator) validateDeleteJoinAST(query string, cs *ClientSession) error {
+	cleaned := strings.TrimRight(strings.TrimSpace(query), ";")
+	dml, err := ParseDMLCommand(cleaned)
+	if err != nil {
+		return err
+	}
+	if dml == nil || dml.From == "" {
+		return nil
+	}
+	if err := s.ValidateDMLTableTarget(dml.Table); err != nil {
+		return err
+	}
+	if dml.HasWhere && dml.Where == "" {
+		return fmt.Errorf("syntax error: empty or invalid expression in WHERE clause")
+	}
+
+	targetTable, targetRef, fromClause := resolveTargetTableAndRef(dml.Table, dml.TableAlias, dml.From, s.engine)
+	schema, err := s.resolveDMLTargetSchema(cs, dml.Table, targetTable)
+	if err != nil {
+		return err
+	}
+
+	if dml.Where != "" {
+		whereParser := proc.NewParser(proc.NewLexer(dml.Where))
+		if whereParser == nil {
+			return fmt.Errorf("failed to initialize WHERE parser")
+		}
+		whereExpr := whereParser.ParseExpr()
+		if len(whereParser.Errors()) > 0 {
+			return fmt.Errorf("WHERE syntax error: %s", whereParser.Errors()[0])
+		}
+		if whereExpr != nil {
+			if err := planner.CheckDisallowedExprs(whereExpr, planner.ScopeWhere); err != nil {
 				return err
 			}
+		}
+	}
+
+	if dml.Output != "" {
+		if err := ValidateOutputClause(dml.Output, schema); err != nil {
+			return err
+		}
+	}
+
+	var selectExprs []string
+	if pkCols := schema.PrimaryKeyColumns(); len(pkCols) > 0 {
+		for i, col := range pkCols {
+			selectExprs = append(selectExprs, fmt.Sprintf("%s.%s AS __lionsql_pk_%d__", targetRef, col.Name, i))
+		}
+	} else {
+		selectExprs = append(selectExprs, "1")
+	}
+
+	drivingQuery := fmt.Sprintf("SELECT %s FROM %s", strings.Join(selectExprs, ", "), fromClause)
+	if dml.Where != "" {
+		drivingQuery += " WHERE " + dml.Where
+	}
+	parsedSel, selErr := proc.ParseSQL(drivingQuery)
+	if selErr != nil {
+		return fmt.Errorf("DELETE JOIN driving query parse error: %w", selErr)
+	}
+	if selStmt, ok := parsedSel.(*proc.GeneralSelectStmt); ok {
+		schemas := s.buildValidationSchemas(cs)
+		if err := planner.ValidateQueryAST(selStmt, schemas); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -417,3 +496,62 @@ func (s *Coordinator) resolveUpdatableView(cs *ClientSession, name string) (*sto
 	return baseSchema, baseTbl, viewWhere, true
 }
 
+
+// validateDialectDMLFallback handles legitimate vendor DML dialects not yet covered by proc.ParseSQL
+// (UPSERT, ON CONFLICT, DEFAULT VALUES, DELETE ... USING, aliased UPDATE, parenthesized/CTE INSERT SELECT,
+// and INSERT tuple arity mismatches checked by ValidateInsertArity) while failing closed on real syntax errors.
+func (s *Coordinator) validateDialectDMLFallback(query string, parseErr error, cs *ClientSession) error {
+	trimmed := strings.TrimRight(strings.TrimSpace(query), ";")
+	dml, dmlErr := ParseDMLCommand(trimmed)
+	if dmlErr != nil || dml == nil || dml.Table == "" {
+		return fmt.Errorf("DML parse error: %w", parseErr)
+	}
+
+	upper := strings.ToUpper(trimmed)
+	errMsg := parseErr.Error()
+	isSupportedDialect := sqlutil.HasPrefixKeyword(upper, "UPSERT") ||
+		sqlutil.FindTopLevelKeyword(trimmed, "CONFLICT") != -1 ||
+		(dml.Output != "" && sqlutil.FindTopLevelKeyword(trimmed, "RETURNING") != -1) ||
+		(sqlutil.HasPrefixKeyword(upper, "INSERT") && (sqlutil.FindTopLevelKeyword(trimmed, "DEFAULT") != -1 ||
+			sqlutil.FindTopLevelKeyword(trimmed, "WITH") != -1 ||
+			sqlutil.ContainsKeyword(trimmed, "NEXT", true) ||
+			strings.Contains(errMsg, "got (") ||
+			strings.Contains(errMsg, "expressions than target columns") ||
+			strings.Contains(errMsg, "target columns than expressions"))) ||
+		(sqlutil.HasPrefixKeyword(upper, "UPDATE") && (dml.TableAlias != "" || strings.Contains(errMsg, "expected SET in UPDATE"))) ||
+		(sqlutil.HasPrefixKeyword(upper, "DELETE") && sqlutil.FindTopLevelKeyword(trimmed, "USING") != -1)
+
+	if !isSupportedDialect {
+		return fmt.Errorf("DML parse error: %w", parseErr)
+	}
+
+	if err := s.ValidateDMLTableTarget(dml.Table); err != nil {
+		return err
+	}
+	if dml.HasWhere && dml.Where == "" {
+		return fmt.Errorf("syntax error: empty or invalid expression in WHERE clause")
+	}
+	if dml.Where != "" {
+		whereParser := proc.NewParser(proc.NewLexer(dml.Where))
+		if whereParser == nil {
+			return fmt.Errorf("failed to initialize WHERE parser")
+		}
+		whereExpr := whereParser.ParseExpr()
+		if len(whereParser.Errors()) > 0 {
+			return fmt.Errorf("WHERE syntax error: %s", whereParser.Errors()[0])
+		}
+		if whereExpr != nil {
+			if err := planner.CheckDisallowedExprs(whereExpr, planner.ScopeWhere); err != nil {
+				return err
+			}
+		}
+	}
+	if dml.Output != "" {
+		if schema, err := s.resolveDMLTargetSchema(cs, dml.Table, cleanIdentifier(s.resolveStorageTableName(cs, dml.Table))); err == nil && schema != nil {
+			if err := ValidateOutputClause(dml.Output, schema); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
