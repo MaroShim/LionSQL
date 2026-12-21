@@ -3,8 +3,8 @@
 > - **Created**: 2026-09-22
 > - **Last Updated**: 2026-12-07
 > - **Engine Release**: v0.96.0 (RowLockQueue Stripe Contention Heatmap & Ultra-Low Abort OLTP)
-> - **한국어 문서**: [doc/BENCHMARK.ko.md](BENCHMARK.ko.md)
-> - **Historical Baseline Archives**: [v0.92.0](history/BENCHMARK_20261124.md) | [v0.90.0](history/BENCHMARK_20261031.md)
+> - **한국어 문서**: [doc/history/BENCHMARK_20261207.ko.md](BENCHMARK_20261207.ko.md)
+> - **Historical Baseline Archives**: [v0.92.0](BENCHMARK_20261124.md) | [v0.90.0](BENCHMARK_20261031.md)
 
 This document outlines the benchmark methodology, workload profiles, command-line arguments, and tuning recommendations for LionSQL under high-concurrency OLTP workloads.
 
@@ -732,4 +732,4 @@ LionSQL tracks continuous empirical progress across releases. The following matr
 | **Tier 4: Client Network PGWire 5433 (`cmd/tpcc_client`)**<br>16 Warehouses, 32 Workers, 15s | In-Memory OCC | 376,538.57 tpmC (13,927 TPS) | **195,462.13 tpmC (7,206 TPS)** | -48.1% | 32KB `bufio` buffering & batched flush |
 | | WiredTiger MVCC | 352,568.32 tpmC (13,018 TPS) | **245,253.84 tpmC (9,081 TPS)** | -30.4% | 32KB `bufio` batching & **0.22% abort rate** (287k tpmC @ 200w) |
 
-> For archived historical baselines, see [`doc/history/BENCHMARK_20261124.md`](history/BENCHMARK_20261124.md) (v0.92.0) and [`doc/history/BENCHMARK_20261031.md`](history/BENCHMARK_20261031.md) (v0.90.0).
+> For archived historical baselines, see [`doc/history/BENCHMARK_20261124.md`](BENCHMARK_20261124.md) (v0.92.0) and [`doc/history/BENCHMARK_20261031.md`](BENCHMARK_20261031.md) (v0.90.0).

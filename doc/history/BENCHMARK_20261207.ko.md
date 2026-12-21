@@ -3,8 +3,8 @@
 > - **최초 작성일**: 2026-09-22
 > - **최종 갱신일**: 2026-12-07
 > - **엔진 릴리즈**: v0.96.0 (RowLockQueue Stripe Contention Heatmap 및 초저 Abort OLTP)
-> - **English**: [doc/BENCHMARK.md](BENCHMARK.md)
-> - **과거 기준선 아카이브**: [v0.92.0](history/BENCHMARK_20261124.ko.md) | [v0.90.0](history/BENCHMARK_20261031.md)
+> - **English**: [doc/history/BENCHMARK_20261207.md](BENCHMARK_20261207.md)
+> - **과거 기준선 아카이브**: [v0.92.0](BENCHMARK_20261124.ko.md) | [v0.90.0](BENCHMARK_20261031.md)
 
 ---
 
