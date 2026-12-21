@@ -170,3 +170,65 @@ func TestExecution_Aggregate_FusionAndConstHelpers(t *testing.T) {
 		t.Fatalf("isConstantNull mismatch")
 	}
 }
+
+func TestExecution_IteratorHelpers_And_ExtractTupleKey(t *testing.T) {
+	sch := &storage.TableSchema{
+		Name: "it_t",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "k", Type: storage.TypeVarChar},
+		},
+	}
+	idxMap := NewColumnIndexMap(sch, "")
+	tup := Tuple{
+		Values: []any{int64(7), "us"},
+		Index:  idxMap,
+		Schema: sch,
+	}
+
+	// LimitIterator helpers
+	limNil := &LimitIterator{}
+	if limNil.Schema() != nil || limNil.ColIndexMap() != nil {
+		t.Fatalf("expected nil Schema/ColIndexMap on nil child")
+	}
+	if rt := limNil.ColumnRawType("id"); rt != "" {
+		t.Fatalf("expected empty raw type for nil child, got %q", rt)
+	}
+
+	// MergeJoinIterator helpers
+	mj := &MergeJoinIterator{}
+	if mj.Schema() != nil || mj.ColIndexMap() != nil {
+		t.Fatalf("expected nil Schema/ColIndexMap on empty MergeJoinIterator")
+	}
+	mj.EarlyAbort()
+
+	// ProjectionIterator ColIndexMap
+	proj := &ProjectionIterator{}
+	if proj.ColIndexMap() == nil {
+		t.Fatalf("expected initialized ColIndexMap on ProjectionIterator")
+	}
+
+	// HashJoinIterator & IndexNestedLoopJoinIterator helpers + extractTupleKey
+	hj := &HashJoinIterator{}
+	hj.DisableParallelJoinProbe()
+	hj.EarlyAbort()
+	nlj := &IndexNestedLoopJoinIterator{}
+	nlj.SetInnerPlan(nil)
+
+	if k, ok := extractTupleKey(tup, "id", nil); !ok || k != "7" {
+		t.Fatalf("extractTupleKey single = (%q, %v), want (7, true)", k, ok)
+	}
+	if k, ok := extractTupleKey(tup, "id, k", nil); !ok || k != "7\x00us" {
+		t.Fatalf("extractTupleKey composite = (%q, %v), want (7\\x00us, true)", k, ok)
+	}
+	if _, ok := extractTupleKey(tup, "", nil); ok {
+		t.Fatalf("expected empty key to return false")
+	}
+
+	// IndexScanIterator.SetRuntimeBloomFilter
+	is := &IndexScanIterator{schema: sch}
+	is.SetRuntimeBloomFilter("id", NewFastBloomFilter(16))
+	if len(is.runtimeFilters) != 1 {
+		t.Fatalf("expected 1 runtime filter registered")
+	}
+}
