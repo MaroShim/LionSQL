@@ -116,11 +116,26 @@ jobs:
           chmod +x bin/lionsql-linux-amd64
           ./bin/lionsql-linux-amd64 version
 
+      - name: Package Debian (.deb) Bundle
+        run: |
+          TAG="${{ github.ref_name }}"
+          if [ -z "$TAG" ] || [ "$TAG" = "main" ]; then
+            TAG="${{ inputs.tag_name }}"
+          fi
+          if [ -z "$TAG" ]; then
+            TAG="$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.94.0")"
+          fi
+          VER="${TAG#v}"
+          go run ./cmd/debpkg -version "${VER}" -arch amd64 -bin bin/lionsql-linux-amd64 -out "bin/lionsql_${VER}_amd64.deb"
+          dpkg-deb --info "bin/lionsql_${VER}_amd64.deb"
+
       - name: Upload Linux Artifact
         uses: actions/upload-artifact@v4
         with:
           name: lionsql-linux-amd64
-          path: bin/lionsql-linux-amd64
+          path: |
+            bin/lionsql-linux-amd64
+            bin/lionsql_*_amd64.deb
           if-no-files-found: error
 
   build-windows-amd64:
