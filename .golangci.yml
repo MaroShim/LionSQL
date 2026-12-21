@@ -17,7 +17,15 @@ linters:
     - sqlclosecheck
     - rowserrcheck
     - nilerr
+    - errcheck
   settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (*database/sql.Rows).Close
+        - (*database/sql.DB).Close
     govet:
       enable:
         - copylocks

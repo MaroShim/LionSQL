@@ -4,7 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -135,22 +135,26 @@ func TestArch_NoRegexpInQueryPath(t *testing.T) {
 	fset := token.NewFileSet()
 
 	for _, pkgDir := range packages {
-		pkgs, err := parser.ParseDir(fset, pkgDir, func(fi fs.FileInfo) bool {
-			return !strings.HasSuffix(fi.Name(), "_test.go")
-		}, parser.ImportsOnly)
+		entries, err := os.ReadDir(pkgDir)
 		if err != nil {
-			t.Fatalf("failed to parse directory %s: %v", pkgDir, err)
+			t.Fatalf("failed to read directory %s: %v", pkgDir, err)
 		}
 
-		for _, pkg := range pkgs {
-			for filePath, f := range pkg.Files {
-				for _, imp := range f.Imports {
-					importPath := strings.Trim(imp.Path.Value, `"`)
-					if importPath == "regexp" {
-						pos := fset.Position(imp.Pos())
-						t.Errorf("[ARCH-GUARD] %s:%d imports forbidden 'regexp' package (Invariant 7: Zero-Regex SQL Parsing in Production Paths)",
-							filepath.Base(filePath), pos.Line)
-					}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+				continue
+			}
+			filePath := filepath.Join(pkgDir, entry.Name())
+			f, err := parser.ParseFile(fset, filePath, nil, parser.ImportsOnly)
+			if err != nil {
+				t.Fatalf("failed to parse file %s: %v", filePath, err)
+			}
+			for _, imp := range f.Imports {
+				importPath := strings.Trim(imp.Path.Value, `"`)
+				if importPath == "regexp" {
+					pos := fset.Position(imp.Pos())
+					t.Errorf("[ARCH-GUARD] %s:%d imports forbidden 'regexp' package (Invariant 7: Zero-Regex SQL Parsing in Production Paths)",
+						filepath.Base(filePath), pos.Line)
 				}
 			}
 		}
@@ -159,20 +163,38 @@ func TestArch_NoRegexpInQueryPath(t *testing.T) {
 
 // TestArch_NoSwallowedErrors verifies that production files across critical DBMS packages never silently swallow errors via "_ = err" or empty error handlers ([RULE:ExplicitError]).
 func TestArch_NoSwallowedErrors(t *testing.T) {
-	packages := []string{"./", "../ast", "../planner", "../execution", "../storage/memengine", "../storage/wiredtiger"}
+	packages := []string{
+		"./",
+		"../ast",
+		"../planner",
+		"../execution",
+		"../storage/memengine",
+		"../storage/wiredtiger",
+		"../proc",
+		"../proc/runtime",
+		"../auth",
+		"../wire",
+		"../wire/tds",
+		"../catalog",
+	}
 	fset := token.NewFileSet()
 
 	for _, pkgDir := range packages {
-		pkgs, err := parser.ParseDir(fset, pkgDir, func(fi fs.FileInfo) bool {
-			return !strings.HasSuffix(fi.Name(), "_test.go")
-		}, 0)
+		entries, err := os.ReadDir(pkgDir)
 		if err != nil {
-			t.Fatalf("failed to parse directory %s: %v", pkgDir, err)
+			t.Fatalf("failed to read directory %s: %v", pkgDir, err)
 		}
 
-		for _, pkg := range pkgs {
-			for filePath, f := range pkg.Files {
-				ast.Inspect(f, func(n ast.Node) bool {
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+				continue
+			}
+			filePath := filepath.Join(pkgDir, entry.Name())
+			f, err := parser.ParseFile(fset, filePath, nil, 0)
+			if err != nil {
+				t.Fatalf("failed to parse file %s: %v", filePath, err)
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
 					// 1. Detect "_ = err"
 					if assign, ok := n.(*ast.AssignStmt); ok {
 						for i, lhs := range assign.Lhs {
@@ -208,7 +230,6 @@ func TestArch_NoSwallowedErrors(t *testing.T) {
 					}
 					return true
 				})
-			}
 		}
 	}
 }
