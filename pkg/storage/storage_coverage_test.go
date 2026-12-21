@@ -80,4 +80,57 @@ func TestDecimalAndLiteralCoverage(t *testing.T) {
 	if tv := TimeValueFromAny(StringValue("08:15:30")); tv.Type != TypeTime {
 		t.Fatalf("TimeValueFromAny(String) = %+v", tv)
 	}
+
+	// 4. engine.go, coerce.go, arena.go, aries_log.go helpers
+	if IsWriteConflict(nil) || IsWriteConflict(ErrTableNotFound) {
+		t.Errorf("IsWriteConflict mismatch")
+	}
+	_ = FastRandN(100)
+	if TypeInt.String() == "" || ActionCascade.String() == "" {
+		t.Errorf("DataType/ForeignKeyAction String() empty")
+	}
+	if act := ParseForeignKeyAction("CASCADE"); act != ActionCascade {
+		t.Errorf("ParseForeignKeyAction(CASCADE) = %v", act)
+	}
+
+	col := Column{Name: "id", Type: TypeInt, Identity: true, IdentitySeed: 10, IdentityIncrement: 2}
+	if col.GetIdentitySeed() != 10 || col.GetIdentityIncrement() != 2 {
+		t.Errorf("Identity seed/inc mismatch")
+	}
+	sch := &TableSchema{
+		Name:        "part_tbl",
+		Durability:  DurabilityMemoryOnly,
+		ForeignKeys: []ForeignKeySchema{{Name: "fk_1"}},
+		Columns:     []Column{col},
+	}
+	if !IsMemoryOnlyDurability(sch.Durability) || sch.HasCheckConstraints() || sch.HasPrimaryKey() {
+		t.Errorf("TableSchema flags mismatch")
+	}
+	sch.EnsurePrimaryKey("id")
+	if !sch.HasPrimaryKey() {
+		t.Errorf("expected EnsurePrimaryKey to set PrimaryKey")
+	}
+	if sch.PhysicalTableName() == "" || sch.LegacyIndexURI("idx") == "" {
+		t.Errorf("PhysicalTableName / LegacyIndexURI empty")
+	}
+	_ = sch.IsTemporary()
+	if _, _, ok := sch.FindForeignKey("fk_1"); !ok {
+		t.Errorf("FindForeignKey failed")
+	}
+	if !sch.HasConstraint("fk_1") {
+		t.Errorf("HasConstraint(fk_1) expected true")
+	}
+	if _, err := ConvertValueToColumn(StringValue("42"), col); err != nil {
+		t.Errorf("ConvertValueToColumn failed: %v", err)
+	}
+
+	ar := NewArena()
+	if b := ar.AllocStringBytes([]byte("hello")); string(b) != "hello" {
+		t.Errorf("AllocStringBytes mismatch: %q", string(b))
+	}
+	if sub := ar.NewSubArena(); sub == nil {
+		t.Errorf("NewSubArena returned nil")
+	}
+	pr := AcquirePhysRecord(0, "t", IntValue(1), nil, nil)
+	ReleasePhysRecord(pr)
 }

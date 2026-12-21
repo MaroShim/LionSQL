@@ -47,4 +47,50 @@ func TestBoundAST_StringAndBoundType_Coverage(t *testing.T) {
 	if !hasColRef(&proc.ColumnRefExpr{Name: "x"}) || hasColRef(&proc.LiteralExpr{Val: storage.IntValue(1)}) {
 		t.Errorf("hasColRef mismatch")
 	}
+
+	// explain.go: ParseExplainOptions, FormatPostgresPlanJSON
+	opts, inner, err := ParseExplainOptions("EXPLAIN (ANALYZE, FORMAT JSON) SELECT 1")
+	if err != nil || !opts.Analyze || opts.Format != "JSON" || inner != "SELECT 1" {
+		t.Errorf("ParseExplainOptions unexpected: opts=%+v inner=%q err=%v", opts, inner, err)
+	}
+	pn := &PlanNode{
+		Type:          NodeSort,
+		EstimatedRows: 10,
+		ActualRows:    5,
+		Children:      []*PlanNode{{Type: NodeLimit, EstimatedRows: 10, ActualRows: 5}},
+	}
+	if js, err := FormatPostgresPlanJSON(pn, true); err != nil || js == "" {
+		t.Errorf("FormatPostgresPlanJSON failed: %v", err)
+	}
+
+	// planner.go & bounds.go: Clone, FromAST, ParseCTEs, SplitProjections, ParseWindowDef, IsStaticInList, ParseIndexInListWithVars
+	if cloned := pn.Clone(); cloned == nil || cloned.Type != NodeSort {
+		t.Errorf("PlanNode.Clone mismatch")
+	}
+	if projs := SplitProjections("a, SUM(b) AS total, 'x,y'"); len(projs) != 3 {
+		t.Errorf("SplitProjections expected 3, got %d (%v)", len(projs), projs)
+	}
+	if wd, ok := ParseWindowDef("ROW_NUMBER() OVER (PARTITION BY dept ORDER BY salary DESC) AS rn"); !ok || wd == nil {
+		t.Errorf("ParseWindowDef failed: ok=%v wd=%+v", ok, wd)
+	}
+	if ctes, mainQ := ParseCTEs("WITH c1 AS (SELECT 1) SELECT * FROM c1"); len(ctes) != 1 || mainQ == "" {
+		t.Errorf("ParseCTEs failed: ctes=%v mainQ=%q", ctes, mainQ)
+	}
+	inExpr := proc.NewParser(proc.NewLexer("id IN (1, 2, 3)")).ParseExpr().(*proc.InExpr)
+	if !IsStaticInList(inExpr) {
+		t.Errorf("IsStaticInList expected true")
+	}
+	sch := &storage.TableSchema{Name: "t", Columns: []storage.Column{{Name: "id", Type: storage.TypeInt}}}
+	if vals, ok := ParseIndexInListWithVars("id IN (1, @x)", sch, map[string]any{"@x": int64(2)}); !ok || len(vals) != 2 {
+		t.Errorf("ParseIndexInListWithVars failed: vals=%v ok=%v", vals, ok)
+	}
+	selStmt, err := proc.ParseSQL("SELECT id FROM t WHERE id = 1")
+	if err != nil {
+		t.Fatalf("ParseSQL failed: %v", err)
+	}
+	if qi := FromAST(selStmt.(*proc.GeneralSelectStmt)); qi == nil {
+		t.Errorf("FromAST returned nil")
+	} else if qiClone := qi.Clone(); qiClone == nil {
+		t.Errorf("QueryInfo.Clone returned nil")
+	}
 }
