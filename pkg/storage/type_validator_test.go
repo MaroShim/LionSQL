@@ -161,3 +161,16 @@ func TestTypeValidator_BatchCHardening(t *testing.T) {
 		t.Errorf("expected IntValue into TypeTime to fail")
 	}
 }
+
+func TestValidateAndNormalizeRow_EmptyValuesNotNullViolation(t *testing.T) {
+	sch := &TableSchema{
+		Name: "empty_row_tbl",
+		Columns: []Column{
+			{Name: "id", Type: TypeInt, Nullable: false},
+		},
+	}
+	_, err := ValidateAndNormalizeRow(sch, Row{Values: nil})
+	if err == nil {
+		t.Fatal("expected ValidateAndNormalizeRow with empty Values to reject missing NOT NULL column")
+	}
+}

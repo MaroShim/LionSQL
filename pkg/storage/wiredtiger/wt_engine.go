@@ -2356,10 +2356,20 @@ func (e *Engine) AddColumnInTx(tx storage.Transaction, tableName string, col *st
 		return fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
 	}
 
+	if len(tbl.Columns) >= storage.MaxColumnsPerTable {
+		return fmt.Errorf("%w: table %q exceeds maximum column limit (%d)", storage.ErrTooManyColumns, tableName, storage.MaxColumnsPerTable)
+	}
+
 	for _, c := range tbl.Columns {
 		if strings.EqualFold(c.Name, col.Name) {
 			return storage.ClassErrorf(storage.ErrObjectAlreadyExists, "column %q already exists in table %q", col.Name, tableName)
 		}
+	}
+
+	trialSchema := tbl.Clone()
+	trialSchema.Columns = append(trialSchema.Columns, *col)
+	if err := trialSchema.ValidateRowSize(); err != nil {
+		return err
 	}
 
 	// Check if table has existing rows when column is NOT NULL without default
@@ -2960,15 +2970,33 @@ func removeIndexRange(sess *C.WT_SESSION, idxFileURI, prefix string) error {
 // buildIndexEntries backfills every existing row of t into the multiplexed index file for index.
 // The whole build runs in one WiredTiger transaction and is rolled back on any failure.
 func buildIndexEntries(sess *C.WT_SESSION, t *storage.TableSchema, index *storage.IndexSchema) error {
-	if ret := C.go_wt_session_begin(sess, nil); ret != 0 {
-		return fmt.Errorf("begin_transaction failed: %d", ret)
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			_ = C.go_wt_session_rollback(sess, nil)
+	return buildIndexEntriesWithSession(sess, t, index, true)
+}
+
+func buildIndexEntriesWithSession(sess *C.WT_SESSION, t *storage.TableSchema, index *storage.IndexSchema, ownTx bool) error {
+	if ownTx {
+		if ret := C.go_wt_session_begin(sess, nil); ret != 0 {
+			return fmt.Errorf("begin_transaction failed: %d", ret)
 		}
-	}()
+		committed := false
+		defer func() {
+			if !committed {
+				_ = C.go_wt_session_rollback(sess, nil)
+			}
+		}()
+		if err := populateIndexEntries(sess, t, index); err != nil {
+			return err
+		}
+		if ret := C.go_wt_session_commit(sess, nil); ret != 0 {
+			return wtOpError("commit_transaction during index build", int(ret))
+		}
+		committed = true
+		return nil
+	}
+	return populateIndexEntries(sess, t, index)
+}
+
+func populateIndexEntries(sess *C.WT_SESSION, t *storage.TableSchema, index *storage.IndexSchema) error {
 
 	primURI := C.CString(t.TableURI())
 	defer C.free(unsafe.Pointer(primURI))
@@ -3032,10 +3060,6 @@ func buildIndexEntries(sess *C.WT_SESSION, t *storage.TableSchema, index *storag
 		}
 	}
 
-	if cret := C.go_wt_session_commit(sess, nil); cret != 0 {
-		return fmt.Errorf("commit_transaction failed: %d", cret)
-	}
-	committed = true
 	return nil
 }
 
@@ -3291,8 +3315,21 @@ func (e *Engine) CreateIndexInTx(tx storage.Transaction, index *storage.IndexSch
 	if err := createIndexFile(sess, t); err != nil {
 		return err
 	}
-	if err := buildIndexEntries(sess, t, index); err != nil {
-		return err
+	if wtTx, ok := tx.(*WTTx); ok && wtTx != nil && !wtTx.closed && wtTx.sess != nil {
+		wtTx.sess.mu.Lock()
+		if wtTx.sess.closed || wtTx.sess.sess == nil {
+			wtTx.sess.mu.Unlock()
+			return storage.ErrTxClosed
+		}
+		err := buildIndexEntriesWithSession(wtTx.sess.sess, t, index, false)
+		wtTx.sess.mu.Unlock()
+		if err != nil {
+			return err
+		}
+	} else {
+		if err := buildIndexEntries(sess, t, index); err != nil {
+			return err
+		}
 	}
 
 	t.Indexes = append(t.Indexes, *index)
@@ -5258,7 +5295,9 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 					if u.newKey != "" {
 						_ = removeIndexEntry(rbCur, u.newKey)
 					}
-					_ = insertIndexEntry(rbCur, u.oldKey, u.oldVal)
+					if u.oldKey != "" {
+						_ = insertIndexEntry(rbCur, u.oldKey, u.oldVal)
+					}
 					tx.sess.releaseCursor(u.uri, rbCur)
 				}
 			}
@@ -6714,6 +6753,17 @@ func (tx *WTTx) Validate() error {
 	return nil
 }
 
+func (tx *WTTx) wtRollbackAndReset() C.int {
+	tx.sess.mu.Lock()
+	defer tx.sess.mu.Unlock()
+	if tx.sess.closed || tx.sess.sess == nil {
+		return 0
+	}
+	ret := C.go_wt_session_rollback(tx.sess.sess, nil)
+	_ = C.go_wt_session_reset(tx.sess.sess)
+	return ret
+}
+
 func (tx *WTTx) Commit() error {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
@@ -6745,8 +6795,7 @@ func (tx *WTTx) Commit() error {
 			_ = tempTx.Rollback()
 		}
 		tx.releaseTxCursors()
-		_ = C.go_wt_session_rollback(tx.sess.sess, nil)
-		_ = C.go_wt_session_reset(tx.sess.sess)
+		_ = tx.wtRollbackAndReset()
 		return err
 	}
 
@@ -6759,8 +6808,7 @@ func (tx *WTTx) Commit() error {
 			tx.tempTx = nil
 			_ = tempTx.Rollback()
 			tx.releaseTxCursors()
-			_ = C.go_wt_session_rollback(tx.sess.sess, nil)
-			_ = C.go_wt_session_reset(tx.sess.sess)
+			_ = tx.wtRollbackAndReset()
 			return err
 		}
 	}
@@ -6785,8 +6833,7 @@ func (tx *WTTx) Commit() error {
 					_ = tempTx.Rollback()
 				}
 				tx.releaseTxCursors()
-				_ = C.go_wt_session_rollback(tx.sess.sess, nil)
-				_ = C.go_wt_session_reset(tx.sess.sess)
+				_ = tx.wtRollbackAndReset()
 				return fmt.Errorf("%w: wiredtiger storage disk quota exceeded (%d >= %d bytes)",
 					storage.ErrTableFull, totalBytes, limit)
 			}
@@ -6817,8 +6864,7 @@ func (tx *WTTx) Commit() error {
 						_ = tempTx.Rollback()
 					}
 					tx.releaseTxCursors()
-					_ = C.go_wt_session_rollback(tx.sess.sess, nil)
-					_ = C.go_wt_session_reset(tx.sess.sess)
+					_ = tx.wtRollbackAndReset()
 					return fmt.Errorf("%w: table %q was dropped concurrently", storage.ErrSerializationFailure, tblName)
 				}
 				if currTbl.Generation != expectedGen {
@@ -6829,8 +6875,7 @@ func (tx *WTTx) Commit() error {
 						_ = tempTx.Rollback()
 					}
 					tx.releaseTxCursors()
-					_ = C.go_wt_session_rollback(tx.sess.sess, nil)
-					_ = C.go_wt_session_reset(tx.sess.sess)
+					_ = tx.wtRollbackAndReset()
 					return fmt.Errorf("%w: table %q schema changed concurrently (gen %d -> %d)", storage.ErrSerializationFailure, tblName, expectedGen, currTbl.Generation)
 				}
 			}
@@ -6866,12 +6911,17 @@ func (tx *WTTx) Commit() error {
 		}
 	}
 
-	ret := C.go_wt_session_commit(tx.sess.sess, commitCfg)
+	tx.sess.mu.Lock()
+	var ret C.int
+	if !tx.sess.closed && tx.sess.sess != nil {
+		ret = C.go_wt_session_commit(tx.sess.sess, commitCfg)
+		_ = C.go_wt_session_reset(tx.sess.sess)
+	}
+	tx.sess.mu.Unlock()
 	if schemaLockHeld {
 		tx.sess.engine.schemaEpochLock.RUnlock()
 		schemaLockHeld = false
 	}
-	_ = C.go_wt_session_reset(tx.sess.sess)
 	if ret != 0 {
 		if tempTx != nil {
 			_ = tempTx.Rollback()
@@ -6967,14 +7017,13 @@ func (tx *WTTx) Rollback() error {
 	tx.releaseTxCursors()
 	tx.sess.resetCursors()
 
-	ret := C.go_wt_session_rollback(tx.sess.sess, nil)
+	ret := tx.wtRollbackAndReset()
 	if tempTx != nil {
 		_ = tempTx.Rollback()
 	}
 	if ret != 0 {
 		return fmt.Errorf("rollback_transaction failed with code %d", ret)
 	}
-	_ = C.go_wt_session_reset(tx.sess.sess)
 	tx.sess.mu.Lock()
 	tx.sess.activeTx = false
 	tx.sess.mu.Unlock()

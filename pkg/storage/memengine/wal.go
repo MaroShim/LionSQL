@@ -8,6 +8,7 @@ import (
 	"hash/crc32"
 	"io"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -228,6 +229,9 @@ func appendWALRecordBinary(buf []byte, rec WALRecord) ([]byte, error) {
 
 		// Table string
 		tLen := len(op.Table)
+		if tLen > math.MaxUint16 {
+			return nil, fmt.Errorf("wal: table name length %d exceeds uint16 max (%d)", tLen, math.MaxUint16)
+		}
 		binary.BigEndian.PutUint16(numBuf[0:2], uint16(tLen))
 		buf = append(buf, numBuf[0:2]...)
 		if tLen > 0 {
@@ -236,6 +240,9 @@ func appendWALRecordBinary(buf []byte, rec WALRecord) ([]byte, error) {
 
 		// Key string
 		kLen := len(op.Key)
+		if kLen > math.MaxUint16 {
+			return nil, fmt.Errorf("wal: key length %d exceeds uint16 max (%d)", kLen, math.MaxUint16)
+		}
 		binary.BigEndian.PutUint16(numBuf[0:2], uint16(kLen))
 		buf = append(buf, numBuf[0:2]...)
 		if kLen > 0 {

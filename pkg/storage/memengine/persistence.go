@@ -65,6 +65,9 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 		for i := len(undos) - 1; i >= 0; i-- {
 			undos[i]()
 		}
+		if hasDDL {
+			e.syncTablesAtomicLocked()
+		}
 		return err
 	}
 
@@ -172,28 +175,50 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 		case OpTruncateTable:
 			if td, exists := sqlutil.MapGetFold(e.tables, op.Table); exists {
 				savedKeys, savedEntries := td.snapshotEntriesAndKeys(nil)
+				td.mu.Lock()
 				td.truncateShardsLocked()
-				td.Partitions = make(map[string]map[string]struct{})
 				for _, idx := range td.Indexes {
 					idx.sl = NewSkipList(idx.Schema.Unique)
 					idx.Entries = nil
 				}
+				td.mu.Unlock()
+				td.partMu.Lock()
+				td.Partitions = make(map[string]map[string]struct{})
+				td.partMu.Unlock()
 				targetTd := td
 				undos = append(undos, func() {
 					for i, k := range savedKeys {
 						if r, err := savedEntries[i].materialize(targetTd); err == nil {
-							_ = targetTd.putRowAndVer(k, r, 1)
+							if pErr := targetTd.putRowAndVer(k, r, 1); pErr != nil {
+								log.Printf("[memengine] WARN: truncate rollback putRowAndVer failed for table %q pk %q: %v", targetTd.Schema.Name, k, pErr)
+							}
 						}
 					}
+					targetTd.mu.Lock()
 					targetTd.Keys = savedKeys
-					_ = targetTd.restoreIndexesLocked()
+					if rErr := targetTd.restoreIndexesLocked(); rErr != nil {
+						log.Printf("[memengine] WARN: truncate rollback restoreIndexesLocked failed for table %q: %v", targetTd.Schema.Name, rErr)
+					}
+					targetTd.mu.Unlock()
 				})
 			}
 		case OpDropPartition:
 			if td, exists := sqlutil.MapGetFold(e.tables, op.Table); exists {
-				if pksSet, ok := td.Partitions[op.Key]; ok {
+				td.partMu.Lock()
+				pksSet, ok := td.Partitions[op.Key]
+				var pks []string
+				if ok {
+					pks = make([]string, 0, len(pksSet))
 					for pk := range pksSet {
-						oldRow, hadOld := td.deleteRowAndVer(pk)
+						pks = append(pks, pk)
+					}
+					delete(td.Partitions, op.Key)
+				}
+				td.partMu.Unlock()
+				if ok {
+					td.mu.Lock()
+					for _, pk := range pks {
+						oldRow, hadOld := td.deleteRowAndVerLocked(pk)
 						if hadOld {
 							for _, idxData := range td.Indexes {
 								oldKey := extractIndexKeyFromRowWithSchema(&td.Schema, oldRow, &idxData.Schema)
@@ -201,8 +226,8 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 							}
 						}
 					}
-					delete(td.Partitions, op.Key)
 					td.Keys = td.collectKeys(nil)
+					td.mu.Unlock()
 				}
 			}
 		case OpCreateIndex:
@@ -213,11 +238,13 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 			if !exists {
 				continue
 			}
+			hasDDL = true
 			idxData := &IndexData{
 				Schema:  *op.IndexSchema,
 				Entries: make([]IndexEntry, 0),
 			}
 			var insertErr error
+			td.mu.Lock()
 			scanErr := td.forEachRowLocked(func(pk string, row storage.Row) bool {
 				if !storage.MatchPartialIndexRow(&td.Schema, op.IndexSchema, row) {
 					return true
@@ -231,9 +258,11 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 				return true
 			})
 			if scanErr != nil {
+				td.mu.Unlock()
 				return rollback(fmt.Errorf("memengine: replay OpCreateIndex failed on table %q index %q: %w", td.Schema.Name, op.IndexSchema.Name, scanErr))
 			}
 			if insertErr != nil {
+				td.mu.Unlock()
 				return rollback(fmt.Errorf("memengine: replay OpCreateIndex failed on table %q index %q: %w", td.Schema.Name, op.IndexSchema.Name, insertErr))
 			}
 			if td.Indexes == nil {
@@ -245,9 +274,11 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 				td.Schema.Indexes = append(td.Schema.Indexes, *op.IndexSchema)
 			}
 			td.refreshSnapSchemaLocked()
+			td.mu.Unlock()
 			idxName := op.IndexSchema.Name
 			targetTd := td
 			undos = append(undos, func() {
+				targetTd.mu.Lock()
 				delete(targetTd.Indexes, idxName)
 				for i := range targetTd.Schema.Indexes {
 					if targetTd.Schema.Indexes[i].Name == idxName {
@@ -256,12 +287,15 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 					}
 				}
 				targetTd.refreshSnapSchemaLocked()
+				targetTd.mu.Unlock()
 			})
 		case OpDropIndex:
 			td, exists := sqlutil.MapGetFold(e.tables, op.Table)
 			if !exists {
 				continue
 			}
+			hasDDL = true
+			td.mu.Lock()
 			oldIdx, hadIdx := td.Indexes[op.IndexName]
 			sqlutil.MapDeleteFold(td.Indexes, op.IndexName)
 			_, idxPos, idxFound := td.Schema.FindIndex(op.IndexName)
@@ -271,15 +305,18 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 				td.Schema.Indexes = append(td.Schema.Indexes[:idxPos], td.Schema.Indexes[idxPos+1:]...)
 			}
 			td.refreshSnapSchemaLocked()
+			td.mu.Unlock()
 			if hadIdx {
 				targetTd := td
 				idxN := op.IndexName
 				undos = append(undos, func() {
+					targetTd.mu.Lock()
 					targetTd.Indexes[idxN] = oldIdx
 					if idxFound {
 						targetTd.Schema.Indexes = append(targetTd.Schema.Indexes, oldIndexSchema)
 					}
 					targetTd.refreshSnapSchemaLocked()
+					targetTd.mu.Unlock()
 				})
 			}
 		case OpInsert:
@@ -299,15 +336,17 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 			} else {
 				return rollback(fmt.Errorf("memengine: wal replay OpInsert missing record and data on table %q (pk=%s)", td.Schema.Name, op.Key))
 			}
-			hadKey := td.hasKey(op.Key)
 			oldRow, oldVer, err := td.getRowAndVer(op.Key)
 			hadOld := (err == nil)
-			if !hadKey {
-				td.Keys = append(td.Keys, op.Key)
-			}
 			if err := td.putRowAndVer(op.Key, row, 1); err != nil {
 				return rollback(fmt.Errorf("memengine: wal replay OpInsert on table %q failed (pk=%s): %w", td.Schema.Name, op.Key, err))
 			}
+			td.mu.Lock()
+			hadKey := td.hasKey(op.Key)
+			if !hadKey {
+				td.Keys = append(td.Keys, op.Key)
+			}
+			td.mu.Unlock()
 			if td.Schema.IsPartitioned() {
 				if pKey, err := td.Schema.ComputePartitionKeyFromRow(row); err == nil {
 					td.addPartitionKey(pKey, op.Key)
@@ -318,12 +357,16 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 			insertedRow := row
 			undos = append(undos, func() {
 				if hadOld {
-					_ = targetTd.putRowAndVer(pkVal, oldRow, oldVer)
+					if pErr := targetTd.putRowAndVer(pkVal, oldRow, oldVer); pErr != nil {
+						log.Printf("[memengine] WARN: OpInsert rollback putRowAndVer failed for table %q pk %q: %v", targetTd.Schema.Name, pkVal, pErr)
+					}
 				} else {
-					targetTd.deleteRowAndVer(pkVal)
+					targetTd.mu.Lock()
+					targetTd.deleteRowAndVerLocked(pkVal)
 					if !hadKey {
 						targetTd.removeKey(pkVal)
 					}
+					targetTd.mu.Unlock()
 				}
 				if targetTd.Schema.IsPartitioned() {
 					if pKey, err := targetTd.Schema.ComputePartitionKeyFromRow(insertedRow); err == nil {
@@ -370,13 +413,15 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 			} else {
 				return rollback(fmt.Errorf("memengine: wal replay OpUpdate missing record and data on table %q (pk=%s)", td.Schema.Name, op.Key))
 			}
+			if err := td.putRowAndVer(op.Key, row, op.BaseVer+1); err != nil {
+				return rollback(fmt.Errorf("memengine: wal replay OpUpdate on table %q failed (pk=%s): %w", td.Schema.Name, op.Key, err))
+			}
+			td.mu.Lock()
 			hadKey := td.hasKey(op.Key)
 			if !hadKey {
 				td.Keys = append(td.Keys, op.Key)
 			}
-			if err := td.putRowAndVer(op.Key, row, op.BaseVer+1); err != nil {
-				return rollback(fmt.Errorf("memengine: wal replay OpUpdate on table %q failed (pk=%s): %w", td.Schema.Name, op.Key, err))
-			}
+			td.mu.Unlock()
 			var oldPKey, newPKey string
 			if td.Schema.IsPartitioned() {
 				if hadOld {
@@ -400,7 +445,9 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 			savedNewPKey := newPKey
 			undos = append(undos, func() {
 				if hadOld {
-					_ = targetTd.putRowAndVer(pkVal, savedOldRow, savedOldVer)
+					if pErr := targetTd.putRowAndVer(pkVal, savedOldRow, savedOldVer); pErr != nil {
+						log.Printf("[memengine] WARN: OpUpdate rollback putRowAndVer failed for table %q pk %q: %v", targetTd.Schema.Name, pkVal, pErr)
+					}
 					if targetTd.Schema.IsPartitioned() {
 						if savedNewPKey != "" {
 							targetTd.removePartitionKey(savedNewPKey, pkVal)
@@ -410,10 +457,12 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 						}
 					}
 				} else {
-					targetTd.deleteRowAndVer(pkVal)
+					targetTd.mu.Lock()
+					targetTd.deleteRowAndVerLocked(pkVal)
 					if !hadKey {
 						targetTd.removeKey(pkVal)
 					}
+					targetTd.mu.Unlock()
 				}
 			})
 			for _, idxData := range td.Indexes {
@@ -451,24 +500,30 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 			}
 			oldRow, oldVer, err := td.getRowAndVer(op.Key)
 			hadOld := (err == nil)
-			td.deleteRowAndVer(op.Key)
+			td.mu.Lock()
+			td.deleteRowAndVerLocked(op.Key)
+			hadKey := td.hasKey(op.Key)
+			td.removeKey(op.Key)
+			td.mu.Unlock()
 			if td.Schema.IsPartitioned() && hadOld {
 				if pKey, err := td.Schema.ComputePartitionKeyFromRow(oldRow); err == nil {
 					td.removePartitionKey(pKey, op.Key)
 				}
 			}
-			hadKey := td.hasKey(op.Key)
-			td.removeKey(op.Key)
 			if hadOld {
 				targetTd := td
 				pkVal := op.Key
 				savedRow := oldRow
 				savedVer := oldVer
 				undos = append(undos, func() {
-					_ = targetTd.putRowAndVer(pkVal, savedRow, savedVer)
+					if pErr := targetTd.putRowAndVer(pkVal, savedRow, savedVer); pErr != nil {
+						log.Printf("[memengine] WARN: OpDelete rollback putRowAndVer failed for table %q pk %q: %v", targetTd.Schema.Name, pkVal, pErr)
+					}
+					targetTd.mu.Lock()
 					if hadKey && !targetTd.hasKey(pkVal) {
 						targetTd.Keys = append(targetTd.Keys, pkVal)
 					}
+					targetTd.mu.Unlock()
 					if targetTd.Schema.IsPartitioned() {
 						if pKey, err := targetTd.Schema.ComputePartitionKeyFromRow(savedRow); err == nil {
 							targetTd.addPartitionKey(pKey, pkVal)
@@ -494,6 +549,7 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 	}
 	if hasDDL {
 		e.rebuildFKCacheLocked()
+		e.syncTablesAtomicLocked()
 	}
 	if rec.LSN > e.nextLSN.Load() {
 		e.nextLSN.Store(rec.LSN)

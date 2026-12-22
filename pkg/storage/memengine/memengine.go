@@ -705,6 +705,7 @@ func (e *Engine) Close() error {
 	defer e.diskMu.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.syncTablesAtomicLocked()
 
 	var saveErr, walErr, lockErr error
 	if e.dataDir != "" && e.opts.EnableRDB {

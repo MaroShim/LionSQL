@@ -888,7 +888,7 @@ func (tx *Transaction) insertLocked(tableName string, record storage.Record) err
 			if keyVal.ContainsNull() {
 				continue
 			}
-			idxKey := idx.Name + "\x00" + keyVal.String()
+			idxKey := localUniqueKey(idx.Name, keyVal)
 			if tableUnique != nil {
 				if epk, exists := tableUnique[idxKey]; exists && epk != pkKey && !tx.isLocallyDeleted(tableName, epk) {
 					return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, keyVal.String(), idx.Name)
@@ -1291,7 +1291,7 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 			if keyVal.ContainsNull() {
 				continue
 			}
-			idxKey := idx.Name + "\x00" + keyVal.String()
+			idxKey := localUniqueKey(idx.Name, keyVal)
 			if tableUnique != nil {
 				if epk, exists := tableUnique[idxKey]; exists && epk != pkKey && !tx.isLocallyDeleted(tableName, epk) {
 					return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, keyVal.String(), idx.Name)
@@ -1943,7 +1943,11 @@ func (tx *Transaction) getRowAndVerUnderLock(tableName, pkKey string, clone bool
 		if row, found := tx.getLocal(tableName, pkKey); found {
 			ver := tx.getBaseVer(tableName, pkKey)
 			if td, err := tx.getTableLocked(tableName); err == nil {
-				row = tx.remapLocalRowToSchema(tableName, pkKey, row, td.SnapshotSchema())
+				remapped, rErr := tx.remapLocalRowToSchema(tableName, pkKey, row, td.SnapshotSchema())
+				if rErr != nil {
+					return storage.Row{}, 0, rErr
+				}
+				row = remapped
 			}
 			if clone {
 				return cloneRow(row), ver, nil
@@ -2043,7 +2047,10 @@ func (tx *Transaction) scanLocked(tableName string) (storage.Cursor, error) {
 		if locRow, ok := tx.getLocal(tableName, k); ok {
 			var flatBuf []byte
 			if snapLayout != nil && snapSchema != nil {
-				remapped := tx.remapLocalRowToSchema(tableName, k, locRow, snapSchema)
+				remapped, rErr := tx.remapLocalRowToSchema(tableName, k, locRow, snapSchema)
+				if rErr != nil {
+					return nil, rErr
+				}
 				var encErr error
 				flatBuf, encErr = snapLayout.EncodeRowToFlat(snapSchema, remapped)
 				if encErr != nil {
@@ -2060,7 +2067,10 @@ func (tx *Transaction) scanLocked(tableName string) (storage.Cursor, error) {
 			if !tx.isLocallyDeleted(tableName, k) {
 				var flatBuf []byte
 				if snapLayout != nil && snapSchema != nil {
-					remapped := tx.remapLocalRowToSchema(tableName, k, r, snapSchema)
+					remapped, rErr := tx.remapLocalRowToSchema(tableName, k, r, snapSchema)
+					if rErr != nil {
+						return nil, rErr
+					}
 					var encErr error
 					flatBuf, encErr = snapLayout.EncodeRowToFlat(snapSchema, remapped)
 					if encErr != nil {
@@ -2679,11 +2689,11 @@ func (tx *Transaction) verifyOCCAndConstraintsLocked() error {
 						if seenUniqueKeys == nil {
 							seenUniqueKeys = make(map[string]map[string]string)
 						}
-						mapID := td.Schema.Name + ":" + idxData.Schema.Name
+						mapID := td.Schema.Name + ":" + strings.ToLower(idxData.Schema.Name)
 						if seenUniqueKeys[mapID] == nil {
 							seenUniqueKeys[mapID] = make(map[string]string)
 						}
-						encodedKey := keyVal.String()
+						encodedKey := normalizeUniqueKeyValue(keyVal)
 						if otherPK, collides := seenUniqueKeys[mapID][encodedKey]; collides && otherPK != ch.key {
 							return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, keyVal.String(), idxData.Schema.Name)
 						}
@@ -2922,7 +2932,11 @@ func (tx *Transaction) Commit() error {
 				td = tx.tableSet[ch.table]
 			}
 			if td != nil {
-				ch.row = remapRowToSchema(ch.row, ch.schema, &td.Schema)
+				remapped, rErr := remapRowToSchema(ch.row, ch.schema, &td.Schema)
+				if rErr != nil {
+					return rErr
+				}
+				ch.row = remapped
 				if td.snapSchema != nil {
 					ch.schema = td.snapSchema
 				} else {
@@ -3131,6 +3145,7 @@ func (tx *Transaction) Commit() error {
 			var err error
 			walRec, walSeq, err = tx.engine.appendWALFrameLocked(ops)
 			if err != nil {
+				tx.engine.skipWALHookLSN(walRec.LSN)
 				return err
 			}
 		} else {
@@ -3150,6 +3165,7 @@ func (tx *Transaction) Commit() error {
 	// 7. Perform group commit fsync before in-memory mutations
 	if needWAL && walSeq > 0 {
 		if err := tx.engine.finishWALCommitLocked(walSeq, forceSync); err != nil {
+			tx.engine.skipWALHookLSN(walRec.LSN)
 			return err
 		}
 		tx.commitLSN = walRec.LSN
@@ -3432,7 +3448,12 @@ func (tx *Transaction) commitTableVariablesLocked() error {
 
 		switch ch.kind {
 		case changeInsert:
-			ch.row = remapRowToSchema(ch.row, ch.schema, &td.Schema)
+			remapped, rErr := remapRowToSchema(ch.row, ch.schema, &td.Schema)
+			if rErr != nil {
+				errs = append(errs, rErr)
+				break
+			}
+			ch.row = remapped
 			if flatBuf, err := td.layout.EncodeRowToFlat(&td.Schema, ch.row); err == nil {
 				sh.entries[ch.key] = shardEntry{ver: 1, flatBuf: flatBuf}
 			} else {
@@ -3449,7 +3470,12 @@ func (tx *Transaction) commitTableVariablesLocked() error {
 				}
 			}
 		case changeUpdate:
-			ch.row = remapRowToSchema(ch.row, ch.schema, &td.Schema)
+			remapped, rErr := remapRowToSchema(ch.row, ch.schema, &td.Schema)
+			if rErr != nil {
+				errs = append(errs, rErr)
+				break
+			}
+			ch.row = remapped
 			if flatBuf, err := td.layout.EncodeRowToFlat(&td.Schema, ch.row); err == nil {
 				sh.entries[ch.key] = shardEntry{ver: ch.baseVer + 1, flatBuf: flatBuf}
 			} else {
@@ -3562,15 +3588,10 @@ func (tx *Transaction) RollbackTo(name string) error {
 			tvChanges[k] = ch
 		}
 	}
-	tvLocal := make(map[string]map[string]storage.Row)
-	for tbl, rows := range tx.local {
-		if storage.IsTableVariable(tbl) {
-			tvLocal[tbl] = make(map[string]storage.Row, len(rows))
-			for k, r := range rows {
-				tvLocal[tbl][k] = r
-			}
-		}
-	}
+	tvLocal := cloneTableVarMap(tx.local)
+	tvBaseVers := cloneTableVarMap(tx.baseVers)
+	tvDeleted := cloneTableVarMap(tx.deleted)
+	tvLocalUnique := cloneTableVarMap(tx.localUnique)
 
 	// Restore snapshot state and invalidate readCache so rolled-back mutations are never served
 	tx.local = cloneLocalMap(state.local)
@@ -3588,14 +3609,10 @@ func (tx *Transaction) RollbackTo(name string) error {
 	for k, ch := range tvChanges {
 		tx.changes[k] = ch
 	}
-	for tbl, rows := range tvLocal {
-		if tx.local[tbl] == nil {
-			tx.local[tbl] = make(map[string]storage.Row, len(rows))
-		}
-		for k, r := range rows {
-			tx.local[tbl][k] = r
-		}
-	}
+	replaceTableVarEntries(tx.local, tvLocal)
+	replaceTableVarEntries(tx.baseVers, tvBaseVers)
+	replaceTableVarEntries(tx.deleted, tvDeleted)
+	replaceTableVarEntries(tx.localUnique, tvLocalUnique)
 
 	// Invalidate subsequent savepoints defined after this savepoint
 	idx := -1
@@ -3994,9 +4011,9 @@ func (c *memCursor) Err() error {
 
 // remapRowToSchema aligns a buffered row's values from srcSchema to dstSchema by column name
 // when an in-transaction DDL (ADD/DROP COLUMN) altered the table after the write was buffered.
-func remapRowToSchema(row storage.Row, srcSchema, dstSchema *storage.TableSchema) storage.Row {
+func remapRowToSchema(row storage.Row, srcSchema, dstSchema *storage.TableSchema) (storage.Row, error) {
 	if srcSchema == nil || dstSchema == nil || srcSchema == dstSchema {
-		return row
+		return row, nil
 	}
 	if len(srcSchema.Columns) == len(dstSchema.Columns) {
 		same := true
@@ -4008,31 +4025,32 @@ func remapRowToSchema(row storage.Row, srcSchema, dstSchema *storage.TableSchema
 			}
 		}
 		if same {
-			return row
+			return row, nil
 		}
 	}
 	remapped := make([]storage.Value, len(dstSchema.Columns))
 	for j, dstCol := range dstSchema.Columns {
 		if _, srcIdx, found := srcSchema.FindColumn(dstCol.Name); found && srcIdx < len(row.Values) {
 			val := row.Values[srcIdx]
-			if conv, err := storage.ConvertValueToColumn(val, dstCol); err == nil {
-				val = conv
+			conv, err := storage.ConvertValueToColumn(val, dstCol)
+			if err != nil {
+				return storage.Row{}, fmt.Errorf("memengine: remap column %q to %s failed: %w", dstCol.Name, dstCol.Type, err)
 			}
-			remapped[j] = val
+			remapped[j] = conv
 		} else if strings.TrimSpace(dstCol.Default) != "" {
 			remapped[j] = storage.ParseLiteralDefault(dstCol.Default, dstCol.Type)
 		} else {
 			remapped[j] = storage.NullValue(dstCol.Type)
 		}
 	}
-	return storage.Row{Values: remapped}
+	return storage.Row{Values: remapped}, nil
 }
 
-func (tx *Transaction) remapLocalRowToSchema(tableName, pkKey string, row storage.Row, dstSchema *storage.TableSchema) storage.Row {
+func (tx *Transaction) remapLocalRowToSchema(tableName, pkKey string, row storage.Row, dstSchema *storage.TableSchema) (storage.Row, error) {
 	if ch, ok := tx.changes[tableName+":"+pkKey]; ok && ch.schema != nil {
 		return remapRowToSchema(row, ch.schema, dstSchema)
 	}
-	return padLocalRowToSchema(row, dstSchema)
+	return padLocalRowToSchema(row, dstSchema), nil
 }
 
 func padLocalRowToSchema(row storage.Row, schema *storage.TableSchema) storage.Row {
@@ -4050,5 +4068,46 @@ func padLocalRowToSchema(row storage.Row, schema *storage.TableSchema) storage.R
 		}
 	}
 	return storage.Row{Values: padded}
+}
+
+func normalizeUniqueKeyValue(keyVal storage.Value) string {
+	switch keyVal.Type {
+	case storage.TypeVarChar:
+		return strings.TrimRight(strings.ToLower(keyVal.SVal), " ")
+	case storage.TypeUUID:
+		return strings.ToLower(keyVal.String())
+	default:
+		return keyVal.String()
+	}
+}
+
+func localUniqueKey(idxName string, keyVal storage.Value) string {
+	return strings.ToLower(idxName) + "\x00" + normalizeUniqueKeyValue(keyVal)
+}
+
+func cloneTableVarMap[V any](src map[string]map[string]V) map[string]map[string]V {
+	out := make(map[string]map[string]V)
+	for tbl, inner := range src {
+		if !storage.IsTableVariable(tbl) {
+			continue
+		}
+		cp := make(map[string]V, len(inner))
+		for k, v := range inner {
+			cp[k] = v
+		}
+		out[tbl] = cp
+	}
+	return out
+}
+
+func replaceTableVarEntries[V any](dst map[string]map[string]V, saved map[string]map[string]V) {
+	for tbl := range dst {
+		if storage.IsTableVariable(tbl) {
+			delete(dst, tbl)
+		}
+	}
+	for tbl, inner := range saved {
+		dst[tbl] = inner
+	}
 }
 

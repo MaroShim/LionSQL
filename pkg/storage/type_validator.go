@@ -275,7 +275,7 @@ func ValidateAndNormalizeRecord(schema *TableSchema, rec Record) (Record, error)
 
 // ValidateAndNormalizeRow validates all column values in an ordered row against schema and returns normalized row.
 func ValidateAndNormalizeRow(schema *TableSchema, row Row) (Row, error) {
-	if schema == nil || len(row.Values) == 0 {
+	if schema == nil {
 		return row, nil
 	}
 	for i := 0; i < len(schema.Columns) && i < len(row.Values); i++ {

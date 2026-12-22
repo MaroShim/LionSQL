@@ -2320,3 +2320,261 @@ func TestWTCursor_NextRawBatch_ParityAndPending(t *testing.T) {
 		t.Fatalf("expected oversized row 250 len=%d, got %d", 80*1024, seen[250])
 	}
 }
+
+func TestWT_AddColumnInTx_Limits(t *testing.T) {
+	eng := New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer eng.Close()
+
+	cols := make([]storage.Column, storage.MaxColumnsPerTable)
+	cols[0] = storage.Column{Name: "id", Type: storage.TypeInt, PrimaryKey: true, Nullable: false}
+	for i := 1; i < storage.MaxColumnsPerTable; i++ {
+		cols[i] = storage.Column{Name: fmt.Sprintf("c%d", i), Type: storage.TypeBool, Nullable: true}
+	}
+	if err := eng.CreateTable(&storage.TableSchema{Name: "wt_max_cols", Columns: cols}); err != nil {
+		t.Fatalf("CreateTable(1024): %v", err)
+	}
+	err := eng.AddColumnInTx(nil, "wt_max_cols", &storage.Column{Name: "c_over", Type: storage.TypeBool, Nullable: true})
+	if !errors.Is(err, storage.ErrTooManyColumns) {
+		t.Fatalf("expected ErrTooManyColumns on 1025th column, got: %v", err)
+	}
+
+	if err := eng.CreateTable(&storage.TableSchema{
+		Name: "wt_inline_limit",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true, Nullable: false},
+		},
+	}); err != nil {
+		t.Fatalf("CreateTable(wt_inline_limit): %v", err)
+	}
+	err = eng.AddColumnInTx(nil, "wt_inline_limit", &storage.Column{
+		Name:      "big",
+		Type:      storage.TypeVarChar,
+		RawType:   "CHAR",
+		Precision: 8100,
+		IsFixed:   true,
+		Nullable:  true,
+	})
+	if !errors.Is(err, storage.ErrInlineRowTooLarge) {
+		t.Fatalf("expected ErrInlineRowTooLarge when AddColumnInTx exceeds 8060B, got: %v", err)
+	}
+}
+
+func TestWT_UpdatePartialIndexRollback_NoEmptyKey(t *testing.T) {
+	eng := New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer eng.Close()
+
+	schema := &storage.TableSchema{
+		Name: "wt_part_rb",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true, Nullable: false},
+			{Name: "flag", Type: storage.TypeInt, Nullable: false},
+			{Name: "email", Type: storage.TypeVarChar, Nullable: false},
+		},
+		Indexes: []storage.IndexSchema{
+			{Name: "idx_flag1", TableName: "wt_part_rb", Columns: []string{"email"}, WhereClause: "flag = 1"},
+			{Name: "uq_email", TableName: "wt_part_rb", Columns: []string{"email"}, Unique: true},
+		},
+	}
+	if err := eng.CreateTable(schema); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	defer sess.Close()
+
+	tx1, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx: %v", err)
+	}
+	if err := tx1.Insert("wt_part_rb", storage.Record{
+		"id":    storage.IntValue(1),
+		"flag":  storage.IntValue(0),
+		"email": storage.StringValue("a@b.com"),
+	}); err != nil {
+		t.Fatalf("Insert 1: %v", err)
+	}
+	if err := tx1.Insert("wt_part_rb", storage.Record{
+		"id":    storage.IntValue(2),
+		"flag":  storage.IntValue(0),
+		"email": storage.StringValue("taken@b.com"),
+	}); err != nil {
+		t.Fatalf("Insert 2: %v", err)
+	}
+	if err := tx1.Commit(); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+
+	tx2, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx tx2: %v", err)
+	}
+	err = tx2.Update("wt_part_rb", storage.IntValue(1), storage.Record{
+		"flag":  storage.IntValue(1),
+		"email": storage.StringValue("taken@b.com"),
+	})
+	if !errors.Is(err, storage.ErrUniqueViolation) {
+		t.Fatalf("expected ErrUniqueViolation, got: %v", err)
+	}
+	_ = tx2.Rollback()
+
+	// Verify idx_flag1 has 0 entries (no bogus "" key inserted during rollbackUpdated).
+	tx3, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatalf("BeginTx tx3: %v", err)
+	}
+	defer tx3.Rollback()
+	cur, err := tx3.IndexScan("wt_part_rb", "idx_flag1", nil, nil)
+	if err != nil {
+		t.Fatalf("IndexScan: %v", err)
+	}
+	defer cur.Close()
+	if cur.Next() {
+		t.Fatal("expected 0 entries in idx_flag1 after partial index rollback, but found an entry (likely empty key)")
+	}
+}
+
+func TestWT_CreateIndexInTx_UncommittedAndRollback(t *testing.T) {
+	eng := New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer eng.Close()
+
+	if err := eng.CreateTable(&storage.TableSchema{
+		Name: "wt_idx_tx",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true, Nullable: false},
+			{Name: "tag", Type: storage.TypeVarChar, Nullable: false},
+		},
+	}); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	defer sess.Close()
+
+	tx, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx: %v", err)
+	}
+	if err := tx.Insert("wt_idx_tx", storage.Record{
+		"id":  storage.IntValue(1),
+		"tag": storage.StringValue("uncommitted_tag"),
+	}); err != nil {
+		t.Fatalf("Insert: %v", err)
+	}
+
+	if err := eng.CreateIndexInTx(tx, &storage.IndexSchema{
+		Name:      "idx_tag",
+		TableName: "wt_idx_tx",
+		Columns:   []string{"tag"},
+	}); err != nil {
+		t.Fatalf("CreateIndexInTx: %v", err)
+	}
+
+	// Uncommitted row must be visible via tx.IndexScan in the same transaction.
+	v := storage.StringValue("uncommitted_tag")
+	cur, err := tx.IndexScan("wt_idx_tx", "idx_tag", &v, &v)
+	if err != nil {
+		t.Fatalf("IndexScan: %v", err)
+	}
+	found := cur.Next()
+	_ = cur.Close()
+	if !found {
+		t.Fatal("expected CreateIndexInTx to include uncommitted row from active tx snapshot")
+	}
+
+	if err := tx.Rollback(); err != nil {
+		t.Fatalf("Rollback: %v", err)
+	}
+
+	// After Rollback, idx_tag must not return the rolled-back row.
+	tx2, err := sess.BeginTx(storage.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatalf("BeginTx tx2: %v", err)
+	}
+	defer tx2.Rollback()
+	cur2, err := tx2.IndexScan("wt_idx_tx", "idx_tag", &v, &v)
+	if err != nil {
+		t.Fatalf("IndexScan tx2: %v", err)
+	}
+	defer cur2.Close()
+	if cur2.Next() {
+		t.Fatal("expected 0 index entries after tx.Rollback(), but found orphan entry")
+	}
+}
+
+func TestWT_CursorAndTx_SessionMutex_Race(t *testing.T) {
+	eng := New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer eng.Close()
+
+	if err := eng.CreateTable(&storage.TableSchema{
+		Name: "wt_sess_race",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true, Nullable: false},
+			{Name: "v", Type: storage.TypeInt, Nullable: false},
+		},
+	}); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	defer sess.Close()
+
+	tx, err := sess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx: %v", err)
+	}
+	for i := 1; i <= 10; i++ {
+		if err := tx.Insert("wt_sess_race", storage.Record{
+			"id": storage.IntValue(int64(i)),
+			"v":  storage.IntValue(int64(i)),
+		}); err != nil {
+			t.Fatalf("Insert: %v", err)
+		}
+	}
+
+	cur, err := tx.Scan("wt_sess_race")
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for cur.Next() {
+			_, _ = cur.Row()
+		}
+		_ = cur.Close()
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 11; i <= 20; i++ {
+			_ = tx.Insert("wt_sess_race", storage.Record{
+				"id": storage.IntValue(int64(i)),
+				"v":  storage.IntValue(int64(i)),
+			})
+		}
+		_ = tx.Commit()
+	}()
+	wg.Wait()
+}

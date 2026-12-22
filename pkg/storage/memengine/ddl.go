@@ -12,6 +12,9 @@ import (
 func (e *Engine) CreateTable(schema *storage.TableSchema) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.closed {
+		return fmt.Errorf("engine is closed")
+	}
 	defer e.schemaVer.Add(1)
 
 	if len(schema.Columns) > storage.MaxColumnsPerTable {
@@ -111,6 +114,9 @@ func (e *Engine) CreateTable(schema *storage.TableSchema) error {
 func (e *Engine) CreateIndex(index *storage.IndexSchema) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.closed {
+		return fmt.Errorf("engine is closed")
+	}
 	defer e.schemaVer.Add(1)
 
 	td, exists := e.tables[index.TableName]
@@ -239,6 +245,9 @@ func (e *Engine) CreateIndex(index *storage.IndexSchema) error {
 func (e *Engine) DropIndex(tableName, indexName string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.closed {
+		return fmt.Errorf("engine is closed")
+	}
 	defer e.schemaVer.Add(1)
 
 	td, exists := sqlutil.MapGetFold(e.tables, tableName)
@@ -413,6 +422,9 @@ func rowMatchesFK(schema *storage.TableSchema, row storage.Row, cols []string, v
 func (e *Engine) DropTable(tableName string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.closed {
+		return fmt.Errorf("engine is closed")
+	}
 	defer e.schemaVer.Add(1)
 
 	targetName := tableName
@@ -473,6 +485,9 @@ func (e *Engine) DropTable(tableName string) error {
 func (e *Engine) TruncateTables(tableNames []string, cascade bool) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.closed {
+		return fmt.Errorf("engine is closed")
+	}
 
 	targetSet := make(map[string]*TableData, len(tableNames))
 	for _, name := range tableNames {
@@ -552,6 +567,9 @@ func (e *Engine) TruncateTable(tableName string) error {
 func (e *Engine) DropPartition(tableName, partitionName string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.closed {
+		return fmt.Errorf("engine is closed")
+	}
 	defer e.schemaVer.Add(1)
 
 	td, exists := sqlutil.MapGetFold(e.tables, tableName)
@@ -694,11 +712,18 @@ func (e *Engine) ListTables() ([]*storage.TableSchema, error) {
 func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.closed {
+		return fmt.Errorf("engine is closed")
+	}
 	defer e.schemaVer.Add(1)
 
 	td, exists := sqlutil.MapGetFold(e.tables, tableName)
 	if !exists {
 		return fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
+	}
+
+	if len(td.Schema.Columns) >= storage.MaxColumnsPerTable {
+		return fmt.Errorf("%w: table %q exceeds maximum column limit (%d)", storage.ErrTooManyColumns, tableName, storage.MaxColumnsPerTable)
 	}
 
 	for _, c := range td.Schema.Columns {
@@ -713,12 +738,18 @@ func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
 
 	trialSchema := td.Schema.Clone()
 	trialSchema.Columns = append(trialSchema.Columns, *col)
+	if err := trialSchema.ValidateRowSize(); err != nil {
+		return err
+	}
 	return e.applySchemaMigrationLocked(td, &trialSchema, !storage.IsTemporaryTable(td.Schema.Name))
 }
 
 func (e *Engine) RenameTable(oldName, newName string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.closed {
+		return fmt.Errorf("engine is closed")
+	}
 	defer e.schemaVer.Add(1)
 
 	targetOld := oldName
@@ -798,6 +829,9 @@ func (e *Engine) RenameTable(oldName, newName string) error {
 func (e *Engine) AlterTable(tableName string, mutator func(schema *storage.TableSchema) error) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.closed {
+		return fmt.Errorf("engine is closed")
+	}
 	defer e.schemaVer.Add(1)
 
 	td, exists := sqlutil.MapGetFold(e.tables, tableName)
