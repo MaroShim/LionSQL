@@ -19,8 +19,8 @@ func TestCheckTsqlNumericCoercion(t *testing.T) {
 		t.Fatalf("expected Msg 245, got %v", err)
 	}
 	longStr := strings.Repeat("B", 300)
-	if err := CheckTsqlNumericCoercion(longStr); err == nil || !strings.Contains(err.Error(), "Msg 8152") {
-		t.Fatalf("expected Msg 8152 for >256 byte string, got %v", err)
+	if err := CheckTsqlNumericCoercion(longStr); err == nil || !strings.Contains(err.Error(), "Msg 245") {
+		t.Fatalf("expected Msg 245 for >256 byte string, got %v", err)
 	}
 }
 

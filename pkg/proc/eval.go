@@ -2087,8 +2087,8 @@ func IsAggregateFunctionName(name string) bool {
 		uName == "ARRAY_AGG" || uName == "JSON_AGG" || uName == "JSONB_AGG" || uName == "JSON_ARRAYAGG" || uName == "JSON_OBJECTAGG" || uName == "GROUPING" || uName == "MEDIAN" || uName == "APPROX_PERCENTILE"
 }
 
-// CheckTsqlNumericCoercion validates implicit string-to-int coercion in T-SQL COALESCE/CASE expressions.
-// Ultra-long strings (> 256 bytes) emit Msg 8152 (truncation) matching SQL Server behavior; shorter non-numeric strings emit Msg 245.
+// CheckTsqlNumericCoercion validates implicit string-to-int coercion in T-SQL COALESCE/CASE expressions,
+// emitting SQL Server Msg 245 (conversion failed) for any non-numeric string regardless of length.
 func CheckTsqlNumericCoercion(val any) error {
 	var s string
 	if sv, ok := val.(storage.Value); ok && sv.Type == storage.TypeVarChar {
@@ -2099,10 +2099,11 @@ func CheckTsqlNumericCoercion(val any) error {
 		return nil
 	}
 	if _, pErr := strconv.ParseFloat(strings.TrimSpace(s), 64); pErr != nil {
-		if len(s) > 256 {
-			return fmt.Errorf("Msg 8152, Level 16, State 14: String or binary data would be truncated") //nolint:staticcheck // SQL Server Msg format
+		preview := s
+		if len(preview) > 256 {
+			preview = preview[:256] + "..."
 		}
-		return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int", s) //nolint:staticcheck // SQL Server Msg format
+		return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int", preview) //nolint:staticcheck // SQL Server Msg format
 	}
 	return nil
 }
