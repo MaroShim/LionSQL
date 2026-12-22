@@ -277,4 +277,24 @@ END;
 	}
 }
 
+func TestBatch3B_ANTLR_UTF8CommentOffset(t *testing.T) {
+	script := `-- 한글 주석: 멀티바이트 UTF-8 오프셋 검증용
+CREATE PROCEDURE dbo.Utf8ProcTest
+    @x INT
+WITH RECOMPILE
+AS
+BEGIN
+    DECLARE @y INT = @x + 10;
+    SELECT @y AS result;
+END;
+`
+	plan, err := proc.Parse(script)
+	if err != nil {
+		t.Fatalf("proc.Parse with Korean UTF-8 comment failed: %v", err)
+	}
+	if plan == nil || plan.Name == "" {
+		t.Fatalf("expected valid parsed procedure, got %+v", plan)
+	}
+}
+
 

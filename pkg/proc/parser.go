@@ -15,11 +15,11 @@ const (
 	precLowest
 	precOr
 	precAnd
-	precBitwiseOr   // | ^
-	precBitwiseAnd  // &
 	precNot
 	precEquals      // = != <> IN BETWEEN LIKE IS
 	precLessGreater // < > <= >=
+	precBitwiseOr   // | ^
+	precBitwiseAnd  // &
 	precSum         // + -
 	precProduct     // * /
 	precJSON        // -> ->>

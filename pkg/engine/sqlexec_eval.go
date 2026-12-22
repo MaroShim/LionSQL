@@ -418,13 +418,14 @@ func BuildTableScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchema) *
 	} else if len(schemas) == 1 && qInfo.TableAlias != "" {
 		_ = scope.Register("", qInfo.TableAlias, schemas[0])
 	}
-	// 2. Joins
-	for _, j := range qInfo.Joins {
+	// 2. Joins (including parenthesized nested joins)
+	var registerJoinScope func(j *planner.JoinInfo)
+	registerJoinScope = func(j *planner.JoinInfo) {
 		if j == nil {
-			continue
+			return
 		}
 		if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") || strings.EqualFold(j.Type, "ANTI_NULL_AWARE") {
-			continue
+			return
 		}
 		var jSch *storage.TableSchema
 		cleanJ := strings.ToLower(proc.CleanSchemaPrefix(j.Table))
@@ -435,6 +436,12 @@ func BuildTableScope(qInfo *planner.QueryInfo, schemas []*storage.TableSchema) *
 			}
 		}
 		_ = scope.Register(j.Table, j.Alias, jSch)
+		for _, nj := range j.Nested {
+			registerJoinScope(nj)
+		}
+	}
+	for _, j := range qInfo.Joins {
+		registerJoinScope(j)
 	}
 	if qInfo.Join != nil && !strings.EqualFold(qInfo.Join.Type, "SEMI") && !strings.EqualFold(qInfo.Join.Type, "ANTI") && !strings.EqualFold(qInfo.Join.Type, "ANTI_NULL_AWARE") {
 		var jSch *storage.TableSchema

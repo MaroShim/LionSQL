@@ -855,15 +855,16 @@ func TestParseSQL_UpdateDelete_FromSubqueryWithWhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseSQL DELETE failed: %v", err)
 	}
-	del, ok := stmt.(*proc.DeleteStmt)
+	del, ok := stmt.(*proc.DeleteWhereStmt)
 	if !ok {
-		t.Fatalf("expected *DeleteStmt, got %T", stmt)
+		t.Fatalf("expected *DeleteWhereStmt, got %T", stmt)
 	}
-	if del.WhereCol != "target.id" {
-		t.Fatalf("expected WhereCol 'target.id', got %q", del.WhereCol)
+	if !strings.Contains(del.FromClause, "source") {
+		t.Fatalf("expected FromClause containing 'source', got %q", del.FromClause)
 	}
-	if colVal, ok := del.WhereVal.(*proc.ColumnRefExpr); !ok || colVal.Name != "sub.id" {
-		t.Fatalf("expected WhereVal 'sub.id', got %v", del.WhereVal)
+	delWhereStr := fmt.Sprintf("%v", del.Where)
+	if !strings.Contains(delWhereStr, "target.id") || !strings.Contains(delWhereStr, "sub.id") {
+		t.Fatalf("expected outer WHERE condition with target.id and sub.id, got: %s", delWhereStr)
 	}
 }
 

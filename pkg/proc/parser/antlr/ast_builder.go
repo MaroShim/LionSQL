@@ -17,12 +17,13 @@ func init() {
 // ASTBuilder traverses an ANTLR T-SQL CST and builds LionSQL's executable AST.
 type ASTBuilder struct {
 	BaseTSqlParserVisitor
-	script string
+	script      string
+	scriptRunes []rune
 }
 
 // NewASTBuilder creates a new ASTBuilder.
 func NewASTBuilder(script string) *ASTBuilder {
-	return &ASTBuilder{script: script}
+	return &ASTBuilder{script: script, scriptRunes: []rune(script)}
 }
 
 // BuildProcedure parses a CREATE PROCEDURE T-SQL script using ANTLR and builds a CreateProcStmt AST.
@@ -148,8 +149,8 @@ func (b *ASTBuilder) VisitCreate_or_alter_procedure(ctx *Create_or_alter_procedu
 		var clauseText string
 		startIdx := startTok.GetStart()
 		stopIdx := stopTok.GetStop() + 1
-		if b.script != "" && startIdx >= 0 && stopIdx <= len(b.script) && startIdx < stopIdx {
-			clauseText = strings.TrimSpace(b.script[startIdx:stopIdx])
+		if len(b.scriptRunes) > 0 && startIdx >= 0 && stopIdx <= len(b.scriptRunes) && startIdx < stopIdx {
+			clauseText = strings.TrimSpace(string(b.scriptRunes[startIdx:stopIdx]))
 		}
 		if clauseText == "" || clauseText == ";" {
 			continue

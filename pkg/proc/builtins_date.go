@@ -2,6 +2,7 @@ package proc
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -254,29 +255,75 @@ func bucketTimeBySeconds(t, origin time.Time, width, unitSec int64) time.Time {
 }
 
 func evalDateAdd(part string, n int64, t time.Time) (time.Time, bool) {
+	mulDuration := func(unit time.Duration) (time.Duration, bool) {
+		u := int64(unit)
+		if n > math.MaxInt64/u || n < math.MinInt64/u {
+			return 0, false
+		}
+		return time.Duration(n) * unit, true
+	}
 	switch part {
 	case "year":
+		if n > math.MaxInt/12 || n < math.MinInt/12 {
+			return t, false
+		}
 		return addMonthsClamped(t, int(n)*12), true
 	case "quarter":
+		if n > math.MaxInt/3 || n < math.MinInt/3 {
+			return t, false
+		}
 		return addMonthsClamped(t, int(n)*3), true
 	case "month":
+		if n > math.MaxInt || n < math.MinInt {
+			return t, false
+		}
 		return addMonthsClamped(t, int(n)), true
 	case "day", "dayofyear", "weekday":
+		if n > math.MaxInt || n < math.MinInt {
+			return t, false
+		}
 		return t.AddDate(0, 0, int(n)), true
 	case "week":
+		if n > math.MaxInt/7 || n < math.MinInt/7 {
+			return t, false
+		}
 		return t.AddDate(0, 0, int(n*7)), true
 	case "hour":
-		return t.Add(time.Duration(n) * time.Hour), true
+		d, ok := mulDuration(time.Hour)
+		if !ok {
+			return t, false
+		}
+		return t.Add(d), true
 	case "minute":
-		return t.Add(time.Duration(n) * time.Minute), true
+		d, ok := mulDuration(time.Minute)
+		if !ok {
+			return t, false
+		}
+		return t.Add(d), true
 	case "second":
-		return t.Add(time.Duration(n) * time.Second), true
+		d, ok := mulDuration(time.Second)
+		if !ok {
+			return t, false
+		}
+		return t.Add(d), true
 	case "millisecond":
-		return t.Add(time.Duration(n) * time.Millisecond), true
+		d, ok := mulDuration(time.Millisecond)
+		if !ok {
+			return t, false
+		}
+		return t.Add(d), true
 	case "microsecond":
-		return t.Add(time.Duration(n) * time.Microsecond), true
+		d, ok := mulDuration(time.Microsecond)
+		if !ok {
+			return t, false
+		}
+		return t.Add(d), true
 	case "nanosecond":
-		return t.Add(time.Duration(n) * time.Nanosecond), true
+		d, ok := mulDuration(time.Nanosecond)
+		if !ok {
+			return t, false
+		}
+		return t.Add(d), true
 	default:
 		return t, false
 	}

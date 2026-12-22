@@ -3508,6 +3508,13 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 }
 
 func (f *VMFrame) execDeleteWhere(data *proc.DMLData) (int64, error) {
+	if data.RawSQL != "" && f.executor != nil {
+		if qe := f.executor.getQueryExecutor(); qe != nil {
+			qeCtx := WithTransientTables(f.ctx, f.transientTables)
+			_, _, err := qe(qeCtx, data.RawSQL, f.tx, nil)
+			return 0, err
+		}
+	}
 	targetTable := f.resolveTable(data.Table)
 	if colName, valExpr, ok := extractSimpleEq(data.WhereExpr); ok && f.isPKCol(targetTable, colName) {
 		evalCtx := f.buildRowEvalMap(nil)
@@ -3716,6 +3723,22 @@ func (f *VMFrame) execTruncate(tableName string) error {
 }
 
 func (f *VMFrame) execSelectInto(data *proc.SelectIntoData) (storage.Value, error) {
+	if data.Table == "" {
+		if data.WhereVal != nil {
+			rowCtx := f.buildRowEvalMap(nil)
+			if !proc.EvalBoolExpr(data.WhereVal, rowCtx, nil) {
+				return storage.NullValue(storage.TypeUnknown), nil
+			}
+		}
+		if expr, ok := proc.ParseExpr(data.Column); ok {
+			val, err := proc.EvalRowExpr(expr, f.buildRowEvalMap(nil), nil)
+			if err != nil {
+				return storage.NullValue(storage.TypeUnknown), err
+			}
+			return toStorageValue(val), nil
+		}
+		return storage.StringValue(data.Column), nil
+	}
 	targetTable := f.resolveTable(data.Table)
 	lowerTable := strings.ToLower(data.Table)
 
@@ -4835,11 +4858,7 @@ func storageAdd(a, b storage.Value) storage.Value {
 	n1, ok1 := toFloatNum(a)
 	n2, ok2 := toFloatNum(b)
 	if ok1 && ok2 {
-		sum := n1 + n2
-		if sum == math.Trunc(sum) {
-			return storage.IntValue(int64(sum))
-		}
-		return storage.FloatValue(sum)
+		return floatToStorageNum(n1 + n2)
 	}
 	return storage.StringValue(valToString(a) + valToString(b))
 }
@@ -4863,11 +4882,7 @@ func storageSub(a, b storage.Value) storage.Value {
 	}
 	n1, _ := toFloatNum(a)
 	n2, _ := toFloatNum(b)
-	diff := n1 - n2
-	if diff == math.Trunc(diff) {
-		return storage.IntValue(int64(diff))
-	}
-	return storage.FloatValue(diff)
+	return floatToStorageNum(n1 - n2)
 }
 
 func storageMul(a, b storage.Value) storage.Value {
@@ -4881,11 +4896,7 @@ func storageMul(a, b storage.Value) storage.Value {
 	}
 	n1, _ := toFloatNum(a)
 	n2, _ := toFloatNum(b)
-	prod := n1 * n2
-	if prod == math.Trunc(prod) {
-		return storage.IntValue(int64(prod))
-	}
-	return storage.FloatValue(prod)
+	return floatToStorageNum(n1 * n2)
 }
 
 func storageDiv(a, b storage.Value) (storage.Value, error) {
@@ -4928,11 +4939,7 @@ func storageDiv(a, b storage.Value) (storage.Value, error) {
 	if n2 == 0 {
 		return storage.NullValue(storage.TypeUnknown), storage.ClassErrorf(storage.ErrDivisionByZero, "division by zero: divide by zero error encountered")
 	}
-	div := n1 / n2
-	if div == math.Trunc(div) {
-		return storage.IntValue(int64(div)), nil
-	}
-	return storage.FloatValue(div), nil
+	return floatToStorageNum(n1 / n2), nil
 }
 
 func storageIntDiv(a, b storage.Value) (storage.Value, error) {
@@ -4975,18 +4982,30 @@ func storageMod(a, b storage.Value) (storage.Value, error) {
 	return storage.IntValue(i1 % i2), nil
 }
 
-func storageNeg(a storage.Value) storage.Value {
+func floatToStorageNum(f float64) storage.Value {
+	if f == math.Trunc(f) && f >= float64(math.MinInt64) && f < float64(math.MaxInt64) {
+		return storage.IntValue(int64(f))
+	}
+	return storage.FloatValue(f)
+}
+
+func storageNegErr(a storage.Value) (storage.Value, error) {
 	if a.IsNull {
-		return a
+		return a, nil
+	}
+	if a.Type == storage.TypeInt {
+		if a.IVal == math.MinInt64 {
+			return storage.NullValue(storage.TypeUnknown), storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range")
+		}
+		return storage.IntValue(-a.IVal), nil
+	}
+	if a.Type == storage.TypeDecimal {
+		return storage.DecimalValueFromDecimal(a.Decimal().Neg()), nil
 	}
 	if n, ok := toFloatNum(a); ok {
-		neg := -n
-		if neg == math.Trunc(neg) {
-			return storage.IntValue(int64(neg))
-		}
-		return storage.FloatValue(neg)
+		return floatToStorageNum(-n), nil
 	}
-	return a
+	return a, nil
 }
 
 func storageEq(a, b storage.Value) bool {

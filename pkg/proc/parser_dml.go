@@ -12,7 +12,7 @@ import (
 func (p *Parser) parseSelect() (Statement, error) {
 	p.nextToken() // eat SELECT
 
-	if p.curTokenIs(TokenIdent) && p.peekTokenIs(TokenInto) {
+	if (p.curTokenIs(TokenIdent) || p.curTokenIs(TokenInt) || p.curTokenIs(TokenFloat) || p.curTokenIs(TokenString)) && p.peekTokenIs(TokenInto) {
 		colName := p.curToken.Literal
 		p.nextToken() // eat colName; now curToken is INTO, peekToken is after INTO
 
@@ -21,34 +21,37 @@ func (p *Parser) parseSelect() (Statement, error) {
 			varName := p.curToken.Literal
 			p.nextToken()
 
-			if !p.curTokenIs(TokenFrom) {
-				return nil, fmt.Errorf("expected FROM, got %s", p.curToken.Literal)
+			var tblName string
+			if p.curTokenIs(TokenFrom) {
+				p.nextToken()
+				if !p.curTokenIs(TokenIdent) && !p.curTokenIs(TokenVariable) {
+					return nil, fmt.Errorf("expected table name, got %s", p.curToken.Literal)
+				}
+				tblName = p.curToken.Literal
+				p.nextToken()
+			} else if !p.curTokenIs(TokenWhere) && !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEOF) {
+				return nil, fmt.Errorf("expected FROM or WHERE, got %s", p.curToken.Literal)
 			}
-			p.nextToken()
-
-			if !p.curTokenIs(TokenIdent) && !p.curTokenIs(TokenVariable) {
-				return nil, fmt.Errorf("expected table name, got %s", p.curToken.Literal)
-			}
-			tblName := p.curToken.Literal
-			p.nextToken()
 
 			var whereCol string
 			var whereVal Expr
 			if p.curTokenIs(TokenWhere) {
 				p.nextToken()
-				if p.curTokenIs(TokenIdent) && p.peekTokenIs(TokenEq) {
-					whereCol = p.curToken.Literal
-					p.nextToken()
-					p.nextToken() // eat =
-					whereVal = p.parseExpression(precLowest)
-				} else {
-					whereVal = p.parseExpression(precLowest)
-				}
+				whereExpr := p.parseExpression(precLowest)
 				if len(p.errors) > 0 {
 					return nil, fmt.Errorf("syntax error in WHERE clause: %s", strings.Join(p.errors, "; "))
 				}
-				if whereVal == nil {
+				if whereExpr == nil {
 					return nil, fmt.Errorf("syntax error: empty or invalid expression in WHERE clause")
+				}
+				if bin, ok := whereExpr.(*BinaryExpr); ok && bin.Op == TokenEq {
+					if colRef, isCol := bin.Left.(*ColumnRefExpr); isCol {
+						whereCol = cleanSchemaPrefix(colRef.Name)
+						whereVal = bin.Right
+					}
+				}
+				if whereVal == nil {
+					whereVal = whereExpr
 				}
 			}
 
@@ -367,12 +370,13 @@ func (p *Parser) parseDelete() (Statement, error) {
 	outputCols, intoVars, intoTable, intoTableCols := p.parseOutputClause()
 
 	// MSSQL allows DELETE <table> ... [FROM <source_table_or_join>] [WHERE ...]
+	var fromClause string
 	if p.curTokenIs(TokenFrom) {
 		p.nextToken()
-		hasFromTokens := false
+		var fromTokens []string
 		parenDepth := 0
 		for (!p.curTokenIs(TokenWhere) || parenDepth > 0) && !p.curTokenIs(TokenReturning) && !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEOF) {
-			hasFromTokens = true
+			fromTokens = append(fromTokens, p.curToken.Literal)
 			if p.curTokenIs(TokenLParen) {
 				parenDepth++
 			} else if p.curTokenIs(TokenRParen) && parenDepth > 0 {
@@ -380,9 +384,10 @@ func (p *Parser) parseDelete() (Statement, error) {
 			}
 			p.nextToken()
 		}
-		if !hasFromTokens {
+		if len(fromTokens) == 0 {
 			return nil, fmt.Errorf("expected table name or join after FROM in DELETE")
 		}
+		fromClause = strings.Join(fromTokens, " ")
 	}
 
 	var whereExpr Expr
@@ -414,17 +419,19 @@ func (p *Parser) parseDelete() (Statement, error) {
 		p.nextToken()
 	}
 
-	if bin, ok := whereExpr.(*BinaryExpr); ok && bin.Op == TokenEq {
-		if colRef, isCol := bin.Left.(*ColumnRefExpr); isCol {
-			return &DeleteStmt{
-				Table:         tblName,
-				WhereCol:      cleanSchemaPrefix(colRef.Name),
-				WhereVal:      bin.Right,
-				OutputCols:    outputCols,
-				IntoVars:      intoVars,
-				IntoTable:     intoTable,
-				IntoTableCols: intoTableCols,
-			}, nil
+	if fromClause == "" {
+		if bin, ok := whereExpr.(*BinaryExpr); ok && bin.Op == TokenEq {
+			if colRef, isCol := bin.Left.(*ColumnRefExpr); isCol {
+				return &DeleteStmt{
+					Table:         tblName,
+					WhereCol:      cleanSchemaPrefix(colRef.Name),
+					WhereVal:      bin.Right,
+					OutputCols:    outputCols,
+					IntoVars:      intoVars,
+					IntoTable:     intoTable,
+					IntoTableCols: intoTableCols,
+				}, nil
+			}
 		}
 	}
 
@@ -434,6 +441,7 @@ func (p *Parser) parseDelete() (Statement, error) {
 		IntoVars:      intoVars,
 		IntoTable:     intoTable,
 		IntoTableCols: intoTableCols,
+		FromClause:    fromClause,
 		Where:         whereExpr,
 	}, nil
 }
@@ -1232,9 +1240,6 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 						return nil, fmt.Errorf("syntax error in nested ON clause: %s", strings.Join(p.errors, "; "))
 					}
 				}
-				if joinType == "LEFT" && nJoinType == "INNER" {
-					nJoinType = "LEFT"
-				}
 				nestedJoins = append(nestedJoins, JoinClause{
 					Type:  nJoinType,
 					Table: TableRef{Name: nTbl, RawName: rawNTbl, Alias: nAlias},
@@ -1264,11 +1269,11 @@ func (p *Parser) parseGeneralSelectClauses(stmt *GeneralSelectStmt) (*GeneralSel
 			}
 
 			stmt.Joins = append(stmt.Joins, JoinClause{
-				Type:  joinType,
-				Table: TableRef{Name: jTbl, RawName: rawJTbl, Alias: jAlias, ColumnAliases: colAliases, IsTVF: isTVF, TVFArgs: tvfArgs, Hints: jHints},
-				On:    onExpr,
+				Type:   joinType,
+				Table:  TableRef{Name: jTbl, RawName: rawJTbl, Alias: jAlias, ColumnAliases: colAliases, IsTVF: isTVF, TVFArgs: tvfArgs, Hints: jHints},
+				On:     onExpr,
+				Nested: nestedJoins,
 			})
-			stmt.Joins = append(stmt.Joins, nestedJoins...)
 		}
 
 		for fromParens > 0 && p.curTokenIs(TokenRParen) {

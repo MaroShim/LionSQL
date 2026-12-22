@@ -1125,7 +1125,33 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 			p.nextToken()
 		}
 		var cutset Expr
-		if isAnsiTrim || p.curTokenIs(TokenFrom) || (p.peekTokenIs(TokenFrom) && !p.curTokenIs(TokenComma)) {
+		if !isAnsiTrim && !p.curTokenIs(TokenFrom) {
+			firstExpr := p.parseExpression(precLowest)
+			if p.curTokenIs(TokenFrom) {
+				p.nextToken() // eat FROM
+				source := p.parseExpression(precLowest)
+				if p.curTokenIs(TokenRParen) {
+					p.nextToken() // eat )
+				}
+				return &FunctionCallExpr{
+					Name: "TRIM",
+					Args: []Expr{firstExpr, source},
+				}
+			}
+			args := []Expr{firstExpr}
+			for p.curTokenIs(TokenComma) {
+				p.nextToken()
+				args = append(args, p.parseExpression(precLowest))
+			}
+			if p.curTokenIs(TokenRParen) {
+				p.nextToken() // eat )
+			}
+			return &FunctionCallExpr{
+				Name: "TRIM",
+				Args: args,
+			}
+		}
+		if isAnsiTrim || p.curTokenIs(TokenFrom) {
 			if !p.curTokenIs(TokenFrom) {
 				cutset = p.parseExpression(precLowest)
 			}

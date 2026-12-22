@@ -346,7 +346,11 @@ func (l *Lexer) scanToken(tokLine, tokCol int) Token {
 		}
 		if (l.ch == 'E' || l.ch == 'e') && l.peekChar() == '\'' {
 			l.readChar() // skip 'E' or 'e'
-			return Token{Type: TokenString, Literal: l.readEscapeString(), Line: tokLine, Col: tokCol}
+			lit, closed := l.readEscapeString()
+			if !closed {
+				return Token{Type: TokenIllegal, Literal: "E'" + lit, Line: tokLine, Col: tokCol}
+			}
+			return Token{Type: TokenString, Literal: lit, Line: tokLine, Col: tokCol}
 		}
 		if l.ch == '#' && l.peekChar() == '>' {
 			l.readChar()
@@ -827,9 +831,10 @@ func (l *Lexer) readString() (string, bool) {
 	return b.String(), closed
 }
 
-func (l *Lexer) readEscapeString() string {
+func (l *Lexer) readEscapeString() (string, bool) {
 	l.readChar() // skip initial quote
 	var b strings.Builder
+	closed := false
 	for l.ch != 0 {
 		if l.ch == '\'' {
 			if l.peekChar() == '\'' {
@@ -840,6 +845,7 @@ func (l *Lexer) readEscapeString() string {
 				continue
 			}
 			l.readChar() // skip closing quote
+			closed = true
 			break
 		}
 		if l.ch == '\\' {
@@ -915,7 +921,7 @@ func (l *Lexer) readEscapeString() string {
 		b.WriteRune(l.ch)
 		l.readChar()
 	}
-	return b.String()
+	return b.String(), closed
 }
 
 func isLetter(ch rune) bool {

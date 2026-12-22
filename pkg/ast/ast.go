@@ -1025,6 +1025,12 @@ func (s *DeleteWhereStmt) String() string {
 	if len(s.OutputCols) > 0 {
 		outStr = " OUTPUT " + strings.Join(s.OutputCols, ", ")
 	}
+	if s.FromClause != "" {
+		if s.Where != nil {
+			return fmt.Sprintf("DELETE %s%s FROM %s WHERE %s", s.Table, outStr, s.FromClause, s.Where.String())
+		}
+		return fmt.Sprintf("DELETE %s%s FROM %s", s.Table, outStr, s.FromClause)
+	}
 	if s.Where != nil {
 		return fmt.Sprintf("DELETE FROM %s%s WHERE %s", s.Table, outStr, s.Where.String())
 	}
@@ -1141,9 +1147,10 @@ func (t TableRef) String() string {
 
 // JoinClause represents an INNER/LEFT JOIN or CROSS/OUTER APPLY clause.
 type JoinClause struct {
-	Type  string // "INNER", "LEFT", "CROSS APPLY", "OUTER APPLY", etc.
-	Table TableRef
-	On    Expr
+	Type   string // "INNER", "LEFT", "CROSS APPLY", "OUTER APPLY", etc.
+	Table  TableRef
+	On     Expr
+	Nested []JoinClause
 }
 
 func (j JoinClause) String() string {

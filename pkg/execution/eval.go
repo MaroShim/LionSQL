@@ -347,6 +347,9 @@ func EvalTupleExprWithContext(t Tuple, expr proc.Expr, execSubquery proc.Subquer
 				return -float64(fVal), true
 			}
 			if iVal, ok := toInt64(val); ok {
+				if iVal == math.MinInt64 {
+					return -float64(iVal), true
+				}
 				return -iVal, true
 			}
 			if fVal, ok := toFloat64(val); ok {

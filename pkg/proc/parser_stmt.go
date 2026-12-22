@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"lionsql/pkg/storage"
 )
 
 // ParseStatement parses a single statement from the current token position.
@@ -493,7 +495,8 @@ func (p *Parser) parseDeclare() (Statement, error) {
 		if !p.curTokenIs(TokenIdent) {
 			return nil, fmt.Errorf("expected data type for %s, got %s", varName, p.curToken.Literal)
 		}
-		dt := parseDataType(p.curToken.Literal)
+		rawType := strings.ToUpper(strings.TrimSpace(p.curToken.Literal))
+		dt := parseDataType(rawType)
 		p.nextToken()
 
 		// Parse optional (length/precision, scale) e.g. VARCHAR(50), DECIMAL(15, 2)
@@ -510,6 +513,18 @@ func (p *Parser) parseDeclare() (Statement, error) {
 			}
 			if p.curTokenIs(TokenRParen) {
 				p.nextToken()
+			}
+		}
+		if dt == storage.TypeInt && prec == 0 {
+			switch rawType {
+			case "TINYINT":
+				prec = 1
+			case "SMALLINT", "INT2":
+				prec = 2
+			case "BIGINT", "INT8":
+				prec = 8
+			default:
+				prec = 4
 			}
 		}
 

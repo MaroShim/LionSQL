@@ -696,7 +696,7 @@ func (w *WindowIterator) computeWindowPercentile(winDef planner.WindowDef, indic
 		default: // PERCENTILE_CONT, APPROX_PERCENTILE, MEDIAN
 			res = ComputePercentileCont(vals, percentile)
 		}
-		if res == math.Trunc(res) {
+		if res == math.Trunc(res) && res >= float64(math.MinInt64) && res < float64(math.MaxInt64) {
 			computedVal = int64(res)
 		} else {
 			computedVal = res

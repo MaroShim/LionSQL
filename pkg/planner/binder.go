@@ -19,6 +19,21 @@ type ScopeContext struct {
 	Scope       *TableScope
 }
 
+func flattenASTJoins(joins []proc.JoinClause) []proc.JoinClause {
+	var out []proc.JoinClause
+	var walk func(list []proc.JoinClause)
+	walk = func(list []proc.JoinClause) {
+		for _, j := range list {
+			out = append(out, j)
+			if len(j.Nested) > 0 {
+				walk(j.Nested)
+			}
+		}
+	}
+	walk(joins)
+	return out
+}
+
 func newScopeContext(parent *ScopeContext) *ScopeContext {
 	outerLevel := 0
 	var parentScope *TableScope
@@ -175,8 +190,9 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 		}
 	}
 
-	// 3. Register joined relations (JOINs)
-	for _, j := range stmt.Joins {
+	// 3. Register joined relations (JOINs, including parenthesized nested joins)
+	flatJoins := flattenASTJoins(stmt.Joins)
+	for _, j := range flatJoins {
 		if j.Table.Subquery != nil {
 			cleanAlias := strings.ToLower(sqlutil.CleanIdentifier(j.Table.Alias))
 			tableID := len(cur.Tables)
@@ -388,7 +404,7 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 
 	// 6. Bind JOIN ON conditions
 	var boundJoins []BoundJoin
-	for i, j := range stmt.Joins {
+	for i, j := range flatJoins {
 		var boundOn BoundExpr
 		if j.On != nil {
 			var err error

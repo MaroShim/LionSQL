@@ -69,6 +69,13 @@ func evalMathBuiltinWithErr(upper string, args []storage.Value) (storage.Value, 
 	return evalMathBuiltin(upper, args), nil
 }
 
+func floatToIntOrFloat(f float64) storage.Value {
+	if f == math.Trunc(f) && f >= float64(math.MinInt64) && f < float64(math.MaxInt64) {
+		return storage.IntValue(int64(f))
+	}
+	return storage.FloatValue(f)
+}
+
 func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 	switch upper {
 	// 3. Mathematical Functions
@@ -88,8 +95,8 @@ func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 		}
 		if n, ok := toFloatNum(args[0]); ok {
 			absVal := math.Abs(n)
-			if args[0].Type != storage.TypeFloat && args[0].Type != storage.TypeReal && absVal == math.Trunc(absVal) {
-				return storage.IntValue(int64(absVal))
+			if args[0].Type != storage.TypeFloat && args[0].Type != storage.TypeReal {
+				return floatToIntOrFloat(absVal)
 			}
 			return storage.FloatValue(absVal)
 		}
@@ -111,7 +118,11 @@ func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 		n1, ok1 := toFloatNum(args[0])
 		n2, ok2 := toFloatNum(args[1])
 		if ok1 && ok2 && n2 != 0 {
-			return storage.IntValue(int64(n1 / n2))
+			q := math.Trunc(n1 / n2)
+			if q >= float64(math.MinInt64) && q < float64(math.MaxInt64) {
+				return storage.IntValue(int64(q))
+			}
+			return storage.FloatValue(q)
 		}
 		return storage.NullValue(storage.TypeInt)
 
@@ -135,7 +146,7 @@ func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 				return storage.NullValue(storage.TypeFloat)
 			}
 			rem := math.Mod(n1, n2)
-			if rem == math.Trunc(rem) {
+			if rem == math.Trunc(rem) && rem >= float64(math.MinInt64) && rem < float64(math.MaxInt64) {
 				return storage.IntValue(int64(rem))
 			}
 			return storage.FloatValue(rem)
@@ -157,7 +168,7 @@ func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 			factor := math.Pow(10, float64(decimals))
 			truncated := math.Trunc(n*factor) / factor
 			if decimals == 0 {
-				return storage.IntValue(int64(truncated))
+				return floatToIntOrFloat(truncated)
 			}
 			return storage.FloatValue(truncated)
 		}
@@ -184,7 +195,7 @@ func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 				resNum = math.Round(n*factor) / factor
 			}
 			if decimals == 0 {
-				return storage.IntValue(int64(resNum))
+				return floatToIntOrFloat(resNum)
 			}
 			return storage.FloatValue(resNum)
 		}
@@ -195,7 +206,7 @@ func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeInt)
 		}
 		if n, ok := toFloatNum(args[0]); ok {
-			return storage.IntValue(int64(math.Ceil(n)))
+			return floatToIntOrFloat(math.Ceil(n))
 		}
 		return storage.NullValue(storage.TypeInt)
 
@@ -204,7 +215,7 @@ func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 			return storage.NullValue(storage.TypeInt)
 		}
 		if n, ok := toFloatNum(args[0]); ok {
-			return storage.IntValue(int64(math.Floor(n)))
+			return floatToIntOrFloat(math.Floor(n))
 		}
 		return storage.NullValue(storage.TypeInt)
 
@@ -254,6 +265,10 @@ func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 		}
 		if args[0].Type == storage.TypeInt {
 			v := args[0].IVal
+			const maxSqrtInt64 = 3037000499
+			if v > maxSqrtInt64 || v < -maxSqrtInt64 {
+				return storage.FloatValue(float64(v) * float64(v))
+			}
 			return storage.IntValue(v * v)
 		}
 		if n, ok := toFloatNum(args[0]); ok {

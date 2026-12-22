@@ -2459,22 +2459,42 @@ func (p *Parser) ParseCreateIndex() (*CreateIndexStmt, error) {
 		(p.curTokenIs(TokenIdent) && (p.peekTokenIs(TokenLParen) || p.peekTokenIs(TokenJSONExtract) || p.peekTokenIs(TokenJSONExtractText)))
 
 	if isExpr {
-		expr := p.parseExpression(precLowest)
-		if expr == nil {
-			return nil, fmt.Errorf("invalid expression in CREATE INDEX")
+		for !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenEOF) {
+			if p.curTokenIs(TokenIdent) && !p.peekTokenIs(TokenLParen) && !p.peekTokenIs(TokenJSONExtract) && !p.peekTokenIs(TokenJSONExtractText) {
+				colName := sqlutil.CleanIdentifier(p.curToken.Literal)
+				p.nextToken()
+				if p.curTokenIs(TokenAsc) || p.curTokenIs(TokenDesc) {
+					p.nextToken()
+				}
+				cols = append(cols, colName)
+			} else {
+				expr := p.parseExpression(precLowest)
+				if expr == nil {
+					return nil, fmt.Errorf("invalid expression in CREATE INDEX")
+				}
+				itemStr := expr.String()
+				if exprStr == "" {
+					exprStr = itemStr
+					col, path, ok := ExtractJSONExprInfo(expr)
+					if ok {
+						exprCol = col
+						exprPath = path
+						cols = append(cols, col)
+					} else {
+						cols = append(cols, itemStr)
+					}
+				} else {
+					cols = append(cols, itemStr)
+				}
+			}
+			if p.curTokenIs(TokenComma) {
+				p.nextToken()
+				continue
+			}
+			break
 		}
 		if p.curTokenIs(TokenRParen) {
 			p.nextToken()
-		}
-
-		exprStr = expr.String()
-		col, path, ok := ExtractJSONExprInfo(expr)
-		if ok {
-			exprCol = col
-			exprPath = path
-			cols = append(cols, col)
-		} else {
-			cols = append(cols, exprStr)
 		}
 	} else {
 		for !p.curTokenIs(TokenRParen) && !p.curTokenIs(TokenEOF) {

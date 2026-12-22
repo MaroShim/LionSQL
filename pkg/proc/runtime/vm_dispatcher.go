@@ -839,7 +839,18 @@ vmLoop:
 		f.regs[inst.A] = res
 
 	case proc.OpNeg:
-		f.regs[inst.A] = storageNeg(f.regs[inst.B])
+		res, err := storageNegErr(f.regs[inst.B])
+		if err != nil {
+			if f.arithAbortOff && storage.IsArithmeticError(err) {
+				f.regs[inst.A] = storage.NullValue(storage.TypeInt)
+				continue vmLoop
+			}
+			if catchErr := f.handleCatch(err, &pc); catchErr != nil {
+				return nil, catchErr
+			}
+			continue vmLoop
+		}
+		f.regs[inst.A] = res
 
 	case proc.OpNot:
 		if f.regs[inst.B].IsNull {

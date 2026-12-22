@@ -406,11 +406,23 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 					return d.Neg(), nil
 				}
 			}
-			if n, ok := toFloat(val); ok {
-				if n == math.Trunc(n) {
-					return int64(-n), nil
+			switch iv := val.(type) {
+			case int64:
+				if iv == math.MinInt64 {
+					return nil, storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error: bigint out of range")
 				}
-				return -n, nil
+				return -iv, nil
+			case int:
+				return -int64(iv), nil
+			case int32:
+				return -int64(iv), nil
+			}
+			if n, ok := toFloat(val); ok {
+				neg := -n
+				if neg == math.Trunc(neg) && neg >= float64(math.MinInt64) && neg < float64(math.MaxInt64) {
+					return int64(neg), nil
+				}
+				return neg, nil
 			}
 			return nil, fmt.Errorf("cannot negate non-numeric value: %v", val)
 		case TokenNot:
@@ -2876,7 +2888,7 @@ func EvalCast(v storage.Value, targetType storage.DataType, prec, scale, style i
 				return fail(storage.ClassErrorf(storage.ErrArithmeticOverflow, "arithmetic overflow error converting %d to data type int", i))
 			}
 		}
-		return storage.IntValue(i), nil
+		return storage.Value{Type: storage.TypeInt, IVal: i, Precision: prec}, nil
 
 	case storage.TypeFloat, storage.TypeReal:
 		switch v.Type {

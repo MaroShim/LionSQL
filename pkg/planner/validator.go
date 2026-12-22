@@ -361,7 +361,7 @@ func deriveSubquerySchema(alias string, subquery *proc.GeneralSelectStmt, schema
 		}
 	}
 
-	for _, j := range subquery.Joins {
+	for _, j := range flattenASTJoins(subquery.Joins) {
 		if j.Table.Subquery != nil {
 			jSubSch, jSubIsOpen := deriveSubquerySchema(j.Table.Alias, j.Table.Subquery, schemas)
 			if jSubSch != nil && j.Table.Alias != "" {
@@ -430,7 +430,7 @@ func deriveSubquerySchema(alias string, subquery *proc.GeneralSelectStmt, schema
 
 				// 2. JOIN tables
 				if allKnown {
-					for _, j := range subquery.Joins {
+					for _, j := range flattenASTJoins(subquery.Joins) {
 						if j.Table.Subquery != nil {
 							cleanAlias := strings.ToLower(sqlutil.CleanIdentifier(j.Table.Alias))
 							jSubSch, found := subTables[cleanAlias]
@@ -492,7 +492,7 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 	if stmt.From.Subquery != nil && strings.TrimSpace(stmt.From.Alias) == "" {
 		return nil, storage.ClassErrorf(storage.ErrSemanticError, "subquery in FROM must have an alias (SQLSTATE 42601)")
 	}
-	for _, j := range stmt.Joins {
+	for _, j := range flattenASTJoins(stmt.Joins) {
 		if j.Table.Subquery != nil && strings.TrimSpace(j.Table.Alias) == "" {
 			return nil, storage.ClassErrorf(storage.ErrSemanticError, "subquery in FROM must have an alias (SQLSTATE 42601)")
 		}
@@ -522,7 +522,7 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 			}
 		}
 
-		for _, j := range stmt.Joins {
+		for _, j := range flattenASTJoins(stmt.Joins) {
 			if j.Table.Subquery != nil {
 				subSch, isOpen := deriveSubquerySchema(j.Table.Alias, j.Table.Subquery, schemas)
 				if err := scope.RegisterWithOpen("", j.Table.Alias, subSch, isOpen); err != nil {
@@ -568,7 +568,7 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 				return nil, err
 			}
 		}
-		for _, j := range stmt.Joins {
+		for _, j := range flattenASTJoins(stmt.Joins) {
 			if j.Table.Subquery != nil {
 				subSch, isOpen := deriveSubquerySchema(j.Table.Alias, j.Table.Subquery, schemas)
 				if err := joinScope.RegisterWithOpen("", j.Table.Alias, subSch, isOpen); err != nil {
@@ -592,7 +592,7 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 		}
 	} else {
 		// Non-catalog syntactic verification for JOIN ON
-		for _, j := range stmt.Joins {
+		for _, j := range flattenASTJoins(stmt.Joins) {
 			if j.On != nil {
 				if err := ValidateCommonFilterExprWithParent(j.On, ScopeJoinOn, schemas, scope); err != nil {
 					return nil, err
@@ -1707,7 +1707,7 @@ func countSubqueryWildcardColumns(subQuery *proc.GeneralSelectStmt, schemas map[
 		}
 	}
 	// 2. Joined relations
-	for _, j := range subQuery.Joins {
+	for _, j := range flattenASTJoins(subQuery.Joins) {
 		if j.Table.Subquery != nil {
 			sch, isOpen := deriveSubquerySchema(j.Table.Alias, j.Table.Subquery, schemas)
 			if isOpen {
@@ -1749,7 +1749,7 @@ func findSubqueryTableSchema(subQuery *proc.GeneralSelectStmt, prefix string, sc
 		}
 		return sch, false
 	}
-	for _, j := range subQuery.Joins {
+	for _, j := range flattenASTJoins(subQuery.Joins) {
 		jAlias := strings.ToLower(sqlutil.CleanIdentifier(j.Table.Alias))
 		jName := strings.ToLower(sqlutil.CleanIdentifier(j.Table.Name))
 		if jAlias == cleanPrefix || jName == cleanPrefix {
@@ -2582,7 +2582,7 @@ func collectSubqueriesFromQuery(stmt *proc.GeneralSelectStmt) []*proc.GeneralSel
 	if stmt.From.Subquery != nil {
 		subqueries = append(subqueries, stmt.From.Subquery)
 	}
-	for _, j := range stmt.Joins {
+	for _, j := range flattenASTJoins(stmt.Joins) {
 		if j.Table.Subquery != nil {
 			subqueries = append(subqueries, j.Table.Subquery)
 		}

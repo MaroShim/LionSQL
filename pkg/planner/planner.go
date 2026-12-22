@@ -108,6 +108,7 @@ type JoinInfo struct {
 	RightKey string
 	Filter   string // Optional filter condition on the joined table
 	Hints    []string
+	Nested   []*JoinInfo
 }
 
 // PlanNode represents a single step in a query execution plan tree.
@@ -410,47 +411,7 @@ func FromASTWithArithAbort(stmt *proc.GeneralSelectStmt, arithAbortOff bool) *Qu
 
 	var joins []*JoinInfo
 	for _, j := range stmt.Joins {
-		leftKey := ""
-		rightKey := ""
-		var onFilters []string
-		if j.On != nil {
-			onParts := splitASTAndExpr(j.On)
-			for _, part := range onParts {
-				if bin, ok := part.(*proc.BinaryExpr); ok && bin.Op == proc.TokenEq && leftKey == "" {
-					if _, lIsCol := bin.Left.(*proc.ColumnRefExpr); lIsCol {
-						if _, rIsCol := bin.Right.(*proc.ColumnRefExpr); rIsCol {
-							leftKey = bin.Left.String()
-							rightKey = bin.Right.String()
-							continue
-						}
-					}
-				}
-				onFilters = append(onFilters, part.String())
-			}
-		}
-		rTable := cleanIdent(j.Table.Name)
-		rAlias := cleanIdent(j.Table.Alias)
-		if rAlias == "" {
-			rAlias = rTable
-		}
-		filterCond := ""
-		if len(onFilters) > 0 {
-			filterCond = strings.Join(onFilters, " AND ")
-		}
-		rawTbl := ""
-		if !j.Table.IsTVF && strings.Count(j.Table.RawName, ".") >= 2 {
-			rawTbl = j.Table.RawName
-		}
-		joins = append(joins, &JoinInfo{
-			Type:     j.Type,
-			Table:    rTable,
-			RawTable: rawTbl,
-			Alias:    rAlias,
-			LeftKey:  cleanColumnKey(leftKey),
-			RightKey: cleanColumnKey(rightKey),
-			Filter:   filterCond,
-			Hints:    j.Table.Hints,
-		})
+		joins = append(joins, convertASTJoinClause(j))
 	}
 
 	var joinInfo *JoinInfo
@@ -3352,6 +3313,55 @@ func optimizeJoinOrderGreedy(
 	return currentNode, currentEstimatedRows, tables
 }
 
+func convertASTJoinClause(j proc.JoinClause) *JoinInfo {
+	leftKey := ""
+	rightKey := ""
+	var onFilters []string
+	if j.On != nil {
+		onParts := splitASTAndExpr(j.On)
+		for _, part := range onParts {
+			if bin, ok := part.(*proc.BinaryExpr); ok && bin.Op == proc.TokenEq && leftKey == "" {
+				if _, lIsCol := bin.Left.(*proc.ColumnRefExpr); lIsCol {
+					if _, rIsCol := bin.Right.(*proc.ColumnRefExpr); rIsCol {
+						leftKey = bin.Left.String()
+						rightKey = bin.Right.String()
+						continue
+					}
+				}
+			}
+			onFilters = append(onFilters, part.String())
+		}
+	}
+	rTable := cleanIdent(j.Table.Name)
+	rAlias := cleanIdent(j.Table.Alias)
+	if rAlias == "" {
+		rAlias = rTable
+	}
+	filterCond := ""
+	if len(onFilters) > 0 {
+		filterCond = strings.Join(onFilters, " AND ")
+	}
+	rawTbl := ""
+	if !j.Table.IsTVF && strings.Count(j.Table.RawName, ".") >= 2 {
+		rawTbl = j.Table.RawName
+	}
+	var nested []*JoinInfo
+	for _, nj := range j.Nested {
+		nested = append(nested, convertASTJoinClause(nj))
+	}
+	return &JoinInfo{
+		Type:     j.Type,
+		Table:    rTable,
+		RawTable: rawTbl,
+		Alias:    rAlias,
+		LeftKey:  cleanColumnKey(leftKey),
+		RightKey: cleanColumnKey(rightKey),
+		Filter:   filterCond,
+		Hints:    j.Table.Hints,
+		Nested:   nested,
+	}
+}
+
 func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join *JoinInfo, rightSchemas map[string]*storage.TableSchema, rightStats map[string]*TableStats, queryHints []string, q *QueryInfo) (*PlanNode, int64) {
 	rTable := cleanIdent(join.Table)
 	rAlias := cleanIdent(join.Alias)
@@ -3448,6 +3458,9 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 	}
 
 	buildSide := "RIGHT"
+	if len(join.Nested) > 0 {
+		innerIndex = nil
+	}
 	// Calculate Hash Join Cost:
 	// Default: build right (rRows), probe left (currentEstimatedRows)
 	hashBuildCost := rScanCost + float64(rRows)*CPUTupleCost
@@ -3612,6 +3625,9 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 		}
 	} else if joinStrategy == "MERGE" {
 		rScanNode := buildRightJoinScanNode(join, rAlias, rSchema, rightFilters, rScanCost, rRows, rReqCols)
+		for _, nj := range join.Nested {
+			rScanNode, rRows = buildSingleJoinNode(rScanNode, rRows, nj, rightSchemas, rightStats, queryHints, q)
+		}
 
 		nextNode = &PlanNode{
 			Type:          NodeMergeJoin,
@@ -3627,6 +3643,9 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 	} else {
 		// Hash Join Strategy
 		rScanNode := buildRightJoinScanNode(join, rAlias, rSchema, rightFilters, rScanCost, rRows, rReqCols)
+		for _, nj := range join.Nested {
+			rScanNode, rRows = buildSingleJoinNode(rScanNode, rRows, nj, rightSchemas, rightStats, queryHints, q)
+		}
 		rBuildRows := rScanNode.EstimatedRows
 		if rBuildRows < 1 {
 			rBuildRows = 1

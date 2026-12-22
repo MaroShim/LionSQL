@@ -39,13 +39,23 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 	if qInfo.TableAlias != "" {
 		outerNames = append(outerNames, cleanIdentifier(qInfo.TableAlias))
 	}
-	for _, j := range qInfo.Joins {
+	var collectJoinNames func(j *planner.JoinInfo)
+	collectJoinNames = func(j *planner.JoinInfo) {
+		if j == nil {
+			return
+		}
 		if j.Table != "" {
 			outerNames = append(outerNames, cleanIdentifier(j.Table))
 		}
 		if j.Alias != "" {
 			outerNames = append(outerNames, cleanIdentifier(j.Alias))
 		}
+		for _, nj := range j.Nested {
+			collectJoinNames(nj)
+		}
+	}
+	for _, j := range qInfo.Joins {
+		collectJoinNames(j)
 	}
 	if qInfo.Join != nil {
 		if qInfo.Join.Table != "" {
@@ -107,17 +117,32 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 		joins = []*planner.JoinInfo{qInfo.Join}
 	}
 
-	for _, j := range joins {
+	var collectJoinRightSchemas func(j *planner.JoinInfo) error
+	collectJoinRightSchemas = func(j *planner.JoinInfo) error {
+		if j == nil {
+			return nil
+		}
 		rightTable := cleanIdentifier(j.Table)
 		rSchema, err := s.getTable(cs, rightTable)
 		if err != nil {
-			return nil, fmt.Errorf("table %q not found: %w", rightTable, err)
+			return fmt.Errorf("table %q not found: %w", rightTable, err)
 		}
 		rightSchemas[j.Table] = rSchema
 		rightSchemas[rightTable] = rSchema
 		if j.Alias != "" {
 			rightSchemas[j.Alias] = rSchema
 			rightSchemas[cleanIdentifier(j.Alias)] = rSchema
+		}
+		for _, nj := range j.Nested {
+			if err := collectJoinRightSchemas(nj); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, j := range joins {
+		if err := collectJoinRightSchemas(j); err != nil {
+			return nil, err
 		}
 	}
 
@@ -129,16 +154,25 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 	if leftSchema != nil {
 		allJoinSchemas = append(allJoinSchemas, leftSchema)
 	}
-	for _, j := range joins {
+	var appendJoinSchemas func(j *planner.JoinInfo)
+	appendJoinSchemas = func(j *planner.JoinInfo) {
+		if j == nil {
+			return
+		}
 		if rSchema := rightSchemas[j.Table]; rSchema != nil {
 			allJoinSchemas = append(allJoinSchemas, rSchema)
 		}
-		if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") || strings.EqualFold(j.Type, "ANTI_NULL_AWARE") {
-			continue
+		if !strings.EqualFold(j.Type, "SEMI") && !strings.EqualFold(j.Type, "ANTI") && !strings.EqualFold(j.Type, "ANTI_NULL_AWARE") {
+			if rSchema := rightSchemas[j.Table]; rSchema != nil {
+				allVolcanoSchemas = append(allVolcanoSchemas, rSchema)
+			}
 		}
-		if rSchema := rightSchemas[j.Table]; rSchema != nil {
-			allVolcanoSchemas = append(allVolcanoSchemas, rSchema)
+		for _, nj := range j.Nested {
+			appendJoinSchemas(nj)
 		}
+	}
+	for _, j := range joins {
+		appendJoinSchemas(j)
 	}
 	if cs != nil && cs.IsPostgres() {
 		qInfo.IsPostgres = true
@@ -170,7 +204,11 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 	rightStats := make(map[string]*planner.TableStats)
 	if s.catalog != nil {
 		leftStats, _ = s.catalog.GetTableStats(leftTable)
-		for _, j := range joins {
+		var collectJoinStats func(j *planner.JoinInfo)
+		collectJoinStats = func(j *planner.JoinInfo) {
+			if j == nil {
+				return
+			}
 			rTable := cleanIdentifier(j.Table)
 			if st, ok := s.catalog.GetTableStats(rTable); ok && st != nil {
 				rightStats[j.Table] = st
@@ -180,6 +218,12 @@ func (s *Coordinator) execVolcanoSelect(qInfo *planner.QueryInfo, start time.Tim
 					rightStats[cleanIdentifier(j.Alias)] = st
 				}
 			}
+			for _, nj := range j.Nested {
+				collectJoinStats(nj)
+			}
+		}
+		for _, j := range joins {
+			collectJoinStats(j)
 		}
 	}
 	planQInfo := qInfo
@@ -2807,8 +2851,23 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		if err := s.checkTableAccess(cs, tableName, auth.PrivSelect); err != nil {
 			return nil, err
 		}
-		for _, j := range qInfo.Joins {
+		var checkJoinAccess func(j *planner.JoinInfo) error
+		checkJoinAccess = func(j *planner.JoinInfo) error {
+			if j == nil {
+				return nil
+			}
 			if err := s.checkTableAccess(cs, j.Table, auth.PrivSelect); err != nil {
+				return err
+			}
+			for _, nj := range j.Nested {
+				if err := checkJoinAccess(nj); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		for _, j := range qInfo.Joins {
+			if err := checkJoinAccess(j); err != nil {
 				return nil, err
 			}
 		}
@@ -2828,15 +2887,27 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 			tblSch = sch
 			schemas = append(schemas, tblSch)
 		}
-		for _, j := range qInfo.Joins {
-			if strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") || strings.EqualFold(j.Type, "ANTI_NULL_AWARE") {
-				continue
+		var collectJoinSchemas func(j *planner.JoinInfo) error
+		collectJoinSchemas = func(j *planner.JoinInfo) error {
+			if j == nil || strings.EqualFold(j.Type, "SEMI") || strings.EqualFold(j.Type, "ANTI") || strings.EqualFold(j.Type, "ANTI_NULL_AWARE") {
+				return nil
 			}
 			jSch, err := s.getTable(cs, cleanIdentifier(j.Table))
 			if err != nil {
-				return nil, fmt.Errorf("table %q not found: %w", j.Table, err)
+				return fmt.Errorf("table %q not found: %w", j.Table, err)
 			}
 			schemas = append(schemas, jSch)
+			for _, nj := range j.Nested {
+				if err := collectJoinSchemas(nj); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		for _, j := range qInfo.Joins {
+			if err := collectJoinSchemas(j); err != nil {
+				return nil, err
+			}
 		}
 		if qInfo.Join != nil && !strings.EqualFold(qInfo.Join.Type, "SEMI") && !strings.EqualFold(qInfo.Join.Type, "ANTI") && !strings.EqualFold(qInfo.Join.Type, "ANTI_NULL_AWARE") {
 			found := false
@@ -2856,10 +2927,20 @@ func (s *Coordinator) execSelect(query string, start time.Time, cs *ClientSessio
 		}
 
 		scope := BuildTableScope(qInfo, schemas)
-		for _, j := range qInfo.Joins {
+		var registerJoinInScope func(j *planner.JoinInfo)
+		registerJoinInScope = func(j *planner.JoinInfo) {
+			if j == nil {
+				return
+			}
 			if jSch, err := s.getTable(cs, cleanIdentifier(j.Table)); err == nil && jSch != nil {
 				_ = scope.Register(j.Table, j.Alias, jSch)
 			}
+			for _, nj := range j.Nested {
+				registerJoinInScope(nj)
+			}
+		}
+		for _, j := range qInfo.Joins {
+			registerJoinInScope(j)
 		}
 		if qInfo.Join != nil {
 			if jSch, err := s.getTable(cs, cleanIdentifier(qInfo.Join.Table)); err == nil && jSch != nil {

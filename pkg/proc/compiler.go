@@ -1065,6 +1065,10 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 		for _, v := range s.IntoVars {
 			c.getOrAllocSlot(cleanVarName(v))
 		}
+		rawSQL := ""
+		if s.FromClause != "" {
+			rawSQL = s.String()
+		}
 		c.emit(OpDeleteWhere, 0, 0, 0, &DMLData{
 			Table:         s.Table,
 			WhereExpr:     s.Where,
@@ -1072,6 +1076,7 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 			IntoVars:      s.IntoVars,
 			IntoTable:     s.IntoTable,
 			IntoTableCols: s.IntoTableCols,
+			RawSQL:        rawSQL,
 		})
 		return nil
 
