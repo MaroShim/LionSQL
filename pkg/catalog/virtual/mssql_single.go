@@ -21,6 +21,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 				tables = tblList
 			}
 		}
+		tables = filterTablesForCurrentDB(tables, currDb)
 	}
 
 	defaultDate := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

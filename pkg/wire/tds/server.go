@@ -3632,6 +3632,9 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 		} else if strings.Contains(lowerCol, "varbinary") || strings.Contains(lowerCol, "binary") || strings.Contains(lowerCol, "image") || strings.Contains(lowerCol, "_bin") || strings.HasSuffix(lowerCol, "bin") {
 			colType = TypeBigVarBin
 			colSize = 8000
+		} else if isBoolMetadataColName(lowerCol) {
+			colType = TypeBitN
+			colSize = 1
 		}
 
 		// Scan non-null sample values from rows
@@ -4105,6 +4108,22 @@ func matchVersionQuery(trimmed string) ([]ColumnInfo, []any, bool) {
 	}
 
 	return nil, nil, false
+}
+
+func isBoolMetadataColName(lowerCol string) bool {
+	if strings.HasPrefix(lowerCol, "is_") || strings.HasPrefix(lowerCol, "has_") {
+		return true
+	}
+	switch lowerCol {
+	case "nullable", "identity", "computed", "rowguidcol",
+		"isnullable", "isidentity", "issystemobject", "issystemnamed",
+		"isprimarykey", "isunique", "isuniqueconstraint", "hasfilter",
+		"issparse", "iscolumnset", "ispersisted", "isdeterministic",
+		"isaccessible", "isclustered", "ismemoryoptimized", "ispartitioned",
+		"isencrypted", "isdisabled", "isfilestream", "isfiletable", "isexternal":
+		return true
+	}
+	return false
 }
 
 // handleSsmsEnvironmentBatch detects and answers the multi-result-set handshake batch

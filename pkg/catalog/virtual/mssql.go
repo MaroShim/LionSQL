@@ -22,6 +22,34 @@ func resolveCurrentDB(src Source) string {
 	return "master"
 }
 
+// filterTablesForCurrentDB scopes catalog table listings so system template DBs (model, msdb, tempdb)
+// do not mirror default master/lionsql user tables in SSMS Object Explorer.
+func filterTablesForCurrentDB(tables []*storage.TableSchema, currDb string) []*storage.TableSchema {
+	if currDb == "" {
+		return tables
+	}
+	lowerDB := strings.ToLower(strings.TrimSpace(currDb))
+	isSysTemplateDB := lowerDB == "model" || lowerDB == "msdb" || lowerDB == "tempdb"
+	out := make([]*storage.TableSchema, 0, len(tables))
+	for _, t := range tables {
+		if t == nil {
+			continue
+		}
+		tDB := strings.TrimSpace(t.Database)
+		if tDB != "" {
+			if strings.EqualFold(tDB, lowerDB) {
+				out = append(out, t)
+			}
+			continue
+		}
+		if isSysTemplateDB {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
 func tableObjectID(tIdx int) int {
 	return 1000 + tIdx
 }
@@ -199,7 +227,7 @@ func execSysColumnsJoinedWithTypes(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	var allRows []map[string]any
 	currDb := resolveCurrentDB(src)
 	tAliasIsType := hasSysTypesTAlias(sql)
@@ -452,7 +480,7 @@ func execSysIndexesPrimaryKey(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	var allRows []map[string]any
 
 	for tIdx, t := range tables {
@@ -493,7 +521,7 @@ func execSysIndexesSecondary(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	var allRows []map[string]any
 
 	for tIdx, t := range tables {
@@ -532,7 +560,7 @@ func execSysIndexColumns(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	var allRows []map[string]any
 
 	for tIdx, t := range tables {
@@ -648,7 +676,7 @@ func execXORMIndexes(src Source, sql string) (*Result, error) {
 		wantSecondary = true
 	}
 
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	var allRows []map[string]any
 
 	for tIdx, t := range tables {
@@ -767,7 +795,7 @@ func execReferentialConstraintsForeignKey(src Source, sql string) (*Result, erro
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	var allRows []map[string]any
 
 	for tIdx, t := range tables {
@@ -890,7 +918,7 @@ func execSysTablesRowCount(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	var allRows []map[string]any
 
 	for tIdx, t := range tables {
@@ -1072,7 +1100,7 @@ func execSysObjectsMetadata(src Source, sql string) (*Result, error) {
 	defaultDate := time.Now().UTC().Truncate(time.Second)
 	var allRows []map[string]any
 
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	for tIdx, t := range tables {
 		allRows = append(allRows, map[string]any{
 			"objectId":    1000 + tIdx,
@@ -1167,7 +1195,7 @@ func execSysTablesMetadata(src Source, sql string) (*Result, error) {
 	defaultDate := time.Now().UTC().Truncate(time.Second)
 	var allRows []map[string]any
 
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	for tIdx, t := range tables {
 		allRows = append(allRows, map[string]any{
 			"pureName":       t.Name,
@@ -1216,7 +1244,7 @@ func execSysTablesJoinedIndexes(src Source, sql string) (*Result, error) {
 
 	currDb := resolveCurrentDB(src)
 
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	for tIdx, t := range tables {
 		hasPK := false
 		for _, col := range t.Columns {
@@ -1309,7 +1337,7 @@ func execSysIndexesForSSMS(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	var allRows []map[string]any
 	currDb := resolveCurrentDB(src)
 
@@ -1419,7 +1447,7 @@ func execSysKeyConstraintsMSSQL(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	var allRows []map[string]any
 	currDb := resolveCurrentDB(src)
 
@@ -1477,7 +1505,7 @@ func execSysForeignKeysMSSQL(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	var allRows []map[string]any
 	currDb := resolveCurrentDB(src)
 
@@ -1544,7 +1572,7 @@ func execSysDefaultConstraintsMSSQL(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	var allRows []map[string]any
 	currDb := resolveCurrentDB(src)
 
@@ -1595,7 +1623,7 @@ func execSysStatsMSSQL(src Source, sql string) (*Result, error) {
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	var allRows []map[string]any
 	currDb := resolveCurrentDB(src)
 
@@ -1905,7 +1933,7 @@ func execSysAllObjectsJoined(src Source, sql string) (*Result, error) {
 	defaultDate := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	var allRows []map[string]any
 
-	tables := src.GetSortedTables()
+	tables := filterTablesForCurrentDB(src.GetSortedTables(), resolveCurrentDB(src))
 	for tIdx, t := range tables {
 		allRows = append(allRows, map[string]any{
 			"name":                t.Name,

@@ -73,3 +73,16 @@ func TestTDS_BCP_PLP_Tokens_And_ServerHelpers(t *testing.T) {
 		t.Fatalf("expected max connections 128, got %d", got)
 	}
 }
+
+func TestTDS_IsBoolMetadataColName(t *testing.T) {
+	for _, col := range []string{"is_nullable", "is_ms_shipped", "has_filter", "issystemobject", "nullable", "identity", "isprimarykey"} {
+		if !isBoolMetadataColName(col) {
+			t.Errorf("expected isBoolMetadataColName(%q) == true", col)
+		}
+	}
+	for _, col := range []string{"name", "object_id", "table_name", "data_type"} {
+		if isBoolMetadataColName(col) {
+			t.Errorf("expected isBoolMetadataColName(%q) == false", col)
+		}
+	}
+}
