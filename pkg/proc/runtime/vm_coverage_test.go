@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"lionsql/pkg/proc"
 	"lionsql/pkg/storage"
+	"lionsql/pkg/storage/memengine"
 )
 
 type mockIdentProvider struct {
@@ -121,5 +123,76 @@ func TestRuntime_StorageSub_IntDiv_Like_And_Hash(t *testing.T) {
 	}
 	if h1, h2 := hashScript("SELECT 1"), hashScript("SELECT 2"); len(h1) != 64 || h1 == h2 {
 		t.Fatalf("unexpected hashScript outputs: %q vs %q", h1, h2)
+	}
+}
+
+func TestRuntime_VDBE_ControlFlow_TryCatch_And_DML(t *testing.T) {
+	eng := memengine.New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = eng.Close() }()
+
+	if err := eng.CreateTable(&storage.TableSchema{
+		Name: "rt_items",
+		Columns: []storage.Column{
+			{Name: "id", Type: storage.TypeInt, PrimaryKey: true},
+			{Name: "val", Type: storage.TypeInt},
+			{Name: "name", Type: storage.TypeVarChar},
+		},
+	}); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	sess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	defer func() { _ = sess.Close() }()
+
+	exec := NewExecutor(nil)
+
+	script := `
+CREATE PROCEDURE usp_rt_cov (@limit INT) AS
+BEGIN
+	DECLARE @i INT;
+	DECLARE @sum INT;
+	DECLARE @caught INT;
+	SET @i = 0;
+	SET @sum = 0;
+	SET @caught = 0;
+
+	WHILE @i < @limit
+	BEGIN
+		SET @i = @i + 1;
+		IF @i = 2 CONTINUE;
+		IF @i = 5 BREAK;
+		INSERT INTO rt_items (id, val, name) VALUES (@i, @i * 10, CASE WHEN @i = 1 THEN 'one' ELSE 'other' END);
+		SET @sum = @sum + @i;
+	END
+
+	UPDATE rt_items SET val = val + 1 WHERE id = 1;
+	SELECT @sum = val FROM rt_items WHERE id = 1;
+
+	BEGIN TRY
+		DECLARE @z INT;
+		SET @z = 1 / 0;
+	END TRY
+	BEGIN CATCH
+		SET @caught = ERROR_NUMBER();
+	END CATCH
+
+	SELECT @sum AS s, @caught AS c, IIF(@caught > 0, 'ok', 'no') AS status;
+END`
+	prog, err := proc.Compile(script)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	res, err := exec.Run(prog, "usp_rt_cov", map[string]any{"@limit": int64(10)}, sess)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.RowCount() == 0 {
+		t.Fatal("expected non-empty result from usp_rt_cov")
 	}
 }

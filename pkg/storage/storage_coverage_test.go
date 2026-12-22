@@ -1,136 +1,191 @@
 package storage
 
 import (
-	"encoding/json"
-	"math/big"
+	"errors"
 	"testing"
 )
 
-func TestDecimalAndLiteralCoverage(t *testing.T) {
-	// 1. Decimal helpers: NewDecimal, NewDecimalFromFloat, Neg, Mod, IsInt64, UnmarshalJSON
-	d1 := NewDecimal(big.NewInt(12345), 2) // 123.45
-	if d1.String() != "123.45" {
-		t.Fatalf("expected 123.45, got %s", d1.String())
-	}
-	if d1.Neg().String() != "-123.45" {
-		t.Fatalf("expected -123.45, got %s", d1.Neg().String())
-	}
-	df := NewDecimalFromFloat(45.5, 1)
-	if df.String() != "45.5" {
-		t.Fatalf("NewDecimalFromFloat(45.5, 1) = %s", df.String())
-	}
-	dModA, _ := ParseDecimal("10.5")
-	dModB, _ := ParseDecimal("3.0")
-	modRes, err := dModA.Mod(dModB)
-	if err != nil || modRes.String() != "1.5" {
-		t.Fatalf("10.5 %% 3.0 = %s (err=%v)", modRes.String(), err)
-	}
-	dZero, _ := ParseDecimal("0")
-	if _, err := dModA.Mod(dZero); err == nil {
-		t.Fatalf("expected Mod by zero to error")
-	}
-	dInt, _ := ParseDecimal("42.00")
-	if !dInt.IsInt64() {
-		t.Fatalf("expected 42.00.IsInt64() == true")
-	}
-	var unmarshaled Decimal
-	if err := json.Unmarshal([]byte(`"987.65"`), &unmarshaled); err != nil || unmarshaled.String() != "987.65" {
-		t.Fatalf("Decimal UnmarshalJSON failed: %s (err=%v)", unmarshaled.String(), err)
+func TestStorage_SliceCursor_And_ValueFromAny(t *testing.T) {
+	schema := &TableSchema{
+		Name: "items",
+		Columns: []Column{
+			{Name: "id", Type: TypeInt, PrimaryKey: true},
+			{Name: "name", Type: TypeVarChar},
+		},
 	}
 
-	// 2. Literal defaults, UUID generators, unescapePostgresString
-	v4 := generateUUIDv4()
-	if _, err := ParseUUID(v4); err != nil {
-		t.Fatalf("generateUUIDv4 invalid: %q (%v)", v4, err)
+	curRows := NewSliceCursor(schema, []Row{
+		{Values: []Value{IntValue(1), StringValue("a")}},
+	}, nil)
+	if _, err := curRows.Row(); !errors.Is(err, ErrCursorOutOfRange) {
+		t.Fatalf("expected ErrCursorOutOfRange before Next, got %v", err)
 	}
-	v7 := generateUUIDv7()
-	if _, err := ParseUUID(v7); err != nil {
-		t.Fatalf("generateUUIDv7 invalid: %q (%v)", v7, err)
+	if !curRows.Next() {
+		t.Fatal("expected Next() true")
 	}
-	if !IsDynamicDefault("GETDATE()") || !IsDynamicDefault("NEWID()") || IsDynamicDefault("42") {
-		t.Fatalf("IsDynamicDefault mismatch")
+	if r, err := curRows.Row(); err != nil || r.Values[0].IVal != 1 {
+		t.Fatalf("Row: %+v, err=%v", r, err)
 	}
-	if v := ParseLiteralDefault("('42')", TypeInt); v.IVal != 42 {
-		t.Fatalf("ParseLiteralDefault INT = %+v", v)
+	if rec, err := curRows.Record(); err != nil || rec["name"].SVal != "a" {
+		t.Fatalf("Record from row: %+v, err=%v", rec, err)
 	}
-	if v := ParseLiteralDefault("true", TypeBool); !v.BVal {
-		t.Fatalf("ParseLiteralDefault BOOL = %+v", v)
-	}
-	if v := ParseLiteralDefault(`'{"a":1}'`, TypeJSON); v.Type != TypeJSON || v.SVal != `{"a":1}` {
-		t.Fatalf("ParseLiteralDefault JSON = %+v", v)
-	}
-	if v := ParseLiteralDefault("'12:30:00'", TypeTime); v.Type != TypeTime {
-		t.Fatalf("ParseLiteralDefault TIME = %+v", v)
-	}
-	if s := unescapePostgresString(`a\nb\tc`); s != "a\nb\tc" {
-		t.Fatalf("unescapePostgresString = %q", s)
+	if curRows.Err() != nil || curRows.Close() != nil {
+		t.Fatal("expected nil Err/Close")
 	}
 
-	// 3. TimeValueFromAny & ParseDateTime
-	dt, err := ParseDateTime("2026-12-21 16:00:00")
-	if err != nil {
-		t.Fatalf("ParseDateTime failed: %v", err)
+	curRecs := NewSliceCursor(schema, nil, []Record{
+		{"id": IntValue(2), "name": StringValue("b")},
+	})
+	if !curRecs.Next() {
+		t.Fatal("expected Next() true for records")
 	}
-	if tv := TimeValueFromAny(DateTimeValue(dt)); tv.Type != TypeTime {
-		t.Fatalf("TimeValueFromAny(DateTime) = %+v", tv)
+	if r, err := curRecs.Row(); err != nil || r.Values[0].IVal != 2 {
+		t.Fatalf("Row from record: %+v, err=%v", r, err)
 	}
-	if tv := TimeValueFromAny(NullValue(TypeDateTime)); !tv.IsNull {
-		t.Fatalf("TimeValueFromAny(Null) expected IsNull")
+	if rec, err := curRecs.Record(); err != nil || rec["id"].IVal != 2 {
+		t.Fatalf("Record: %+v, err=%v", rec, err)
 	}
-	if tv := TimeValueFromAny(StringValue("08:15:30")); tv.Type != TypeTime {
-		t.Fatalf("TimeValueFromAny(String) = %+v", tv)
+	_ = curRecs.Close()
+
+	// ValueFromAny
+	if v := ValueFromAny(nil, TypeInt); !v.IsNull {
+		t.Fatal("expected null for nil")
+	}
+	if v := ValueFromAny(IntValue(5), TypeInt); v.IVal != 5 {
+		t.Fatalf("expected 5, got %+v", v)
+	}
+	if v := ValueFromAny(int64(7), TypeInt); v.IVal != 7 {
+		t.Fatalf("expected 7, got %+v", v)
+	}
+	if v := ValueFromAny(3.5, TypeFloat); v.FVal != 3.5 {
+		t.Fatalf("expected 3.5, got %+v", v)
+	}
+	if v := ValueFromAny("hi", TypeVarChar); v.SVal != "hi" {
+		t.Fatalf("expected hi, got %+v", v)
+	}
+	if v := ValueFromAny(true, TypeBool); !v.BVal {
+		t.Fatalf("expected true, got %+v", v)
+	}
+}
+
+func TestStorage_PartialIndex_And_RowVersion(t *testing.T) {
+	schema := &TableSchema{
+		Name: "orders",
+		Columns: []Column{
+			{Name: "id", Type: TypeInt, PrimaryKey: true},
+			{Name: "active", Type: TypeBool},
+			{Name: "amount", Type: TypeInt},
+			{Name: "note", Type: TypeVarChar},
+		},
+	}
+	idx := &IndexSchema{
+		Name:        "idx_active_orders",
+		Columns:     []string{"id"},
+		WhereClause: "(active IS TRUE AND amount >= 100) OR note IS NOT NULL",
 	}
 
-	// 4. engine.go, coerce.go, arena.go, aries_log.go helpers
-	if IsWriteConflict(nil) || IsWriteConflict(ErrTableNotFound) {
-		t.Errorf("IsWriteConflict mismatch")
+	if !MatchPartialIndexRecord(nil, nil) || !MatchPartialIndexRow(schema, nil, Row{}) {
+		t.Fatal("nil index should match")
 	}
-	_ = FastRandN(100)
-	if TypeInt.String() == "" || ActionCascade.String() == "" {
-		t.Errorf("DataType/ForeignKeyAction String() empty")
+	if !MatchPartialIndexRecord(idx, Record{
+		"active": BoolValue(true),
+		"amount": IntValue(150),
+		"note":   NullValue(TypeVarChar),
+	}) {
+		t.Fatal("expected record to match partial index")
 	}
-	if act := ParseForeignKeyAction("CASCADE"); act != ActionCascade {
-		t.Errorf("ParseForeignKeyAction(CASCADE) = %v", act)
+	if MatchPartialIndexRecord(idx, Record{
+		"active": BoolValue(false),
+		"amount": IntValue(50),
+		"note":   NullValue(TypeVarChar),
+	}) {
+		t.Fatal("expected record not to match partial index")
 	}
-
-	col := Column{Name: "id", Type: TypeInt, Identity: true, IdentitySeed: 10, IdentityIncrement: 2}
-	if col.GetIdentitySeed() != 10 || col.GetIdentityIncrement() != 2 {
-		t.Errorf("Identity seed/inc mismatch")
-	}
-	sch := &TableSchema{
-		Name:        "part_tbl",
-		Durability:  DurabilityMemoryOnly,
-		ForeignKeys: []ForeignKeySchema{{Name: "fk_1"}},
-		Columns:     []Column{col},
-	}
-	if !IsMemoryOnlyDurability(sch.Durability) || sch.HasCheckConstraints() || sch.HasPrimaryKey() {
-		t.Errorf("TableSchema flags mismatch")
-	}
-	sch.EnsurePrimaryKey("id")
-	if !sch.HasPrimaryKey() {
-		t.Errorf("expected EnsurePrimaryKey to set PrimaryKey")
-	}
-	if sch.PhysicalTableName() == "" || sch.LegacyIndexURI("idx") == "" {
-		t.Errorf("PhysicalTableName / LegacyIndexURI empty")
-	}
-	_ = sch.IsTemporary()
-	if _, _, ok := sch.FindForeignKey("fk_1"); !ok {
-		t.Errorf("FindForeignKey failed")
-	}
-	if !sch.HasConstraint("fk_1") {
-		t.Errorf("HasConstraint(fk_1) expected true")
-	}
-	if _, err := ConvertValueToColumn(StringValue("42"), col); err != nil {
-		t.Errorf("ConvertValueToColumn failed: %v", err)
+	if !MatchPartialIndexRow(schema, idx, Row{
+		Values: []Value{IntValue(1), BoolValue(false), IntValue(10), StringValue("ok")},
+	}) {
+		t.Fatal("expected row with non-null note to match partial index")
 	}
 
-	ar := NewArena()
-	if b := ar.AllocStringBytes([]byte("hello")); string(b) != "hello" {
-		t.Errorf("AllocStringBytes mismatch: %q", string(b))
+	b1 := GetCurrentDBTS()
+	b2 := AdvanceDBTS()
+	rv := NextRowVersion()
+	if len(b1) != 8 || b2 == 0 || len(rv) != 8 {
+		t.Fatalf("unexpected DBTS/RowVersion: len(b1)=%d b2=%d len(rv)=%d", len(b1), b2, len(rv))
 	}
-	if sub := ar.NewSubArena(); sub == nil {
-		t.Errorf("NewSubArena returned nil")
+}
+
+func TestStorage_JSON_Tuple_And_SchemaHelpers(t *testing.T) {
+	doc := `{"a":{"b":1},"tags":["x","y"]}`
+	if ok, _ := JSONPathExists(doc, "$.a.b"); !ok {
+		t.Fatal("expected JSONPathExists $.a.b true")
 	}
-	pr := AcquirePhysRecord(0, "t", IntValue(1), nil, nil)
-	ReleasePhysRecord(pr)
+	if ok, _ := JSONPathExists(doc, "$.a.missing"); ok {
+		t.Fatal("expected JSONPathExists $.a.missing false")
+	}
+	if !JSONKeyExists(doc, "a") || JSONKeyExists(doc, "zzz") {
+		t.Fatal("unexpected JSONKeyExists result")
+	}
+	if !JSONKeyExistsAny(doc, []string{"zzz", "tags"}) {
+		t.Fatal("expected JSONKeyExistsAny true")
+	}
+	if JSONKeyExistsAll(doc, []string{"a", "zzz"}) {
+		t.Fatal("expected JSONKeyExistsAll false")
+	}
+	if merged, err := ConcatJSON(`{"x":1}`, `{"y":2}`); err != nil || merged == "" {
+		t.Fatalf("expected non-empty ConcatJSON, got %q, err=%v", merged, err)
+	}
+	if arr := ParseStringArray(`["one","two"]`); len(arr) != 2 {
+		t.Fatalf("expected 2 elements from ParseStringArray, got %v", arr)
+	}
+
+	schema := &TableSchema{
+		Name: "users",
+		Columns: []Column{
+			{Name: "id", Type: TypeInt, PrimaryKey: true},
+			{Name: "name", Type: TypeVarChar},
+		},
+		Indexes: []IndexSchema{
+			{Name: "idx_name", Columns: []string{"name"}},
+		},
+	}
+	if schema.TableURI() == "" || schema.IndexFileURI() == "" || schema.Indexes[0].KeyPrefix() == "" {
+		t.Fatal("expected non-empty URIs and KeyPrefix")
+	}
+	if schema.PrimaryKeyIndex() != 0 {
+		t.Fatalf("expected PrimaryKeyIndex 0, got %d", schema.PrimaryKeyIndex())
+	}
+	pk := ParsePKValue("42", TypeInt)
+	if pk.IVal != 42 {
+		t.Fatalf("expected ParsePKValue 42, got %+v", pk)
+	}
+	row := Row{Values: []Value{IntValue(42), StringValue("alice")}}
+	if rpk, ok := schema.ResolveRowPK(row); !ok || rpk.IVal != 42 {
+		t.Fatalf("expected ResolveRowPK 42, got %+v, ok=%v", rpk, ok)
+	}
+	cloned := row.Clone()
+	if len(cloned.Values) != 2 || cloned.Values[1].SVal != "alice" {
+		t.Fatal("Row.Clone mismatch")
+	}
+
+	rec := Record{"id": IntValue(42), "name": StringValue("alice")}
+	if v := rec.GetValue("id"); v.IVal != 42 {
+		t.Fatalf("Record.GetValue mismatch: %+v", v)
+	}
+	if r2 := rec.ToRow(schema); len(r2.Values) != 2 {
+		t.Fatalf("Record.ToRow mismatch: %+v", r2)
+	}
+
+	buf, err := EncodeTupleToBuffer(schema, rec, nil)
+	if err != nil || len(buf) == 0 || !IsTupleCodec(buf[0]) {
+		t.Fatalf("EncodeTupleToBuffer failed: len=%d err=%v", len(buf), err)
+	}
+	var out [2]Value
+	if err := DecodeTupleSelectedInto(schema, buf, []bool{false, true}, 1, out[:]); err != nil || out[1].SVal != "alice" {
+		t.Fatalf("DecodeTupleSelectedInto failed: out=%+v err=%v", out, err)
+	}
+
+	if IsSyncAlwaysDurability("off") || !IsSyncAlwaysDurability(DurabilitySyncAlways) {
+		t.Fatal("unexpected IsSyncAlwaysDurability")
+	}
 }

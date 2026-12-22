@@ -147,3 +147,174 @@ func TestParser_Scripts_Cursors_And_DDL(t *testing.T) {
 		t.Fatal("expected non-empty OpCode.String()")
 	}
 }
+
+func TestPlanCache_And_CompilerEntrypoints(t *testing.T) {
+	pc := NewPlanCache()
+	script := "CREATE PROCEDURE usp_cov_test AS BEGIN SELECT 1; END"
+	p1, err := pc.GetOrCompile(script)
+	if err != nil || p1 == nil {
+		t.Fatalf("GetOrCompile: %v", err)
+	}
+	p2, err := pc.GetOrCompile(script)
+	if err != nil || p2 != p1 {
+		t.Fatalf("expected cache hit on second GetOrCompile")
+	}
+	if _, ok := pc.GetByName("usp_cov_test"); !ok {
+		t.Fatal("expected GetByName hit")
+	}
+	if _, ok := pc.GetByName("missing_proc"); ok {
+		t.Fatal("expected GetByName miss")
+	}
+	pc.PutByName("alias_proc", p1)
+	if pc.Len() < 2 {
+		t.Fatalf("expected Len >= 2, got %d", pc.Len())
+	}
+	hits, misses := pc.Stats()
+	if hits == 0 || misses == 0 {
+		t.Fatalf("expected non-zero hits and misses, got hits=%d misses=%d", hits, misses)
+	}
+	pc.Clear()
+	if pc.Len() != 0 {
+		t.Fatalf("expected Len == 0 after Clear, got %d", pc.Len())
+	}
+	if _, err := pc.GetOrCompile("CREATE PROCEDURE broken("); err == nil {
+		t.Fatal("expected compile error")
+	}
+
+	if prog, err := CompileAnonymousBlock("BEGIN DECLARE @x INT; SET @x = 5; SELECT @x; END"); err != nil || prog == nil {
+		t.Fatalf("CompileAnonymousBlock: %v", err)
+	}
+	if _, err := CompileAnonymousBlock("BEGIN SELECT ( FROM; END"); err == nil {
+		t.Fatal("expected CompileAnonymousBlock syntax error")
+	}
+
+	stmt, err := NewParser(NewLexer("SELECT 1")).ParseStatement()
+	if err != nil {
+		t.Fatalf("ParseStatement: %v", err)
+	}
+	if prog, err := CompileStatements("batch1", []Statement{stmt}); err != nil || prog == nil {
+		t.Fatalf("CompileStatements: %v", err)
+	} else {
+		_ = prog.HasOp(OpHalt)
+		_ = prog.ResultColumns()
+		_ = prog.AddInstruction(OpHalt, 0, 0, 0, nil)
+	}
+}
+
+func TestBuiltins_FTS_Date_Sys_And_EvalHelpers(t *testing.T) {
+	ftsNames := []string{
+		"TO_TSVECTOR", "SETWEIGHT", "TO_TSQUERY", "PLAINTO_TSQUERY",
+		"PHRASETO_TSQUERY", "WEBSEARCH_TO_TSQUERY", "TS_RANK", "TS_RANK_CD",
+		"TS_HEADLINE", "ARRAY_TO_STRING", "NUMNODE", "UNACCENT", "F_UNACCENT",
+	}
+	for _, fn := range ftsNames {
+		if !isFTSBuiltin(fn) {
+			t.Fatalf("expected isFTSBuiltin(%q) == true", fn)
+		}
+	}
+	if isFTSBuiltin("NOT_AN_FTS_FN") {
+		t.Fatal("expected false for unknown builtin")
+	}
+
+	tsv, err := evalFTSBuiltin("TO_TSVECTOR", []storage.Value{storage.StringValue("quick brown fox")})
+	if err != nil || tsv.IsNull {
+		t.Fatalf("TO_TSVECTOR: %+v, err=%v", tsv, err)
+	}
+	if _, err := evalFTSBuiltin("SETWEIGHT", []storage.Value{tsv, storage.StringValue("A")}); err != nil {
+		t.Fatalf("SETWEIGHT: %v", err)
+	}
+	tsq, err := evalFTSBuiltin("TO_TSQUERY", []storage.Value{storage.StringValue("quick & fox")})
+	if err != nil || tsq.IsNull {
+		t.Fatalf("TO_TSQUERY: %+v, err=%v", tsq, err)
+	}
+	if _, err := evalFTSBuiltin("PLAINTO_TSQUERY", []storage.Value{storage.StringValue("quick fox")}); err != nil {
+		t.Fatalf("PLAINTO_TSQUERY: %v", err)
+	}
+	if _, err := evalFTSBuiltin("PHRASETO_TSQUERY", []storage.Value{storage.StringValue("quick brown")}); err != nil {
+		t.Fatalf("PHRASETO_TSQUERY: %v", err)
+	}
+	if _, err := evalFTSBuiltin("TS_RANK", []storage.Value{tsv, tsq}); err != nil {
+		t.Fatalf("TS_RANK: %v", err)
+	}
+	if _, err := evalFTSBuiltin("TS_HEADLINE", []storage.Value{storage.StringValue("quick brown fox"), tsq}); err != nil {
+		t.Fatalf("TS_HEADLINE: %v", err)
+	}
+	if _, err := evalFTSBuiltin("UNACCENT", []storage.Value{storage.StringValue("café")}); err != nil {
+		t.Fatalf("UNACCENT: %v", err)
+	}
+
+	if !IsDatePart("day") || IsDatePart("not_a_part") {
+		t.Fatal("unexpected IsDatePart result")
+	}
+	now := time.Date(2026, 6, 1, 12, 34, 56, 0, time.UTC)
+	_ = bucketTimeBySeconds(now, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), 60, 0)
+
+	_ = NextRowVersion()
+	_ = AdvanceDBTS()
+	if u := GenerateUUIDv4(); len(u) != 36 {
+		t.Fatalf("expected 36-char UUIDv4, got %q", u)
+	}
+	_ = pgTypeOfValue(storage.IntValue(1))
+	_ = parseStorageInt64(storage.IntValue(42))
+	_ = formatPgTypeOID(storage.IntValue(23), storage.IntValue(-1))
+
+	if v, err := EvalUpdateRowExpr(&LiteralExpr{Val: storage.IntValue(99)}, nil, nil); err != nil || v == nil {
+		t.Fatalf("EvalUpdateRowExpr: %v, err=%v", v, err)
+	}
+	if ExprHasSubquery(&LiteralExpr{Val: storage.IntValue(1)}) {
+		t.Fatal("expected LiteralExpr not to have subquery")
+	}
+	if subExpr := ParseExprLowest("(SELECT 1)"); subExpr != nil {
+		_ = ExprHasSubquery(subExpr)
+	}
+}
+
+func TestProc_ParserStatements_Cursors_Merge_Returning_And_SysBuiltins(t *testing.T) {
+	// Cursor, Truncate, Merge inside stored procedure -> exercises parser_stmt.go & compiler.go
+	procSQL := `
+CREATE PROCEDURE usp_stmt_cov AS
+BEGIN
+	DECLARE @x INT;
+	TRUNCATE TABLE t_tmp;
+	MERGE INTO t1 USING t2 ON t1.id = t2.id WHEN MATCHED THEN DELETE;
+	DECLARE c1 CURSOR FOR SELECT id FROM t1;
+	OPEN c1;
+	FETCH NEXT FROM c1 INTO @x;
+	CLOSE c1;
+	DEALLOCATE c1;
+END`
+	if _, err := Compile(procSQL); err != nil {
+		t.Fatalf("Compile(usp_stmt_cov): %v", err)
+	}
+
+	// DML with OUTPUT / RETURNING
+	for _, sql := range []string{
+		"INSERT INTO t1 (id) OUTPUT INSERTED.id VALUES (1);",
+		"INSERT INTO t1 (id) VALUES (1) RETURNING id;",
+		"DELETE FROM t1 OUTPUT DELETED.id WHERE id = 1;",
+	} {
+		if _, err := CompileStatement(sql); err != nil {
+			t.Fatalf("CompileStatement(%q): %v", sql, err)
+		}
+	}
+
+	// evalSysBuiltinWithErr across system builtins
+	for _, tc := range []struct {
+		name string
+		args []storage.Value
+	}{
+		{"PG_TRY_ADVISORY_LOCK", []storage.Value{storage.IntValue(1)}},
+		{"XACT_STATE", nil},
+		{"ISNULL", []storage.Value{storage.NullValue(storage.TypeInt), storage.IntValue(7)}},
+		{"ISNULL", []storage.Value{storage.IntValue(3), storage.IntValue(7)}},
+		{"COALESCE", []storage.Value{storage.NullValue(storage.TypeInt), storage.IntValue(9)}},
+		{"NULLIF", []storage.Value{storage.IntValue(5), storage.IntValue(5)}},
+		{"NULLIF", []storage.Value{storage.IntValue(5), storage.IntValue(6)}},
+		{"DATALENGTH", []storage.Value{storage.StringValue("hello")}},
+		{"NEWID", nil},
+	} {
+		if _, err := evalSysBuiltinWithErr(tc.name, tc.args); err != nil {
+			t.Fatalf("evalSysBuiltinWithErr(%s): %v", tc.name, err)
+		}
+	}
+}
