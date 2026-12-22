@@ -3,7 +3,6 @@ package execution
 import (
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 
@@ -1448,16 +1447,7 @@ func isNumericLiteralExpr(a proc.Expr) bool {
 }
 
 func checkTsqlNumericCoercion(val any) error {
-	if sv, ok := val.(storage.Value); ok && sv.Type == storage.TypeVarChar {
-		if _, pErr := strconv.ParseFloat(strings.TrimSpace(sv.SVal), 64); pErr != nil {
-			return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", sv.SVal)
-		}
-	} else if s, ok := val.(string); ok {
-		if _, pErr := strconv.ParseFloat(strings.TrimSpace(s), 64); pErr != nil {
-			return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", s)
-		}
-	}
-	return nil
+	return proc.CheckTsqlNumericCoercion(val)
 }
 
 func isStrictNumericVal(v any) bool {

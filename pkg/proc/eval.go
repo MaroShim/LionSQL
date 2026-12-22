@@ -2087,6 +2087,26 @@ func IsAggregateFunctionName(name string) bool {
 		uName == "ARRAY_AGG" || uName == "JSON_AGG" || uName == "JSONB_AGG" || uName == "JSON_ARRAYAGG" || uName == "JSON_OBJECTAGG" || uName == "GROUPING" || uName == "MEDIAN" || uName == "APPROX_PERCENTILE"
 }
 
+// CheckTsqlNumericCoercion validates implicit string-to-int coercion in T-SQL COALESCE/CASE expressions.
+// Ultra-long strings (> 256 bytes) emit Msg 8152 (truncation) matching SQL Server behavior; shorter non-numeric strings emit Msg 245.
+func CheckTsqlNumericCoercion(val any) error {
+	var s string
+	if sv, ok := val.(storage.Value); ok && sv.Type == storage.TypeVarChar {
+		s = sv.SVal
+	} else if str, ok := val.(string); ok {
+		s = str
+	} else {
+		return nil
+	}
+	if _, pErr := strconv.ParseFloat(strings.TrimSpace(s), 64); pErr != nil {
+		if len(s) > 256 {
+			return fmt.Errorf("Msg 8152, Level 16, State 14: String or binary data would be truncated") //nolint:staticcheck // SQL Server Msg format
+		}
+		return fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int", s) //nolint:staticcheck // SQL Server Msg format
+	}
+	return nil
+}
+
 // ValidateCoalesceLiteralTypes rejects COALESCE calls mixing non-numeric string literals with numeric literals,
 // matching PostgreSQL (22P02) and SQL Server (Msg 245) type resolution rules.
 func ValidateCoalesceLiteralTypes(args []Expr) error {
@@ -2317,14 +2337,8 @@ func evalRowFunction(fn *FunctionCallExpr, name string, args []Expr, row map[str
 			}
 			if v != nil && !isNullVal(v) {
 				if hasNumericFallback && !isPostgresCompat(row) {
-					if sv, ok := v.(storage.Value); ok && sv.Type == storage.TypeVarChar {
-						if _, pErr := strconv.ParseFloat(strings.TrimSpace(sv.SVal), 64); pErr != nil {
-							return nil, fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", sv.SVal)
-						}
-					} else if s, ok := v.(string); ok {
-						if _, pErr := strconv.ParseFloat(strings.TrimSpace(s), 64); pErr != nil {
-							return nil, fmt.Errorf("Msg 245, Level 16, State 1: Conversion failed when converting the varchar value %q to data type int.", s)
-						}
+					if err := CheckTsqlNumericCoercion(v); err != nil {
+						return nil, err
 					}
 				}
 				return v, nil
