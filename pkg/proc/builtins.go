@@ -57,7 +57,7 @@ func ValidateBuiltinArity(name string, argc int) error {
 		"COUNT", "COUNT_BIG", "SUM", "TOTAL", "AVG", "MIN", "MAX",
 		"STDEV", "STDEVP", "STDDEV", "STDDEV_POP", "STDDEV_SAMP",
 		"VAR", "VARP", "VAR_POP", "VAR_SAMP", "VARIANCE",
-		"CHECKSUM_AGG", "BOOL_AND", "BOOL_OR", "EVERY", "ARRAY_AGG", "JSON_AGG", "JSONB_AGG", "GROUPING", "MEDIAN":
+		"CHECKSUM_AGG", "BOOL_AND", "BOOL_OR", "EVERY", "ARRAY_AGG", "JSON_AGG", "JSONB_AGG", "JSON_ARRAYAGG", "GROUPING", "MEDIAN":
 		if argc != 1 {
 			return fmt.Errorf("The %s function requires 1 argument(s).", lower)
 		}
@@ -105,7 +105,7 @@ func ValidateBuiltinArity(name string, argc int) error {
 	// 2 to 3 arguments
 	case "CHARINDEX", "SUBSTRING", "SUBSTR", "LPAD", "RPAD", "FORMAT",
 		"DATE_TRUNC", "SET_BIT", "SET_CONFIG", "SETVAL", "PWDCOMPARE", "AWK", "STRING_SPLIT",
-		"TS_RANK", "TS_RANK_CD":
+		"TS_RANK", "TS_RANK_CD", "JSON_OBJECTAGG":
 		if argc < 2 || argc > 3 {
 			return fmt.Errorf("The %s function requires 2 to 3 arguments.", lower)
 		}

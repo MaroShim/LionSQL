@@ -2761,7 +2761,7 @@ func windowDefFromASTNode(node proc.Expr, alias string) (*WindowDef, bool) {
 			if a == nil {
 				continue
 			}
-			argStr := strings.Trim(strings.TrimSpace(a.String()), "\"`[]'")
+			argStr := strings.Trim(strings.TrimSpace(a.String()), "\"`[]")
 			if argStr != "" {
 				args = append(args, argStr)
 			}
@@ -2774,7 +2774,7 @@ func windowDefFromASTNode(node proc.Expr, alias string) (*WindowDef, bool) {
 		if !n.HasOver || n.Function == nil || len(n.Function.Args) == 0 || n.OrderBy == nil {
 			return nil, false
 		}
-		targetCol := strings.Trim(strings.TrimSpace(n.OrderBy.String()), "\"`[]'")
+		targetCol := strings.Trim(strings.TrimSpace(n.OrderBy.String()), "\"`[]")
 		pctStr := strings.TrimSpace(n.Function.Args[0].String())
 		args := []string{targetCol, pctStr}
 		w := buildWindowDefFromOver(n.Function.Name, args, n.String(), alias, n.OverClause)
@@ -3531,9 +3531,9 @@ func buildSingleJoinNode(currentNode *PlanNode, currentEstimatedRows int64, join
 		cleanRightKey = strings.ToLower(cleanIdent(cleanRightKey))
 
 		isOuterSorted := false
-		if indexScanPreservesOrder(currentNode) && strings.EqualFold(ExtractIndexLeadingColumn(currentNode.IndexCond), cleanLeftKey) {
+		if indexScanPreservesOrder(currentNode) && !currentNode.IndexDesc && strings.EqualFold(ExtractIndexLeadingColumn(currentNode.IndexCond), cleanLeftKey) {
 			isOuterSorted = true
-		} else if currentNode.Type == NodeSort && strings.EqualFold(cleanIdent(currentNode.SortKey), cleanLeftKey) {
+		} else if currentNode.Type == NodeSort && !strings.EqualFold(strings.TrimSpace(currentNode.SortOrder), "DESC") && strings.EqualFold(cleanIdent(currentNode.SortKey), cleanLeftKey) {
 			isOuterSorted = true
 		}
 		if !isOuterSorted {

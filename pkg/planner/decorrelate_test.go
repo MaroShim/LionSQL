@@ -264,3 +264,24 @@ func TestDecorrelate_NonEqualityCondition_NotDecorrelatedAsSemiJoin(t *testing.T
 			len(q.Joins), q.Joins[0].Type, q.Joins[0].LeftKey, q.Joins[0].RightKey)
 	}
 }
+
+func TestDecorrelate_InSubqueryWithOrderByLimitBlocked(t *testing.T) {
+	p := NewPlanner()
+	queries := []string{
+		"SELECT u.id FROM users u WHERE u.id IN (SELECT o.user_id FROM orders o ORDER BY o.amount DESC LIMIT 1);",
+		"SELECT u.id FROM users u WHERE u.id IN (SELECT TOP 1 o.user_id FROM orders o ORDER BY o.amount DESC);",
+		"SELECT u.id FROM users u WHERE u.id IN (SELECT o.user_id FROM orders o ORDER BY o.amount DESC OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY);",
+	}
+	for _, sql := range queries {
+		q, err := p.ParseSelect(sql)
+		if err != nil {
+			t.Fatalf("ParseSelect failed for %q: %v", sql, err)
+		}
+		if err := p.DecorrelateSubqueries(q, nil); err != nil {
+			t.Fatalf("DecorrelateSubqueries failed for %q: %v", sql, err)
+		}
+		if len(q.Joins) != 0 || q.Join != nil {
+			t.Fatalf("expected IN subquery with ORDER BY/LIMIT/TOP/OFFSET/FETCH NOT to be decorrelated for %q, got joins=%d join=%v", sql, len(q.Joins), q.Join)
+		}
+	}
+}

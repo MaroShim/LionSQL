@@ -2084,7 +2084,7 @@ func IsAggregateFunctionName(name string) bool {
 		uName == "STDEV" || uName == "STDEVP" || uName == "STDDEV" || uName == "STDDEV_POP" || uName == "STDDEV_SAMP" ||
 		uName == "VAR" || uName == "VARP" || uName == "VAR_POP" || uName == "VAR_SAMP" || uName == "VARIANCE" ||
 		uName == "CHECKSUM_AGG" || uName == "BOOL_AND" || uName == "BOOL_OR" || uName == "EVERY" ||
-		uName == "ARRAY_AGG" || uName == "JSON_AGG" || uName == "JSONB_AGG" || uName == "GROUPING" || uName == "MEDIAN" || uName == "APPROX_PERCENTILE"
+		uName == "ARRAY_AGG" || uName == "JSON_AGG" || uName == "JSONB_AGG" || uName == "JSON_ARRAYAGG" || uName == "JSON_OBJECTAGG" || uName == "GROUPING" || uName == "MEDIAN" || uName == "APPROX_PERCENTILE"
 }
 
 // ValidateCoalesceLiteralTypes rejects COALESCE calls mixing non-numeric string literals with numeric literals,

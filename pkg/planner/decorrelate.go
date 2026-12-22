@@ -416,7 +416,7 @@ func parseInnerSelectWithProj(sql string) (projections, table, alias, whereClaus
 	if !sqlutil.HasPrefixKeyword(upper, "SELECT") {
 		return "", "", "", "", false
 	}
-	for _, kw := range []string{"UNION", "INTERSECT", "EXCEPT", "MINUS", "GROUP BY", "HAVING"} {
+	for _, kw := range []string{"UNION", "INTERSECT", "EXCEPT", "MINUS", "GROUP BY", "HAVING", "ORDER BY", "LIMIT", "TOP", "OFFSET", "FETCH"} {
 		if findKeywordIndex(sql, kw) != -1 {
 			return "", "", "", "", false
 		}

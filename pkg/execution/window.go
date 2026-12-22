@@ -153,8 +153,14 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 
 		// Pre-resolve partition and order column indices for O(1) direct slot lookup
 		pColIdxs := make([]int, len(winDef.PartitionKeys))
+		pParsed := make([]proc.Expr, len(winDef.PartitionKeys))
 		for k, pCol := range winDef.PartitionKeys {
 			pColIdxs[k] = -1
+			trimmedPCol := strings.TrimSpace(pCol)
+			if strings.HasPrefix(trimmedPCol, "'") {
+				pParsed[k] = parseWindowExpr(trimmedPCol)
+				continue
+			}
 			cleanPCol := strings.TrimSpace(cleanIdentifierParts(pCol))
 			if idx, ok := currIndexMap.Index(cleanPCol); ok {
 				pColIdxs[k] = idx
@@ -166,6 +172,9 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 				if idx2, ok2 := currIndexMap.Index(bare); ok2 {
 					pColIdxs[k] = idx2
 				}
+			}
+			if pColIdxs[k] < 0 {
+				pParsed[k] = parseWindowExpr(pCol)
 			}
 		}
 
@@ -195,6 +204,7 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 		// 1. Group rows into partitions: map of partitionKey -> []int (row indices)
 		partitions := make(map[string][]int)
 		var partitionOrder []string
+		pgCompat := isPostgresCompat(w.sessionVars)
 
 		for rowIdx, t := range w.rows {
 			pKey := ""
@@ -204,6 +214,8 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 					var val any
 					if pIdx := pColIdxs[k]; pIdx >= 0 {
 						val, _ = t.GetIdx(pIdx)
+					} else if pParsed[k] != nil {
+						val = getValFromRow(t, pCol, pParsed[k])
 					} else {
 						val = t.Get(pCol)
 					}
@@ -213,11 +225,19 @@ func (w *WindowIterator) Open(ctx context.Context) (retErr error) {
 						b.WriteString("\x00NULL\x1f")
 					} else if s, ok := val.(string); ok {
 						b.WriteString("str:")
-						b.WriteString(strings.TrimRight(strings.ToLower(s), " "))
+						if pgCompat {
+							b.WriteString(s)
+						} else {
+							b.WriteString(strings.TrimRight(strings.ToLower(s), " "))
+						}
 						b.WriteString("\x1f")
 					} else if sv, ok := val.(storage.Value); ok && sv.Type == storage.TypeVarChar {
 						b.WriteString("str:")
-						b.WriteString(strings.TrimRight(strings.ToLower(sv.SVal), " "))
+						if pgCompat {
+							b.WriteString(sv.SVal)
+						} else {
+							b.WriteString(strings.TrimRight(strings.ToLower(sv.SVal), " "))
+						}
 						b.WriteString("\x1f")
 					} else {
 						fmt.Fprintf(&b, "%T:%v\x1f", val, val)
@@ -396,6 +416,10 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 	}
 	// Validate partition columns
 	for _, pCol := range winDef.PartitionKeys {
+		trimmed := strings.TrimSpace(pCol)
+		if strings.HasPrefix(trimmed, "'") {
+			continue
+		}
 		cleanPCol := strings.TrimSpace(cleanIdentifierParts(pCol))
 		_, bare, ok := proc.ParseQualifiedIdent(cleanPCol)
 		if !ok {
@@ -409,6 +433,10 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 	}
 	// Validate order by columns
 	for _, ord := range winDef.OrderByKeys {
+		trimmed := strings.TrimSpace(ord.Column)
+		if strings.HasPrefix(trimmed, "'") {
+			continue
+		}
 		cleanOrd := strings.TrimSpace(cleanIdentifierParts(ord.Column))
 		_, bare, ok := proc.ParseQualifiedIdent(cleanOrd)
 		if !ok {
@@ -422,6 +450,10 @@ func (w *WindowIterator) validateWindowDef(winDef planner.WindowDef, indexMap *C
 	}
 	// Validate function arguments
 	for _, arg := range winDef.Args {
+		trimmedArg := strings.TrimSpace(arg)
+		if trimmedArg == "" || trimmedArg == "*" || strings.HasPrefix(trimmedArg, "'") {
+			continue
+		}
 		cleanArg := strings.TrimSpace(cleanIdentifierParts(arg))
 		if cleanArg == "" || cleanArg == "*" || strings.HasPrefix(cleanArg, "'") {
 			continue
@@ -877,9 +909,11 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 
 	// Frame-based sliding window computation
 	total := len(indices)
+	pgCompat := isPostgresCompat(w.sessionVars)
+	cmpFn := w.valueComparator()
 	for i := 0; i < total; i++ {
 		rowIdx := indices[i]
-		startK, endK := getFrameBounds(frame, i, total, w.rows, indices, winDef.OrderByKeys)
+		startK, endK := getFrameBoundsCS(frame, i, total, w.rows, indices, winDef.OrderByKeys, pgCompat)
 		if startK >= total || endK < 0 || endK < startK {
 			if fn == "COUNT" {
 				winValues[rowIdx] = int64(0)
@@ -991,7 +1025,7 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 				}
 				v := getValFromRow(w.rows[kRowIdx], targetCol, parsedExpr)
 				if v != nil {
-					if minVal == nil || CompareValues(v, minVal) < 0 {
+					if minVal == nil || cmpFn(v, minVal) < 0 {
 						minVal = v
 					}
 				}
@@ -1013,7 +1047,7 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 				}
 				v := getValFromRow(w.rows[kRowIdx], targetCol, parsedExpr)
 				if v != nil {
-					if maxVal == nil || CompareValues(v, maxVal) > 0 {
+					if maxVal == nil || cmpFn(v, maxVal) > 0 {
 						maxVal = v
 					}
 				}
@@ -1065,6 +1099,26 @@ func (w *WindowIterator) computeWindowAggregate(winDef planner.WindowDef, indice
 }
 
 func getFrameBounds(frame *planner.WindowFrame, i, total int, rows []Tuple, indices []int, orderKeys []planner.SortKeyDef) (int, int) {
+	return getFrameBoundsCS(frame, i, total, rows, indices, orderKeys, false)
+}
+
+func getOrderKeyNumeric(t Tuple, ord planner.SortKeyDef) (float64, bool) {
+	var v any
+	if t.Index != nil {
+		if idx, ok := t.Index.Index(ord.Column); ok && idx >= 0 {
+			v, _ = t.GetIdx(idx)
+		} else if pe := parseWindowExpr(ord.Column); pe != nil {
+			v = getValFromRow(t, ord.Column, pe)
+		} else {
+			v = t.Get(ord.Column)
+		}
+	} else {
+		v = t.Get(ord.Column)
+	}
+	return toFloat64(v)
+}
+
+func getFrameBoundsCS(frame *planner.WindowFrame, i, total int, rows []Tuple, indices []int, orderKeys []planner.SortKeyDef, caseSensitive bool) (int, int) {
 	if total <= 0 {
 		return 0, -1
 	}
@@ -1073,6 +1127,109 @@ func getFrameBounds(frame *planner.WindowFrame, i, total int, rows []Tuple, indi
 	}
 	if frame.Start.Offset < 0 || frame.End.Offset < 0 {
 		return 0, -1
+	}
+
+	// SQL standard RANGE mode with numeric offset: RANGE BETWEEN n PRECEDING AND m FOLLOWING
+	if frame.Unit == planner.FrameRange && len(orderKeys) > 0 && len(rows) > 0 && len(indices) == total && i >= 0 && i < total {
+		hasNumericOffset := (frame.Start.Type == planner.FramePreceding || frame.Start.Type == planner.FrameFollowing) ||
+			(frame.End.Type == planner.FramePreceding || frame.End.Type == planner.FrameFollowing)
+		if hasNumericOffset {
+			isDesc := strings.EqualFold(orderKeys[0].Direction, "DESC")
+			curNum, curOK := getOrderKeyNumeric(rows[indices[i]], orderKeys[0])
+			if !curOK {
+				// NULL peers only match NULL peers
+				startIdx := i
+				for startIdx > 0 && sameSortKeysCS(rows[indices[startIdx-1]], rows[indices[i]], orderKeys, caseSensitive) {
+					startIdx--
+				}
+				endIdx := i
+				for endIdx+1 < total && sameSortKeysCS(rows[indices[endIdx+1]], rows[indices[i]], orderKeys, caseSensitive) {
+					endIdx++
+				}
+				return startIdx, endIdx
+			}
+
+			startIdx := 0
+			switch frame.Start.Type {
+			case planner.FrameUnboundedPreceding:
+				startIdx = 0
+			case planner.FrameCurrentRow:
+				startIdx = i
+				for startIdx > 0 && sameSortKeysCS(rows[indices[startIdx-1]], rows[indices[i]], orderKeys, caseSensitive) {
+					startIdx--
+				}
+			case planner.FramePreceding, planner.FrameFollowing:
+				off := float64(frame.Start.Offset)
+				var bound float64
+				if frame.Start.Type == planner.FramePreceding {
+					if isDesc {
+						bound = curNum + off
+					} else {
+						bound = curNum - off
+					}
+				} else {
+					if isDesc {
+						bound = curNum - off
+					} else {
+						bound = curNum + off
+					}
+				}
+				startIdx = total
+				for k := 0; k < total; k++ {
+					kNum, kOK := getOrderKeyNumeric(rows[indices[k]], orderKeys[0])
+					if !kOK {
+						continue
+					}
+					if (!isDesc && kNum >= bound) || (isDesc && kNum <= bound) {
+						startIdx = k
+						break
+					}
+				}
+			case planner.FrameUnboundedFollowing:
+				startIdx = total - 1
+			}
+
+			endIdx := total - 1
+			switch frame.End.Type {
+			case planner.FrameUnboundedFollowing:
+				endIdx = total - 1
+			case planner.FrameCurrentRow:
+				endIdx = i
+				for endIdx+1 < total && sameSortKeysCS(rows[indices[endIdx+1]], rows[indices[i]], orderKeys, caseSensitive) {
+					endIdx++
+				}
+			case planner.FrameFollowing, planner.FramePreceding:
+				off := float64(frame.End.Offset)
+				var bound float64
+				if frame.End.Type == planner.FrameFollowing {
+					if isDesc {
+						bound = curNum - off
+					} else {
+						bound = curNum + off
+					}
+				} else {
+					if isDesc {
+						bound = curNum + off
+					} else {
+						bound = curNum - off
+					}
+				}
+				endIdx = -1
+				for k := total - 1; k >= 0; k-- {
+					kNum, kOK := getOrderKeyNumeric(rows[indices[k]], orderKeys[0])
+					if !kOK {
+						continue
+					}
+					if (!isDesc && kNum <= bound) || (isDesc && kNum >= bound) {
+						endIdx = k
+						break
+					}
+				}
+			case planner.FrameUnboundedPreceding:
+				endIdx = 0
+			}
+			return startIdx, endIdx
+		}
 	}
 
 	startIdx := 0
@@ -1118,12 +1275,12 @@ func getFrameBounds(frame *planner.WindowFrame, i, total int, rows []Tuple, indi
 	// SQL standard RANGE mode: expand peer rows having identical ORDER BY values
 	if frame.Unit == planner.FrameRange && len(orderKeys) > 0 && len(rows) > 0 && len(indices) == total && i >= 0 && i < total {
 		if frame.Start.Type == planner.FrameCurrentRow && startIdx >= 0 && startIdx <= total {
-			for startIdx > 0 && sameSortKeys(rows[indices[startIdx-1]], rows[indices[i]], orderKeys) {
+			for startIdx > 0 && sameSortKeysCS(rows[indices[startIdx-1]], rows[indices[i]], orderKeys, caseSensitive) {
 				startIdx--
 			}
 		}
 		if frame.End.Type == planner.FrameCurrentRow && endIdx >= 0 && endIdx < total {
-			for endIdx+1 < total && sameSortKeys(rows[indices[endIdx+1]], rows[indices[i]], orderKeys) {
+			for endIdx+1 < total && sameSortKeysCS(rows[indices[endIdx+1]], rows[indices[i]], orderKeys, caseSensitive) {
 				endIdx++
 			}
 		}

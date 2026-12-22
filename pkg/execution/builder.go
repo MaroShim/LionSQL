@@ -589,6 +589,9 @@ func isPlanSortedOnKey(plan *planner.PlanNode, key string) bool {
 	}
 
 	if plan.Type == planner.NodeSort {
+		if strings.EqualFold(strings.TrimSpace(plan.SortOrder), "DESC") {
+			return false
+		}
 		sKey := strings.TrimSpace(plan.SortKey)
 		sTableQual := ""
 		if q, ident, ok := proc.ParseQualifiedIdent(sKey); ok {
@@ -605,6 +608,9 @@ func isPlanSortedOnKey(plan *planner.PlanNode, key string) bool {
 	}
 
 	if plan.Type == planner.NodeIndexScan || plan.Type == planner.NodeIndexOnlyScan {
+		if plan.IndexDesc {
+			return false
+		}
 		leadCol := planner.ExtractIndexLeadingColumn(plan.IndexCond)
 		if leadCol != "" && strings.EqualFold(leadCol, cleanKey) {
 			return true

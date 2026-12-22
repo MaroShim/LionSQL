@@ -4092,6 +4092,9 @@ func (f *VMFrame) findMatchingIndex(tableName string, whereExpr proc.Expr) (stri
 			}
 		}
 	case *proc.BetweenExpr:
+		if e.Not {
+			return "", nil, nil, false
+		}
 		if colRef, ok := e.Expr.(*proc.ColumnRefExpr); ok {
 			colName := cleanSymbol(colRef.Name)
 			for _, idx := range schema.Indexes {
@@ -5272,6 +5275,9 @@ var pointLookupDisallowedKeywords = []string{
 }
 
 func tryPointLookup(tx storage.Transaction, qInfo *planner.QueryInfo, schema *storage.TableSchema) ([]map[string]any, []string, bool) {
+	if qInfo.LimitCount == 0 || qInfo.OffsetCount > 0 {
+		return nil, nil, false
+	}
 	where := strings.TrimSpace(qInfo.WhereClause)
 	if where == "" {
 		return nil, nil, false

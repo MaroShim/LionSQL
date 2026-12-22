@@ -2819,6 +2819,10 @@ vmLoop:
 				f.columns = res.Columns
 				f.rowCount = int64(len(res.Rows))
 			}
+			if inst.B >= 0 && int(inst.B) < len(f.slots) {
+				f.slots[inst.B] = toStorageValue(res.ReturnValue)
+				f.evalCtxDirty = true
+			}
 		}
 
 

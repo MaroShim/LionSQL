@@ -32,8 +32,9 @@ func GetProcedureFallback() ProcedureFallbackParser {
 }
 
 type gotoFixup struct {
-	pc    int
-	label string
+	pc       int
+	label    string
+	tryDepth int
 }
 
 // Compiler compiles AST nodes into executable bytecode Programs.
@@ -49,8 +50,11 @@ type Compiler struct {
 	slotNames       []string
 	loopBreaks      [][]int
 	loopContinues   [][]int
+	loopTryDepths   []int
 	labels          map[string]int
+	labelTryDepths  map[string]int
 	unresolvedGotos []gotoFixup
+	tryDepth        int
 }
 
 // NewCompiler creates a new Compiler instance.
@@ -71,7 +75,9 @@ func NewCompiler() *Compiler {
 		slotNames:       make([]string, 0),
 		loopBreaks:      make([][]int, 0),
 		loopContinues:   make([][]int, 0),
+		loopTryDepths:   make([]int, 0),
 		labels:          make(map[string]int),
+		labelTryDepths:  make(map[string]int),
 		unresolvedGotos: make([]gotoFixup, 0),
 	}
 }
@@ -821,19 +827,23 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 		loopStart := c.currentPC()
 		c.loopBreaks = append(c.loopBreaks, []int{})
 		c.loopContinues = append(c.loopContinues, []int{})
+		c.loopTryDepths = append(c.loopTryDepths, c.tryDepth)
 
 		jmpEnd, err := c.compileConditionJump(s.Condition, true)
 		if err != nil {
+			c.loopTryDepths = c.loopTryDepths[:len(c.loopTryDepths)-1]
 			return err
 		}
 
 		if err := c.compileStatement(s.Body); err != nil {
+			c.loopTryDepths = c.loopTryDepths[:len(c.loopTryDepths)-1]
 			return err
 		}
 
 		c.emit(OpJump, 0, int32(loopStart), 0, nil)
 		endPC := c.currentPC()
 		c.patchJumpTarget(jmpEnd, endPC)
+		c.loopTryDepths = c.loopTryDepths[:len(c.loopTryDepths)-1]
 
 		breaks := c.loopBreaks[len(c.loopBreaks)-1]
 		c.loopBreaks = c.loopBreaks[:len(c.loopBreaks)-1]
@@ -852,6 +862,11 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 		if len(c.loopBreaks) == 0 {
 			return fmt.Errorf("BREAK statement outside of loop")
 		}
+		if len(c.loopTryDepths) > 0 {
+			for k := c.loopTryDepths[len(c.loopTryDepths)-1]; k < c.tryDepth; k++ {
+				c.emit(OpPopCatch, 0, 0, 0, nil)
+			}
+		}
 		bPC := c.emit(OpJump, 0, 0, 0, nil)
 		c.loopBreaks[len(c.loopBreaks)-1] = append(c.loopBreaks[len(c.loopBreaks)-1], bPC)
 		return nil
@@ -859,6 +874,11 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 	case *ContinueStmt:
 		if len(c.loopContinues) == 0 {
 			return fmt.Errorf("CONTINUE statement outside of loop")
+		}
+		if len(c.loopTryDepths) > 0 {
+			for k := c.loopTryDepths[len(c.loopTryDepths)-1]; k < c.tryDepth; k++ {
+				c.emit(OpPopCatch, 0, 0, 0, nil)
+			}
 		}
 		cPC := c.emit(OpJump, 0, 0, 0, nil)
 		c.loopContinues[len(c.loopContinues)-1] = append(c.loopContinues[len(c.loopContinues)-1], cPC)
@@ -912,9 +932,12 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 
 	case *TryCatchStmt:
 		catchJump := c.emit(OpPushCatch, 0, 0, 0, nil)
+		c.tryDepth++
 		if err := c.compileStatement(s.TryBody); err != nil {
+			c.tryDepth--
 			return err
 		}
+		c.tryDepth--
 		c.emit(OpPopCatch, 0, 0, 0, nil)
 		jmpEnd := c.emit(OpJump, 0, 0, 0, nil)
 
@@ -1199,17 +1222,23 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 			return fmt.Errorf("duplicate label %q", s.Label)
 		}
 		c.labels[labelKey] = c.currentPC()
+		c.labelTryDepths[labelKey] = c.tryDepth
 		return nil
 
 	case *GotoStmt:
 		labelKey := strings.ToLower(s.Label)
 		if targetPC, exists := c.labels[labelKey]; exists {
+			targetTryDepth := c.labelTryDepths[labelKey]
+			for k := targetTryDepth; k < c.tryDepth; k++ {
+				c.emit(OpPopCatch, 0, 0, 0, nil)
+			}
 			c.emit(OpJump, 0, int32(targetPC), 0, nil)
 		} else {
 			jmpIdx := c.emit(OpJump, 0, 0, 0, nil)
 			c.unresolvedGotos = append(c.unresolvedGotos, gotoFixup{
-				pc:    jmpIdx,
-				label: s.Label,
+				pc:       jmpIdx,
+				label:    s.Label,
+				tryDepth: c.tryDepth,
 			})
 		}
 		return nil
@@ -1424,6 +1453,10 @@ var aggregateFuncNames = map[string]bool{
 	"PERCENTILE_DISC":   true,
 	"APPROX_PERCENTILE": true,
 	"MEDIAN":            true,
+	"JSON_AGG":          true,
+	"JSONB_AGG":         true,
+	"JSON_ARRAYAGG":     true,
+	"JSON_OBJECTAGG":    true,
 }
 
 func exprHasAggregate(e Expr, depth int) bool {
@@ -1536,7 +1569,17 @@ func (c *Compiler) resolveGotos() error {
 		if !ok {
 			return fmt.Errorf("label %q is not defined", fix.label)
 		}
-		c.prog.Instructions[fix.pc].B = int32(targetPC)
+		targetTryDepth := c.labelTryDepths[labelKey]
+		if fix.tryDepth > targetTryDepth {
+			trampolinePC := c.currentPC()
+			for k := 0; k < fix.tryDepth-targetTryDepth; k++ {
+				c.emit(OpPopCatch, 0, 0, 0, nil)
+			}
+			c.emit(OpJump, 0, int32(targetPC), 0, nil)
+			c.prog.Instructions[fix.pc].B = int32(trampolinePC)
+		} else {
+			c.prog.Instructions[fix.pc].B = int32(targetPC)
+		}
 	}
 	return nil
 }

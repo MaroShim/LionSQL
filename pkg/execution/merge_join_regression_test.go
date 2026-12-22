@@ -184,4 +184,23 @@ func TestIsPlanSortedOnKey_SubstringCollision(t *testing.T) {
 	if !isPlanSortedOnKey(planOrders, "[dbo].[orders].[id]") {
 		t.Fatalf("expected true for 3-part qualified name '[dbo].[orders].[id]', got false")
 	}
+
+	// Case 7 (DESC Sort and IndexDesc must return false):
+	descSort := &planner.PlanNode{
+		Type:      planner.NodeSort,
+		SortKey:   "id",
+		SortOrder: "DESC",
+	}
+	if isPlanSortedOnKey(descSort, "id") {
+		t.Fatalf("expected false for NodeSort with SortOrder=DESC")
+	}
+	descIndex := &planner.PlanNode{
+		Type:      planner.NodeIndexScan,
+		Relation:  "orders",
+		IndexCond: "(id > 0)",
+		IndexDesc: true,
+	}
+	if isPlanSortedOnKey(descIndex, "id") {
+		t.Fatalf("expected false for NodeIndexScan with IndexDesc=true")
+	}
 }

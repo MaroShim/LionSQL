@@ -1350,7 +1350,15 @@ func (p *Parser) parseFunctionCall(name string) Expr {
 		if p.curTokenIs(TokenRParen) {
 			p.nextToken()
 		}
-		args = append(args, &LiteralExpr{Val: storage.StringValue("__OPT:" + nullOption)})
+		hasOpt := false
+		if len(args) > 0 {
+			if lit, ok := args[len(args)-1].(*LiteralExpr); ok && strings.HasPrefix(lit.Val.String(), "__OPT:") {
+				hasOpt = true
+			}
+		}
+		if !hasOpt {
+			args = append(args, &LiteralExpr{Val: storage.StringValue("__OPT:" + nullOption)})
+		}
 		return &FunctionCallExpr{Name: strings.ToUpper(name), Args: args}
 	}
 

@@ -46,6 +46,7 @@ const (
 	aggApproxPercentile
 	aggMedian
 	aggJsonArrayAgg
+	aggJsonObjectAgg
 	aggBoolAnd
 	aggBoolOr
 	aggStdev
@@ -74,6 +75,8 @@ func resolveStdAggFuncType(fnName string) (aggFuncType, bool) {
 		return aggGroupConcat, true
 	case "JSONB_AGG", "JSON_AGG", "JSON_ARRAYAGG":
 		return aggJsonArrayAgg, true
+	case "JSON_OBJECTAGG":
+		return aggJsonObjectAgg, true
 	case "ARRAY_AGG":
 		return aggArrayAgg, true
 	case "BOOL_AND", "EVERY":
@@ -232,7 +235,7 @@ func (a *AggregateIterator) initAccumulatorNeeds() {
 		case aggMax:
 			a.needCounts = true
 			a.needMaxs = true
-		case aggGroupConcat, aggJsonArrayAgg, aggArrayAgg:
+		case aggGroupConcat, aggJsonArrayAgg, aggJsonObjectAgg, aggArrayAgg:
 			a.needCounts = true
 			a.needStrLists = true
 			if f.orderByExpr != nil {
@@ -473,6 +476,11 @@ func (a *AggregateIterator) parseFields() {
 				sep := ","
 				if fnType == aggGroupConcat && len(e.Args) > 1 {
 					sep = strings.Trim(e.Args[1].String(), "'\"")
+				} else if fnType == aggJsonObjectAgg {
+					sep = "ABSENT"
+					if len(e.Args) > 2 && strings.Contains(strings.ToUpper(e.Args[len(e.Args)-1].String()), "__OPT:NULL") {
+						sep = "NULL"
+					}
 				}
 				if !already {
 					auxAggFields = append(auxAggFields, aggField{
@@ -531,7 +539,7 @@ func (a *AggregateIterator) parseFields() {
 						a.initErr = err
 					}
 				}
-				if fnName == "STRING_AGG" || fnName == "GROUP_CONCAT" || fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" || fnName == "ARRAY_AGG" {
+				if fnName == "STRING_AGG" || fnName == "GROUP_CONCAT" || fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" || fnName == "JSON_OBJECTAGG" || fnName == "ARRAY_AGG" {
 					rawCall := e.String()
 					already := false
 					for _, ef := range a.fields {
@@ -556,6 +564,12 @@ func (a *AggregateIterator) parseFields() {
 						switch fnName {
 						case "JSONB_AGG", "JSON_AGG", "JSON_ARRAYAGG":
 							fnType = aggJsonArrayAgg
+						case "JSON_OBJECTAGG":
+							fnType = aggJsonObjectAgg
+							sep = "ABSENT"
+							if len(e.Function.Args) > 2 && strings.Contains(strings.ToUpper(e.Function.Args[len(e.Function.Args)-1].String()), "__OPT:NULL") {
+								sep = "NULL"
+							}
 						case "ARRAY_AGG":
 							fnType = aggArrayAgg
 						}
@@ -703,6 +717,11 @@ func (a *AggregateIterator) parseFields() {
 								}
 							}
 							sep = strings.Trim(fn.Args[1].String(), "'\"")
+						} else if fnType == aggJsonObjectAgg {
+							sep = "ABSENT"
+							if len(fn.Args) > 2 && strings.Contains(strings.ToUpper(fn.Args[len(fn.Args)-1].String()), "__OPT:NULL") {
+								sep = "NULL"
+							}
 						}
 					}
 					rawCall := fmt.Sprintf("%s(%s)", fnName, arg)
@@ -2577,6 +2596,28 @@ func (a *AggregateIterator) Open(ctx context.Context) (retErr error) {
 					sb.WriteString("]")
 					val = sb.String()
 				}
+			case aggJsonObjectAgg:
+				list := acc.strLists[fIdx]
+				if f.orderByExpr != nil && len(acc.strOrders) > fIdx && len(acc.strOrders[fIdx]) > 0 {
+					items := acc.strOrders[fIdx]
+					desc := f.orderByDesc
+					sort.SliceStable(items, func(i, j int) bool {
+						cmp := CompareValues(items[i].key, items[j].key)
+						if desc {
+							return cmp > 0
+						}
+						return cmp < 0
+					})
+					list = make([]string, len(items))
+					for i, it := range items {
+						list[i] = it.str
+					}
+				}
+				if len(list) == 0 {
+					val = nil
+				} else {
+					val = "{" + strings.Join(list, ",") + "}"
+				}
 			case aggArrayAgg:
 				list := acc.strLists[fIdx]
 				if f.orderByExpr != nil && len(acc.strOrders) > fIdx && len(acc.strOrders[fIdx]) > 0 {
@@ -3551,6 +3592,47 @@ func (a *AggregateIterator) accumulateTuple(acc *groupAccumulator, tuple Tuple) 
 					acc.maxs[fIdx] = val
 				}
 			}
+		case aggJsonObjectAgg:
+			var valExpr proc.Expr
+			if fnCall, ok := f.fnExpr.(*proc.FunctionCallExpr); ok && len(fnCall.Args) >= 2 {
+				valExpr = fnCall.Args[1]
+			} else if wg, ok := f.fnExpr.(*proc.WithinGroupExpr); ok && wg.Function != nil && len(wg.Function.Args) >= 2 {
+				valExpr = wg.Function.Args[1]
+			}
+			var vVal any
+			if valExpr != nil {
+				var vOk bool
+				vVal, vOk = EvalTupleExprWithContext(tuple, valExpr, nil, a.sessionVars)
+				if evalErr, isErr := vVal.(error); isErr {
+					return evalErr
+				}
+				if !vOk {
+					vVal = nil
+				}
+			}
+			if sv, isSV := vVal.(storage.Value); isSV && sv.IsNull {
+				vVal = nil
+			}
+			if vVal == nil && f.separator != "NULL" {
+				continue
+			}
+			keyBytes, _ := json.Marshal(fmt.Sprintf("%v", val))
+			entry := string(keyBytes) + ":" + formatJSONAggValue(vVal)
+			acc.strLists[fIdx] = append(acc.strLists[fIdx], entry)
+			if f.orderByExpr != nil {
+				if acc.strOrders == nil {
+					acc.strOrders = make([][]strOrderItem, len(a.fields))
+				}
+				ordVal, ok := EvalTupleExprWithContext(tuple, f.orderByExpr, nil, a.sessionVars)
+				if err, isErr := ordVal.(error); isErr {
+					return err
+				}
+				if !ok {
+					ordVal, _ = lookupVal(tuple, f.orderByExpr.String())
+				}
+				acc.strOrders[fIdx] = append(acc.strOrders[fIdx], strOrderItem{str: entry, key: ordVal})
+			}
+			acc.counts[fIdx]++
 		case aggGroupConcat, aggJsonArrayAgg, aggArrayAgg:
 			strVal := fmt.Sprintf("%v", val)
 			acc.strLists[fIdx] = append(acc.strLists[fIdx], strVal)
@@ -3644,6 +3726,61 @@ func (a *AggregateIterator) ColIndexMap() *ColumnIndexMap {
 	return a.colIndexMap
 }
 
+func formatJSONAggValue(v any) string {
+	if v == nil {
+		return "null"
+	}
+	if sv, ok := v.(storage.Value); ok {
+		if sv.IsNull {
+			return "null"
+		}
+		switch sv.Type {
+		case storage.TypeInt:
+			return strconv.FormatInt(sv.IVal, 10)
+		case storage.TypeFloat:
+			return strconv.FormatFloat(sv.FVal, 'g', -1, 64)
+		case storage.TypeBool:
+			if sv.BVal {
+				return "true"
+			}
+			return "false"
+		case storage.TypeJSON:
+			trimmed := strings.TrimSpace(sv.SVal)
+			if trimmed != "" {
+				return trimmed
+			}
+			return "null"
+		default:
+			b, _ := json.Marshal(sv.String())
+			return string(b)
+		}
+	}
+	switch x := v.(type) {
+	case bool:
+		if x {
+			return "true"
+		}
+		return "false"
+	case int:
+		return strconv.Itoa(x)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case float64:
+		return strconv.FormatFloat(x, 'g', -1, 64)
+	case string:
+		trimmed := strings.TrimSpace(x)
+		if (strings.HasPrefix(trimmed, "{") && strings.HasSuffix(trimmed, "}")) ||
+			(strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]")) {
+			return trimmed
+		}
+		b, _ := json.Marshal(x)
+		return string(b)
+	default:
+		b, _ := json.Marshal(fmt.Sprintf("%v", v))
+		return string(b)
+	}
+}
+
 func exprHasAgg(expr proc.Expr) bool {
 	if expr == nil {
 		return false
@@ -3659,7 +3796,7 @@ func exprHasAgg(expr proc.Expr) bool {
 			fnName := strings.ToUpper(node.Name)
 			if fnName == "COUNT" || fnName == "COUNT_BIG" || fnName == "SUM" || fnName == "TOTAL" || fnName == "AVG" ||
 				fnName == "MIN" || fnName == "MAX" || fnName == "GROUP_CONCAT" || fnName == "STRING_AGG" ||
-				fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" ||
+				fnName == "JSONB_AGG" || fnName == "JSON_AGG" || fnName == "JSON_ARRAYAGG" || fnName == "JSON_OBJECTAGG" ||
 				fnName == "BOOL_AND" || fnName == "BOOL_OR" || fnName == "EVERY" ||
 				fnName == "STDEV" || fnName == "STDEVP" || fnName == "VAR" || fnName == "VARP" ||
 				fnName == "MEDIAN" || fnName == "PERCENTILE_CONT" || fnName == "PERCENTILE_DISC" || fnName == "APPROX_PERCENTILE" {
