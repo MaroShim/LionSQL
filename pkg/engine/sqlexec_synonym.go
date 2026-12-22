@@ -104,6 +104,11 @@ func (s *Coordinator) execCreateSynonym(trimmed string, start time.Time, cs *Cli
 	if err := s.catalog.CreateSynonym(syn); err != nil {
 		return nil, err
 	}
+	if txCtx := s.getTxContext(cs); txCtx != nil {
+		txCtx.AddRollbackAction(func() error {
+			return s.catalog.DropSynonym(storeKey)
+		})
+	}
 
 	return &QueryResult{
 		Success:    true,
@@ -131,8 +136,18 @@ func (s *Coordinator) execDropSynonym(trimmed string, start time.Time, cs *Clien
 		return nil, fmt.Errorf("missing synonym name in DROP SYNONYM")
 	}
 
-	err := s.catalog.DropSynonym(s.resolveSynonymStorageKey(cs, synName))
+	var prevSyn *catalog.SynonymDef
+	dropKey := s.resolveSynonymStorageKey(cs, synName)
+	if cur, gErr := s.catalog.GetSynonym(dropKey); gErr == nil && cur != nil {
+		cp := *cur
+		prevSyn = &cp
+	}
+	err := s.catalog.DropSynonym(dropKey)
 	if err != nil && errors.Is(err, catalog.ErrSynonymNotFound) && cs != nil {
+		if cur, gErr := s.catalog.GetSynonym(synName); gErr == nil && cur != nil {
+			cp := *cur
+			prevSyn = &cp
+		}
 		err = s.catalog.DropSynonym(synName)
 	}
 	if err != nil {
@@ -144,6 +159,13 @@ func (s *Coordinator) execDropSynonym(trimmed string, start time.Time, cs *Clien
 			}, nil
 		}
 		return nil, err
+	}
+	if prevSyn != nil {
+		if txCtx := s.getTxContext(cs); txCtx != nil {
+			txCtx.AddRollbackAction(func() error {
+				return s.catalog.CreateSynonym(prevSyn)
+			})
+		}
 	}
 
 	return &QueryResult{

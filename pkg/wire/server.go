@@ -2149,6 +2149,17 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 
 	// 1. If not yet executed, execute the query and cache the result in the portal
 	if !portal.Executed {
+		if s.coordinator != nil && s.coordinator.GetSessionTxStatus(sessID) == 'E' {
+			q := ""
+			if portal.Statement != nil {
+				q = strings.TrimSpace(portal.Statement.Query)
+			}
+			if !sqlutil.HasPrefixKeyword(q, "ROLLBACK") && !sqlutil.HasPrefixKeyword(q, "END") &&
+				!sqlutil.HasPrefixKeyword(q, "ABORT") && !sqlutil.HasPrefixKeyword(q, "COMMIT") {
+				_ = WriteErrorWithCode(conn, "current transaction is aborted, commands ignored until end of transaction block", "25P02")
+				return
+			}
+		}
 		// [AUDIT-PLAN-CACHE-DDL-INVALIDATION-1] If schema version changed since parse/prepare,
 		// validate schema and recompile query against current catalog schema.
 		if portal.Statement != nil && portal.Statement.Query != "" && portal.Statement.SchemaVersion != s.SchemaVersion() {
@@ -2713,6 +2724,10 @@ func (s *Server) runAndWriteQueryWithFormats(conn net.Conn, query string, writeR
 
 	// Builtin pg check
 	if isStandaloneVersionQuery(upper) {
+		if s.coordinator != nil && s.coordinator.GetSessionTxStatus(sessID) == 'E' {
+			_ = WriteErrorWithCode(conn, "current transaction is aborted, commands ignored until end of transaction block", "25P02")
+			return false
+		}
 		cols := []ColumnMeta{{Name: "version", DataType: 25}}
 		if writeRowDesc {
 			_ = WriteRowDescription(conn, cols)

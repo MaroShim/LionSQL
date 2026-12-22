@@ -767,7 +767,7 @@ func (c *Coordinator) acquireSessionForQuery(cs *ClientSession) (storage.Session
 	if cs != nil {
 		cs.Mu.Lock()
 		cs.lastUsedAt = time.Now()
-		if cs.Session != nil && !cs.sessInUse {
+		if !cs.closed && cs.Session != nil && !cs.sessInUse {
 			cs.sessInUse = true
 			sess := cs.Session
 			cs.Mu.Unlock()
@@ -775,7 +775,7 @@ func (c *Coordinator) acquireSessionForQuery(cs *ClientSession) (storage.Session
 				cs.Mu.Lock()
 				cs.sessInUse = false
 				cs.lastUsedAt = time.Now()
-				drainSess, drainFn := cs.checkAndDrainClosedLocked()
+				drainSess, drainFn := cs.checkAndDrainClosedLocked(false)
 				cs.Mu.Unlock()
 				if drainFn != nil {
 					drainFn(drainSess)
@@ -897,14 +897,37 @@ func (c *Coordinator) ReapIdleClientSessions(idleTTL time.Duration) int {
 		if hasTx && cs.idleInTxTimeout > 0 {
 			threshold = cs.idleInTxTimeout
 		}
+		if threshold <= 0 || idleDur < threshold {
+			cs.Mu.Unlock()
+			continue
+		}
+		txMgr := cs.TxMgr
+		cs.Mu.Unlock()
+
+		// [RULE:LockHierarchy] Always acquire TxMgr.Lock() before cs.Mu.Lock() to match
+		// ExecuteSessionSQLContext and eliminate concurrent TxMgr state races.
+		if txMgr != nil {
+			txMgr.Lock()
+		}
+		cs.Mu.Lock()
+		if cs.closed || cs.sessInUse || cs.activeQueries > 0 || cs.Session == nil {
+			cs.Mu.Unlock()
+			if txMgr != nil {
+				txMgr.Unlock()
+			}
+			continue
+		}
+		idleDur = now.Sub(cs.lastUsedAt)
+		hasTx = cs.Tx() != nil
+		rawTx := cs.Tx()
+		threshold = idleTTL
+		if hasTx && cs.idleInTxTimeout > 0 {
+			threshold = cs.idleInTxTimeout
+		}
 		if threshold > 0 && idleDur >= threshold {
-			txMgr := cs.TxMgr
-			rawTx := cs.Tx()
 			cs.sessInUse = true
 			cs.Mu.Unlock()
 
-			// [RULE:LockHierarchy] Execute TxMgr rollback outside cs.Mu so DDL rollback
-			// actions (e.g. UnregisterTempTable) cannot self-deadlock on cs.Mu.
 			if hasTx {
 				if txMgr != nil {
 					ctx, cancel := context.WithTimeout(context.Background(), SessionRollbackTimeout)
@@ -926,9 +949,12 @@ func (c *Coordinator) ReapIdleClientSessions(idleTTL time.Duration) int {
 				cs.TxMgr.SetSession(nil)
 			}
 			cs.Mu.Unlock()
-			continue
+		} else {
+			cs.Mu.Unlock()
 		}
-		cs.Mu.Unlock()
+		if txMgr != nil {
+			txMgr.Unlock()
+		}
 	}
 
 	for _, sess := range detached {
@@ -1019,9 +1045,14 @@ func (c *Coordinator) CloseSession(id string) {
 		}
 		cs.Mu.Unlock()
 
-		// Rollback immediate transaction outside lock strictly via TxMgr (SSOT)
+		// Rollback immediate transaction outside cs.Mu strictly under TxMgr.Lock() (SSOT)
 		if immediateTxMgr != nil {
+			immediateTxMgr.Lock()
 			_ = immediateTxMgr.Rollback(context.Background())
+			if !isDefault {
+				immediateTxMgr.SetSession(nil)
+			}
+			immediateTxMgr.Unlock()
 		}
 
 		// 3. Drop tables outside cs.Mu lock to prevent lock hierarchy deadlocks

@@ -359,7 +359,9 @@ func (s *Coordinator) execOpenCursor(query string, start time.Time, cs *ClientSe
 		}
 	}()
 
+	restoreSkip := cs.withoutSkipRowMaps()
 	res, err := s.execSelect(cursorQuery, start, cs)
+	restoreSkip()
 
 	cs.Mu.Lock()
 	cur, exists = cs.Cursors[lookupKey]

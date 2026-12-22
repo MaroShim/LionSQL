@@ -1550,7 +1550,13 @@ func (s *Coordinator) execSpPrepare(args []string, rawArgs []string, start time.
 		paramNames[i] = d.Name
 	}
 
-	prog, _ := s.executor.Cache().GetOrCompile(stmt)
+	prog, compErr := s.executor.Cache().GetOrCompile(stmt)
+	if compErr != nil {
+		if _, selErr := s.newPlanner().ParseSelect(stmt); selErr != nil {
+			return nil, compErr
+		}
+		prog = nil
+	}
 
 	if cs == nil {
 		return nil, fmt.Errorf("sp_prepare requires an active session")
@@ -1560,7 +1566,8 @@ func (s *Coordinator) execSpPrepare(args []string, rawArgs []string, start time.
 	if cs.PreparedStmts == nil {
 		cs.PreparedStmts = make(map[string]*PreparedStatement)
 	}
-	handle := int64(len(cs.PreparedStmts) + 1)
+	cs.nextPrepHandle++
+	handle := cs.nextPrepHandle
 	handleStr := strconv.FormatInt(handle, 10)
 	prep := &PreparedStatement{
 		Name:       handleStr,

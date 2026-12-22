@@ -469,7 +469,7 @@ func TestSession_Regression_DisconnectDuringActiveTransaction_InFlightDrain(t *t
 		defer func() {
 			cs.Mu.Lock()
 			cs.activeQueries--
-			drainSess, drainFn := cs.checkAndDrainClosedLocked()
+			drainSess, drainFn := cs.checkAndDrainClosedLocked(false)
 			cs.Mu.Unlock()
 			if drainFn != nil {
 				drainFn(drainSess)

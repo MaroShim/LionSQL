@@ -99,6 +99,7 @@ type ClientSession struct {
 	TempTableGen    map[string]uint64 // per-temp-table drop generation to avoid in-tx write-set collisions on recreate
 	EphemeralTables map[string]*EphemeralTable // session-local in-memory ephemeral tables (e.g. materialized CTEs)
 	PreparedStmts   map[string]*PreparedStatement
+	nextPrepHandle  int64
 	Cursors         map[string]*SessionCursor // server-side cursor state
 	User               string                    // active database user principal for RBAC
 	OriginalUser       string                    // original user prior to SETUSER / EXECUTE AS
@@ -155,7 +156,7 @@ func (cs *ClientSession) SetLastUsedAtForTest(t time.Time) {
 // and if all queries have completed, detaches the session and returns a drain callback that rolls back
 // any active transaction via TxMgr (SSOT) outside cs.Mu before releasing the storage session.
 // MUST be called while holding cs.Mu; the returned drainFn MUST be invoked after cs.Mu.Unlock().
-func (cs *ClientSession) checkAndDrainClosedLocked() (storage.Session, func(storage.Session)) {
+func (cs *ClientSession) checkAndDrainClosedLocked(txMgrLocked bool) (storage.Session, func(storage.Session)) {
 	if cs.closed && cs.activeQueries <= 0 && !cs.sessInUse {
 		txMgr := cs.TxMgr
 		rawTx := cs.Tx()
@@ -168,9 +169,16 @@ func (cs *ClientSession) checkAndDrainClosedLocked() (storage.Session, func(stor
 		}
 		return drainSess, func(s storage.Session) {
 			if txMgr != nil {
+				if !txMgrLocked {
+					txMgr.Lock()
+				}
 				ctx, cancel := context.WithTimeout(context.Background(), SessionRollbackTimeout)
 				_ = txMgr.Rollback(ctx)
 				cancel()
+				txMgr.SetSession(nil)
+				if !txMgrLocked {
+					txMgr.Unlock()
+				}
 			} else if rawTx != nil {
 				_ = rawTx.Rollback()
 			}
@@ -180,6 +188,28 @@ func (cs *ClientSession) checkAndDrainClosedLocked() (storage.Session, func(stor
 		}
 	}
 	return nil, nil
+}
+
+func (cs *ClientSession) beginActiveQueryLocked() error {
+	if cs.closed {
+		return fmt.Errorf("session is closed")
+	}
+	cs.activeQueries++
+	return nil
+}
+
+func (cs *ClientSession) endActiveQuery() {
+	cs.Mu.Lock()
+	cs.activeQueries--
+	if cs.activeQueries < 0 {
+		cs.activeQueries = 0
+	}
+	cs.lastUsedAt = time.Now()
+	drainSess, drainFn := cs.checkAndDrainClosedLocked(false)
+	cs.Mu.Unlock()
+	if drainFn != nil {
+		drainFn(drainSess)
+	}
 }
 
 // GetQueryContext safely returns the active query context for this session, or context.Background() if none is set.
@@ -1582,6 +1612,11 @@ func (cs *ClientSession) executeProgramCore(
 	}
 
 	cs.Mu.Lock()
+	if err := cs.beginActiveQueryLocked(); err != nil {
+		cs.Mu.Unlock()
+		return nil, false, err
+	}
+	defer cs.endActiveQuery()
 	cs.lastUsedAt = time.Now()
 	if activeDB := cs.Database; activeDB != "" && !isDefaultLogicalDB(activeDB) {
 		ctx = runtime.WithTableResolver(ctx, func(raw string) string {
@@ -1657,7 +1692,7 @@ func (cs *ClientSession) executeProgramCore(
 				}
 			}
 		}
-		drainSess, drainFn := cs.checkAndDrainClosedLocked()
+		drainSess, drainFn := cs.checkAndDrainClosedLocked(false)
 		cs.Mu.Unlock()
 		if drainFn != nil {
 			drainFn(drainSess)
@@ -1675,7 +1710,7 @@ func (cs *ClientSession) executeProgramCore(
 			cs.sessInUse = false
 			cs.lastUsedAt = time.Now()
 			syncIdentity(res)
-			drainSess, drainFn := cs.checkAndDrainClosedLocked()
+			drainSess, drainFn := cs.checkAndDrainClosedLocked(false)
 			cs.Mu.Unlock()
 			if drainFn != nil {
 				drainFn(drainSess)

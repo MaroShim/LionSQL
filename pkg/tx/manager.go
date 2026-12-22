@@ -55,6 +55,11 @@ func (m *Manager) Lock() {
 	m.mu.Lock()
 }
 
+// TryLock attempts to acquire the session's command execution lock without blocking.
+func (m *Manager) TryLock() bool {
+	return m.mu.TryLock()
+}
+
 // Unlock releases the session's command execution lock.
 func (m *Manager) Unlock() {
 	m.mu.Unlock()

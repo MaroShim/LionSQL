@@ -262,6 +262,17 @@ func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPla
 	if err != nil {
 		return nil, err
 	}
+	cs.Mu.Lock()
+	if err := cs.beginActiveQueryLocked(); err != nil {
+		cs.Mu.Unlock()
+		return nil, err
+	}
+	cs.Mu.Unlock()
+	defer cs.endActiveQuery()
+	if cs.TxMgr != nil {
+		cs.TxMgr.Lock()
+		defer cs.TxMgr.Unlock()
+	}
 	if s.IsReadOnly() {
 		return nil, fmt.Errorf("cannot execute UPDATE in read-only replica mode")
 	}

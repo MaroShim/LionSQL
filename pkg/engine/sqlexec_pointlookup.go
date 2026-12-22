@@ -655,9 +655,29 @@ func (s *Coordinator) executePointLookupResolved(
 	// Determine transaction context:
 	// If session has an active transaction (explicit BEGIN), reuse it.
 	// Otherwise, run within an ephemeral autocommit read-only transaction on the client session's storage session.
-	cs.Mu.Lock()
-	tx := cs.Tx()
-	cs.Mu.Unlock()
+	if cs != nil {
+		cs.Mu.Lock()
+		if err := cs.beginActiveQueryLocked(); err != nil {
+			cs.Mu.Unlock()
+			return nil, err
+		}
+		tx := cs.Tx()
+		cs.Mu.Unlock()
+		defer cs.endActiveQuery()
+		return s.executePointLookupWithTx(cs, tx, tableName, schema, pkVal, projections, start)
+	}
+	return s.executePointLookupWithTx(nil, nil, tableName, schema, pkVal, projections, start)
+}
+
+func (s *Coordinator) executePointLookupWithTx(
+	cs *ClientSession,
+	tx storage.Transaction,
+	tableName string,
+	schema *storage.TableSchema,
+	pkVal storage.Value,
+	projections []string,
+	start time.Time,
+) (*QueryResult, error) {
 
 	if tx == nil {
 		var leasedSess storage.Session

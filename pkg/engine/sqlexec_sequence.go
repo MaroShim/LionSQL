@@ -224,6 +224,11 @@ func (s *Coordinator) execCreateSequence(query string, start time.Time, cs *Clie
 	if err := s.catalog.RegisterSequence(seq); err != nil {
 		return nil, err
 	}
+	if txCtx := s.getTxContext(cs); txCtx != nil {
+		txCtx.AddRollbackAction(func() error {
+			return s.catalog.DropSequence(seqName, true)
+		})
+	}
 
 	return &QueryResult{
 		Success:    true,
@@ -253,7 +258,13 @@ func (s *Coordinator) execAlterSequence(query string, start time.Time, cs *Clien
 		return nil, fmt.Errorf("catalog not initialized")
 	}
 
+	var prevSeq *catalog.SequenceDef
+	inTx := s.getTxContext(cs) != nil
+
 	if err := s.catalog.AlterSequence(seqName, func(seq *catalog.SequenceDef) error {
+		if inTx && prevSeq == nil {
+			prevSeq = cloneSequenceDef(seq)
+		}
 		idx := 1
 		for idx < len(toks) {
 			tok := strings.ToUpper(toks[idx])
@@ -345,6 +356,15 @@ func (s *Coordinator) execAlterSequence(query string, start time.Time, cs *Clien
 		return nil, err
 	}
 
+	if prevSeq != nil {
+		if txCtx := s.getTxContext(cs); txCtx != nil {
+			txCtx.AddRollbackAction(func() error {
+				_ = s.catalog.DropSequence(seqName, true)
+				return s.catalog.RegisterSequence(prevSeq)
+			})
+		}
+	}
+
 	return &QueryResult{
 		Success:    true,
 		Command:    "ALTER SEQUENCE",
@@ -379,8 +399,20 @@ func (s *Coordinator) execDropSequence(query string, start time.Time, cs *Client
 		return nil, fmt.Errorf("catalog not initialized")
 	}
 
+	var prevSeq *catalog.SequenceDef
+	if cur, gErr := s.catalog.GetSequence(seqName); gErr == nil && cur != nil {
+		prevSeq = cloneSequenceDef(cur)
+	}
+
 	if err := s.catalog.DropSequence(seqName, ifExists); err != nil {
 		return nil, storage.ClassErrorf(storage.ErrObjectNotFound, "sequence %q does not exist", seqName)
+	}
+	if prevSeq != nil {
+		if txCtx := s.getTxContext(cs); txCtx != nil {
+			txCtx.AddRollbackAction(func() error {
+				return s.catalog.RegisterSequence(prevSeq)
+			})
+		}
 	}
 
 	return &QueryResult{
@@ -396,4 +428,22 @@ func normalizeSequenceName(raw string) string {
 		return ident
 	}
 	return cleanIdentifier(raw)
+}
+
+func cloneSequenceDef(seq *catalog.SequenceDef) *catalog.SequenceDef {
+	if seq == nil {
+		return nil
+	}
+	return &catalog.SequenceDef{
+		Name:      seq.Name,
+		StartWith: seq.StartWith,
+		Increment: seq.Increment,
+		MinValue:  seq.MinValue,
+		MaxValue:  seq.MaxValue,
+		Cycle:     seq.Cycle,
+		Current:   seq.Current,
+		HasNext:   seq.HasNext,
+		CreatedAt: seq.CreatedAt,
+		UpdatedAt: seq.UpdatedAt,
+	}
 }

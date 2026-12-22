@@ -324,7 +324,7 @@ func (s *Coordinator) ExecutePreparedNonVDBEPlan(
 	switch plan.Tier {
 	case PlanTierPointLookup:
 		pl := plan.PointLookup
-		if pl == nil || pl.Schema == nil {
+		if pl == nil || pl.Schema == nil || s.SchemaVersion() != plan.SchemaVersion {
 			return nil, false, nil
 		}
 		idx := pl.ParamIndex

@@ -308,13 +308,38 @@ func (s *Coordinator) ExecutePreparedSelectPlan(sessID string, prep *PreparedSel
 		return nil, err
 	}
 
-	cs.Mu.Lock()
-	_, hasQT := cs.Vars["query_timeout"]
-	_, hasST := cs.Vars["statement_timeout"]
-	hasCustomVars := len(cs.Vars) > 0
-	isPG := cs.Dialect == DialectPostgres
-	canFast := cs.Tx() == nil && !cs.IsTxFailed() && !hasQT && !hasST && cs.activeQueries == 0 && len(cs.TempTableMap) == 0
-	cs.Mu.Unlock()
+	canFast := false
+	hasCustomVars := false
+	isPG := false
+	if cs.TxMgr == nil || cs.TxMgr.TryLock() {
+		cs.Mu.Lock()
+		if err := cs.beginActiveQueryLocked(); err != nil {
+			cs.Mu.Unlock()
+			if cs.TxMgr != nil {
+				cs.TxMgr.Unlock()
+			}
+			return nil, err
+		}
+		_, hasQT := cs.Vars["query_timeout"]
+		_, hasST := cs.Vars["statement_timeout"]
+		hasCustomVars = len(cs.Vars) > 0
+		isPG = cs.Dialect == DialectPostgres
+		canFast = cs.Tx() == nil && !cs.IsTxFailed() && !hasQT && !hasST && cs.activeQueries == 1 && len(cs.TempTableMap) == 0
+		cs.Mu.Unlock()
+		if cs.TxMgr != nil {
+			cs.TxMgr.Unlock()
+		}
+	} else {
+		cs.Mu.Lock()
+		if err := cs.beginActiveQueryLocked(); err != nil {
+			cs.Mu.Unlock()
+			return nil, err
+		}
+		hasCustomVars = len(cs.Vars) > 0
+		isPG = cs.Dialect == DialectPostgres
+		cs.Mu.Unlock()
+	}
+	defer cs.endActiveQuery()
 
 	if !canFast {
 		if s.Pool() != nil {

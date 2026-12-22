@@ -262,6 +262,7 @@ func (s *Coordinator) recordDDLRestoreDroppedTrigger(cs *ClientSession, trg *cat
 				_ = s.catalog.RegisterTrigger(&trgCopy)
 			}
 			if s.executor != nil && trgCopy.Body != "" {
+				s.executor.UnregisterTrigger(trgCopy.Name)
 				if trgStmt, err := proc.ParseTrigger(trgCopy.Body); err == nil {
 					if prog, err := proc.CompileTrigger(trgStmt); err == nil {
 						for _, ev := range trgCopy.Events {
@@ -753,6 +754,14 @@ func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt
 		if s.catalog != nil {
 			for _, col := range sch.Columns {
 				seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(sch.Name), strings.ToLower(col.Name))
+				if seq, sErr := s.catalog.GetSequence(seqName); sErr == nil && seq != nil {
+					if txCtx := s.getTxContext(cs); txCtx != nil {
+						seqCopy := cloneSequenceDef(seq)
+						txCtx.AddRollbackAction(func() error {
+							return s.catalog.RegisterSequence(seqCopy)
+						})
+					}
+				}
 				_ = s.catalog.DropSequence(seqName, true)
 			}
 			for _, trg := range s.catalog.GetTableTriggers(tableName) {
@@ -1207,7 +1216,7 @@ func (s *Coordinator) execDropIndex(query string, start time.Time, cs *ClientSes
 	}, nil
 }
 
-func (s *Coordinator) execCreateProcedure(query string, start time.Time) (*QueryResult, error) {
+func (s *Coordinator) execCreateProcedure(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	plan, err := proc.Parse(query)
 	if err != nil {
 		return nil, fmt.Errorf("parse procedure error: %w", err)
@@ -1231,6 +1240,11 @@ func (s *Coordinator) execCreateProcedure(query string, start time.Time) (*Query
 		CreatedAt:      time.Now(),
 	}
 
+	var prevProc *catalog.Procedure
+	if s.catalog != nil {
+		prevProc, _ = s.catalog.GetProcedure(plan.Name)
+	}
+
 	var regErr error
 	if plan.IsAlter {
 		regErr = s.catalog.AlterProcedure(procMeta)
@@ -1251,6 +1265,30 @@ func (s *Coordinator) execCreateProcedure(query string, start time.Time) (*Query
 	}
 
 	s.executor.Cache().PutByName(plan.Name, prog)
+	if txCtx := s.getTxContext(cs); txCtx != nil {
+		procName := plan.Name
+		var prevCopy *catalog.Procedure
+		if prevProc != nil {
+			c := *prevProc
+			prevCopy = &c
+		}
+		txCtx.AddRollbackAction(func() error {
+			if prevCopy != nil {
+				_ = s.catalog.RegisterProcedure(prevCopy)
+				if pPlan, pErr := proc.Parse(prevCopy.Body); pErr == nil {
+					if pProg, cErr := proc.CompileProcedure(pPlan); cErr == nil && s.executor != nil && s.executor.Cache() != nil {
+						s.executor.Cache().PutByName(procName, pProg)
+					}
+				}
+			} else {
+				_ = s.catalog.DropProcedure(procName)
+				if s.executor != nil && s.executor.Cache() != nil {
+					s.executor.Cache().Invalidate(procName)
+				}
+			}
+			return nil
+		})
+	}
 
 	cmd := "CREATE PROCEDURE"
 	msg := fmt.Sprintf("Procedure %q registered and bytecode compiled successfully", plan.Name)
@@ -1267,7 +1305,7 @@ func (s *Coordinator) execCreateProcedure(query string, start time.Time) (*Query
 	}, nil
 }
 
-func (s *Coordinator) execDropProcedure(query string, start time.Time) (*QueryResult, error) {
+func (s *Coordinator) execDropProcedure(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(query), ";")
 	var rest string
 	if sqlutil.HasPrefixKeyword(trimmed, "DROP PROCEDURE") {
@@ -1290,9 +1328,27 @@ func (s *Coordinator) execDropProcedure(query string, start time.Time) (*QueryRe
 		if name == "" {
 			continue
 		}
+		var prevProc *catalog.Procedure
+		if s.catalog != nil {
+			prevProc, _ = s.catalog.GetProcedure(name)
+		}
 		err := s.catalog.DropProcedure(name)
 		if err != nil && !ifExists {
 			return nil, err
+		}
+		if err == nil && prevProc != nil {
+			if txCtx := s.getTxContext(cs); txCtx != nil {
+				prevCopy := *prevProc
+				txCtx.AddRollbackAction(func() error {
+					_ = s.catalog.RegisterProcedure(&prevCopy)
+					if pPlan, pErr := proc.Parse(prevCopy.Body); pErr == nil {
+						if pProg, cErr := proc.CompileProcedure(pPlan); cErr == nil && s.executor != nil && s.executor.Cache() != nil {
+							s.executor.Cache().PutByName(prevCopy.Name, pProg)
+						}
+					}
+					return nil
+				})
+			}
 		}
 		if s.executor != nil && s.executor.Cache() != nil {
 			s.executor.Cache().Invalidate(name)
@@ -1307,7 +1363,7 @@ func (s *Coordinator) execDropProcedure(query string, start time.Time) (*QueryRe
 	}, nil
 }
 
-func (s *Coordinator) execDropFunction(query string, start time.Time) (*QueryResult, error) {
+func (s *Coordinator) execDropFunction(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(query), ";")
 	if !sqlutil.HasPrefixKeyword(trimmed, "DROP FUNCTION") {
 		return nil, errors.New("invalid DROP FUNCTION syntax")
@@ -1330,9 +1386,29 @@ func (s *Coordinator) execDropFunction(query string, start time.Time) (*QueryRes
 		if name == "" {
 			continue
 		}
+		var prevFn *catalog.Function
+		if s.catalog != nil {
+			prevFn, _ = s.catalog.GetFunction(name)
+		}
 		err := s.catalog.DropFunction(name)
 		if err != nil && !ifExists {
 			return nil, err
+		}
+		if err == nil && prevFn != nil {
+			if txCtx := s.getTxContext(cs); txCtx != nil {
+				prevCopy := *prevFn
+				txCtx.AddRollbackAction(func() error {
+					_ = s.catalog.RegisterFunction(&prevCopy)
+					if !prevCopy.IsTableValued && s.executor != nil {
+						if fnStmt, pErr := proc.ParseFunction(prevCopy.Body); pErr == nil {
+							if prog, cErr := proc.CompileFunction(fnStmt); cErr == nil {
+								s.executor.RegisterUDF(prevCopy.Name, prog)
+							}
+						}
+					}
+					return nil
+				})
+			}
 		}
 		if s.executor != nil {
 			s.executor.UnregisterUDF(name)
@@ -1350,7 +1426,7 @@ func (s *Coordinator) execDropFunction(query string, start time.Time) (*QueryRes
 	}, nil
 }
 
-func (s *Coordinator) execCreateFunction(query string, start time.Time) (*QueryResult, error) {
+func (s *Coordinator) execCreateFunction(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	// 1. Check if Table-Valued Function (TVF): CREATE FUNCTION ... RETURNS TABLE AS RETURN ( ... )
 	cleanedFunc := strings.TrimRight(strings.TrimSpace(query), ";")
 	if sqlutil.HasPrefixKeyword(cleanedFunc, "CREATE FUNCTION") && sqlutil.ContainsKeyword(cleanedFunc, "RETURNS TABLE", false) && sqlutil.ContainsKeyword(cleanedFunc, "RETURN", false) {
@@ -1378,6 +1454,10 @@ func (s *Coordinator) execCreateFunction(query string, start time.Time) (*QueryR
 							}
 						}
 
+						var prevFn *catalog.Function
+						if s.catalog != nil {
+							prevFn, _ = s.catalog.GetFunction(fnName)
+						}
 						fnMeta := &catalog.Function{
 							Name:          fnName,
 							Params:        params,
@@ -1389,6 +1469,7 @@ func (s *Coordinator) execCreateFunction(query string, start time.Time) (*QueryR
 						if err := s.catalog.RegisterFunction(fnMeta); err != nil {
 							return nil, fmt.Errorf("catalog register TVF error: %w", err)
 						}
+						s.recordDDLRestoreOrDropFunction(cs, fnName, prevFn)
 
 						return &QueryResult{
 							Success:    true,
@@ -1426,11 +1507,16 @@ func (s *Coordinator) execCreateFunction(query string, start time.Time) (*QueryR
 		CreatedAt:      time.Now(),
 	}
 
+	var prevFn *catalog.Function
+	if s.catalog != nil {
+		prevFn, _ = s.catalog.GetFunction(fnStmt.Name)
+	}
 	if err := s.catalog.RegisterFunction(fnMeta); err != nil {
 		return nil, fmt.Errorf("catalog register function error: %w", err)
 	}
 
 	s.executor.RegisterUDF(fnStmt.Name, prog)
+	s.recordDDLRestoreOrDropFunction(cs, fnStmt.Name, prevFn)
 
 	return &QueryResult{
 		Success:    true,
@@ -1479,6 +1565,9 @@ func (s *Coordinator) execCreateTrigger(query string, start time.Time, cs *Clien
 
 	if prevTrg != nil {
 		s.recordDDLRestoreDroppedTrigger(cs, prevTrg)
+		if s.executor != nil {
+			s.executor.UnregisterTrigger(trgStmt.Name)
+		}
 	} else {
 		s.recordDDLDropCreatedTrigger(cs, trgStmt.Name)
 	}
@@ -1775,6 +1864,13 @@ func (s *Coordinator) addColumn(cs *ClientSession, tableName string, col *storag
 }
 
 func (s *Coordinator) alterTable(cs *ClientSession, tableName string, mutator func(*storage.TableSchema) error) error {
+	var origSnap *storage.TableSchema
+	if txCtx := s.getTxContext(cs); txCtx != nil && s.engine != nil {
+		if cur, gErr := s.engine.GetTable(tableName); gErr == nil && cur != nil {
+			cp := cur.Clone()
+			origSnap = &cp
+		}
+	}
 	var err error
 	if cs != nil && cs.Tx() != nil {
 		type alterTableInTxEngine interface {
@@ -1794,8 +1890,54 @@ func (s *Coordinator) alterTable(cs *ClientSession, tableName string, mutator fu
 	}
 	if err == nil {
 		s.syncShadowTable(cs, tableName)
+		if origSnap != nil {
+			if txCtx := s.getTxContext(cs); txCtx != nil {
+				snap := *origSnap
+				txCtx.AddRollbackAction(func() error {
+					rbErr := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+						*sch = snap.Clone()
+						return nil
+					})
+					s.InvalidatePKBypassCache()
+					return rbErr
+				})
+			}
+		}
 	}
 	return err
+}
+
+func (s *Coordinator) recordDDLRestoreOrDropFunction(cs *ClientSession, fnName string, prevFn *catalog.Function) {
+	txCtx := s.getTxContext(cs)
+	if txCtx == nil {
+		return
+	}
+	var prevCopy *catalog.Function
+	if prevFn != nil {
+		c := *prevFn
+		prevCopy = &c
+	}
+	txCtx.AddRollbackAction(func() error {
+		if prevCopy != nil {
+			_ = s.catalog.RegisterFunction(prevCopy)
+			if !prevCopy.IsTableValued && s.executor != nil {
+				if fnStmt, pErr := proc.ParseFunction(prevCopy.Body); pErr == nil {
+					if prog, cErr := proc.CompileFunction(fnStmt); cErr == nil {
+						s.executor.RegisterUDF(prevCopy.Name, prog)
+					}
+				}
+			}
+		} else {
+			_ = s.catalog.DropFunction(fnName)
+			if s.executor != nil {
+				s.executor.UnregisterUDF(fnName)
+				if s.executor.Cache() != nil {
+					s.executor.Cache().Invalidate(fnName)
+				}
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Coordinator) execAlterTableAddColumns(tableName string, actions []proc.AlterTableAction, start time.Time, cs *ClientSession) (*QueryResult, error) {
@@ -1964,6 +2106,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		if err := s.createIndex(cs, idxSchema); err != nil {
 			return nil, err
 		}
+		s.recordDDLDropCreatedIndex(cs, tableName, idxSchema.Name)
 		s.InvalidatePKBypassCache()
 		return &QueryResult{
 			Success:    true,
@@ -2181,7 +2324,16 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		}); err != nil {
 			return nil, err
 		}
-		_ = s.dropIndex(cs, tableName, cName)
+		var idxBackup *storage.IndexSchema
+		if tbl, gErr := s.getTable(cs, tableName); gErr == nil && tbl != nil {
+			if idx, _, ok := tbl.FindIndex(cName); ok && idx != nil {
+				cp := *idx
+				idxBackup = &cp
+			}
+		}
+		if err := s.dropIndex(cs, tableName, cName); err == nil && idxBackup != nil {
+			s.recordDDLRestoreDroppedIndex(cs, tableName, idxBackup)
+		}
 		s.InvalidatePKBypassCache()
 		return &QueryResult{
 			Success:    true,

@@ -742,7 +742,7 @@ func (s *Coordinator) execReadOnlySelectFast(trimmed string, cs *ClientSession) 
 			cs.activeQueries = 0
 		}
 		cs.lastUsedAt = time.Now()
-		drainSess, drainFn := cs.checkAndDrainClosedLocked()
+		drainSess, drainFn := cs.checkAndDrainClosedLocked(false)
 		cs.Mu.Unlock()
 		if drainFn != nil {
 			drainFn(drainSess)
@@ -815,7 +815,18 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 	if !isNested {
 		if cand := ParsePointLookupCandidate(query); cand != nil && cand.ParamMarker == "" {
 			cs := s.GetSession(sessionID)
-			if cs == nil || cs.Tx() == nil {
+			canPointLookup := cs == nil
+			if cs != nil {
+				if cs.TxMgr == nil || cs.TxMgr.TryLock() {
+					cs.Mu.Lock()
+					canPointLookup = !cs.closed && cs.Tx() == nil
+					cs.Mu.Unlock()
+					if cs.TxMgr != nil {
+						cs.TxMgr.Unlock()
+					}
+				}
+			}
+			if canPointLookup {
 				valPart := strings.TrimSpace(cand.LiteralValue)
 				var pkVal storage.Value
 				if (strings.HasPrefix(valPart, "'") && strings.HasSuffix(valPart, "'")) ||
@@ -852,14 +863,26 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 	if !isNested && ctx.Done() == nil {
 		if trimmed, ok := isReadOnlyAutocommitSelect(query); ok {
 			if cs, csErr := s.GetOrCreateSession(sessionID); csErr == nil && cs != nil {
-				cs.Mu.Lock()
-				_, hasQT := cs.Vars["query_timeout"]
-				_, hasST := cs.Vars["statement_timeout"]
-				canFast := !cs.closed && cs.Tx() == nil && !cs.IsTxFailed() && !hasQT && !hasST && cs.activeQueries == 0 && len(cs.TempTableMap) == 0
-				if canFast {
-					cs.activeQueries++
+				canFast := false
+				lockedTx := false
+				if cs.TxMgr == nil {
+					lockedTx = true
+				} else if cs.TxMgr.TryLock() {
+					lockedTx = true
 				}
-				cs.Mu.Unlock()
+				if lockedTx {
+					cs.Mu.Lock()
+					_, hasQT := cs.Vars["query_timeout"]
+					_, hasST := cs.Vars["statement_timeout"]
+					canFast = !cs.closed && cs.Tx() == nil && !cs.IsTxFailed() && !hasQT && !hasST && cs.activeQueries == 0 && len(cs.TempTableMap) == 0
+					if canFast {
+						cs.activeQueries++
+					}
+					cs.Mu.Unlock()
+					if cs.TxMgr != nil {
+						cs.TxMgr.Unlock()
+					}
+				}
 				if canFast {
 					return s.execReadOnlySelectFast(trimmed, cs)
 				}
@@ -904,7 +927,10 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 		queryCtx = context.WithValue(queryCtx, reentrantQueryKey{}, true)
 
 		cs.Mu.Lock()
-		cs.activeQueries++
+		if err := cs.beginActiveQueryLocked(); err != nil {
+			cs.Mu.Unlock()
+			return nil, err
+		}
 		cs.lastUsedAt = overallStart
 		cs.QueryCtx = queryCtx
 		cs.RunningQuery = query
@@ -1003,7 +1029,7 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 				cs.QueryCtx = nil
 				cs.RunningQuery = ""
 			}
-			drainSess, drainFn := cs.checkAndDrainClosedLocked()
+			drainSess, drainFn := cs.checkAndDrainClosedLocked(!isNested && cs.TxMgr != nil)
 			cs.Mu.Unlock()
 			if lastActive {
 				cs.ClearCancel()
@@ -2626,25 +2652,25 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 		if err := s.checkDDLAllowed(cs); err != nil {
 			return nil, err
 		}
-		return s.execCreateProcedure(trimmed, start)
+		return s.execCreateProcedure(trimmed, start, cs)
 	}
 	if sqlutil.HasAnyPrefixKeyword(trimmed, "DROP PROCEDURE", "DROP PROC") {
 		if err := s.checkDDLAllowed(cs); err != nil {
 			return nil, err
 		}
-		return s.execDropProcedure(trimmed, start)
+		return s.execDropProcedure(trimmed, start, cs)
 	}
 	if sqlutil.HasAnyPrefixKeyword(trimmed, "CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", "CREATE OR ALTER FUNCTION", "ALTER FUNCTION") {
 		if err := s.checkDDLAllowed(cs); err != nil {
 			return nil, err
 		}
-		return s.execCreateFunction(trimmed, start)
+		return s.execCreateFunction(trimmed, start, cs)
 	}
 	if sqlutil.HasPrefixKeyword(trimmed, "DROP FUNCTION") {
 		if err := s.checkDDLAllowed(cs); err != nil {
 			return nil, err
 		}
-		return s.execDropFunction(trimmed, start)
+		return s.execDropFunction(trimmed, start, cs)
 	}
 	if sqlutil.HasAnyPrefixKeyword(trimmed,
 		"CREATE TRIGGER", "CREATE OR REPLACE TRIGGER", "CREATE OR ALTER TRIGGER", "ALTER TRIGGER",
