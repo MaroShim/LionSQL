@@ -1,63 +1,125 @@
 package runtime
 
 import (
+	"errors"
+	"math"
 	"testing"
+	"time"
 
-	"lionsql/pkg/proc"
 	"lionsql/pkg/storage"
 )
 
-func TestVM_PlanCacheAndExecutorHelpers_Coverage(t *testing.T) {
-	cache := NewPlanCache()
-	prog := &proc.Program{
-		Name:     "p_cov",
-		VarSlots: map[string]int32{"x": 0},
+type mockIdentProvider struct {
+	vals map[string]int64
+}
+
+func (m *mockIdentProvider) GetTableLastIdentity(tbl string) (int64, bool) {
+	v, ok := m.vals[tbl]
+	return v, ok
+}
+
+func (m *mockIdentProvider) SetTableLastIdentity(tbl string, id int64) {
+	m.vals[tbl] = id
+}
+
+func (m *mockIdentProvider) AllocTableIdentity(tbl string, count int64, _ func() int64) int64 {
+	m.vals[tbl] += count
+	return m.vals[tbl]
+}
+
+func (m *mockIdentProvider) AllocTableIdentityWithStep(tbl string, count, _, step int64, _ func() (int64, bool)) int64 {
+	m.vals[tbl] += count * step
+	return m.vals[tbl]
+}
+
+func TestRuntime_ExecutionResult_And_ExecutorHooks(t *testing.T) {
+	var nilRes *ExecutionResult
+	if nilRes.RowCount() != 0 {
+		t.Fatal("expected nil ExecutionResult RowCount() == 0")
 	}
-	cache.PutByName("p_cov", prog)
-	if names := cache.Names(); len(names) != 1 || names[0] != "p_cov" {
-		t.Fatalf("expected Names()=[p_cov], got %v", names)
+	resRows := &ExecutionResult{Rows: []map[string]any{{"a": int64(1)}}}
+	if resRows.RowCount() != 1 {
+		t.Fatalf("expected RowCount() == 1, got %d", resRows.RowCount())
 	}
-	cache.Invalidate("p_cov")
-	if _, ok := cache.GetByName("p_cov"); ok {
-		t.Fatalf("expected p_cov to be invalidated")
+	resVals := &ExecutionResult{Values: [][]any{{int64(1)}, {int64(2)}}}
+	if resVals.RowCount() != 2 {
+		t.Fatalf("expected RowCount() == 2, got %d", resVals.RowCount())
 	}
 
 	exec := NewExecutor(nil)
-	exec.SetMaxConflictSpinRetries(7)
-	if got := exec.MaxConflictSpinRetries(); got != 7 {
-		t.Fatalf("expected MaxConflictSpinRetries=7, got %d", got)
+	if exec.GetQueryExecutor() != nil {
+		t.Fatal("expected nil QueryExecutor initially")
 	}
-	exec.SetLastIdentity("t_cov", 99)
-	if got, ok := exec.GetLastIdentity("t_cov"); !ok || got != 99 {
-		t.Fatalf("expected GetLastIdentity=99, got %d (ok=%v)", got, ok)
+	exec.SetViewRewriter(func(sql string) (string, bool) { return sql, false })
+	if exec.getViewRewriter() == nil {
+		t.Fatal("expected non-nil ViewRewriter")
 	}
-	exec.RegisterUDF("fn_cov", &proc.Program{Name: "fn_cov"})
-	exec.UnregisterUDF("fn_cov")
 
-	// bindParams coverage: __postgres_compat__, arithabort, __skip_row_maps__, identity, scope_identity, @ override
-	frame := &VMFrame{
-		prog: prog,
-		regs: make([]storage.Value, 4),
-		vars: make(map[string]storage.Value),
-		slots: make([]storage.Value, 4),
+	// Local identity tracking before provider
+	exec.SetLastIdentity("t1", 42)
+	if id, ok := exec.GetLastIdentity("t1"); !ok || id != 42 {
+		t.Fatalf("expected (42, true), got (%d, %v)", id, ok)
 	}
-	frame.bindParams(map[string]any{
-		"__postgres_compat__":     true,
-		"arithabort":              "off",
-		"__skip_row_maps__":       true,
-		"__session_temp_tables__": map[string]string{"#t": "__tmp_1"},
-		"identity":                int64(10),
-		"scope_identity":          int64(20),
-		"x":                       int64(1),
-		"@x":                      int64(2),
-	})
-	if !frame.isPostgres || !frame.arithAbortOff || !frame.skipRowMaps {
-		t.Fatalf("expected flags set from bindParams")
+	if got := exec.AllocIdentity("t1", 2, func() int64 { return 100 }); got <= 0 {
+		t.Fatalf("expected positive AllocIdentity, got %d", got)
 	}
-	if frame.lastIdentity != 10 || frame.scopeIdentity != 20 {
-		t.Fatalf("expected identity=10 scope_identity=20, got %d/%d", frame.lastIdentity, frame.scopeIdentity)
+
+	// External IdentityProvider
+	prov := &mockIdentProvider{vals: map[string]int64{}}
+	exec.SetIdentityProvider(prov)
+	exec.SetLastIdentity("t2", 77)
+	if id, ok := exec.GetLastIdentity("t2"); !ok || id != 77 {
+		t.Fatalf("expected provider (77, true), got (%d, %v)", id, ok)
 	}
-	if frame.slots[0].IVal != 2 {
-		t.Fatalf("expected @x=2 to override bare x=1 in slot 0, got %d", frame.slots[0].IVal)
+}
+
+func TestRuntime_StorageSub_IntDiv_Like_And_Hash(t *testing.T) {
+	// storageSub
+	if v := storageSub(storage.NullValue(storage.TypeInt), storage.IntValue(1)); !v.IsNull {
+		t.Fatal("expected NULL from storageSub with NULL")
+	}
+	d1 := storage.Value{Type: storage.TypeDate, TVal: time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)}
+	d2 := storage.Value{Type: storage.TypeDate, TVal: time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC)}
+	if v := storageSub(d1, d2); v.IVal != 5 {
+		t.Fatalf("expected 5 days diff, got %+v", v)
+	}
+	if v := storageSub(d1, storage.IntValue(2)); v.TVal.Day() != 8 {
+		t.Fatalf("expected June 8, got %v", v.TVal)
+	}
+	dec1 := storage.DecimalValue("10.50")
+	dec2 := storage.DecimalValue("2.25")
+	if v := storageSub(dec1, dec2); v.String() != "8.25" {
+		t.Fatalf("expected 8.25, got %q", v.String())
+	}
+	if v := storageSub(storage.IntValue(10), storage.IntValue(3)); v.IVal != 7 {
+		t.Fatalf("expected 7, got %+v", v)
+	}
+
+	// storageIntDiv
+	if v, err := storageIntDiv(storage.NullValue(storage.TypeInt), storage.IntValue(2)); err != nil || !v.IsNull {
+		t.Fatalf("expected NULL, got %+v, err=%v", v, err)
+	}
+	if _, err := storageIntDiv(storage.StringValue("abc"), storage.IntValue(2)); err == nil {
+		t.Fatal("expected conversion error")
+	}
+	if _, err := storageIntDiv(storage.IntValue(10), storage.IntValue(0)); !errors.Is(err, storage.ErrDivisionByZero) {
+		t.Fatalf("expected ErrDivisionByZero, got %v", err)
+	}
+	if _, err := storageIntDiv(storage.IntValue(math.MinInt64), storage.IntValue(-1)); !errors.Is(err, storage.ErrArithmeticOverflow) {
+		t.Fatalf("expected ErrArithmeticOverflow, got %v", err)
+	}
+	if v, err := storageIntDiv(storage.IntValue(17), storage.IntValue(5)); err != nil || v.IVal != 3 {
+		t.Fatalf("expected 3, got %+v, err=%v", v, err)
+	}
+
+	// matchLike & hashScript
+	if !matchLike("hello_world", "hello!_%", "!") {
+		t.Fatal("expected matchLike with escape to match")
+	}
+	if matchLike("helloXworld", "hello!_%", "!") {
+		t.Fatal("expected matchLike with escape not to match X")
+	}
+	if h1, h2 := hashScript("SELECT 1"), hashScript("SELECT 2"); len(h1) != 64 || h1 == h2 {
+		t.Fatalf("unexpected hashScript outputs: %q vs %q", h1, h2)
 	}
 }

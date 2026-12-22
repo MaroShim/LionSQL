@@ -65,8 +65,8 @@ func ResolveAutoEvictionThreads(numCPU int) (int, int) {
 	if maxT < 8 {
 		maxT = 8
 	}
-	if maxT > 32 {
-		maxT = 32
+	if maxT > 20 {
+		maxT = 20
 	}
 	return minT, maxT
 }

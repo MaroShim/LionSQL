@@ -44,6 +44,9 @@ func TestScaleUp_WTCacheAndEvictionAutoScaling(t *testing.T) {
 	if minT, maxT := wiredtiger.ResolveAutoEvictionThreads(32); minT != 8 || maxT != 16 {
 		t.Fatalf("expected (8,16) for 32 CPUs, got (%d,%d)", minT, maxT)
 	}
+	if minT, maxT := wiredtiger.ResolveAutoEvictionThreads(64); minT != 16 || maxT != 20 {
+		t.Fatalf("expected (16,20) cap for 64 CPUs, got (%d,%d)", minT, maxT)
+	}
 
 	cfg := wiredtiger.BuildWiredTigerAutoOpenConfig("auto", 0, 16*1024*1024*1024, 32)
 	if !strings.Contains(cfg, "cache_size=5734M") {

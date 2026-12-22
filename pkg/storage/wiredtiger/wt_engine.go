@@ -986,8 +986,8 @@ func ResolveAutoEvictionThreads(numCPU int) (int, int) {
 	if maxT < 8 {
 		maxT = 8
 	}
-	if maxT > 32 {
-		maxT = 32
+	if maxT > 20 {
+		maxT = 20
 	}
 	return minT, maxT
 }
@@ -1135,7 +1135,7 @@ func (e *Engine) Open(dir string) error {
 	var conn *C.WT_CONNECTION
 	ret := C.go_wt_open(cHome, cConfig, &conn)
 	if ret != 0 {
-		return fmt.Errorf("wiredtiger_open failed with code %d: %s", ret, C.GoString(C.go_wt_strerror(ret)))
+		return fmt.Errorf("wiredtiger_open failed with code %d: %s (dir=%q, config=%q)", ret, C.GoString(C.go_wt_strerror(ret)), dir, cfgStr)
 	}
 
 	e.conn = conn
@@ -4360,14 +4360,6 @@ func (tx *WTTx) Insert(tableName string, record storage.Record) error {
 	if err := tx.markTableWrittenLocked(tbl); err != nil {
 		return err
 	}
-	if tx.sess != nil {
-		tx.sess.mu.Lock()
-		tx.sessMuHeld = true
-		defer func() {
-			tx.sessMuHeld = false
-			tx.sess.mu.Unlock()
-		}()
-	}
 	return tx.insertLocked(tableName, tbl, record)
 }
 
@@ -4958,6 +4950,14 @@ func (tx *WTTx) insertLocked(tableName string, tbl *storage.TableSchema, record 
 	if err := tx.checkForeignKeyLocked(tbl, record); err != nil {
 		return err
 	}
+	if tx.sess != nil && !tx.sessMuHeld {
+		tx.sess.mu.Lock()
+		tx.sessMuHeld = true
+		defer func() {
+			tx.sessMuHeld = false
+			tx.sess.mu.Unlock()
+		}()
+	}
 	if err := tx.checkUniqueIndexesLocked(tableName, tbl, pkVal, record); err != nil {
 		return err
 	}
@@ -5107,14 +5107,6 @@ func (tx *WTTx) Update(tableName string, pk storage.Value, record storage.Record
 	}
 	if err := tx.markTableWrittenLocked(tbl); err != nil {
 		return err
-	}
-	if tx.sess != nil {
-		tx.sess.mu.Lock()
-		tx.sessMuHeld = true
-		defer func() {
-			tx.sessMuHeld = false
-			tx.sess.mu.Unlock()
-		}()
 	}
 	return tx.updateLocked(tableName, tbl, pk, record)
 }
@@ -5302,6 +5294,14 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 
 	if err := tx.checkForeignKeyLocked(tbl, existing); err != nil {
 		return err
+	}
+	if tx.sess != nil && !tx.sessMuHeld {
+		tx.sess.mu.Lock()
+		tx.sessMuHeld = true
+		defer func() {
+			tx.sessMuHeld = false
+			tx.sess.mu.Unlock()
+		}()
 	}
 	if err := tx.checkUniqueIndexesLocked(tableName, tbl, pk, existing); err != nil {
 		return err
