@@ -4874,6 +4874,9 @@ func extractTdsErrorInfo(err error) (int32, byte, byte, string) {
 	if strings.Contains(errLower, "divide by zero") || strings.Contains(errLower, "division by zero") {
 		return 8134, 1, 16, err.Error()
 	}
+	if strings.Contains(errLower, "msg 245") || strings.Contains(errLower, "conversion failed when converting") {
+		return 245, 1, 16, err.Error()
+	}
 	if strings.Contains(errLower, "permission denied") || strings.Contains(errLower, "insufficient privilege") || strings.Contains(errLower, "permission was denied") {
 		return 229, 1, 14, err.Error()
 	}

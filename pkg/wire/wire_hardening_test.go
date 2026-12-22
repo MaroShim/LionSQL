@@ -117,12 +117,15 @@ func TestBatch5B_OIDBinaryAndErrorCodes(t *testing.T) {
 		srv.handleExecute(c, execPayload.Bytes(), portals, "s1")
 	}, "34000")
 
-	// 5. TDS extractTdsErrorInfo mappings (229, 208, 8115)
+	// 5. TDS extractTdsErrorInfo mappings (229, 208, 245, 8115)
 	if num, _, _, _ := tds.ExtractTdsErrorInfoForTest(errors.New("permission denied for table t")); num != 229 {
 		t.Fatalf("expected TDS 229 for permission denied, got %d", num)
 	}
 	if num, _, _, _ := tds.ExtractTdsErrorInfoForTest(errors.New("Invalid object name 'missing_tbl'")); num != 208 {
 		t.Fatalf("expected TDS 208 for invalid object name, got %d", num)
+	}
+	if num, _, _, _ := tds.ExtractTdsErrorInfoForTest(errors.New(`Msg 245, Level 16, State 1: Conversion failed when converting the varchar value "abc" to data type int.`)); num != 245 {
+		t.Fatalf("expected TDS 245 for conversion failed, got %d", num)
 	}
 	if num, _, _, _ := tds.ExtractTdsErrorInfoForTest(errors.New("Arithmetic overflow error")); num != 8115 {
 		t.Fatalf("expected TDS 8115 for arithmetic overflow, got %d", num)
