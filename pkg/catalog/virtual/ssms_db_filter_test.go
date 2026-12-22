@@ -27,3 +27,39 @@ func TestSSMS_FilterTablesForCurrentDB_ExcludesSystemTemplates(t *testing.T) {
 		}
 	}
 }
+
+func TestSSMS_SysColumns_IsNullableIsBool(t *testing.T) {
+	tables := []*storage.TableSchema{
+		{
+			Name: "users",
+			Columns: []storage.Column{
+				{Name: "id", Type: storage.TypeInt, PrimaryKey: true, Nullable: false},
+				{Name: "name", Type: storage.TypeVarChar, Nullable: true},
+			},
+		},
+	}
+	filtered := filterTablesForCurrentDB(tables, "master")
+	if len(filtered) != 1 {
+		t.Fatalf("expected 1 table, got %d", len(filtered))
+	}
+	// Verify sys.columns is_nullable is a native bool (TypeBitN), never "YES"/"NO" string
+	src := &stubVirtualSource{tables: tables}
+	_, rows, handled, err := GenerateSysCatalogRows(src, "sys.columns", "master")
+	if err != nil || !handled || len(rows) != 2 {
+		t.Fatalf("GenerateSysCatalogRows(sys.columns): handled=%v len=%d err=%v", handled, len(rows), err)
+	}
+	for _, r := range rows {
+		if _, isBool := r["is_nullable"].(bool); !isBool {
+			t.Fatalf("expected sys.columns.is_nullable to be bool, got %T (%v)", r["is_nullable"], r["is_nullable"])
+		}
+	}
+}
+
+type stubVirtualSource struct {
+	Source
+	tables []*storage.TableSchema
+}
+
+func (s *stubVirtualSource) GetSortedTables() []*storage.TableSchema {
+	return s.tables
+}

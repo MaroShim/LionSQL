@@ -75,10 +75,6 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 		columns = []string{"table_name", "column_name", "name", "object_id", "column_id", "system_type_id", "user_type_id", "data_type", "is_nullable", "is_identity", "is_primary_key", "ordinal_position", "max_length", "precision", "scale"}
 		for tIdx, t := range tables {
 			for i, c := range t.Columns {
-				nullableStr := "YES"
-				if !c.Nullable {
-					nullableStr = "NO"
-				}
 				systemTypeID, userTypeID, maxLength, prec, scale, dataTypeStr := mssqlTypeMeta(c.Type, c.IsRowVersion, c.Precision, c.Scale)
 				allRows = append(allRows, map[string]any{
 					"table_name":       t.Name,
@@ -89,7 +85,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 					"system_type_id":   systemTypeID,
 					"user_type_id":     userTypeID,
 					"data_type":        dataTypeStr,
-					"is_nullable":      nullableStr,
+					"is_nullable":      c.Nullable,
 					"is_identity":      false,
 					"is_primary_key":   c.PrimaryKey,
 					"ordinal_position": i + 1,
