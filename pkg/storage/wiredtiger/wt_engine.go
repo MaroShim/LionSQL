@@ -1732,12 +1732,6 @@ func (e *Engine) DropTableInTx(tx storage.Transaction, tableName string) error {
 	tableURI := tbl.TableURI()
 	idxFileURI := tbl.IndexFileURI()
 
-	e.evictAllCursors(tbl.Name)
-	if physBase != tbl.Name {
-		e.evictAllCursors(physBase)
-	}
-	e.evictAllCursors(idxFileURI)
-
 	// Mark physical name as pending drop before releasing locks so concurrent CREATE TABLE
 	// with the same logical name immediately allocates a new generational PhysicalName.
 	e.markPendingDrop(physBase)
@@ -1758,10 +1752,18 @@ func (e *Engine) DropTableInTx(tx storage.Transaction, tableName string) error {
 	}})
 	clearWTTxTableTracking(tx, tbl.Name)
 
-	// Release catalog locks before physical WiredTiger drop so EBUSY never stalls other queries.
+	// Release catalog locks before cursor eviction & physical WiredTiger drop so
+	// evictAllCursors (sess.mu) never nests under e.mu/schemaEpochLock (avoiding AB-BA with WTTx)
+	// and EBUSY never stalls other queries.
 	locked = false
 	e.mu.Unlock()
 	e.schemaEpochLock.Unlock()
+
+	e.evictAllCursors(tbl.Name)
+	if physBase != tbl.Name {
+		e.evictAllCursors(physBase)
+	}
+	e.evictAllCursors(idxFileURI)
 
 	task := wtDropTask{
 		physBase:   physBase,
@@ -2891,6 +2893,14 @@ func (e *Engine) isIndexFileURI(uri string) bool {
 	if !strings.HasPrefix(uri, "table:_idx_") {
 		return false
 	}
+	if snapPtr := e.tablesMapSnap.Load(); snapPtr != nil {
+		for _, tbl := range *snapPtr {
+			if tbl.IndexFileURI() == uri {
+				return true
+			}
+		}
+		return false
+	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	for _, tbl := range e.tables {
@@ -3599,15 +3609,10 @@ func (s *WTSession) acquireCursorLocked(uri string) (*C.WT_CURSOR, error) {
 		s.cursorPool[uri] = pool[:idx]
 		return cur, nil
 	}
-	s.mu.Unlock()
-
 	cURI := C.CString(uri)
 	defer C.free(unsafe.Pointer(cURI))
 
-	// Resolve index URI before locking s.mu to preserve strict e.mu -> s.mu lock hierarchy ([RULE:LockHierarchy]).
 	isIdx := s.engine != nil && s.engine.isIndexFileURI(uri)
-
-	s.mu.Lock()
 
 	if s.closed || s.sess == nil {
 		return nil, fmt.Errorf("session is closed")
@@ -3978,19 +3983,30 @@ func (tx *WTTx) checkPartitionLimitForRecordLocked(tbl *storage.TableSchema, rec
 	return tx.checkPartitionLimitLocked(tbl, pKey)
 }
 
+// acquireSessCursor acquires a cursor from the session pool, respecting tx.sessMuHeld.
+func (tx *WTTx) acquireSessCursor(uri string) (*C.WT_CURSOR, error) {
+	if tx.sessMuHeld {
+		return tx.sess.acquireCursorLocked(uri)
+	}
+	return tx.sess.acquireCursor(uri)
+}
+
+// releaseSessCursor returns a cursor to the session pool, respecting tx.sessMuHeld.
+func (tx *WTTx) releaseSessCursor(uri string, cur *C.WT_CURSOR) {
+	if tx.sessMuHeld {
+		tx.sess.releaseCursorLocked(uri, cur)
+		return
+	}
+	tx.sess.releaseCursor(uri, cur)
+}
+
 // getTxCursor returns a cached cursor for uri within this transaction, acquiring one from
 // the session pool on first access and keeping it alive until tx commit/rollback.
 func (tx *WTTx) getTxCursor(uri string) (*C.WT_CURSOR, error) {
 	if cur, ok := tx.txCursors[uri]; ok {
 		return cur, nil
 	}
-	var cur *C.WT_CURSOR
-	var err error
-	if tx.sessMuHeld {
-		cur, err = tx.sess.acquireCursorLocked(uri)
-	} else {
-		cur, err = tx.sess.acquireCursor(uri)
-	}
+	cur, err := tx.acquireSessCursor(uri)
 	if err != nil {
 		return nil, err
 	}
@@ -4007,7 +4023,7 @@ func (tx *WTTx) releaseTxCursors() {
 		return
 	}
 	for uri, cur := range tx.txCursors {
-		tx.sess.releaseCursor(uri, cur)
+		tx.releaseSessCursor(uri, cur)
 	}
 	tx.txCursors = nil
 }
@@ -4337,6 +4353,13 @@ func (tx *WTTx) Insert(tableName string, record storage.Record) error {
 		}
 		return ttx.Insert(tableName, record)
 	}
+	tbl, err := tx.getTableLocked(tableName)
+	if err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
+		return err
+	}
 	if tx.sess != nil {
 		tx.sess.mu.Lock()
 		tx.sessMuHeld = true
@@ -4344,14 +4367,6 @@ func (tx *WTTx) Insert(tableName string, record storage.Record) error {
 			tx.sessMuHeld = false
 			tx.sess.mu.Unlock()
 		}()
-	}
-
-	tbl, err := tx.getTableLocked(tableName)
-	if err != nil {
-		return err
-	}
-	if err := tx.markTableWrittenLocked(tbl); err != nil {
-		return err
 	}
 	return tx.insertLocked(tableName, tbl, record)
 }
@@ -4373,6 +4388,13 @@ func (tx *WTTx) InsertRow(tableName string, row storage.Row) error {
 		}
 		return ttx.InsertRow(tableName, row)
 	}
+	tbl, err := tx.getTableLocked(tableName)
+	if err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
+		return err
+	}
 	if tx.sess != nil {
 		tx.sess.mu.Lock()
 		tx.sessMuHeld = true
@@ -4380,14 +4402,6 @@ func (tx *WTTx) InsertRow(tableName string, row storage.Row) error {
 			tx.sessMuHeld = false
 			tx.sess.mu.Unlock()
 		}()
-	}
-
-	tbl, err := tx.getTableLocked(tableName)
-	if err != nil {
-		return err
-	}
-	if err := tx.markTableWrittenLocked(tbl); err != nil {
-		return err
 	}
 	return tx.insertRowLocked(tableName, tbl, row)
 }
@@ -4412,6 +4426,13 @@ func (tx *WTTx) BatchInsert(tableName string, records []storage.Record) error {
 		}
 		return ttx.BatchInsert(tableName, records)
 	}
+	tbl, err := tx.getTableLocked(tableName)
+	if err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
+		return err
+	}
 	if tx.sess != nil {
 		tx.sess.mu.Lock()
 		tx.sessMuHeld = true
@@ -4419,14 +4440,6 @@ func (tx *WTTx) BatchInsert(tableName string, records []storage.Record) error {
 			tx.sessMuHeld = false
 			tx.sess.mu.Unlock()
 		}()
-	}
-
-	tbl, err := tx.getTableLocked(tableName)
-	if err != nil {
-		return err
-	}
-	if err := tx.markTableWrittenLocked(tbl); err != nil {
-		return err
 	}
 
 	rows := make([]storage.Row, len(records))
@@ -4456,6 +4469,13 @@ func (tx *WTTx) BatchInsertRows(tableName string, rows []storage.Row) error {
 		}
 		return ttx.BatchInsertRows(tableName, rows)
 	}
+	tbl, err := tx.getTableLocked(tableName)
+	if err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
+		return err
+	}
 	if tx.sess != nil {
 		tx.sess.mu.Lock()
 		tx.sessMuHeld = true
@@ -4463,14 +4483,6 @@ func (tx *WTTx) BatchInsertRows(tableName string, rows []storage.Row) error {
 			tx.sessMuHeld = false
 			tx.sess.mu.Unlock()
 		}()
-	}
-
-	tbl, err := tx.getTableLocked(tableName)
-	if err != nil {
-		return err
-	}
-	if err := tx.markTableWrittenLocked(tbl); err != nil {
-		return err
 	}
 	return tx.batchInsertRowsLocked(tableName, tbl, rows)
 }
@@ -4563,11 +4575,11 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 
 	// 2. Primary Table Insertion: open cursor ONCE for the entire batch
 	tableURI := tbl.TableURI()
-	tableCur, err := tx.sess.acquireCursor(tableURI)
+	tableCur, err := tx.acquireSessCursor(tableURI)
 	if err != nil {
 		return err
 	}
-	defer tx.sess.releaseCursor(tableURI, tableCur)
+	defer tx.releaseSessCursor(tableURI, tableCur)
 
 	bufPtr := storage.GetTupleBuffer()
 	defer storage.PutTupleBuffer(bufPtr)
@@ -4638,13 +4650,13 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 		rollbackBatch := func() {
 			for j := len(insertedIdx) - 1; j >= 0; j-- {
 				ie := insertedIdx[j]
-				if rc, err := tx.sess.acquireCursor(ie.uri); err == nil {
+				if rc, err := tx.acquireSessCursor(ie.uri); err == nil {
 					_ = removeIndexEntry(rc, ie.key)
-					tx.sess.releaseCursor(ie.uri, rc)
+					tx.releaseSessCursor(ie.uri, rc)
 				}
 			}
 			tableURI := tbl.TableURI()
-			if pc, err := tx.sess.acquireCursor(tableURI); err == nil {
+			if pc, err := tx.acquireSessCursor(tableURI); err == nil {
 				for _, pr := range prepRows {
 					var kb [256]byte
 					ck, cl := fastCString(pr.pkStr, kb[:])
@@ -4653,7 +4665,7 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 						cl()
 					}
 				}
-				tx.sess.releaseCursor(tableURI, pc)
+				tx.releaseSessCursor(tableURI, pc)
 			}
 		}
 
@@ -4684,7 +4696,7 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 			})
 
 			idxURI := tbl.IndexFileURI()
-			idxCur, cErr := tx.sess.acquireCursor(idxURI)
+			idxCur, cErr := tx.acquireSessCursor(idxURI)
 			if cErr != nil {
 				rollbackBatch()
 				return cErr
@@ -4692,7 +4704,7 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 
 			for _, e := range entries {
 				if err := insertIndexEntry(idxCur, e.key, e.value); err != nil {
-					tx.sess.releaseCursor(idxURI, idxCur)
+					tx.releaseSessCursor(idxURI, idxCur)
 					rollbackBatch()
 					return err
 				}
@@ -4706,7 +4718,7 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 					})
 				}
 			}
-			tx.sess.releaseCursor(idxURI, idxCur)
+			tx.releaseSessCursor(idxURI, idxCur)
 		}
 	}
 
@@ -4825,9 +4837,9 @@ func (tx *WTTx) insertRowLocked(tableName string, tbl *storage.TableSchema, row 
 		rollbackInserted := func() {
 			for j := len(insertedIdx) - 1; j >= 0; j-- {
 				img := insertedIdx[j]
-				if rbCur, rbErr := tx.sess.acquireCursor(img.URI); rbErr == nil {
+				if rbCur, rbErr := tx.acquireSessCursor(img.URI); rbErr == nil {
 					_ = removeIndexEntry(rbCur, img.Key)
-					tx.sess.releaseCursor(img.URI, rbCur)
+					tx.releaseSessCursor(img.URI, rbCur)
 				}
 			}
 			_ = C.go_wt_cursor_remove_key(cur, cKey)
@@ -5002,9 +5014,9 @@ func (tx *WTTx) insertLocked(tableName string, tbl *storage.TableSchema, record 
 		rollbackInserted := func() {
 			for j := len(insertedIdx) - 1; j >= 0; j-- {
 				img := insertedIdx[j]
-				if rbCur, rbErr := tx.sess.acquireCursor(img.URI); rbErr == nil {
+				if rbCur, rbErr := tx.acquireSessCursor(img.URI); rbErr == nil {
 					_ = removeIndexEntry(rbCur, img.Key)
-					tx.sess.releaseCursor(img.URI, rbCur)
+					tx.releaseSessCursor(img.URI, rbCur)
 				}
 			}
 			_ = C.go_wt_cursor_remove_key(cur, cKey)
@@ -5089,6 +5101,13 @@ func (tx *WTTx) Update(tableName string, pk storage.Value, record storage.Record
 		}
 		return ttx.Update(tableName, pk, record)
 	}
+	tbl, err := tx.getTableLocked(tableName)
+	if err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
+		return err
+	}
 	if tx.sess != nil {
 		tx.sess.mu.Lock()
 		tx.sessMuHeld = true
@@ -5096,14 +5115,6 @@ func (tx *WTTx) Update(tableName string, pk storage.Value, record storage.Record
 			tx.sessMuHeld = false
 			tx.sess.mu.Unlock()
 		}()
-	}
-
-	tbl, err := tx.getTableLocked(tableName)
-	if err != nil {
-		return err
-	}
-	if err := tx.markTableWrittenLocked(tbl); err != nil {
-		return err
 	}
 	return tx.updateLocked(tableName, tbl, pk, record)
 }
@@ -5125,6 +5136,13 @@ func (tx *WTTx) UpdateRow(tableName string, pk storage.Value, row storage.Row) e
 		}
 		return ttx.UpdateRow(tableName, pk, row)
 	}
+	tbl, err := tx.getTableLocked(tableName)
+	if err != nil {
+		return err
+	}
+	if err := tx.markTableWrittenLocked(tbl); err != nil {
+		return err
+	}
 	if tx.sess != nil {
 		tx.sess.mu.Lock()
 		tx.sessMuHeld = true
@@ -5132,14 +5150,6 @@ func (tx *WTTx) UpdateRow(tableName string, pk storage.Value, row storage.Row) e
 			tx.sessMuHeld = false
 			tx.sess.mu.Unlock()
 		}()
-	}
-
-	tbl, err := tx.getTableLocked(tableName)
-	if err != nil {
-		return err
-	}
-	if err := tx.markTableWrittenLocked(tbl); err != nil {
-		return err
 	}
 
 	// Fast-path for tables without secondary indexes and without foreign keys
@@ -5348,14 +5358,14 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 		rollbackUpdated := func() {
 			for j := len(undos) - 1; j >= 0; j-- {
 				u := undos[j]
-				if rbCur, rbErr := tx.sess.acquireCursor(u.uri); rbErr == nil {
+				if rbCur, rbErr := tx.acquireSessCursor(u.uri); rbErr == nil {
 					if u.newKey != "" {
 						_ = removeIndexEntry(rbCur, u.newKey)
 					}
 					if u.oldKey != "" {
 						_ = insertIndexEntry(rbCur, u.oldKey, u.oldVal)
 					}
-					tx.sess.releaseCursor(u.uri, rbCur)
+					tx.releaseSessCursor(u.uri, rbCur)
 				}
 			}
 			var oldPData unsafe.Pointer
@@ -5485,15 +5495,6 @@ func (tx *WTTx) Delete(tableName string, pk storage.Value) error {
 		}
 		return ttx.Delete(tableName, pk)
 	}
-	if tx.sess != nil {
-		tx.sess.mu.Lock()
-		tx.sessMuHeld = true
-		defer func() {
-			tx.sessMuHeld = false
-			tx.sess.mu.Unlock()
-		}()
-	}
-
 	return tx.deleteLocked(tableName, pk)
 }
 
@@ -5518,6 +5519,14 @@ func (tx *WTTx) deleteWithDepthLocked(tableName string, pk storage.Value, depth 
 	}
 	if err := tx.markTableWrittenLocked(tbl); err != nil {
 		return err
+	}
+	if tx.sess != nil && !tx.sessMuHeld {
+		tx.sess.mu.Lock()
+		tx.sessMuHeld = true
+		defer func() {
+			tx.sessMuHeld = false
+			tx.sess.mu.Unlock()
+		}()
 	}
 
 	var oldData []byte
@@ -5573,9 +5582,9 @@ func (tx *WTTx) deleteWithDepthLocked(tableName string, pk storage.Value, depth 
 		rollbackDeleted := func() {
 			for j := len(removedIdx) - 1; j >= 0; j-- {
 				img := removedIdx[j]
-				if rbCur, rbErr := tx.sess.acquireCursor(img.URI); rbErr == nil {
+				if rbCur, rbErr := tx.acquireSessCursor(img.URI); rbErr == nil {
 					_ = insertIndexEntry(rbCur, img.Key, img.Value)
-					tx.sess.releaseCursor(img.URI, rbCur)
+					tx.releaseSessCursor(img.URI, rbCur)
 				}
 			}
 			if len(oldData) > 0 {
@@ -6172,15 +6181,16 @@ func (tx *WTTx) getRawBytesToBufferLocked(tableName string, pk storage.Value, ta
 		defer cleanup()
 	}
 
-	tx.sess.mu.Lock()
+	if !tx.sessMuHeld {
+		tx.sess.mu.Lock()
+		defer tx.sess.mu.Unlock()
+	}
 	if tx.sess.closed || tx.sess.sess == nil {
-		tx.sess.mu.Unlock()
 		return nil, storage.ErrTxClosed
 	}
 	var pData unsafe.Pointer
 	var sz C.size_t
 	if ret := C.go_wt_cursor_get(cur, cKey, &pData, &sz); ret != 0 || pData == nil {
-		tx.sess.mu.Unlock()
 		if ret == wtRollback {
 			return nil, wtOpError("cursor_get", int(ret))
 		}
@@ -6190,11 +6200,9 @@ func (tx *WTTx) getRawBytesToBufferLocked(tableName string, pk storage.Value, ta
 	if targetBuf == nil {
 		raw := make([]byte, len(cSlice))
 		copy(raw, cSlice)
-		tx.sess.mu.Unlock()
 		return raw, nil
 	}
 	*targetBuf = append((*targetBuf)[:0], cSlice...)
-	tx.sess.mu.Unlock()
 
 	return *targetBuf, nil
 }
@@ -6293,17 +6301,18 @@ func (tx *WTTx) scanLocked(tableName string) (storage.Cursor, error) {
 	}
 
 	uri := tbl.TableURI()
-	cur, err := tx.sess.acquireCursor(uri)
+	cur, err := tx.acquireSessCursor(uri)
 	if err != nil {
 		return nil, err
 	}
 
 	wtCur := &WTCursor{
-		tx:     tx,
-		sess:   tx.sess,
-		uri:    uri,
-		cur:    cur,
-		schema: tbl,
+		tx:         tx,
+		sess:       tx.sess,
+		uri:        uri,
+		cur:        cur,
+		schema:     tbl,
+		sessMuHeld: tx.sessMuHeld,
 	}
 	tx.openCursors = append(tx.openCursors, wtCur)
 	return wtCur, nil
@@ -6384,20 +6393,21 @@ func (tx *WTTx) indexScanBTreeLocked(tableName string, indexName string, low, hi
 	}
 
 	idxURI := tbl.IndexFileURI()
-	cur, err := tx.sess.acquireCursor(idxURI)
+	cur, err := tx.acquireSessCursor(idxURI)
 	if err != nil {
 		return nil, err
 	}
 
 	btreeCur := &wtIndexBTreeCursor{
-		tx:     tx,
-		sess:   tx.sess,
-		tbl:    tbl,
-		idx:    idx,
-		prefix: idx.KeyPrefix(),
-		uri:    idxURI,
-		cur:    cur,
-		desc:   desc,
+		tx:         tx,
+		sess:       tx.sess,
+		tbl:        tbl,
+		idx:        idx,
+		prefix:     idx.KeyPrefix(),
+		uri:        idxURI,
+		cur:        cur,
+		desc:       desc,
+		sessMuHeld: tx.sessMuHeld,
 	}
 
 	if low != nil {
@@ -6452,17 +6462,30 @@ type wtIndexBTreeCursor struct {
 	started bool
 	eof     bool
 	closed  bool
-	currPK  string
-	currKey string
-	err     error
+	currPK     string
+	currKey    string
+	err        error
+	sessMuHeld bool
+}
+
+func (c *wtIndexBTreeCursor) lockSess() {
+	if !c.sessMuHeld {
+		c.sess.mu.Lock()
+	}
+}
+
+func (c *wtIndexBTreeCursor) unlockSess() {
+	if !c.sessMuHeld {
+		c.sess.mu.Unlock()
+	}
 }
 
 func (c *wtIndexBTreeCursor) Next() bool {
 	if c.sess == nil {
 		return false
 	}
-	c.sess.mu.Lock()
-	defer c.sess.mu.Unlock()
+	c.lockSess()
+	defer c.unlockSess()
 	if c.closed || c.cur == nil || c.eof || c.err != nil || c.sess.closed || c.sess.sess == nil {
 		return false
 	}
@@ -6649,18 +6672,18 @@ func (c *wtIndexBTreeCursor) Row() (storage.Row, error) {
 	if c.sess == nil {
 		return storage.Row{}, fmt.Errorf("cursor closed or out of range")
 	}
-	c.sess.mu.Lock()
+	c.lockSess()
 	if c.err != nil {
 		err := c.err
-		c.sess.mu.Unlock()
+		c.unlockSess()
 		return storage.Row{}, err
 	}
 	if c.closed || c.cur == nil || c.eof || c.currPK == "" || c.sess.closed || c.sess.sess == nil {
-		c.sess.mu.Unlock()
+		c.unlockSess()
 		return storage.Row{}, fmt.Errorf("cursor closed or out of range")
 	}
 	currPK := c.currPK
-	c.sess.mu.Unlock()
+	c.unlockSess()
 
 	var pkVal storage.Value
 	if c.tbl.IsCompositePK() {
@@ -6679,18 +6702,18 @@ func (c *wtIndexBTreeCursor) Record() (storage.Record, error) {
 	if c.sess == nil {
 		return nil, fmt.Errorf("cursor closed or out of range")
 	}
-	c.sess.mu.Lock()
+	c.lockSess()
 	if c.err != nil {
 		err := c.err
-		c.sess.mu.Unlock()
+		c.unlockSess()
 		return nil, err
 	}
 	if c.closed || c.cur == nil || c.eof || c.currPK == "" || c.sess.closed || c.sess.sess == nil {
-		c.sess.mu.Unlock()
+		c.unlockSess()
 		return nil, fmt.Errorf("cursor closed or out of range")
 	}
 	currPK := c.currPK
-	c.sess.mu.Unlock()
+	c.unlockSess()
 
 	var pkVal storage.Value
 	if c.tbl.IsCompositePK() {
@@ -6715,13 +6738,13 @@ func (c *wtIndexBTreeCursor) RawTuple() ([]byte, bool) {
 	}
 	c.tx.mu.Lock()
 	defer c.tx.mu.Unlock()
-	c.sess.mu.Lock()
+	c.lockSess()
 	if c.err != nil || c.closed || c.cur == nil || c.eof || c.currPK == "" || c.sess.closed || c.sess.sess == nil {
-		c.sess.mu.Unlock()
+		c.unlockSess()
 		return nil, false
 	}
 	currPK := c.currPK
-	c.sess.mu.Unlock()
+	c.unlockSess()
 
 	var pkVal storage.Value
 	if c.tbl.IsCompositePK() {
@@ -6746,13 +6769,13 @@ func (c *wtIndexBTreeCursor) RawTupleBuffer(dest *[]byte) bool {
 	}
 	c.tx.mu.Lock()
 	defer c.tx.mu.Unlock()
-	c.sess.mu.Lock()
+	c.lockSess()
 	if c.err != nil || c.closed || c.cur == nil || c.eof || c.currPK == "" || c.sess.closed || c.sess.sess == nil {
-		c.sess.mu.Unlock()
+		c.unlockSess()
 		return false
 	}
 	currPK := c.currPK
-	c.sess.mu.Unlock()
+	c.unlockSess()
 
 	var pkVal storage.Value
 	if c.tbl.IsCompositePK() {
@@ -6774,8 +6797,8 @@ func (c *wtIndexBTreeCursor) RawTupleBuffer(dest *[]byte) bool {
 
 func (c *wtIndexBTreeCursor) Close() error {
 	if c.sess != nil {
-		c.sess.mu.Lock()
-		defer c.sess.mu.Unlock()
+		c.lockSess()
+		defer c.unlockSess()
 	}
 	if c.closed || c.cur == nil {
 		return c.err
@@ -6793,8 +6816,8 @@ func (c *wtIndexBTreeCursor) Close() error {
 
 func (c *wtIndexBTreeCursor) Err() error {
 	if c.sess != nil {
-		c.sess.mu.Lock()
-		defer c.sess.mu.Unlock()
+		c.lockSess()
+		defer c.unlockSess()
 	}
 	return c.err
 }
@@ -7188,11 +7211,11 @@ func (tx *WTTx) RollbackTo(name string) error {
 		case storage.OpInsert:
 			// Undo Insert: remove all inserted index entries, then remove raw row
 			for _, img := range op.NewIdx {
-				if idxCur, cerr := tx.sess.acquireCursor(img.URI); cerr == nil {
+				if idxCur, cerr := tx.acquireSessCursor(img.URI); cerr == nil {
 					if rerr := removeIndexEntry(idxCur, img.Key); rerr != nil {
 						rbErrs = append(rbErrs, rerr)
 					}
-					tx.sess.releaseCursor(img.URI, idxCur)
+					tx.releaseSessCursor(img.URI, idxCur)
 				} else {
 					rbErrs = append(rbErrs, cerr)
 				}
@@ -7210,11 +7233,11 @@ func (tx *WTTx) RollbackTo(name string) error {
 					rbErrs = append(rbErrs, perr)
 				}
 				for _, img := range op.OldIdx {
-					if idxCur, cerr := tx.sess.acquireCursor(img.URI); cerr == nil {
+					if idxCur, cerr := tx.acquireSessCursor(img.URI); cerr == nil {
 						if ierr := insertIndexEntry(idxCur, img.Key, img.Value); ierr != nil {
 							rbErrs = append(rbErrs, ierr)
 						}
-						tx.sess.releaseCursor(img.URI, idxCur)
+						tx.releaseSessCursor(img.URI, idxCur)
 					} else {
 						rbErrs = append(rbErrs, cerr)
 					}
@@ -7226,21 +7249,21 @@ func (tx *WTTx) RollbackTo(name string) error {
 		case storage.OpUpdate:
 			// Undo Update: remove new index entries, restore old index entries, restore old row
 			for _, img := range op.NewIdx {
-				if idxCur, cerr := tx.sess.acquireCursor(img.URI); cerr == nil {
+				if idxCur, cerr := tx.acquireSessCursor(img.URI); cerr == nil {
 					if rerr := removeIndexEntry(idxCur, img.Key); rerr != nil {
 						rbErrs = append(rbErrs, rerr)
 					}
-					tx.sess.releaseCursor(img.URI, idxCur)
+					tx.releaseSessCursor(img.URI, idxCur)
 				} else {
 					rbErrs = append(rbErrs, cerr)
 				}
 			}
 			for _, img := range op.OldIdx {
-				if idxCur, cerr := tx.sess.acquireCursor(img.URI); cerr == nil {
+				if idxCur, cerr := tx.acquireSessCursor(img.URI); cerr == nil {
 					if ierr := insertIndexEntry(idxCur, img.Key, img.Value); ierr != nil {
 						rbErrs = append(rbErrs, ierr)
 					}
-					tx.sess.releaseCursor(img.URI, idxCur)
+					tx.releaseSessCursor(img.URI, idxCur)
 				} else {
 					rbErrs = append(rbErrs, cerr)
 				}
@@ -7377,16 +7400,16 @@ func (tx *WTTx) putRawBytesLocked(tableName string, pk storage.Value, recBytes [
 				continue
 			}
 			idxURI := tbl.IndexFileURI()
-			idxCur, err := tx.sess.acquireCursor(idxURI)
+			idxCur, err := tx.acquireSessCursor(idxURI)
 			if err != nil {
 				return err
 			}
 			k, v, _ := formatIndexKeyValue(rec, &idx, pkStr)
 			if err := insertIndexEntry(idxCur, k, v); err != nil {
-				tx.sess.releaseCursor(idxURI, idxCur)
+				tx.releaseSessCursor(idxURI, idxCur)
 				return err
 			}
-			tx.sess.releaseCursor(idxURI, idxCur)
+			tx.releaseSessCursor(idxURI, idxCur)
 		}
 	}
 	if tx.readCache != nil {
@@ -7452,14 +7475,27 @@ type WTCursor struct {
 	eof        bool
 	hasPending bool
 	err        error
+	sessMuHeld bool
+}
+
+func (c *WTCursor) lockSess() {
+	if !c.sessMuHeld {
+		c.sess.mu.Lock()
+	}
+}
+
+func (c *WTCursor) unlockSess() {
+	if !c.sessMuHeld {
+		c.sess.mu.Unlock()
+	}
 }
 
 func (c *WTCursor) Next() bool {
 	if c.sess == nil {
 		return false
 	}
-	c.sess.mu.Lock()
-	defer c.sess.mu.Unlock()
+	c.lockSess()
+	defer c.unlockSess()
 	if c.closed || c.cur == nil || c.eof || c.err != nil || c.sess.closed || c.sess.sess == nil {
 		return false
 	}
@@ -7483,8 +7519,8 @@ func (c *WTCursor) NextRawBatch(slab *[]byte, offsets *[]uint32, maxRows int) in
 	if c.sess == nil || maxRows <= 0 {
 		return 0
 	}
-	c.sess.mu.Lock()
-	defer c.sess.mu.Unlock()
+	c.lockSess()
+	defer c.unlockSess()
 	if c.closed || c.cur == nil || c.err != nil || c.sess.closed || c.sess.sess == nil {
 		return 0
 	}
@@ -7569,27 +7605,27 @@ func (c *WTCursor) Record() (storage.Record, error) {
 	if c.sess == nil {
 		return nil, fmt.Errorf("cursor closed")
 	}
-	c.sess.mu.Lock()
+	c.lockSess()
 	if c.err != nil {
 		err := c.err
-		c.sess.mu.Unlock()
+		c.unlockSess()
 		return nil, err
 	}
 	if c.closed || c.cur == nil || c.eof || c.sess.closed || c.sess.sess == nil {
-		c.sess.mu.Unlock()
+		c.unlockSess()
 		return nil, fmt.Errorf("cursor closed")
 	}
 
 	var pData unsafe.Pointer
 	var sz C.size_t
 	if ret := C.go_wt_cursor_get_val_raw(c.cur, &pData, &sz); ret != 0 || pData == nil {
-		c.sess.mu.Unlock()
+		c.unlockSess()
 		return nil, fmt.Errorf("cursor_get_val_raw failed: %d", ret)
 	}
 	bufPtr := storage.GetTupleBuffer()
 	defer storage.PutTupleBuffer(bufPtr)
 	*bufPtr = append((*bufPtr)[:0], unsafe.Slice((*byte)(pData), int(sz))...)
-	c.sess.mu.Unlock()
+	c.unlockSess()
 
 	return decodeRecord(c.schema, *bufPtr)
 }
@@ -7598,27 +7634,27 @@ func (c *WTCursor) Row() (storage.Row, error) {
 	if c.sess == nil {
 		return storage.Row{}, fmt.Errorf("cursor closed")
 	}
-	c.sess.mu.Lock()
+	c.lockSess()
 	if c.err != nil {
 		err := c.err
-		c.sess.mu.Unlock()
+		c.unlockSess()
 		return storage.Row{}, err
 	}
 	if c.closed || c.cur == nil || c.eof || c.sess.closed || c.sess.sess == nil {
-		c.sess.mu.Unlock()
+		c.unlockSess()
 		return storage.Row{}, fmt.Errorf("cursor closed")
 	}
 
 	var pData unsafe.Pointer
 	var sz C.size_t
 	if ret := C.go_wt_cursor_get_val_raw(c.cur, &pData, &sz); ret != 0 || pData == nil {
-		c.sess.mu.Unlock()
+		c.unlockSess()
 		return storage.Row{}, fmt.Errorf("cursor_get_val_raw failed: %d", ret)
 	}
 	bufPtr := storage.GetTupleBuffer()
 	defer storage.PutTupleBuffer(bufPtr)
 	*bufPtr = append((*bufPtr)[:0], unsafe.Slice((*byte)(pData), int(sz))...)
-	c.sess.mu.Unlock()
+	c.unlockSess()
 
 	return decodeRow(c.schema, *bufPtr)
 }
@@ -7627,8 +7663,8 @@ func (c *WTCursor) RawTuple() ([]byte, bool) {
 	if c.sess == nil {
 		return nil, false
 	}
-	c.sess.mu.Lock()
-	defer c.sess.mu.Unlock()
+	c.lockSess()
+	defer c.unlockSess()
 	if c.err != nil || c.closed || c.cur == nil || c.eof || c.sess.closed || c.sess.sess == nil {
 		return nil, false
 	}
@@ -7649,8 +7685,8 @@ func (c *WTCursor) RawTupleBuffer(dest *[]byte) bool {
 	if c.sess == nil {
 		return false
 	}
-	c.sess.mu.Lock()
-	defer c.sess.mu.Unlock()
+	c.lockSess()
+	defer c.unlockSess()
 	if c.err != nil || c.closed || c.cur == nil || c.eof || c.sess.closed || c.sess.sess == nil {
 		return false
 	}
@@ -7682,8 +7718,8 @@ func decodeRow(schema *storage.TableSchema, data []byte) (storage.Row, error) {
 
 func (c *WTCursor) Close() error {
 	if c.sess != nil {
-		c.sess.mu.Lock()
-		defer c.sess.mu.Unlock()
+		c.lockSess()
+		defer c.unlockSess()
 	}
 	if c.closed || c.cur == nil {
 		return c.err
@@ -7701,8 +7737,8 @@ func (c *WTCursor) Close() error {
 
 func (c *WTCursor) Err() error {
 	if c.sess != nil {
-		c.sess.mu.Lock()
-		defer c.sess.mu.Unlock()
+		c.lockSess()
+		defer c.unlockSess()
 	}
 	return c.err
 }
