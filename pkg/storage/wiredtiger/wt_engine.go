@@ -3583,8 +3583,12 @@ func (s *WTSession) Close() error {
 
 func (s *WTSession) acquireCursor(uri string) (*C.WT_CURSOR, error) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.acquireCursorLocked(uri)
+}
+
+func (s *WTSession) acquireCursorLocked(uri string) (*C.WT_CURSOR, error) {
 	if s.closed || s.sess == nil {
-		s.mu.Unlock()
 		return nil, fmt.Errorf("session is closed")
 	}
 	s.flushPendingClosesLocked()
@@ -3593,7 +3597,6 @@ func (s *WTSession) acquireCursor(uri string) (*C.WT_CURSOR, error) {
 		idx := len(pool) - 1
 		cur := pool[idx]
 		s.cursorPool[uri] = pool[:idx]
-		s.mu.Unlock()
 		return cur, nil
 	}
 	s.mu.Unlock()
@@ -3605,7 +3608,6 @@ func (s *WTSession) acquireCursor(uri string) (*C.WT_CURSOR, error) {
 	isIdx := s.engine != nil && s.engine.isIndexFileURI(uri)
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	if s.closed || s.sess == nil {
 		return nil, fmt.Errorf("session is closed")
@@ -3797,6 +3799,7 @@ type WTTx struct {
 	commitLSN         int64
 	commitTimestamp   int64
 	mu                sync.Mutex
+	sessMuHeld        bool
 	closed            bool
 	hasWrites         bool
 	forceSync         bool
@@ -3981,7 +3984,13 @@ func (tx *WTTx) getTxCursor(uri string) (*C.WT_CURSOR, error) {
 	if cur, ok := tx.txCursors[uri]; ok {
 		return cur, nil
 	}
-	cur, err := tx.sess.acquireCursor(uri)
+	var cur *C.WT_CURSOR
+	var err error
+	if tx.sessMuHeld {
+		cur, err = tx.sess.acquireCursorLocked(uri)
+	} else {
+		cur, err = tx.sess.acquireCursor(uri)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -4328,6 +4337,14 @@ func (tx *WTTx) Insert(tableName string, record storage.Record) error {
 		}
 		return ttx.Insert(tableName, record)
 	}
+	if tx.sess != nil {
+		tx.sess.mu.Lock()
+		tx.sessMuHeld = true
+		defer func() {
+			tx.sessMuHeld = false
+			tx.sess.mu.Unlock()
+		}()
+	}
 
 	tbl, err := tx.getTableLocked(tableName)
 	if err != nil {
@@ -4355,6 +4372,14 @@ func (tx *WTTx) InsertRow(tableName string, row storage.Row) error {
 			return err
 		}
 		return ttx.InsertRow(tableName, row)
+	}
+	if tx.sess != nil {
+		tx.sess.mu.Lock()
+		tx.sessMuHeld = true
+		defer func() {
+			tx.sessMuHeld = false
+			tx.sess.mu.Unlock()
+		}()
 	}
 
 	tbl, err := tx.getTableLocked(tableName)
@@ -4386,6 +4411,14 @@ func (tx *WTTx) BatchInsert(tableName string, records []storage.Record) error {
 			return err
 		}
 		return ttx.BatchInsert(tableName, records)
+	}
+	if tx.sess != nil {
+		tx.sess.mu.Lock()
+		tx.sessMuHeld = true
+		defer func() {
+			tx.sessMuHeld = false
+			tx.sess.mu.Unlock()
+		}()
 	}
 
 	tbl, err := tx.getTableLocked(tableName)
@@ -4422,6 +4455,14 @@ func (tx *WTTx) BatchInsertRows(tableName string, rows []storage.Row) error {
 			return err
 		}
 		return ttx.BatchInsertRows(tableName, rows)
+	}
+	if tx.sess != nil {
+		tx.sess.mu.Lock()
+		tx.sessMuHeld = true
+		defer func() {
+			tx.sessMuHeld = false
+			tx.sess.mu.Unlock()
+		}()
 	}
 
 	tbl, err := tx.getTableLocked(tableName)
@@ -5048,6 +5089,14 @@ func (tx *WTTx) Update(tableName string, pk storage.Value, record storage.Record
 		}
 		return ttx.Update(tableName, pk, record)
 	}
+	if tx.sess != nil {
+		tx.sess.mu.Lock()
+		tx.sessMuHeld = true
+		defer func() {
+			tx.sessMuHeld = false
+			tx.sess.mu.Unlock()
+		}()
+	}
 
 	tbl, err := tx.getTableLocked(tableName)
 	if err != nil {
@@ -5075,6 +5124,14 @@ func (tx *WTTx) UpdateRow(tableName string, pk storage.Value, row storage.Row) e
 			return err
 		}
 		return ttx.UpdateRow(tableName, pk, row)
+	}
+	if tx.sess != nil {
+		tx.sess.mu.Lock()
+		tx.sessMuHeld = true
+		defer func() {
+			tx.sessMuHeld = false
+			tx.sess.mu.Unlock()
+		}()
 	}
 
 	tbl, err := tx.getTableLocked(tableName)
@@ -5427,6 +5484,14 @@ func (tx *WTTx) Delete(tableName string, pk storage.Value) error {
 			return err
 		}
 		return ttx.Delete(tableName, pk)
+	}
+	if tx.sess != nil {
+		tx.sess.mu.Lock()
+		tx.sessMuHeld = true
+		defer func() {
+			tx.sessMuHeld = false
+			tx.sess.mu.Unlock()
+		}()
 	}
 
 	return tx.deleteLocked(tableName, pk)
