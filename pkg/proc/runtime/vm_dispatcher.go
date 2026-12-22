@@ -285,7 +285,7 @@ func (f *VMFrame) Execute(startPC int) (res any, err error) {
 	pc := startPC
 	iterCount := 0
 
-	const maxVMInstructions = 1_000_000
+	const maxVMInstructions = 10_000_000
 	hasDeadline := false
 	if f.ctx != nil {
 		_, hasDeadline = f.ctx.Deadline()
