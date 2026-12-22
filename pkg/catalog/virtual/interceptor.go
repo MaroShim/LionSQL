@@ -81,7 +81,7 @@ func IsVirtualCatalogJoinQuery(sql string) bool {
 	if info.HasTable("SYS.COLUMNS", "SYS.ALL_COLUMNS") && (info.hasJoin || info.HasTable("SYS.TYPES", "SYS.TABLES") || info.HasIdent("SYS.TYPES", "SYS.TABLES")) {
 		return true
 	}
-	if info.HasTable("SYS.INDEXES") && (info.hasJoin || info.HasIdent("IS_PRIMARY_KEY", "TYPE_DESC", "HAS_FILTER", "INDEX_ID")) {
+	if info.HasTable("SYS.INDEXES") && (info.hasJoin || info.HasTable("SYS.TABLES", "SYS.INDEX_COLUMNS", "SYS.COLUMNS", "SYS.DATA_SPACES") || info.HasEq("IS_PRIMARY_KEY", "1") || info.HasEq("IS_PRIMARY_KEY", "0")) {
 		return true
 	}
 	if info.HasTable(
@@ -116,7 +116,7 @@ func IsVirtualCatalogJoinQuery(sql string) bool {
 	if info.HasTable("INFORMATION_SCHEMA.TABLES") && info.HasTable("PG_CLASS") {
 		return true
 	}
-	if info.HasTable("PG_CONSTRAINT") && (info.hasJoin || info.HasIdent("UNNEST", "SRC_TBL", "CONKEY", "CONFRELID")) {
+	if info.HasTable("PG_CONSTRAINT") && (info.hasJoin || info.HasIdent("UNNEST", "SRC_TBL", "CONKEY", "CONFRELID", "HAS_AUTO_INCREMENT")) {
 		return true
 	}
 	if info.HasTable("PG_INDEX") && (info.hasJoin || info.HasTable("PG_NAMESPACE") || info.HasIdent("INDEX_NAME", "INDKEY", "INDRELID", "INDEXRELID")) {
@@ -496,21 +496,21 @@ var catalogRouteTable = []RouteRule{
 		},
 	},
 	{
-		Name: "PG_ConstraintsPrimary",
-		Match: func(info *catalogQueryInfo) bool {
-			return info.HasTable("PG_CONSTRAINT") && !info.HasIdent("HASH_CODE_COLUMNS") && (!info.HasTable("PG_ATTRIBUTE") || info.HasAllIdents("KEY_SEQ", "PK_NAME"))
-		},
-		Handler: func(src Source, sql string) (*Result, error) {
-			return execPgConstraintPrimaryKeySelect(src, sql)
-		},
-	},
-	{
 		Name: "PG_ConstraintsColumnIntrospection",
 		Match: func(info *catalogQueryInfo) bool {
 			return info.HasTable("PG_CONSTRAINT") && info.HasAllIdents("HAS_AUTO_INCREMENT", "CONTYPE")
 		},
 		Handler: func(src Source, sql string) (*Result, error) {
 			return execPgConstraintColumnIntrospectionSelect(src, sql)
+		},
+	},
+	{
+		Name: "PG_ConstraintsPrimary",
+		Match: func(info *catalogQueryInfo) bool {
+			return info.HasTable("PG_CONSTRAINT") && !info.HasIdent("HASH_CODE_COLUMNS") && (!info.HasTable("PG_ATTRIBUTE") || info.HasAllIdents("KEY_SEQ", "PK_NAME"))
+		},
+		Handler: func(src Source, sql string) (*Result, error) {
+			return execPgConstraintPrimaryKeySelect(src, sql)
 		},
 	},
 	{

@@ -214,7 +214,7 @@ func WriteRowDescription(w io.Writer, cols []ColumnMeta) error {
 			typeSize = 1
 		case 21: // INT2
 			typeSize = 2
-		case 23: // INT4
+		case 23, 26: // INT4, OID
 			typeSize = 4
 		case 20: // INT8
 			typeSize = 8
@@ -271,7 +271,7 @@ func appendRowDescription(dst []byte, cols []ColumnMeta) []byte {
 			typeSize = 1
 		case 21: // INT2
 			typeSize = 2
-		case 23: // INT4
+		case 23, 26: // INT4, OID
 			typeSize = 4
 		case 20: // INT8
 			typeSize = 8
@@ -546,16 +546,24 @@ func WriteError(w io.Writer, message string) error {
 		code = "23502" // not_null_violation
 	} else if strings.Contains(upper, "DIVISION BY ZERO") || strings.Contains(upper, "DIVIDE BY ZERO") {
 		code = "22012" // division_by_zero
-	} else if strings.Contains(upper, "OUT OF RANGE") {
+	} else if strings.Contains(upper, "OUT OF RANGE") && (strings.Contains(upper, "DATE") || strings.Contains(upper, "TIME")) {
 		code = "22008" // datetime_field_overflow
-	} else if strings.Contains(upper, "INVALID INPUT SYNTAX") {
+	} else if strings.Contains(upper, "INVALID INPUT SYNTAX") && (strings.Contains(upper, "DATE") || strings.Contains(upper, "TIME")) {
 		code = "22007" // invalid_datetime_format
+	} else if strings.Contains(upper, "ARITHMETIC OVERFLOW") || strings.Contains(upper, "NUMERIC VALUE OUT OF RANGE") || strings.Contains(upper, "OUT OF RANGE") {
+		code = "22003" // numeric_value_out_of_range
+	} else if strings.Contains(upper, "INVALID INPUT SYNTAX") || strings.Contains(upper, "INVALID TEXT REPRESENTATION") || strings.Contains(upper, "CANNOT CONVERT") {
+		code = "22P02" // invalid_text_representation
 	} else if strings.Contains(upper, "IS AMBIGUOUS") {
 		code = "42702" // ambiguous_column
 	} else if strings.Contains(upper, "COLUMN") && (strings.Contains(upper, "DOES NOT EXIST") || strings.Contains(upper, "NOT FOUND")) {
 		code = "42703" // undefined_column
 	} else if strings.Contains(upper, "INDEX") && (strings.Contains(upper, "DOES NOT EXIST") || strings.Contains(upper, "NOT FOUND")) {
 		code = "42704" // undefined_object (standard PostgreSQL error code for non-existent index)
+	} else if strings.Contains(upper, "PREPARED STATEMENT") && strings.Contains(upper, "DOES NOT EXIST") {
+		code = "26000" // invalid_sql_statement_name
+	} else if strings.Contains(upper, "PORTAL") && strings.Contains(upper, "DOES NOT EXIST") {
+		code = "34000" // invalid_cursor_name
 	} else if strings.Contains(upper, "NOT FOUND") || strings.Contains(upper, "DOES NOT EXIST") {
 		code = "42P01" // undefined_table / undefined_relation
 	} else if strings.Contains(upper, "MUST APPEAR IN THE GROUP BY CLAUSE") || strings.Contains(upper, "ARE NOT ALLOWED IN") {
@@ -564,7 +572,7 @@ func WriteError(w io.Writer, message string) error {
 		code = "42601" // syntax_error / subquery error
 	} else if strings.Contains(upper, "SYNTAX") {
 		code = "42601" // syntax_error
-	} else if strings.Contains(upper, "PERMISSION DENIED") {
+	} else if strings.Contains(upper, "PERMISSION DENIED") || strings.Contains(upper, "INSUFFICIENT PRIVILEGE") {
 		code = "42501" // insufficient_privilege
 	} else if strings.Contains(upper, "CURRENT TRANSACTION IS ABORTED") {
 		code = "25P02" // in_failed_sql_transaction

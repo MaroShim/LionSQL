@@ -477,56 +477,47 @@ func WriteReturnValue(buf *bytes.Buffer, paramOrdinal uint16, paramName string, 
 }
 
 // BuildError builds an ERROR token (0xAA).
-func BuildError(number int32, state byte, class byte, msg, serverName, procName string, lineNum int32) []byte {
-	var payload bytes.Buffer
+func buildErrorOrInfoToken(tokenType byte, number int32, state byte, class byte, msg, serverName, procName string, lineNum int32) []byte {
+	var srvBuf, procBuf bytes.Buffer
+	writeBVarchar(&srvBuf, serverName)
+	writeBVarchar(&procBuf, procName)
 
+	// Fixed fields: number(4) + state(1) + class(1) + msgLen(2) + srv + proc + lineNum(4)
+	fixedOverhead := 4 + 1 + 1 + 2 + srvBuf.Len() + procBuf.Len() + 4
+	maxMsgBytes := 65535 - fixedOverhead
+	if maxMsgBytes < 0 {
+		maxMsgBytes = 0
+	}
+	maxMsgBytes &^= 1 // keep UTF-16LE even byte count
+	msgU16 := EncodeUTF16LE(msg)
+	if len(msgU16) > maxMsgBytes {
+		msgU16 = msgU16[:maxMsgBytes]
+	}
+
+	var payload bytes.Buffer
 	_ = binary.Write(&payload, binary.LittleEndian, number)
 	payload.WriteByte(state)
-	payload.WriteByte(class) // Severity
-
-	// MsgText: US_VARCHAR (uint16 char length + UTF-16LE)
-	writeUSVarchar(&payload, msg)
-
-	// ServerName: B_VARCHAR
-	writeBVarchar(&payload, serverName)
-
-	// ProcName: B_VARCHAR
-	writeBVarchar(&payload, procName)
-
-	// LineNumber: int32 LE (TDS 7.2+)
+	payload.WriteByte(class)
+	_ = binary.Write(&payload, binary.LittleEndian, uint16(len(msgU16)/2))
+	payload.Write(msgU16)
+	payload.Write(srvBuf.Bytes())
+	payload.Write(procBuf.Bytes())
 	_ = binary.Write(&payload, binary.LittleEndian, lineNum)
 
 	var buf bytes.Buffer
-	buf.WriteByte(TokenError)
+	buf.WriteByte(tokenType)
 	_ = binary.Write(&buf, binary.LittleEndian, uint16(payload.Len()))
 	buf.Write(payload.Bytes())
 	return buf.Bytes()
 }
 
+func BuildError(number int32, state byte, class byte, msg, serverName, procName string, lineNum int32) []byte {
+	return buildErrorOrInfoToken(TokenError, number, state, class, msg, serverName, procName, lineNum)
+}
+
 // BuildInfo builds an INFO token (0xAB).
 func BuildInfo(number int32, state byte, class byte, msg, serverName, procName string, lineNum int32) []byte {
-	var payload bytes.Buffer
-
-	_ = binary.Write(&payload, binary.LittleEndian, number)
-	payload.WriteByte(state)
-	payload.WriteByte(class)
-
-	// MsgText: US_VARCHAR (uint16 char length + UTF-16LE)
-	writeUSVarchar(&payload, msg)
-
-	// ServerName: B_VARCHAR
-	writeBVarchar(&payload, serverName)
-
-	// ProcName: B_VARCHAR
-	writeBVarchar(&payload, procName)
-
-	_ = binary.Write(&payload, binary.LittleEndian, lineNum)
-
-	var buf bytes.Buffer
-	buf.WriteByte(TokenInfo)
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(payload.Len()))
-	buf.Write(payload.Bytes())
-	return buf.Bytes()
+	return buildErrorOrInfoToken(TokenInfo, number, state, class, msg, serverName, procName, lineNum)
 }
 
 // WriteInfoDirect writes an INFO token (0xAB) directly into buf.

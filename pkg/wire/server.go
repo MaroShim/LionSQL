@@ -1225,7 +1225,7 @@ func (s *Server) handleBind(conn net.Conn, payload []byte, statements *PreparedS
 
 	stmt, exists := statements.Get(stmtName)
 	if !exists {
-		_ = WriteError(conn, fmt.Sprintf("prepared statement %q does not exist", stmtName))
+		_ = WriteErrorWithCode(conn, fmt.Sprintf("prepared statement %q does not exist", stmtName), "26000")
 		return
 	}
 
@@ -1356,6 +1356,11 @@ func decodeBinaryParamValueChecked(b []byte, oid int32) (storage.Value, error) {
 			return storage.IntValue(int64(int32(binary.BigEndian.Uint32(b)))), nil
 		}
 		return storage.Value{}, fmt.Errorf("invalid binary INT4 length %d", len(b))
+	case 26: // OID
+		if len(b) >= 4 {
+			return storage.IntValue(int64(binary.BigEndian.Uint32(b))), nil
+		}
+		return storage.Value{}, fmt.Errorf("invalid binary OID length %d", len(b))
 	case 20: // INT8
 		if len(b) >= 8 {
 			return storage.IntValue(int64(binary.BigEndian.Uint64(b))), nil
@@ -1566,7 +1571,7 @@ func (s *Server) handleDescribe(conn net.Conn, payload []byte, statements *Prepa
 	if targetType == 'S' {
 		stmt, exists := statements.Get(targetName)
 		if !exists {
-			_ = WriteError(conn, fmt.Sprintf("prepared statement %q does not exist", targetName))
+			_ = WriteErrorWithCode(conn, fmt.Sprintf("prepared statement %q does not exist", targetName), "26000")
 			return
 		}
 		inferredTypes := s.inferParamTypes(stmt.Query, len(stmt.ParamTypes))
@@ -1588,7 +1593,7 @@ func (s *Server) handleDescribe(conn net.Conn, payload []byte, statements *Prepa
 					return
 				}
 			}
-			_ = WriteError(conn, fmt.Sprintf("portal %q does not exist", targetName))
+			_ = WriteErrorWithCode(conn, fmt.Sprintf("portal %q does not exist", targetName), "34000")
 			return
 		}
 		var paramTypes []int32
@@ -2139,7 +2144,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 
 	portal, exists := portals[portalName]
 	if !exists {
-		_ = WriteError(conn, fmt.Sprintf("portal %q does not exist", portalName))
+		_ = WriteErrorWithCode(conn, fmt.Sprintf("portal %q does not exist", portalName), "34000")
 		return
 	}
 
@@ -2359,7 +2364,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 	if !portal.Executed {
 		// Standard session SQL execution fallback
 		if portal.Statement == nil {
-			_ = WriteError(conn, fmt.Sprintf("portal %q has no bound statement", portalName))
+			_ = WriteErrorWithCode(conn, fmt.Sprintf("portal %q has no bound statement", portalName), "34000")
 			return
 		}
 		pTypes := portal.Statement.ParamTypes
@@ -3389,9 +3394,15 @@ func decodeBinaryArray(b []byte, arrayOID int32) string {
 		}
 		var elemStr string
 		switch elemType {
-		case 23, 26: // INT4, OID
+		case 23: // INT4
 			if len(elemBytes) == 4 {
 				elemStr = strconv.FormatInt(int64(int32(binary.BigEndian.Uint32(elemBytes))), 10)
+			} else {
+				elemStr = string(elemBytes)
+			}
+		case 26: // OID
+			if len(elemBytes) == 4 {
+				elemStr = strconv.FormatUint(uint64(binary.BigEndian.Uint32(elemBytes)), 10)
 			} else {
 				elemStr = string(elemBytes)
 			}
@@ -3531,13 +3542,13 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 		return []byte(fmt.Sprintf("%v", val))
 	}
 	switch oid {
-	case 23: // INT4 fallback for non-standard numeric/string types
-		var n int32
-		if i, err := strconv.ParseInt(fmt.Sprintf("%v", val), 10, 32); err == nil {
-			n = int32(i)
+	case 23, 26: // INT4, OID fallback for non-standard numeric/string types
+		var n uint32
+		if i, err := strconv.ParseInt(fmt.Sprintf("%v", val), 10, 64); err == nil {
+			n = uint32(i)
 		}
 		b := make([]byte, 4)
-		binary.BigEndian.PutUint32(b, uint32(n))
+		binary.BigEndian.PutUint32(b, n)
 		return b
 	case 20: // INT8 fallback
 		var n int64
@@ -3690,13 +3701,20 @@ func encodePgBinaryArray(val any, arrayOID int32) []byte {
 	case 1028:
 		elemOID = 26 // _oid -> oid
 	}
-	s := strings.TrimSpace(fmt.Sprintf("%v", val))
-	if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
-		s = s[1 : len(s)-1]
-	}
 	var elems []string
-	if s != "" {
-		elems = sqlutil.SplitTopLevel(s, ',')
+	if uSlice, ok := val.([]uint32); ok {
+		elems = make([]string, len(uSlice))
+		for i, u := range uSlice {
+			elems[i] = strconv.FormatUint(uint64(u), 10)
+		}
+	} else {
+		s := strings.TrimSpace(fmt.Sprintf("%v", val))
+		if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
+			s = s[1 : len(s)-1]
+		}
+		if s != "" {
+			elems = sqlutil.SplitTopLevel(s, ',')
+		}
 	}
 	var buf bytes.Buffer
 	ndim := int32(1)

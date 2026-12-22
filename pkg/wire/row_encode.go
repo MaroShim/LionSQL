@@ -338,8 +338,8 @@ func appendBinaryInt(dst []byte, n int64, oid int32) ([]byte, bool, bool) {
 	switch oid {
 	case 21: // INT2
 		return binary.BigEndian.AppendUint16(dst, uint16(int16(n))), true, false
-	case 23: // INT4
-		return binary.BigEndian.AppendUint32(dst, uint32(int32(n))), true, false
+	case 23, 26: // INT4, OID
+		return binary.BigEndian.AppendUint32(dst, uint32(n)), true, false
 	case 20: // INT8
 		return binary.BigEndian.AppendUint64(dst, uint64(n)), true, false
 	default:

@@ -655,8 +655,15 @@ func writeTdsTextColumn(buf *bytes.Buffer, col ColumnInfo, val any, utf16 bool) 
 			buf.WriteByte(0)
 			buf.WriteByte(0)
 			nBytes := WriteUTF16LEDirect(buf, s)
+			if nBytes > 65534 {
+				nBytes = 65534
+				buf.Truncate(startLen + 2 + nBytes)
+			}
 			binary.LittleEndian.PutUint16(buf.Bytes()[startLen:startLen+2], uint16(nBytes))
 		} else {
+			if len(s) > 65534 {
+				s = s[:65534]
+			}
 			var b [2]byte
 			binary.LittleEndian.PutUint16(b[:], uint16(len(s)))
 			buf.Write(b[:])
@@ -680,8 +687,15 @@ func writeTdsTextColumn(buf *bytes.Buffer, col ColumnInfo, val any, utf16 bool) 
 		buf.WriteByte(0)
 		buf.WriteByte(0)
 		nBytes := writeUTF16LEBytes(buf, raw)
+		if nBytes > 65534 {
+			nBytes = 65534
+			buf.Truncate(startLen + 2 + nBytes)
+		}
 		binary.LittleEndian.PutUint16(buf.Bytes()[startLen:startLen+2], uint16(nBytes))
 	} else {
+		if len(raw) > 65534 {
+			raw = raw[:65534]
+		}
 		var b [2]byte
 		binary.LittleEndian.PutUint16(b[:], uint16(len(raw)))
 		buf.Write(b[:])

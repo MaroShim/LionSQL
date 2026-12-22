@@ -78,40 +78,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 				if !c.Nullable {
 					nullableStr = "NO"
 				}
-				systemTypeID := 56
-				userTypeID := 56
-				maxLength := 4
-				prec := 10
-				scale := 0
-				dataTypeStr := c.Type.String()
-				if c.IsRowVersion {
-					systemTypeID, userTypeID, maxLength, prec, scale = 189, 189, 8, 0, 0
-					dataTypeStr = "rowversion"
-				} else {
-					switch c.Type {
-					case storage.TypeInt:
-						systemTypeID, userTypeID, maxLength, prec = 56, 56, 4, 10
-					case storage.TypeReal:
-						systemTypeID, userTypeID, maxLength, prec = 59, 59, 4, 24
-					case storage.TypeFloat:
-						systemTypeID, userTypeID, maxLength, prec = 62, 62, 8, 53
-					case storage.TypeVarChar:
-						systemTypeID, userTypeID, maxLength, prec = 167, 167, 8000, 0
-					case storage.TypeBool:
-						systemTypeID, userTypeID, maxLength, prec = 104, 104, 1, 1
-					case storage.TypeDateTime:
-						systemTypeID, userTypeID, maxLength, prec, scale = 61, 61, 8, 23, 3
-					case storage.TypeDecimal:
-						p, s := c.Precision, c.Scale
-						if p <= 0 {
-							p = 18
-						}
-						if s < 0 {
-							s = 2
-						}
-						systemTypeID, userTypeID, maxLength, prec, scale = 108, 108, 17, p, s
-					}
-				}
+				systemTypeID, userTypeID, maxLength, prec, scale, dataTypeStr := mssqlTypeMeta(c.Type, c.IsRowVersion, c.Precision, c.Scale)
 				allRows = append(allRows, map[string]any{
 					"table_name":       t.Name,
 					"column_name":      c.Name,
@@ -324,7 +291,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 			"routine_name", "routine_type", "routine_schema", "created_date",
 		}
 		if src != nil {
-			for pIdx, p := range src.ListProcedures() {
+			for pIdx, p := range src.GetSortedProcedures() {
 				createdDate := p.CreatedAt
 				if createdDate.IsZero() {
 					createdDate = defaultDate
@@ -364,19 +331,20 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 			"has_default_value", "is_xml_document", "default_value",
 		}
 		if src != nil {
-			for pIdx, p := range src.ListProcedures() {
+			for pIdx, p := range src.GetSortedProcedures() {
 				objID := int32(procObjectID(pIdx))
 				for paramIdx, param := range p.Params {
 					paramID := int32(paramIdx + 1)
+					sysTID, usrTID, maxLen, prec, sc, _ := mssqlTypeMeta(param.Type, false, 0, 0)
 					allRows = append(allRows, map[string]any{
 						"object_id":         objID,
 						"name":              param.Name,
 						"parameter_id":      paramID,
-						"system_type_id":    int32(56),
-						"user_type_id":      int32(56),
-						"max_length":        int16(8),
-						"precision":         uint8(10),
-						"scale":             uint8(0),
+						"system_type_id":    int32(sysTID),
+						"user_type_id":      int32(usrTID),
+						"max_length":        int16(maxLen),
+						"precision":         uint8(prec),
+						"scale":             uint8(sc),
 						"is_output":         false,
 						"is_cursor_ref":     false,
 						"has_default_value": false,
@@ -465,7 +433,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 			})
 		}
 		if src != nil {
-			for vIdx, v := range src.ListViews() {
+			for vIdx, v := range src.GetSortedViews() {
 				allRows = append(allRows, map[string]any{
 					"name":                v.Name,
 					"object_id":           viewObjectID(vIdx),
@@ -484,7 +452,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 					"is_schema_published": false,
 				})
 			}
-			for pIdx, p := range src.ListProcedures() {
+			for pIdx, p := range src.GetSortedProcedures() {
 				allRows = append(allRows, map[string]any{
 					"name":                p.Name,
 					"object_id":           procObjectID(pIdx),
@@ -509,7 +477,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 	case "sys.views", "sysviews", "sys_views", "sys.all_views", "sysallviews", "sys_all_views":
 		columns = []string{"name", "object_id", "schema_id", "create_date", "modify_date"}
 		if src != nil {
-			for vIdx, v := range src.ListViews() {
+			for vIdx, v := range src.GetSortedViews() {
 				allRows = append(allRows, map[string]any{
 					"name":        v.Name,
 					"object_id":   viewObjectID(vIdx),
@@ -906,7 +874,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 		if src != nil {
 			views := src.GetSortedViews()
 			if len(views) == 0 {
-				views = src.ListViews()
+				views = src.GetSortedViews()
 			}
 			for vIdx, v := range views {
 				allRows = append(allRows, map[string]any{
@@ -924,7 +892,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 			}
 			procs := src.GetSortedProcedures()
 			if len(procs) == 0 {
-				procs = src.ListProcedures()
+				procs = src.GetSortedProcedures()
 			}
 			for pIdx, p := range procs {
 				allRows = append(allRows, map[string]any{
@@ -949,7 +917,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 		if src != nil {
 			views := src.GetSortedViews()
 			if len(views) == 0 {
-				views = src.ListViews()
+				views = src.GetSortedViews()
 			}
 			for vIdx, v := range views {
 				allRows = append(allRows, map[string]any{
@@ -967,7 +935,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 			}
 			procs := src.GetSortedProcedures()
 			if len(procs) == 0 {
-				procs = src.ListProcedures()
+				procs = src.GetSortedProcedures()
 			}
 			for pIdx, p := range procs {
 				allRows = append(allRows, map[string]any{
@@ -1172,4 +1140,45 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 	}
 
 	return nil, nil, false, nil
+}
+
+func mssqlSystemTypeID(t storage.DataType, isRowVersion bool) int {
+	sysTID, _, _, _, _, _ := mssqlTypeMeta(t, isRowVersion, 0, 0)
+	return sysTID
+}
+
+func mssqlTypeMeta(t storage.DataType, isRowVersion bool, prec, scale int) (systemTypeID, userTypeID, maxLength, outPrec, outScale int, dataTypeStr string) {
+	systemTypeID = 56
+	userTypeID = 56
+	maxLength = 4
+	outPrec = 10
+	outScale = 0
+	dataTypeStr = t.String()
+	if isRowVersion {
+		return 189, 189, 8, 0, 0, "rowversion"
+	}
+	switch t {
+	case storage.TypeInt:
+		return 56, 56, 4, 10, 0, dataTypeStr
+	case storage.TypeReal:
+		return 59, 59, 4, 24, 0, dataTypeStr
+	case storage.TypeFloat:
+		return 62, 62, 8, 53, 0, dataTypeStr
+	case storage.TypeVarChar:
+		return 167, 167, 8000, 0, 0, dataTypeStr
+	case storage.TypeBool:
+		return 104, 104, 1, 1, 0, dataTypeStr
+	case storage.TypeDateTime:
+		return 61, 61, 8, 23, 3, dataTypeStr
+	case storage.TypeDecimal:
+		p, s := prec, scale
+		if p <= 0 {
+			p = 18
+		}
+		if s < 0 {
+			s = 2
+		}
+		return 108, 108, 17, p, s, dataTypeStr
+	}
+	return systemTypeID, userTypeID, maxLength, outPrec, outScale, dataTypeStr
 }

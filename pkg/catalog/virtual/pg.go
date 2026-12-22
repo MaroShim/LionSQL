@@ -123,14 +123,33 @@ func pgTypeMod(t storage.DataType, maxLen int) int {
 	return -1
 }
 
-func listTargetTables(src Source, targetRel string, hasRelFilter bool) []*storage.TableSchema {
+func listTargetTablesWithIdx(src Source, targetRel string, hasRelFilter bool) ([]*storage.TableSchema, []int) {
 	if hasRelFilter && targetRel != "" {
-		if t, err := src.GetTable(targetRel); err == nil && t != nil {
-			return []*storage.TableSchema{t}
+		t, err := src.GetTable(targetRel)
+		if err != nil || t == nil {
+			return nil, nil
 		}
-		return nil
+		idx := 0
+		if idxProvider, ok := src.(interface{ GetTableIndex(string) (int, bool) }); ok {
+			if realIdx, found := idxProvider.GetTableIndex(t.Name); found {
+				idx = realIdx
+			}
+		}
+		return []*storage.TableSchema{t}, []int{idx}
 	}
-	tables, _ := src.ListTables()
+	sorted := src.GetSortedTables()
+	if len(sorted) == 0 {
+		sorted, _ = src.ListTables()
+	}
+	idxs := make([]int, len(sorted))
+	for i := range sorted {
+		idxs[i] = i
+	}
+	return sorted, idxs
+}
+
+func listTargetTables(src Source, targetRel string, hasRelFilter bool) []*storage.TableSchema {
+	tables, _ := listTargetTablesWithIdx(src, targetRel, hasRelFilter)
 	return tables
 }
 
@@ -709,7 +728,7 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 		"is_primary", "is_unique", "indkey", "indoption", "oid",
 	}
 	var allRows []map[string]any
-	tables := listTargetTables(src, targetRel, hasRelFilter)
+	tables, tIdxs := listTargetTablesWithIdx(src, targetRel, hasRelFilter)
 	appendIdxRow := func(tblName, idxName string, isPrimary, isUnique bool, toid int) {
 		allRows = append(allRows, map[string]any{
 			"table_name":  tblName,
@@ -736,11 +755,11 @@ func execPgIndexSelect(src Source, sql string) (*Result, error) {
 			"oid":         toid,
 		})
 	}
-	for tIdx, t := range tables {
+	for i, t := range tables {
 		if hasRelFilter && !strings.EqualFold(t.Name, targetRel) {
 			continue
 		}
-		toid := tableBaseOID(tIdx)
+		toid := tableBaseOID(tIdxs[i])
 		hasPK := false
 		for _, c := range t.Columns {
 			if c.PrimaryKey {
@@ -1092,13 +1111,13 @@ func execColumnMetadataSelect(src Source, sql string) (*Result, error) {
 	}
 
 	var allRows []map[string]any
-	tables := listTargetTables(src, targetTable, targetTable != "")
+	tables, tIdxs := listTargetTablesWithIdx(src, targetTable, targetTable != "")
 
-	for tIdx, t := range tables {
+	for i, t := range tables {
 		if targetTable != "" && !strings.EqualFold(t.Name, targetTable) {
 			continue
 		}
-		toid := tableBaseOID(tIdx)
+		toid := tableBaseOID(tIdxs[i])
 		for i, c := range t.Columns {
 			oid := pgTypeOID(c.Type)
 			dtName := pgInfoSchemaDataType(c.Type)

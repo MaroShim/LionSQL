@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"lionsql/pkg/catalog"
@@ -87,6 +88,16 @@ func (s *Coordinator) GetSortedTables() []*storage.TableSchema {
 		return tables[i].Name < tables[j].Name
 	})
 	return tables
+}
+
+// GetTableIndex returns the sorted catalog index of name for stable OID computation.
+func (s *Coordinator) GetTableIndex(name string) (int, bool) {
+	for i, t := range s.GetSortedTables() {
+		if strings.EqualFold(t.Name, name) {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 // GetSortedViews satisfies virtual.Source.
@@ -197,6 +208,15 @@ func (ss *sessionSource) GetSortedTables() []*storage.TableSchema {
 	return tables
 }
 
+func (ss *sessionSource) GetTableIndex(name string) (int, bool) {
+	for i, t := range ss.GetSortedTables() {
+		if strings.EqualFold(t.Name, name) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
 func (ss *sessionSource) GetTable(name string) (*storage.TableSchema, error) {
 	if coord, ok := ss.Source.(*Coordinator); ok {
 		t, err := coord.getTable(ss.cs, name)
@@ -252,6 +272,9 @@ func (ss *sessionSource) GetCurrentDatabase() string {
 }
 
 func (ss *sessionSource) GetTableRowCount(name string) int64 {
+	if coord, ok := ss.Source.(*Coordinator); ok {
+		return coord.GetTableRowCount(coord.resolveStorageTableName(ss.cs, name))
+	}
 	if cp, ok := ss.Source.(interface{ GetTableRowCount(string) int64 }); ok {
 		return cp.GetTableRowCount(name)
 	}

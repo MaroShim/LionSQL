@@ -280,8 +280,10 @@ func (s *AuthService) Authenticate(email, password string) (*Superuser, string, 
 	s.mu.RLock()
 	u, exists := s.users[normEmail]
 	var pwHash string
+	var uCopy Superuser
 	if exists && u != nil {
 		pwHash = u.PasswordHash
+		uCopy = *u
 	}
 	s.mu.RUnlock()
 
@@ -289,11 +291,11 @@ func (s *AuthService) Authenticate(email, password string) (*Superuser, string, 
 		return nil, "", ErrInvalidCredentials
 	}
 
-	token, err := s.GenerateToken(u)
+	token, err := s.GenerateToken(&uCopy)
 	if err != nil {
 		return nil, "", err
 	}
-	return u, token, nil
+	return &uCopy, token, nil
 }
 
 // GenerateToken creates a signed HS256 JWT for the given superuser.
@@ -370,8 +372,10 @@ func (s *AuthService) ValidateToken(tokenStr string) (*Superuser, error) {
 	s.mu.RLock()
 	u, exists := s.usersByID[claims.ID]
 	var tokenKey string
+	var uCopy Superuser
 	if exists && u != nil {
 		tokenKey = u.TokenKey
+		uCopy = *u
 	}
 	s.mu.RUnlock()
 
@@ -383,7 +387,7 @@ func (s *AuthService) ValidateToken(tokenStr string) (*Superuser, error) {
 		return nil, ErrTokenRevoked
 	}
 
-	return u, nil
+	return &uCopy, nil
 }
 
 // RevokeAllTokens rotates the user's TokenKey, immediately invalidating all active JWTs.
@@ -422,7 +426,8 @@ func (s *AuthService) GetUserByID(id string) (*Superuser, error) {
 	if !exists {
 		return nil, ErrUserNotFound
 	}
-	return u, nil
+	uCopy := *u
+	return &uCopy, nil
 }
 
 // CreateAPIKey generates a new API key with the given name, role, and allowed tables.

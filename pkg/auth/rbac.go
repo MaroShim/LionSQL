@@ -217,7 +217,8 @@ func (s *AuthService) GetLogin(name string) (*Login, error) {
 		}
 		return nil, fmt.Errorf("%w: %s", ErrLoginNotFound, name)
 	}
-	return l, nil
+	lCopy := *l
+	return &lCopy, nil
 }
 
 // AuthenticateLogin verifies login name and password.
@@ -244,8 +245,9 @@ func (s *AuthService) AuthenticateLogin(name, password string) (*Login, error) {
 					now := time.Now().UTC()
 					return &Login{Name: norm, IsDisabled: false, CreatedAt: now, UpdatedAt: now}, nil
 				}
+				lCopy := *l
 				s.mu.RUnlock()
-				return l, nil
+				return &lCopy, nil
 			}
 		}
 	}
@@ -271,7 +273,8 @@ func (s *AuthService) AuthenticateLogin(name, password string) (*Login, error) {
 	if !exists || l.IsDisabled || !VerifyPassword(password, l.PasswordHash) {
 		return nil, ErrInvalidCredentials
 	}
-	return l, nil
+	lCopy := *l
+	return &lCopy, nil
 }
 
 // CreateUser registers a database-level principal mapped to a login.
@@ -389,7 +392,9 @@ func (s *AuthService) GetUser(name string) (*User, error) {
 	if !exists {
 		return nil, fmt.Errorf("%w: %s", ErrDBUserNotFound, name)
 	}
-	return u, nil
+	uCopy := *u
+	uCopy.Roles = append([]string(nil), u.Roles...)
+	return &uCopy, nil
 }
 
 func (s *AuthService) isValidSubjectLocked(subj string) bool {

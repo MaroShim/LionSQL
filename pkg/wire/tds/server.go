@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/big"
 	"net"
 	stdlibRuntime "runtime"
 	"runtime/debug"
@@ -1398,7 +1399,7 @@ func (s *Server) handleRPC(conn net.Conn, pkt *Packet, sess *ConnectionSession, 
 		if err != nil {
 			errMsg = err.Error()
 		}
-		if s.devMode {
+		if s.DevMode() {
 			log.Printf("[DEV][TDS][RPCParseError] err=%s payloadLen=%d", errMsg, len(pkt.Payload))
 		}
 		var errResp bytes.Buffer
@@ -1408,7 +1409,7 @@ func (s *Server) handleRPC(conn net.Conn, pkt *Packet, sess *ConnectionSession, 
 		return
 	}
 
-	if s.devMode {
+	if s.DevMode() {
 		log.Printf("[DEV][TDS][RPC] procID=%d procName=%q params=%d", rpc.ProcID, rpc.ProcName, len(rpc.Params))
 	}
 	procID := rpc.ProcID
@@ -1818,8 +1819,9 @@ func (s *Server) handleRPCPrepExec(conn net.Conn, rpc *parsedRPC, sess *Connecti
 }
 
 type tdsCachedMetadata struct {
-	cols      []ColumnInfo
-	metaBytes []byte
+	schemaVersion uint64
+	cols          []ColumnInfo
+	metaBytes     []byte
 }
 
 func (s *Server) respondExecutionResult(
@@ -1879,9 +1881,10 @@ func (s *Server) respondExecutionResult(
 		var cols []ColumnInfo
 		var metaBytes []byte
 
+		currSchemaVer := s.SchemaVersion()
 		if prog != nil {
 			if cachedVal := prog.WireColMeta.Load(); cachedVal != nil {
-				if cached, ok := cachedVal.(*tdsCachedMetadata); ok && cached != nil && len(cached.cols) == len(res.Columns) {
+				if cached, ok := cachedVal.(*tdsCachedMetadata); ok && cached != nil && cached.schemaVersion == currSchemaVer && len(cached.cols) == len(res.Columns) {
 					cols = cached.cols
 					metaBytes = cached.metaBytes
 				}
@@ -1899,8 +1902,9 @@ func (s *Server) respondExecutionResult(
 			metaBytes = BuildColMetaData(cols)
 			if prog != nil {
 				prog.WireColMeta.Store(&tdsCachedMetadata{
-					cols:      cols,
-					metaBytes: metaBytes,
+					schemaVersion: currSchemaVer,
+					cols:          cols,
+					metaBytes:     metaBytes,
 				})
 			}
 		}
@@ -2904,7 +2908,13 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 		return t.Format("2006-01-02"), nil
 
 	case TypeTimeN: // 0x29
-		_, _ = r.ReadByte() // scale
+		scale, err := r.ReadByte()
+		if err != nil {
+			return nil, err
+		}
+		if scale > 7 {
+			return nil, io.ErrUnexpectedEOF
+		}
 		actualLen, err := r.ReadByte()
 		if err != nil {
 			return nil, err
@@ -2912,14 +2922,30 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 		if actualLen == 0 {
 			return nil, nil
 		}
-		if int(actualLen) > r.Len() {
+		if int(actualLen) > r.Len() || actualLen > 5 {
 			return nil, io.ErrUnexpectedEOF
 		}
 		buf := make([]byte, actualLen)
 		if _, err := io.ReadFull(r, buf); err != nil {
 			return nil, err
 		}
-		return string(buf), nil
+		var ticks uint64
+		for i := 0; i < int(actualLen); i++ {
+			ticks |= uint64(buf[i]) << (8 * i)
+		}
+		pow10 := uint64(1)
+		for s := byte(0); s < scale; s++ {
+			pow10 *= 10
+		}
+		totalSecs := ticks / pow10
+		frac := ticks % pow10
+		hh := totalSecs / 3600
+		mm := (totalSecs % 3600) / 60
+		ss := totalSecs % 60
+		if scale == 0 {
+			return fmt.Sprintf("%02d:%02d:%02d", hh, mm, ss), nil
+		}
+		return fmt.Sprintf("%02d:%02d:%02d.%0*d", hh, mm, ss, int(scale), frac), nil
 
 	case TypeDateTime2N: // 0x2A
 		scale, err := r.ReadByte()
@@ -3077,18 +3103,15 @@ func readRPCValue(r *bytes.Reader, typeByte byte) (any, error) {
 		if _, err := io.ReadFull(r, intBytes); err != nil {
 			return nil, err
 		}
-		var intVal uint64
-		for i := len(intBytes) - 1; i >= 0; i-- {
-			intVal = (intVal << 8) | uint64(intBytes[i])
+		beBytes := make([]byte, len(intBytes))
+		for i, b := range intBytes {
+			beBytes[len(intBytes)-1-i] = b
 		}
-		fVal := float64(intVal)
-		for s := 0; s < int(scale); s++ {
-			fVal /= 10.0
-		}
+		bi := new(big.Int).SetBytes(beBytes)
 		if sign == 0 {
-			fVal = -fVal
+			bi.Neg(bi)
 		}
-		return fVal, nil
+		return storage.NewDecimal(bi, int32(scale)), nil
 
 	case TypeMoney: // 0x3C
 		var high int32
@@ -4851,7 +4874,10 @@ func extractTdsErrorInfo(err error) (int32, byte, byte, string) {
 	if strings.Contains(errLower, "divide by zero") || strings.Contains(errLower, "division by zero") {
 		return 8134, 1, 16, err.Error()
 	}
-	if strings.Contains(errLower, "arithmetic overflow") {
+	if strings.Contains(errLower, "permission denied") || strings.Contains(errLower, "insufficient privilege") || strings.Contains(errLower, "permission was denied") {
+		return 229, 1, 14, err.Error()
+	}
+	if strings.Contains(errLower, "arithmetic overflow") || strings.Contains(errLower, "out of range") {
 		return 8115, 1, 16, err.Error()
 	}
 	if strings.Contains(errLower, "string or binary data would be truncated") || strings.Contains(errLower, "data would be truncated") {
@@ -4871,6 +4897,11 @@ func extractTdsErrorInfo(err error) (int32, byte, byte, string) {
 	}
 
 	return 50000, 1, 16, err.Error()
+}
+
+// ExtractTdsErrorInfoForTest exposes extractTdsErrorInfo for cross-package wire hardening tests.
+func ExtractTdsErrorInfoForTest(err error) (int32, byte, byte, string) {
+	return extractTdsErrorInfo(err)
 }
 
 var (
