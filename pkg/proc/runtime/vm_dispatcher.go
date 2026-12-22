@@ -285,9 +285,17 @@ func (f *VMFrame) Execute(startPC int) (res any, err error) {
 	pc := startPC
 	iterCount := 0
 
+	const maxVMInstructions = 1_000_000
+	hasDeadline := false
+	if f.ctx != nil {
+		_, hasDeadline = f.ctx.Deadline()
+	}
 vmLoop:
 	for pc < len(instructions) {
 		iterCount++
+		if iterCount > maxVMInstructions && !hasDeadline {
+			return nil, fmt.Errorf("stored procedure execution exceeded maximum instruction limit (%d)", maxVMInstructions)
+		}
 		if (iterCount&63 == 0) && f.ctx != nil {
 			select {
 			case <-f.ctx.Done():

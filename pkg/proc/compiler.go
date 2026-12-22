@@ -32,29 +32,32 @@ func GetProcedureFallback() ProcedureFallbackParser {
 }
 
 type gotoFixup struct {
-	pc       int
-	label    string
-	tryDepth int
+	pc            int
+	label         string
+	tryDepth      int
+	tryCatchDepth int
 }
 
 // Compiler compiles AST nodes into executable bytecode Programs.
 type Compiler struct {
-	prog            *Program
-	regCounter      int32
-	maxRegisters    int32
-	constMap        map[string]int32
-	varNames        map[string]bool
-	declaredVars    map[string]bool
-	varSlots        map[string]int32
-	varTypes        map[string]storage.DataType
-	slotNames       []string
-	loopBreaks      [][]int
-	loopContinues   [][]int
-	loopTryDepths   []int
-	labels          map[string]int
-	labelTryDepths  map[string]int
-	unresolvedGotos []gotoFixup
-	tryDepth        int
+	prog                 *Program
+	regCounter           int32
+	maxRegisters         int32
+	constMap             map[string]int32
+	varNames             map[string]bool
+	declaredVars         map[string]bool
+	varSlots             map[string]int32
+	varTypes             map[string]storage.DataType
+	slotNames            []string
+	loopBreaks           [][]int
+	loopContinues        [][]int
+	loopTryDepths        []int
+	labels               map[string]int
+	labelTryDepths       map[string]int
+	labelTryCatchDepths  map[string]int
+	unresolvedGotos      []gotoFixup
+	tryDepth             int
+	tryCatchDepth        int
 }
 
 // NewCompiler creates a new Compiler instance.
@@ -76,9 +79,10 @@ func NewCompiler() *Compiler {
 		loopBreaks:      make([][]int, 0),
 		loopContinues:   make([][]int, 0),
 		loopTryDepths:   make([]int, 0),
-		labels:          make(map[string]int),
-		labelTryDepths:  make(map[string]int),
-		unresolvedGotos: make([]gotoFixup, 0),
+		labels:              make(map[string]int),
+		labelTryDepths:      make(map[string]int),
+		labelTryCatchDepths: make(map[string]int),
+		unresolvedGotos:     make([]gotoFixup, 0),
 	}
 }
 
@@ -933,20 +937,26 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 	case *TryCatchStmt:
 		catchJump := c.emit(OpPushCatch, 0, 0, 0, nil)
 		c.tryDepth++
+		c.tryCatchDepth++
 		if err := c.compileStatement(s.TryBody); err != nil {
 			c.tryDepth--
+			c.tryCatchDepth--
 			return err
 		}
 		c.tryDepth--
+		c.tryCatchDepth--
 		c.emit(OpPopCatch, 0, 0, 0, nil)
 		jmpEnd := c.emit(OpJump, 0, 0, 0, nil)
 
 		catchPC := c.currentPC()
 		c.prog.Instructions[catchJump].B = int32(catchPC)
 
+		c.tryCatchDepth++
 		if err := c.compileStatement(s.CatchBody); err != nil {
+			c.tryCatchDepth--
 			return err
 		}
+		c.tryCatchDepth--
 		c.prog.Instructions[jmpEnd].B = int32(c.currentPC())
 		return nil
 
@@ -1223,12 +1233,17 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 		}
 		c.labels[labelKey] = c.currentPC()
 		c.labelTryDepths[labelKey] = c.tryDepth
+		c.labelTryCatchDepths[labelKey] = c.tryCatchDepth
 		return nil
 
 	case *GotoStmt:
 		labelKey := strings.ToLower(s.Label)
 		if targetPC, exists := c.labels[labelKey]; exists {
 			targetTryDepth := c.labelTryDepths[labelKey]
+			targetTryCatchDepth := c.labelTryCatchDepths[labelKey]
+			if c.tryDepth < targetTryDepth || c.tryCatchDepth < targetTryCatchDepth {
+				return fmt.Errorf("GOTO statement cannot reference a label inside a TRY or CATCH block")
+			}
 			for k := targetTryDepth; k < c.tryDepth; k++ {
 				c.emit(OpPopCatch, 0, 0, 0, nil)
 			}
@@ -1236,9 +1251,10 @@ func (c *Compiler) compileStatement(stmt Statement) error {
 		} else {
 			jmpIdx := c.emit(OpJump, 0, 0, 0, nil)
 			c.unresolvedGotos = append(c.unresolvedGotos, gotoFixup{
-				pc:       jmpIdx,
-				label:    s.Label,
-				tryDepth: c.tryDepth,
+				pc:            jmpIdx,
+				label:         s.Label,
+				tryDepth:      c.tryDepth,
+				tryCatchDepth: c.tryCatchDepth,
 			})
 		}
 		return nil
@@ -1570,6 +1586,10 @@ func (c *Compiler) resolveGotos() error {
 			return fmt.Errorf("label %q is not defined", fix.label)
 		}
 		targetTryDepth := c.labelTryDepths[labelKey]
+		targetTryCatchDepth := c.labelTryCatchDepths[labelKey]
+		if fix.tryDepth < targetTryDepth || fix.tryCatchDepth < targetTryCatchDepth {
+			return fmt.Errorf("GOTO statement cannot reference a label inside a TRY or CATCH block")
+		}
 		if fix.tryDepth > targetTryDepth {
 			trampolinePC := c.currentPC()
 			for k := 0; k < fix.tryDepth-targetTryDepth; k++ {

@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-21
+> - **Last Synced**: 2026-12-22
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -555,7 +555,7 @@
 | `DONE` | **`GATE5-TSQL-3000-SUITES`** |  | Engine | P1 | Gate 5 T-SQL 저장 프로시저 및 AWS Babelfish 오라클 3,000개 스위트 확장 (13,418 쿼리, 47,660 레코드 100% PASS) | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`HARDEN-LINT-SWALLOW-V099-1`** | `v0.99.0` | QUALITY | P2 | 무음 에러 삼킴(nilerr 19건, errcheck, arch_guard_test 확장) 전역 차단 (v0.99.0 최우선) | [`notes/LINT_SWALLOW_GUARD_V099_PLAN.ko.md`](notes/LINT_SWALLOW_GUARD_V099_PLAN.ko.md) |  |
 | `PENDING` | **`HARDEN-REVIEW-POST10-1`** | `Post-1.0` | ENGINE | P2 | 코어 락/구조 변경 이관: WT ALTER 풀 스냅샷 롤백, FK Write Skew 락, 3-Tier db.schema.table 전반 재정비 (Post-1.0) | [`notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`](notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md) |  |
-| `PENDING` | **`HARDEN-REVIEW-V099-1`** | `v0.99.0` | ENGINE | P2 | Remediate remaining P1/P2 codebase review edge cases (WT ALTER rollback, 3-tier USE DB, BIGINT precision, Auth/Catalog/Wire) | [`notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`](notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md) |  |
+| `DONE` | **`HARDEN-REVIEW-V099-1`** | `v0.99.0` | ENGINE | P2 | Remediate remaining P1/P2 codebase review edge cases (WT ALTER rollback, 3-tier USE DB, BIGINT precision, Auth/Catalog/Wire) | [`notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`](notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md) |  |
 | `DONE` | **`HARDEN-SQL-SPIKE-V099-1`** | `v0.99.0` | ENGINE | P2 | SQL 문법 기반 메모리·스토리지·CPU·FD 급증 방어 (Batch 1~5: 내장함수/루프·재귀/조인·정렬·집계/CTE·MERGE/work_mem) | [`notes/SQL_RESOURCE_SPIKE_GUARD_V099_PLAN.ko.md`](notes/SQL_RESOURCE_SPIKE_GUARD_V099_PLAN.ko.md) |  |
 | `PENDING` | **`HARDEN-VALIDATOR-POST10-1`** | `Post-1.0` | PLANNER | P2 | Validator Batch D: Binder 프로덕션 연결 및 SELECT/우회 경로 단일 AST 검증 통합 (Post-1.0 이관) | [`notes/VALIDATOR_HARDENING_V099_PLAN.ko.md`](notes/VALIDATOR_HARDENING_V099_PLAN.ko.md) |  |
 | `DONE` | **`HARDEN-VALIDATOR-V099-1`** | `v0.99.0` | PLANNER | P2 | Validator/Binder 단일화, nilerr 우회 제거, DML/타입 검증 하드닝 (Batch A~D) | [`notes/VALIDATOR_HARDENING_V099_PLAN.ko.md`](notes/VALIDATOR_HARDENING_V099_PLAN.ko.md) |  |
@@ -5369,8 +5369,8 @@ v1.0.0 정식 릴리즈 직전 필수 관문. 근거: doc/RELEASE_AUDIT_PROTOCOL
 
 ---
 
-### [PENDING] Remediate remaining P1/P2 codebase review edge cases (WT ALTER rollback, 3-tier USE DB, BIGINT precision, Auth/Catalog/Wire) `HARDEN-REVIEW-V099-1`
-- **Domain**: ENGINE | **Priority**: P2 | **Updated**: 2026-12-20 01:04:01
+### [DONE] Remediate remaining P1/P2 codebase review edge cases (WT ALTER rollback, 3-tier USE DB, BIGINT precision, Auth/Catalog/Wire) `HARDEN-REVIEW-V099-1`
+- **Domain**: ENGINE | **Priority**: P2 | **Updated**: 2026-12-22 02:34:13
 - **Milestone**: `v0.99.0`
 - **Plan Doc**: [`notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md`](notes/CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md)
 

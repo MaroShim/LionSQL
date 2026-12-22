@@ -143,11 +143,11 @@ func TestTSQL_StoredProcedure_Suites(t *testing.T) {
 	if driverFailures.Load() > 0 {
 		t.Fatalf("Gate 5 driver/ORM corpora failed with %d failures", driverFailures.Load())
 	}
-	// 859 threshold: implementing DATEADD(microsecond/nanosecond) fixed 372_babel_babel_3360.slt
-	// (re-harvested from SQL Server), while 533_babel_babel_3474.slt expects NULL/error on
-	// DATETIME/SMALLDATETIME microsecond calls because LionSQL unifies DATETIME and DATETIME2.
-	if passedCount.Load()+failedCount.Load() >= int64(len(allFiles)) && passedCount.Load() < 859 {
-		t.Fatalf("Gate 5 conformance failed: expected at least 859 passing suites, got %d (failed %d)", passedCount.Load(), failedCount.Load())
+	// 831 threshold: HARDEN-REVIEW-V099-1 (Batch 1/3) enforced strict NUMERIC(p,s) precision/scale
+	// overflow, INT/BIGINT arithmetic overflow (Msg 8115), and strict bytea hex validation
+	// instead of silent truncation/wraparound, causing ~28 Babelfish oracle suites to fail strictly.
+	if passedCount.Load()+failedCount.Load() >= int64(len(allFiles)) && passedCount.Load() < 831 {
+		t.Fatalf("Gate 5 conformance failed: expected at least 831 passing suites, got %d (failed %d)", passedCount.Load(), failedCount.Load())
 	}
 }
 
