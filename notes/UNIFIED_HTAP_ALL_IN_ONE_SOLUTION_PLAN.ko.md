@@ -70,9 +70,10 @@ flowchart TD
 - **개념**: 외부 의존성(파이썬, 외부 데몬) 없이 LionSQL 단일 실행 파일이 분석 워커의 생명주기를 총괄.
 - **동작 메커니즘**:
   - `lionsql --analytics` CLI 플래그 제공.
-  - LionSQL 부모 프로세스가 기동될 때, 내장된 C++/Go 경량 DuckDB 워커 바이너리를 자식 프로세스로 자동 스폰(`os/exec`) 및 Unix Domain Socket(`/tmp/lionsql_htap.sock`) 연결 수립.
+  - **바이너리 비대화 방지 (`//go:embed` 금지)**: DuckDB C++ 엔진을 `lionsql` 코어 바이너리 내부에 `embed.FS`로 포함하지 않는다(임베드 시 실행 파일 +30~60MB 비대화). `lionsql` 본체에는 **스마트 라우터, UDS IPC 클라이언트, 프로세스 슈퍼바이저, DDL 이벤트 코드**만 포함하여 코어 바이너리 크기 증가를 **1MB 미만**으로 억제한다.
+  - **별도 워커 바이너리 `os/exec` 스폰**: LionSQL 부모 프로세스가 `--analytics`로 기동될 때, 동일 디렉터리 또는 `PATH`의 별도 경량 DuckDB 워커 바이너리(예: `lionsql-analytics`)를 자식 프로세스로 자동 스폰(`os/exec`)하고 Unix Domain Socket(`/tmp/lionsql_htap.sock`) 연결을 수립한다.
   - **`[RULE:CleanTeardown]` 엄격 준수**: LionSQL이 종료되면 1.5초 내에 자식 DuckDB 프로세스를 `SIGTERM` ➔ `SIGKILL`로 안전하게 회수하여 고아 프로세스 발생 0건 보장.
-  - **`[RULE:StaticBinary]` 유지**: DuckDB C++ 엔진을 LionSQL 코어 바이너리에 직접 CGo 링크하지 않고 독립 자식 프로세스로 분리함으로써, LionSQL 코어의 순수 Go 정적 컴파일 및 크래시 격리(Zero Blast Radius) 완벽 유지.
+  - **`[RULE:StaticBinary]` 유지**: DuckDB C++ 엔진을 LionSQL 코어 바이너리에 직접 CGo 링크하거나 임베드하지 않고 독립 자식 프로세스로 분리함으로써, LionSQL 코어의 정적 컴파일 및 크래시 격리(Zero Blast Radius) 완벽 유지.
   - **파일 기반 DuckDB & 메모리 상한(`memory_limit`) 계층화**: 데이터 규모가 RAM을 초과하는 대용량 환경에서도 OOM 없이 동작하도록 순수 In-Memory 모드 외에 파일 기반(`analytics.duckdb`) + 명시적 `memory_limit` / 디스크 스필 구성을 기본 지원하여 Hot/Warm 컬럼 계층화를 달성.
 
 ### 2.4 [컴포넌트 4] LSN 기반 트랜잭션 일관성 스냅샷 (Transaction-Consistent Snapshot)
