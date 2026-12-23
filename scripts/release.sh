@@ -323,13 +323,29 @@ go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/l
 cp bin/lionsql-darwin-arm64 bin/lionsql
 echo -e "${CLR_GREEN}Build OK: bin/lionsql-darwin-arm64 (macOS Apple Silicon)${CLR_RESET}"
 
-# 2. Linux amd64
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-linux-amd64 ./cmd/lionsql
-echo -e "${CLR_GREEN}Build OK: bin/lionsql-linux-amd64 (Linux x86_64)${CLR_RESET}"
+# 2. Linux amd64 (CGO_ENABLED=1 + -tags wiredtiger)
+if [ "$(uname -s)" = "Linux" ] && [ "$(uname -m)" = "x86_64" ]; then
+    CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-linux-amd64 ./cmd/lionsql
+elif command -v x86_64-linux-musl-gcc >/dev/null 2>&1; then
+    CGO_ENABLED=1 GOOS=linux GOARCH=amd64 CC=x86_64-linux-musl-gcc go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-linux-amd64 ./cmd/lionsql
+elif command -v x86_64-linux-gnu-gcc >/dev/null 2>&1; then
+    CGO_ENABLED=1 GOOS=linux GOARCH=amd64 CC=x86_64-linux-gnu-gcc go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-linux-amd64 ./cmd/lionsql
+else
+    echo -e "${CLR_RED}Build FAILED: Linux amd64 WiredTiger build requires native Linux or x86_64-linux-musl-gcc/x86_64-linux-gnu-gcc (never CGO_ENABLED=0).${CLR_RESET}" >&2
+    exit 1
+fi
+echo -e "${CLR_GREEN}Build OK: bin/lionsql-linux-amd64 (Linux x86_64, WiredTiger)${CLR_RESET}"
 
-# 3. Windows amd64 (Pure Go Zero-Cgo, 1ms timer)
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-windows-amd64.exe ./cmd/lionsql
-echo -e "${CLR_GREEN}Build OK: bin/lionsql-windows-amd64.exe (Windows x86_64)${CLR_RESET}"
+# 3. Windows amd64 (CGO_ENABLED=1 + -tags wiredtiger, embeds wiredtiger.dll)
+if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* || "$(uname -s)" == CYGWIN* || "${OS:-}" == "Windows_NT" ]]; then
+    CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-windows-amd64.exe ./cmd/lionsql
+elif command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+    CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=x86_64-w64-mingw32-gcc go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-windows-amd64.exe ./cmd/lionsql
+else
+    echo -e "${CLR_RED}Build FAILED: Windows amd64 WiredTiger build requires Windows or x86_64-w64-mingw32-gcc (brew install mingw-w64).${CLR_RESET}" >&2
+    exit 1
+fi
+echo -e "${CLR_GREEN}Build OK: bin/lionsql-windows-amd64.exe (Windows x86_64, WiredTiger)${CLR_RESET}"
 
 # Automated Release Binary Integrity Gate (Firewall against unstripped symbols & missing tags)
 echo "Validating compiled release binaries integrity..."
