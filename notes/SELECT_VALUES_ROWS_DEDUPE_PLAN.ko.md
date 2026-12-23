@@ -23,27 +23,24 @@
 
 ---
 
-## 2. 작업 범위 및 단계적 설계
+## 2. 리스크 격리형 3단계 분할 전략 (3개 독립 PR)
 
-### 2.1 Wire / 내부 호출자 분리 (`Rows` 지연 물질화 또는 `ValuesOnly` 모드)
-- 기존 Go 단위 테스트 및 REST API(`/api/sql` JSON 응답) 등 수천 곳에서 `QueryResult.Rows`를 참조하므로, 한 번에 `Rows` 필드를 제거하지 않고 **안전한 점진 전환**을 적용한다:
-  1. `QueryResult` 또는 `ClientSession` 실행 옵션에 `ValuesOnly` (Wire 세션 `pg-*`, `tds-*` 기본 활성) 또는 `EnsureRows()` 지연 변환 헬퍼 도입.
-  2. Wire 소비 경로(`PGWire`, `TDS`)는 `res.Values` + `res.Columns`만 읽어 전송하고 `res.Rows` 맵 할당을 생략한다.
-  3. `res.Rows`를 직접 읽는 내부/REST 호출자는 `EnsureRows()`(또는 기존 `Rows` 생성 경로)를 통해 호환성을 100% 유지한다.
+한 번에 `Rows`와 `RowToRecord`를 전면 교체하면 영향 범위(`.Rows` 참조 수천 곳)와 회귀 위험이 커지므로, 아래 **3개의 독립된 작은 단계**로 나누어 각 단계마다 `BenchmarkProfile`과 `-race` 전체 테스트로 검증한 뒤 다음 단계로 넘어간다.
 
-### 2.2 `sqlexec_select.go` `Values`/`Rows` 이중 할당 제거
-- `execSelect` / Volcano 결과 수집 루프에서 `ValuesOnly`일 때 `make(map[string]any, ...)` 생성 및 삽입을 건너뛰고 `[][]any` 슬라이스만 채운다.
-- 결과 행 수가 큰 다건 `SELECT`일수록 `map` 해시/버킷 할당과 GC 스캔 대상 포인터 수가 크게 감소한다.
+### Stage 1: `execIndexSelect` 내부 `RowToRecord` 우회 (외부 계약 100% 유지)
+- `cursor.Record()` 호출(`map[string]storage.Value` 생성, 전체 `alloc_space`의 `16.74%`)만 제거하고, `cursor.Row()` / `DecodeTupleSelectedInto` 기반으로 행 데이터를 읽는다.
+- 반환값(`QueryResult.Rows` + `Values`)의 외부 계약은 그대로 유지하므로, 기존 `.Rows` 호출자 및 테스트 수천 곳에 **영향이 전혀 없다**.
 
-### 2.3 `execIndexSelect` (`pkg/engine/sqlexec_eval.go`) `RowToRecord` 및 `Rows` 맵 우회
-- 현재 `execIndexSelect` 루프는 매 행마다 다음 3단계 비용을 치르고 있다:
-  1. `cursor.Record()` 호출 -> 전체 컬럼 디코딩 + `RowToRecord` (`map[string]storage.Value`) 할당
-  2. `evaluateWhereConditionWithSession(rec, whereClause, cs)` 평가
-  3. 통과 행마다 `make(map[string]any, len(selectedCols))` 추가 생성 후 `QueryResult.Rows`에 적재
-- 개선 방향:
-  1. `cursor.Row()` 또는 `DecodeTupleSelectedInto`를 사용해 필요한 컬럼(투영 + 잔여 `WHERE`)만 슬라이스로 디코딩하고 `RowToRecord` 맵 생성을 우회한다.
-  2. 잔여 `WHERE` 평가도 슬롯/컴파일된 표현식 기반으로 처리한다(미지원 복잡 조건은 기존 `Volcano` 경로로 폴백).
-  3. 최종 결과는 다른 `sqlexec_select.go` 패스트패스처럼 `QueryResult.Values ([][]any)`로 직결한다(`ValuesOnly` 미사용 호출자에만 `Rows` 지연 생성).
+### Stage 2: Wire 세션(`pg-*`, `tds-*`) 전용 `ValuesOnly` 옵트인 적용
+- `QueryResult.Rows`를 전역에서 제거하지 않고, 이미 `Values [][]any` 직결을 지원하는 `PGWire` / `TDS` 세션(`ClientSession.ValuesOnly = true`)에만 옵트인한다.
+- REST API(`/api/sql`), 내부 Go API, 기존 단위 테스트는 기본값(`ValuesOnly = false`)으로 기존 `Rows`를 그대로 받으며, 필요 시 `QueryResult.EnsureRows()` 지연 변환을 제공한다.
+- `sqlexec_select.go` 및 `execIndexSelect`는 `ValuesOnly == true`일 때만 `make(map[string]any, ...)` 생성을 생략한다.
+
+### Stage 3: 잔여 `WHERE` 슬롯 평가 (Strict Fail-Safe Volcano 폴백)
+- `execIndexSelect`의 잔여 `WHERE` 평가를 문자열/맵 기반(`evaluateWhereConditionWithSession`)에서 **AST + 컬럼 슬롯 오프셋 기반**으로 전환한다.
+- **안전 우선 폴백 원칙**:
+  - 단순 단일 컬럼 비교(`col = lit`, `col > lit`, `IS [NOT] NULL`, `AND` 결합)만 슬롯 평가기에서 직접 처리한다.
+  - `OR`, 서브쿼리, 함수 호출, `CASE`, 타입 변환 경계, 미지원 AST 노드가 하나라도 포함되면 즉시 `return nil, false`로 **Volcano 엔진에 안전하게 위임**한다 (Invariant 7/12 준수, 무리한 인라인 파싱 금지).
 
 ---
 
