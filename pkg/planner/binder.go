@@ -34,7 +34,29 @@ func flattenASTJoins(joins []proc.JoinClause) []proc.JoinClause {
 	return out
 }
 
+// ScopePolicy controls whether a subquery/derived table may resolve columns from outer FROM scopes.
+type ScopePolicy int
+
+const (
+	// ScopeLocalOnly isolates the subquery/derived table from outer FROM scopes (standard derived tables).
+	ScopeLocalOnly ScopePolicy = iota
+	// ScopeAllowOuter permits correlated references to enclosing outer FROM scopes (APPLY / LATERAL / scalar subqueries).
+	ScopeAllowOuter
+)
+
+func isApplyOrLateralJoin(joinType string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(joinType))
+	return strings.Contains(upper, "APPLY") || strings.Contains(upper, "LATERAL")
+}
+
 func newScopeContext(parent *ScopeContext) *ScopeContext {
+	return newScopeContextWithPolicy(parent, ScopeAllowOuter)
+}
+
+func newScopeContextWithPolicy(parent *ScopeContext, policy ScopePolicy) *ScopeContext {
+	if policy == ScopeLocalOnly {
+		parent = nil
+	}
 	outerLevel := 0
 	var parentScope *TableScope
 	if parent != nil {
@@ -101,8 +123,9 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 		tableID := len(cur.Tables)
 		slotOffset := 0
 
-		// Bind inner derived table SELECT to extract accurate schema and output types
-		childScope := newScopeContext(cur)
+		// Bind inner derived table SELECT to extract accurate schema and output types.
+		// Standard FROM derived tables are isolated from outer scopes (ScopeLocalOnly).
+		childScope := newScopeContextWithPolicy(cur, ScopeLocalOnly)
 		b.current = childScope
 		boundSubquery, err := b.bindSelectInternal(stmt.From.Subquery)
 		b.current = cur
@@ -197,8 +220,13 @@ func (b *Binder) bindSelectInternal(stmt *proc.GeneralSelectStmt) (*BoundSelectS
 			cleanAlias := strings.ToLower(sqlutil.CleanIdentifier(j.Table.Alias))
 			tableID := len(cur.Tables)
 
-			// Bind inner joined derived table SELECT to extract accurate schema and output types
-			childScope := newScopeContext(cur)
+			// Bind inner joined derived table SELECT to extract accurate schema and output types.
+			// Only CROSS/OUTER APPLY and LATERAL joins may reference outer FROM scopes.
+			policy := ScopeLocalOnly
+			if isApplyOrLateralJoin(j.Type) {
+				policy = ScopeAllowOuter
+			}
+			childScope := newScopeContextWithPolicy(cur, policy)
 			b.current = childScope
 			boundSubquery, err := b.bindSelectInternal(j.Table.Subquery)
 			b.current = cur

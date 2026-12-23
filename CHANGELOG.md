@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Binder & Semantic Validator Scope Isolation**: enforce `ScopeLocalOnly` on standard `FROM`/`JOIN` derived tables while preserving `ScopeAllowOuter` for `CROSS APPLY`/`OUTER APPLY` (`LATERAL`), and ensure catalog-backed schema-less subqueries (`SELECT t.id` without `FROM`) still validate column references (`pkg/planner/binder.go`, `pkg/planner/validator.go`)
+
+### Added
+- **Binder/Validator Regression & Differential Tests**: add Nested JOIN `TableID`/`SlotOffsets` contract and Derived Table vs `APPLY` scope tests (`pkg/planner/binder_scope_regression_test.go`), plus `ValidateSelectScope` vs `Binder.BindSelect` differential tests (`pkg/engine/validator_binder_diff_test.go`)
+
 ## [0.98.0] - 2026-12-21
 
 ### Verified

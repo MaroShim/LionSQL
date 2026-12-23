@@ -240,6 +240,7 @@ func validateQueryASTInternal(stmt *proc.GeneralSelectStmt, schemas map[string]*
 	}
 	if scope != nil {
 		scope.arithAbortOff = arithAbortOff
+		scope.hasCatalog = schemas != nil
 	}
 
 	// 3. WHERE Clause Validation
@@ -274,7 +275,11 @@ func validateQueryASTInternal(stmt *proc.GeneralSelectStmt, schemas map[string]*
 	// 8. Recursive Subquery AST Validation
 	childSubqueries := collectSubqueriesFromQuery(stmt)
 	for _, sub := range childSubqueries {
-		if err := validateQueryASTInternal(sub, schemas, scope, depth+1, arithAbortOff); err != nil {
+		childParent := scope
+		if !sub.allowOuter {
+			childParent = nil
+		}
+		if err := validateQueryASTInternal(sub.stmt, schemas, childParent, depth+1, arithAbortOff); err != nil {
 			return err
 		}
 	}
@@ -913,6 +918,7 @@ type TableScope struct {
 	openTables        map[string]bool
 	arithAbortOff     bool
 	isPostgres        bool
+	hasCatalog        bool
 }
 
 func findSchemaFromMap(schemas map[string]*storage.TableSchema, name string) *storage.TableSchema {
@@ -1080,7 +1086,7 @@ func (s *TableScope) AddProjectionOutputName(raw string) {
 // HasSchemas returns whether any schemas are known in this scope or any ancestor scopes.
 func (s *TableScope) HasSchemas() bool {
 	for cur := s; cur != nil; cur = cur.parent {
-		if len(cur.schemas) > 0 || len(cur.instances) > 0 {
+		if cur.hasCatalog || len(cur.schemas) > 0 || len(cur.instances) > 0 {
 			return true
 		}
 	}
@@ -2572,41 +2578,55 @@ func collectSubqueriesFromExpr(expr proc.Expr) []*proc.GeneralSelectStmt {
 	return subqueries
 }
 
-// collectSubqueriesFromQuery scans all clauses of a GeneralSelectStmt to discover nested subquery ASTs.
-func collectSubqueriesFromQuery(stmt *proc.GeneralSelectStmt) []*proc.GeneralSelectStmt {
+type subqueryValidationItem struct {
+	stmt       *proc.GeneralSelectStmt
+	allowOuter bool
+}
+
+// collectSubqueriesFromQuery scans all clauses of a GeneralSelectStmt to discover nested subquery ASTs
+// along with whether each subquery is permitted to reference outer FROM scopes.
+func collectSubqueriesFromQuery(stmt *proc.GeneralSelectStmt) []subqueryValidationItem {
 	if stmt == nil {
 		return nil
 	}
-	var subqueries []*proc.GeneralSelectStmt
+	var subqueries []subqueryValidationItem
+	appendExprSubs := func(list []*proc.GeneralSelectStmt) {
+		for _, s := range list {
+			subqueries = append(subqueries, subqueryValidationItem{stmt: s, allowOuter: true})
+		}
+	}
 
 	if stmt.From.Subquery != nil {
-		subqueries = append(subqueries, stmt.From.Subquery)
+		subqueries = append(subqueries, subqueryValidationItem{stmt: stmt.From.Subquery, allowOuter: false})
 	}
 	for _, j := range flattenASTJoins(stmt.Joins) {
 		if j.Table.Subquery != nil {
-			subqueries = append(subqueries, j.Table.Subquery)
+			subqueries = append(subqueries, subqueryValidationItem{
+				stmt:       j.Table.Subquery,
+				allowOuter: isApplyOrLateralJoin(j.Type),
+			})
 		}
 		if j.On != nil {
-			subqueries = append(subqueries, collectSubqueriesFromExpr(j.On)...)
+			appendExprSubs(collectSubqueriesFromExpr(j.On))
 		}
 	}
 	for _, p := range stmt.Projections {
 		if p.Expr != nil {
-			subqueries = append(subqueries, collectSubqueriesFromExpr(p.Expr)...)
+			appendExprSubs(collectSubqueriesFromExpr(p.Expr))
 		}
 	}
 	if stmt.Where != nil {
-		subqueries = append(subqueries, collectSubqueriesFromExpr(stmt.Where)...)
+		appendExprSubs(collectSubqueriesFromExpr(stmt.Where))
 	}
 	if stmt.Having != nil {
-		subqueries = append(subqueries, collectSubqueriesFromExpr(stmt.Having)...)
+		appendExprSubs(collectSubqueriesFromExpr(stmt.Having))
 	}
 	for _, g := range stmt.GroupBy {
-		subqueries = append(subqueries, collectSubqueriesFromExpr(g)...)
+		appendExprSubs(collectSubqueriesFromExpr(g))
 	}
 	for _, ob := range stmt.OrderBy {
 		if ob.Expr != nil {
-			subqueries = append(subqueries, collectSubqueriesFromExpr(ob.Expr)...)
+			appendExprSubs(collectSubqueriesFromExpr(ob.Expr))
 		}
 	}
 	return subqueries
