@@ -656,7 +656,7 @@
 | `DONE` | **`PERF-OPT-HASH-JOIN-INT-FASTPATH-1`** | `v0.99.0` | Execution | P2 | HashJoinIterator 정수 키 Fast-Path 및 키 인덱스 사전 바인딩 (P3) | [`notes/plans/20261119_PERFORMANCE_OPTIMIZATION_PLAN.ko.md`](notes/plans/20261119_PERFORMANCE_OPTIMIZATION_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-OPT-MERGE-JOIN-ARENA-AND-CHUNK-1`** | `Post-1.0` | Execution | P2 | Sort Merge Join NextChunk 벡터화 및 Arena 제로-GC 최적화 | [`notes/plans/MERGE_JOIN_OPTIMIZATION_PLAN.ko.md`](notes/plans/MERGE_JOIN_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-OPT-PATINDEX-REGEX-CACHE-1`** | `3` | --domain | P2 | PATINDEX 등 내장 함수 정규식 컴파일 결과 LRU/RWMutex 캐싱 (P5) | [`--prio`](--prio) |  |
-| `PENDING` | **`PERF-OPT-SELECT-VALUES-ROWS-DEDUPE-1`** | `Post-1.0` | Engine | P2 | sqlexec_select.go Values/Rows 이중 할당 제거, execIndexSelect RowToRecord 우회 및 Wire Values 직결 | [`notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md`](notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-OPT-SELECT-VALUES-ROWS-DEDUPE-1`** | `v1.10.0` | Engine | P2 | sqlexec_select.go Values/Rows 이중 할당 제거, execIndexSelect RowToRecord 우회 및 Wire Values 직결 | [`notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md`](notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-ORDER-BY-INDEX-SCAN-BYPASS-1`** | `v0.95.0` | Planner | P1 | B-Tree Index Scan 정렬 순서 일치 시 Sort 연산자 완전 생략 / Order Bypass | [`notes/ORDER_BY_ACCELERATION_AND_BYPASS_PLAN.ko.md`](notes/ORDER_BY_ACCELERATION_AND_BYPASS_PLAN.ko.md) |  |
 | `DONE` | **`PERF-ORDER-BY-PREBOUND-MULTI-SLOT-1`** | `v0.95.0` | Execution | P1 | Order By 다중 컬럼 정적 슬롯 인덱싱 및 원시 타입(Int, Float, String) 직결 비교기 | [`notes/ORDER_BY_ACCELERATION_AND_BYPASS_PLAN.ko.md`](notes/ORDER_BY_ACCELERATION_AND_BYPASS_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-PARALLEL-HASH-AGG-1`** | `Post-1.0` | Execution | P1 | Parallel Hash Aggregation: 멀티코어 동시 파티션 스캔 및 Coordinator 최종 머지 | [`notes/plans/PARALLEL_HASH_AGG_PLAN.ko.md`](notes/plans/PARALLEL_HASH_AGG_PLAN.ko.md) |  |
@@ -6192,8 +6192,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ---
 
 ### [PENDING] sqlexec_select.go Values/Rows 이중 할당 제거, execIndexSelect RowToRecord 우회 및 Wire Values 직결 `PERF-OPT-SELECT-VALUES-ROWS-DEDUPE-1`
-- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-16 03:20:20
-- **Milestone**: `Post-1.0`
+- **Domain**: Engine | **Priority**: P2 | **Updated**: 2026-12-23 08:28:32
+- **Milestone**: `v1.10.0`
 - **Plan Doc**: [`notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md`](notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md)
 
 ---
