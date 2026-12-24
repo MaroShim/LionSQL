@@ -418,6 +418,9 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 		if err != nil {
 			return nil, nil, err
 		}
+		if out := runtime.DMLRowsAffectedOutFromContext(ctx); out != nil {
+			*out = int64(res.RowsAffected)
+		}
 		return res.Rows, res.Columns, nil
 	})
 	executor.SetProcedureGetter(func(name string) (*proc.Program, error) {

@@ -2516,6 +2516,42 @@ func sanitizeTransientRows(rows []map[string]any) []map[string]any {
 }
 
 type transientTablesCtxKey struct{}
+type dmlRowsAffectedCtxKey struct{}
+
+// WithDMLRowsAffectedOut attaches an output pointer so QueryExecutor DML calls can report affected row counts to VDBE.
+func WithDMLRowsAffectedOut(ctx context.Context, out *int64) context.Context {
+	if out == nil {
+		return ctx
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, dmlRowsAffectedCtxKey{}, out)
+}
+
+// DMLRowsAffectedOutFromContext retrieves the output pointer attached by WithDMLRowsAffectedOut.
+func DMLRowsAffectedOutFromContext(ctx context.Context) *int64 {
+	if ctx == nil {
+		return nil
+	}
+	out, _ := ctx.Value(dmlRowsAffectedCtxKey{}).(*int64)
+	return out
+}
+
+func (f *VMFrame) execRawDMLViaQueryExecutor(rawSQL string) (int64, bool, error) {
+	if rawSQL == "" || f.executor == nil {
+		return 0, false, nil
+	}
+	qe := f.executor.getQueryExecutor()
+	if qe == nil {
+		return 0, false, nil
+	}
+	var affected int64
+	qeCtx := WithTransientTables(f.ctx, f.transientTables)
+	qeCtx = WithDMLRowsAffectedOut(qeCtx, &affected)
+	_, _, err := qe(qeCtx, rawSQL, f.tx, f.getStorageVarsMap())
+	return affected, true, err
+}
 type tableResolverCtxKey struct{}
 
 // WithTableResolver attaches a logical-database table name resolver to ctx for VDBE VM execution.
@@ -3178,12 +3214,8 @@ func stripQualColName(col string) string {
 }
 
 func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
-	if data.RawSQL != "" && f.executor != nil {
-		if qe := f.executor.getQueryExecutor(); qe != nil {
-			qeCtx := WithTransientTables(f.ctx, f.transientTables)
-			_, _, err := qe(qeCtx, data.RawSQL, f.tx, nil)
-			return 0, err
-		}
+	if affected, ok, err := f.execRawDMLViaQueryExecutor(data.RawSQL); ok {
+		return affected, err
 	}
 	targetTable := f.resolveTable(data.Table)
 	tableSchema, schemaErr := f.getTableSchema(targetTable)
@@ -3508,12 +3540,8 @@ func (f *VMFrame) execUpdateWhere(data *proc.DMLData) (int64, error) {
 }
 
 func (f *VMFrame) execDeleteWhere(data *proc.DMLData) (int64, error) {
-	if data.RawSQL != "" && f.executor != nil {
-		if qe := f.executor.getQueryExecutor(); qe != nil {
-			qeCtx := WithTransientTables(f.ctx, f.transientTables)
-			_, _, err := qe(qeCtx, data.RawSQL, f.tx, nil)
-			return 0, err
-		}
+	if affected, ok, err := f.execRawDMLViaQueryExecutor(data.RawSQL); ok {
+		return affected, err
 	}
 	targetTable := f.resolveTable(data.Table)
 	if colName, valExpr, ok := extractSimpleEq(data.WhereExpr); ok && f.isPKCol(targetTable, colName) {
