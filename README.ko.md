@@ -80,7 +80,7 @@ LionSQL의 핵심 기능은 5대 아키텍처 축으로 체계화되어 있습�
 ### 2.1. 다중 와이어 프로토콜 & 연결 관리
 - **동시 다중 와이어 프로토콜**:
   - **PostgreSQL v3 프로토콜 (포트 5433)**: `psql`, DBeaver, GORM, Prisma, pgx 등 표준 PostgreSQL 도구 및 ORM과 완벽 호환되며, SSL/TLS 보안 연결과 파라미터 바인딩을 지원합니다.
-  - **Microsoft SQL Server TDS 프로토콜 (포트 1433)**: `sqlcmd`, SSMS 등 기존 MSSQL 생태계 도구와 즉시 연동되며, RPC 프리페어드 파이프라인을 지원합니다.
+  - **Microsoft SQL Server TDS 프로토콜 (포트 1433)**: VS Code SQL Server (`mssql`) 확장, `sqlcmd`, DBeaver, SSMS 등 표준 MSSQL 생태계 도구와 즉시 연동되며, RPC 프리페어드 파이프라인을 지원합니다.
 - **내장 Goroutine 커넥션 풀러**:
   경량 Go 고루틴 기반으로 10,000개 이상의 동시 클라이언트 연결을 효율적으로 처리하여 외부 커넥션 풀러 없이도 연결 병목을 해소합니다.
 - **수퍼셋 SQL 방언 모델 (PostgreSQL ∪ T-SQL)**:
@@ -94,9 +94,9 @@ LionSQL의 핵심 기능은 5대 아키텍처 축으로 체계화되어 있습�
 > **프로토콜 선택: 애플리케이션이 필요로 하는 SQL 의미론에 맞춰 고르세요**
 > 두 프로토콜은 같은 엔진과 같은 VDBE 바이트코드 런타임 위에서 동작하며, 둘 다 T-SQL 저장 프로시저(`EXEC sp_name @p1=$1;`)를 실행할 수 있습니다. 위에 정리한 것처럼 프로토콜별 의미론이 다르므로, 처리 속도보다 애플리케이션의 SQL 방언에 맞는 쪽을 선택하는 것이 좋습니다.
 > - **PGWire (`:5433`)**: PostgreSQL 의미론. Go(`pgx`, `lib/pq`), Node.js, Python, Java, Rust 등 성숙한 드라이버와 `psql`, DBeaver, DbGate를 사용합니다.
-> - **TDS (`:1433`)**: T-SQL / SQL Server 의미론. SSMS, Azure Data Studio, .NET `SqlClient`를 사용합니다.
+> - **TDS (`:1433`)**: T-SQL / SQL Server 의미론. VS Code SQL Server (`mssql`) 확장, DBeaver, Beekeeper Studio, DbGate, .NET `SqlClient`, SSMS(Windows)를 사용합니다.
 >
-> **둘 중 하나를 자유롭게 선택할 수 있는 신규 연동 상황이라면 `PGWire (:5433)`를 권장합니다.** 프리페어드 슬롯 직결 경로와 바이너리 프로토콜 덕분에 네트워크 TPC-C(`tpcc-client`, WiredTiger) 기준으로도 PGWire가 TDS 대비 약 40% 높은 처리량(`360,000+ tpmC` vs `255,000+ tpmC`)을 제공하며, PGWire에서도 T-SQL 저장 프로시저(`EXEC ...`)를 그대로 호출할 수 있습니다. 기존 SQL Server 앱·SSMS·`.NET SqlClient` 호환이 목적일 때는 `TDS (:1433)`를 사용하세요([doc/BENCHMARK.ko.md](doc/BENCHMARK.ko.md) 참고).
+> **둘 중 하나를 자유롭게 선택할 수 있는 신규 연동 상황이라면 `PGWire (:5433)`를 권장합니다.** 프리페어드 슬롯 직결 경로와 바이너리 프로토콜 덕분에 네트워크 TPC-C(`tpcc-client`, WiredTiger) 기준으로도 PGWire가 TDS 대비 약 40% 높은 처리량(`360,000+ tpmC` vs `255,000+ tpmC`)을 제공하며, PGWire에서도 T-SQL 저장 프로시저(`EXEC ...`)를 그대로 호출할 수 있습니다. 기존 SQL Server 앱·VS Code `mssql`·SSMS·`.NET SqlClient` 호환이 목적일 때는 `TDS (:1433)`를 사용하세요([doc/BENCHMARK.ko.md](doc/BENCHMARK.ko.md) 참고).
 
 ### 2.2. 엔터프라이즈 T-SQL 절차적 런타임
 - **저장 프로시저, 함수 및 트리거**:
@@ -611,7 +611,7 @@ LionSQL의 모든 내부 문서, 아키텍처 결정 기록(ADR), 프로토콜 �
 - **[엔터프라이즈 인증 SPI 및 디렉터리 연동](doc/ENTERPRISE_AUTHENTICATION_SPI.md)**: `AuthProvider` SPI, LDAP/Active Directory 연동, 경계 보안 아키텍처.
 - **[불변 감사 로그 아키텍처 및 구현 계획](notes/archive/IMMUTABLE_AUDIT_LOG_PLAN.md)**: PCI-DSS v4.0, SOC 2 Type II 대응 SHA-256 해시 체이닝 감사 로그.
 - **[T-SQL 및 SQL 구문 레퍼런스 가이드](doc/TSQL_REFERENCE.md)**: 프로시저, 함수, 트리거, 제어 흐름문 전체 언어 레퍼런스.
-- **[클라이언트 도구 연동 가이드](doc/CLIENT_TOOL_INTEGRATION.md)**: DBeaver, SSMS, Beekeeper, JDBC, ODBC 연동 가이드.
+- **[클라이언트 도구 연동 가이드](doc/CLIENT_TOOL_INTEGRATION.md)**: VS Code (`mssql`), DBeaver, Beekeeper, DbGate, SSMS, JDBC, ODBC 연동 가이드.
 - **[성능 튜닝 및 벤치마크 가이드](doc/BENCHMARK.md)**: 고동시성 뱅킹 벤치마크, TPS 측정치, 메모리 튜닝 가이드.
 - **[데이터 임포트 및 마이그레이션 가이드](doc/DATA_IMPORT_AND_MIGRATION.md)**: PostgreSQL, Microsoft SQL Server, SQLite, MySQL로부터의 데이터 이전 절차.
 - **[보안 정책 및 위협 모델](doc/SECURITY.md)**: RBAC 접근 제어, SQL 인젝션 방어, 취약점 대응 정책.

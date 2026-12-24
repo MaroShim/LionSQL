@@ -15,7 +15,7 @@ LionSQL acts as a zero-external-dependency database engine that concurrently ser
 | Protocol | Default Port | Default Superuser | Password | Database Name | Standard Client Ecosystem |
 |---|---|---|---|---|---|
 | **PostgreSQL v3** | `5433` (TCP) | `postgres` (or `admin`) | Any / Empty (Dev) | `postgres` | Beekeeper Studio, DBeaver, Navicat, pgAdmin, psql, lib/pq, pgx |
-| **Microsoft SQL Server (TDS 7.x/8.0)** | `1433` (TCP) | `sa` (or `admin`) | Any / Empty (Dev) | `master` | Beekeeper Studio, DBeaver, Navicat, SSMS, go-mssqldb, pymssql |
+| **Microsoft SQL Server (TDS 7.x/8.0)** | `1433` (TCP) | `sa` (or `admin`) | Any / Empty (Dev) | `master` | VS Code (`mssql`), Beekeeper Studio, DBeaver, DbGate, SSMS, go-mssqldb, pymssql |
 | **HTTP REST & Studio** | `8090` (TCP) | `admin@lionsql.local` | `1234567890` | `lionsql` | Embedded Web Studio (`/_/`), curl, OpenAPI, fetch |
 
 > Note: LionSQL enforces **Instance-Based Database Isolation** (GEMINI.md Section 3). Each server process hosts exactly one isolated database catalog per data directory (`--data-dir`).
@@ -29,7 +29,7 @@ LionSQL acts as a zero-external-dependency database engine that concurrently ser
 > 1. **Recommended for New Integrations (`PGWire :5433`)**: With direct VDBE prepared-slot binding and binary wire framing, **PGWire (`:5433`) is recommended for new integrations where either protocol can be chosen**, delivering ~40% higher network TPC-C throughput (`360,000+ tpmC / 13,390+ TPS` on WiredTiger) than TDS (`255,000+ tpmC / 9,440+ TPS`) while executing T-SQL stored procedures identically.
 > 2. **When to Use PGWire (`:5433`)**: Choose PGWire for PostgreSQL semantics (`CS`/`NO PAD`, `NULLS LAST`, `25P02` aborted-tx behavior) and mature cross-platform drivers (`pgx/v5`, `lib/pq`, `psycopg3`, `node-postgres`, `asyncpg`, `npgsql`) without `TrustServerCertificate` quirks.
 > 3. **Full T-SQL Parity**: LionSQL executes T-SQL grammar, stored procedures, control flow (`IF`, `WHILE`), and batch scripts transparently across PGWire as well as TDS.
-> 4. **When to Use TDS (`:1433`)**: Choose TDS for T-SQL / SQL Server semantics (`CI`/`PAD SPACE`, `NULLS FIRST`, statement-level error semantics) and Microsoft toolchains (SSMS, Azure Data Studio, `.NET SqlClient`).
+> 4. **When to Use TDS (`:1433`)**: Choose TDS for T-SQL / SQL Server semantics (`CI`/`PAD SPACE`, `NULLS FIRST`, statement-level error semantics) and Microsoft toolchains (VS Code SQL Server `mssql` extension, `.NET SqlClient`, and SSMS).
 
 ---
 

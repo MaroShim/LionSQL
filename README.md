@@ -82,7 +82,7 @@ LionSQL's core capabilities are organized across five foundational architectural
 ### 1. Dual Wire Protocols & Connection Pooling
 - **Concurrent Dual Wire Protocols**:
   - **PostgreSQL v3 Protocol (Port 5433)**: Fully compatible with `psql`, DBeaver, GORM, Prisma, and pgx, supporting SSL/TLS encryption and binary parameter binding.
-  - **Microsoft SQL Server TDS Protocol (Port 1433)**: Instantly compatible with SSMS, `sqlcmd`, and MSSQL drivers, supporting RPC prepared execution.
+  - **Microsoft SQL Server TDS Protocol (Port 1433)**: Instantly compatible with the VS Code SQL Server (`mssql`) extension, `sqlcmd`, DBeaver, SSMS, and MSSQL drivers, supporting RPC prepared execution.
 - **Built-in Goroutine Connection Pooler**:
   Handles 10,000+ simultaneous connections over lightweight Go goroutines, eliminating connection bottlenecks without external poolers.
 - **Superset SQL Dialect Model (PG ∪ T-SQL)**:
@@ -96,9 +96,9 @@ LionSQL's core capabilities are organized across five foundational architectural
 > **Choosing a Protocol: pick by the SQL semantics your application needs**
 > Both protocols run on the same engine and the same VDBE bytecode runtime, and both can execute T-SQL stored procedures (`EXEC sp_name @p1=$1;`). Because the semantics listed above differ per protocol, choose the one that matches your application's SQL dialect rather than raw speed:
 > - **PGWire (`:5433`)**: PostgreSQL semantics. Mature drivers across Go (`pgx`, `lib/pq`), Node.js, Python, Java, and Rust, plus `psql`, DBeaver, and DbGate.
-> - **TDS (`:1433`)**: T-SQL / SQL Server semantics. SSMS, Azure Data Studio, and .NET `SqlClient`.
+> - **TDS (`:1433`)**: T-SQL / SQL Server semantics. VS Code SQL Server (`mssql`) extension, DBeaver, Beekeeper Studio, DbGate, .NET `SqlClient`, and SSMS.
 >
-> **For new integrations where you can freely choose either protocol, `PGWire (:5433)` is recommended.** Thanks to direct VDBE prepared-slot binding and its binary wire format, PGWire delivers ~40% higher network TPC-C throughput (`360k+ tpmC` vs `255k+ tpmC` on WiredTiger) while still supporting T-SQL stored procedures (`EXEC ...`). Use `TDS (:1433)` when integrating existing SQL Server applications, SSMS, or `.NET SqlClient` (see [doc/BENCHMARK.md](doc/BENCHMARK.md)).
+> **For new integrations where you can freely choose either protocol, `PGWire (:5433)` is recommended.** Thanks to direct VDBE prepared-slot binding and its binary wire format, PGWire delivers ~40% higher network TPC-C throughput (`360k+ tpmC` vs `255k+ tpmC` on WiredTiger) while still supporting T-SQL stored procedures (`EXEC ...`). Use `TDS (:1433)` when integrating existing SQL Server applications, VS Code `mssql`, SSMS, or `.NET SqlClient` (see [doc/BENCHMARK.md](doc/BENCHMARK.md)).
 
 ### 2. Enterprise T-SQL Procedural Runtime
 - **Stored Procedures, Functions & Triggers**:

@@ -87,7 +87,8 @@
   * Beekeeper Studio (PostgreSQL / SQL Server 드라이버 연결 완비)
   * DBeaver Universal Database Tool (메타데이터 트리 브라우징 가이드)
   * Navicat Premium / Navicat for PostgreSQL
-  * SQL Server Management Studio (SSMS)
+  * VS Code SQL Server (`mssql`) 확장 (macOS / Linux / Windows 권장)
+  * SQL Server Management Studio (SSMS, Windows)
 * **4.4. 내장 웹 스튜디오(Web Studio) 완벽 활용**
   * 브라우저 기반 GUI 대시보드 (`http://127.0.0.1:8090/_/`)
   * 실시간 SSE 시스템 모니터링 스트림 (`/api/realtime`)
@@ -188,11 +189,11 @@ LionSQL은 이러한 양극단의 장점을 단일 바이너리에 결합하여,
    - 단 하나의 실행 파일(`lionsql`) 내에 DB 커널, 3대 네트워크 리스너(PGWire, TDS, HTTP), 내장 웹 관리 콘솔(Web Studio), 백업/복원 엔진, 크론 스케줄러가 모두 내장되어 있습니다.
 2. **다중 와이어 프로토콜 동시 지원 (Multi-Protocol Tri-Bridge)**:
    - **PostgreSQL Wire Protocol v3 (`TCP :5433`)**: 표준 `psql`, DBeaver, GORM, Prisma, `lib/pq`, `pgx` 등 방대한 PostgreSQL 클라이언트 도구 및 드라이버와 100% 호환됩니다 (기본 카탈로그: `postgres`).
-   - **Microsoft SQL Server TDS 7.x/8.0 (`TCP :1433`)**: `sqlcmd`, SSMS, Beekeeper Studio 등 표준 MSSQL 생태계 도구와 직결됩니다 (기본 카탈로그: `master`).
+   - **Microsoft SQL Server TDS 7.x/8.0 (`TCP :1433`)**: VS Code SQL Server (`mssql`) 확장, `sqlcmd`, Beekeeper Studio, DBeaver, SSMS 등 표준 MSSQL 생태계 도구와 직결됩니다 (기본 카탈로그: `master`).
    - **HTTP REST & Server-Sent Events (`TCP :8090`)**: 무설정 자동 CRUD REST API, 실시간 SSE 스트림, 브라우저 기반 GUI 관리 스튜디오를 동시 제공합니다.
    > [!TIP]
    > **프로토콜 선택: 애플리케이션의 SQL 의미론에 맞춰 선택**
-   > 두 프로토콜은 같은 엔진과 같은 VDBE 바이트코드 런타임 위에서 동작하며, 둘 다 T-SQL 저장 프로시저(`EXEC ...`)를 실행할 수 있습니다. 애플리케이션이 PostgreSQL 의미론과 드라이버(`pgx`, `lib/pq`, Node.js, Python, Java)를 기대하면 **PGWire(`:5433`)**를, T-SQL/SQL Server 의미론이나 Microsoft 도구(SSMS, Azure Data Studio, `.NET SqlClient`)가 필요하면 **TDS(`:1433`)**를 선택하십시오. `tpcc-client` 네트워크 벤치마크에서 두 프로토콜의 처리량 차이는 대략 2~17% 수준입니다(PGWire 최대 ~296,000 tpmC / ~10,940 TPS, TDS 최대 ~262,000 tpmC / ~9,710 TPS).
+   > 두 프로토콜은 같은 엔진과 같은 VDBE 바이트코드 런타임 위에서 동작하며, 둘 다 T-SQL 저장 프로시저(`EXEC ...`)를 실행할 수 있습니다. 애플리케이션이 PostgreSQL 의미론과 드라이버(`pgx`, `lib/pq`, Node.js, Python, Java)를 기대하면 **PGWire(`:5433`)**를, T-SQL/SQL Server 의미론이나 Microsoft 도구(VS Code `mssql`, `.NET SqlClient`, SSMS)가 필요하면 **TDS(`:1433`)**를 선택하십시오. `tpcc-client` 네트워크 벤치마크에서 두 프로토콜의 처리량 차이는 대략 2~17% 수준입니다(PGWire 최대 ~296,000 tpmC / ~10,940 TPS, TDS 최대 ~262,000 tpmC / ~9,710 TPS).
 3. **고동시성 듀얼 스토리지 엔진 (Dual Storage Engine)**:
    - 영속성 중심의 디스크 B+Tree MVCC 스토리지(WiredTiger)와 초고속 마이크로초 단위 응답을 보장하는 인메모리 OCC 스토리지(Pure-Go SkipList)를 상황에 맞게 플래그 하나로 선택할 수 있습니다.
 4. **마이크로초 T-SQL VDBE 바이트코드 가상 머신**:
@@ -202,7 +203,7 @@ LionSQL은 이러한 양극단의 장점을 단일 바이너리에 결합하여,
 6. **수퍼셋 SQL 방언 모델 (`PG ∪ T-SQL`)**:
    - LionSQL은 **PostgreSQL과 Microsoft SQL Server T-SQL의 통합 수퍼셋**으로 동작합니다. 한쪽 방언에서만 유효한 구문이나 함수(`LIMIT`/`OFFSET`, `ILIKE`, `||`, `::type`, `->>`, `TOP`, `ISNULL()`, `EXEC`, `TRY...CATCH`)는 PGWire(`:5433`)와 TDS(`:1433`) 어느 포트로 접속해도 동일하게 동작합니다.
    - 두 방언이 **동일한 문법에 서로 양립할 수 없는 의미를 부여한 경우**(`^` 거듭제곱 vs 비트 XOR, 문자열 Collation/Padding, `ORDER BY` 기본 `NULL` 정렬, `25P02` 트랜잭션 중단 vs 문장 단위 오류 정책)에만 접속 프로토콜에 따라 시맨틱이 분기됩니다.
-   - **프로토콜 선택**: PostgreSQL 의미론과 드라이버 생태계(`pgx`, `psycopg3`, `node-postgres`)가 필요하면 **PGWire(`:5433`)**를, T-SQL/SQL Server 의미론이나 Microsoft 도구(SSMS, Azure Data Studio, `.NET SqlClient`) 연동이 필요하면 **TDS(`:1433`)**를 선택합니다. 두 프로토콜 모두 동일한 VDBE VM에서 T-SQL 저장 프로시저(`EXEC sp_name ...`)를 실행할 수 있습니다. 자세한 내용은 [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md)를 참고하십시오.
+   - **프로토콜 선택**: PostgreSQL 의미론과 드라이버 생태계(`pgx`, `psycopg3`, `node-postgres`)가 필요하면 **PGWire(`:5433`)**를, T-SQL/SQL Server 의미론이나 Microsoft 도구(VS Code `mssql`, `.NET SqlClient`, SSMS) 연동이 필요하면 **TDS(`:1433`)**를 선택합니다. 두 프로토콜 모두 동일한 VDBE VM에서 T-SQL 저장 프로시저(`EXEC sp_name ...`)를 실행할 수 있습니다. 자세한 내용은 [UNIFIED_SQL_SUPERSET_GUIDE.ko.md](UNIFIED_SQL_SUPERSET_GUIDE.ko.md)를 참고하십시오.
 
 ---
 
@@ -905,12 +906,13 @@ LionSQL 엔지니어링 팀에서 100% 정상 작동을 실측 검증한 6대 �
 * **Connection Type**: `PostgreSQL`
 * **Host**: `localhost`, **Port**: `5433`, **Database**: `postgres`, **User**: `admin`
 
-#### 4. SQL Server Management Studio (SSMS)
+#### 4. VS Code SQL Server (`mssql`) 확장 / SSMS (Windows)
 * **Server**: `127.0.0.1,1433` (포트 번호는 쉼표로 구분)
 * **Authentication**: `SQL Server Authentication`
 * **Login**: `sa`, **Password**: `1234567890`
 * **Database**: `master`
 * **Options**: `Trust server certificate = True`
+* **권장**: macOS / Linux / Windows 모두에서 가볍게 동작하는 **VS Code `SQL Server (mssql)` 확장** 사용을 권장합니다 (Windows의 SSMS는 일부 레거시 SMO 기능 지원이 제한될 수 있습니다).
 
 ---
 
