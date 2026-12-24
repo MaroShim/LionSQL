@@ -20,7 +20,7 @@ Because LionSQL's SQL parser operates as a **Unified Superset**, any client — 
 ```
        [PostgreSQL Clients (psql, DBeaver, Prisma)] ──────:5433─┐
                                                                  │
-       [SQL Server Clients (SSMS, Azure Data Studio)] ────:1433─┼─▶ [LionSQL Unified Engine]
+       [SQL Server Clients (VS Code mssql, SSMS)] ────:1433─┼─▶ [LionSQL Unified Engine]
                                                                  │   (100% Unified Execution)
        [Web Browser Studio (Lion Web Studio)] ────────────:8090─┘
 ```

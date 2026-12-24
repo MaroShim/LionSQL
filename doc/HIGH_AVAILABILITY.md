@@ -128,7 +128,7 @@ To upgrade LionSQL clusters without downtime:
 
 ## 7. 1-Writer Multi-Reader High-Availability Replication (v0.11.0)
 
-LionSQL integrates a native, standalone 1-Writer Multi-Reader High Availability Availability Group architecture into `cmd/server` (`pkg/replication`):
+LionSQL integrates a native, standalone 1-Writer Multi-Reader High Availability Availability Group architecture into `cmd/lionsql` (`pkg/replication`):
 
 ```
                         [ Primary Node (:5433 / :1433 / :8090) ]

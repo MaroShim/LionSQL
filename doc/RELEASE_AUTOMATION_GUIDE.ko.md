@@ -7,7 +7,7 @@
 ## 1. 개요 및 목적 (Overview & Motivation)
 
 데이터베이스 엔진의 배포와 릴리스는 단순한 Git 태그 생성을 넘어 다음의 4가지 핵심 무결성을 엄격하게 보장해야 합니다:
-1. **단일 진실 공급원(SSOT)의 일치**: 코드(`pkg/config/version.go`), 변경 이력(`CHANGELOG.md`), 메인 가이드(`README.md`, `README.ko.md`), 프로젝트 백로그(`TODO.md`)가 단 하나의 버전 문자열로 완벽히 동기화되어야 합니다.
+1. **단일 진실 공급원(SSOT)의 일치**: 코드(`pkg/config/version.go`), 변경 이력(`CHANGELOG.md`), 메인 가이드(`README.md`, `README.ko.md`), 프로젝트 백로그(`TASKS.md`)가 단 하나의 버전 문자열로 완벽히 동기화되어야 합니다.
 2. **변경 로그의 자동 분류 및 누락 방지**: 이전 릴리스 태그 이후 커밋된 내용이 빠짐없이 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 표준 규격에 맞추어 카테고리별로 정돈되어야 합니다.
 3. **크로스 플랫폼 바이너리 빌드 무결성**: Unix(macOS/Linux) 바이너리뿐만 아니라 Windows 플랫폼 독립 실행 파일(`.exe`, amd64 및 arm64)이 정상 컴파일되어야 합니다.
 4. **원자적(Atomic) 배포**: 검증, 파일 갱신, 커밋, 태깅, 푸시 과정 중 어느 하나라도 실패할 경우 시스템이 오염되지 않아야 합니다.

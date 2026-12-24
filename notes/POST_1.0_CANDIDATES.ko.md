@@ -5,7 +5,7 @@
 > - **문서 성격**: **Architecture Candidates (사전 기술 분석을 완료하고 실제 니즈 발생 시 채택을 심사하는 온디맨드 후보 과제)**  
 > - **핵심 원칙**: 본 문서는 의무적으로 완수해야 하는 개발 로드맵이 아니며, 이미 심층 설계와 스펙 분석이 완료되어 안전하게 준비해 둔 후보 과제(Candidates) 목록입니다. 향후 특정 비즈니스 요구나 극단적인 하드웨어 스케일링 니즈가 실제로 발생할 때에만 온디맨드(On-Demand)로 시동을 걸어 착수합니다.  
 > - **연계 문서**:  
->   - 액티브 엔지니어링 대시보드: [`TODO.md`](../TODO.md)  
+>   - 액티브 엔지니어링 대시보드: [`TASKS.md`](../TASKS.md)  
 >   - 전사 전략 로드맵: [`ROADMAP.md`](../ROADMAP.md)  
 >   - 아키텍처 불변 원칙: [`notes/ENGINEERING_CONTEXT.ko.md`](ENGINEERING_CONTEXT.ko.md)  
 >   - 과제 식별자 분류체계: [`notes/TAXONOMY.ko.md`](TAXONOMY.ko.md)  

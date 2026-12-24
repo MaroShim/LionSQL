@@ -1,8 +1,8 @@
 # LionSQL
 
-LionSQL delivers native Microsoft SQL Server T-SQL (including stored procedures), PostgreSQL compatibility, dual storage engines, and sub-microsecond query execution — all in a single static binary with zero sidecars.
+LionSQL is a **unified SQL superset (`PostgreSQL ∪ T-SQL`)** OLTP database engine—delivering native Microsoft SQL Server T-SQL (including stored procedures), PostgreSQL compatibility, dual storage engines, and sub-microsecond query execution in a single static binary with zero sidecars.
 
-[![Version](https://img.shields.io/badge/version-v0.97.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v0.98.0-blue.svg)](CHANGELOG.md)
 [![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8.svg?logo=go&logoColor=white)](go.mod)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](README.md)
@@ -16,7 +16,7 @@ LionSQL delivers native Microsoft SQL Server T-SQL (including stored procedures)
 
 ## Overview
 
-LionSQL is a high-performance, embedded OLTP database engine that natively compiles and executes Microsoft SQL Server T-SQL & stored procedures and complex business logic on a sub-microsecond VDBE bytecode virtual machine, while simultaneously offering broad compatibility with PostgreSQL SQL dialects and the standard PGWire v3 protocol. It comes fully equipped with a built-in web management studio for real-time telemetry and schema administration, an embedded static SPA web server (`--app`) to host frontend web applications with zero CORS without Nginx, and an integrated goroutine connection pooler capable of handling tens of thousands of concurrent connections—eliminating the need for additional software to achieve a complete full-stack database and web hosting environment. Packaging this complete enterprise feature set into a single, ultra-compact static binary under 100MB (currently ~50MB) with zero external dependencies, LionSQL delivers blazing-fast transaction throughput of tens of thousands of transactions per second with predictable sub-millisecond latency and non-blocking snapshot isolation.
+LionSQL is a high-performance, embedded OLTP database engine built around a **unified superset of PostgreSQL and Microsoft SQL Server T-SQL (`PostgreSQL ∪ T-SQL`)**. It natively compiles and executes T-SQL stored procedures and complex business logic on a sub-microsecond VDBE bytecode virtual machine while speaking both standard **PGWire v3 (`:5433`)** and **MSSQL TDS 7.x/8.0 (`:1433`)**—so PostgreSQL and T-SQL syntax work together seamlessly across either protocol. It comes fully equipped with a built-in web management studio for real-time telemetry and schema administration, an embedded static SPA web server (`--app`) to host frontend web applications with zero CORS without Nginx, and an integrated goroutine connection pooler capable of handling tens of thousands of concurrent connections—eliminating the need for additional software to achieve a complete full-stack database and web hosting environment. Packaging this complete enterprise feature set into a single, ultra-compact static binary under 100MB (currently ~50MB) with zero external dependencies, LionSQL delivers blazing-fast transaction throughput of tens of thousands of transactions per second with predictable sub-millisecond latency and non-blocking snapshot isolation.
 
 > [!NOTE]
 > **Supported Operating Systems**: LionSQL officially supports **macOS**, **Linux**, and **Windows** (`x86_64` and `arm64`). Standalone single-binary builds (`bin/lionsql` / `bin/lionsql.exe`) support both WiredTiger MVCC disk B+Tree storage (with automatic runtime dynamic loading of `wiredtiger.dll` on Windows) and high-throughput In-Memory OCC engine across all platforms.
@@ -33,7 +33,7 @@ LionSQL is a high-performance, embedded OLTP database engine that natively compi
         ▼                                ▼                                ▼
 [Postgres Wire v3]             [MSSQL TDS 7.x/8.0]             [Web Studio & SPA Web Server]
   Port :5433                      Port :1433                      Port :8090 (/_/, /)
- (psql, DBeaver,                  (sqlcmd, SSMS,                  (Admin UI, SPA Web Hosting,
+ (psql, DBeaver,                  (sqlcmd, VS Code mssql,        (Admin UI, SPA Web Hosting,
   GORM, Prisma)                    Beekeeper Studio)               REST API, Realtime SSE,
         │                                │                         Webhooks, RLS, Cron, JS SDK)
         └────────────────────────────────┼────────────────────────────────┘
@@ -165,8 +165,8 @@ LionSQL overcomes the traditional database test oracle problem by coupling indep
 
 - **Debian / Ubuntu (`.deb` from GitHub Releases)**:
   ```bash
-  curl -LO https://github.com/MaroShim/LionSQL/releases/download/v0.97.0/lionsql_0.97.0_amd64.deb
-  sudo dpkg -i lionsql_0.97.0_amd64.deb
+  curl -LO https://github.com/MaroShim/LionSQL/releases/download/v0.98.0/lionsql_0.98.0_amd64.deb
+  sudo dpkg -i lionsql_0.98.0_amd64.deb
   sudo systemctl enable --now lionsql
   ```
 - **macOS / Linux (Homebrew Tap)**:
@@ -194,8 +194,8 @@ go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql
 # Build pure-Go single binary (Zero Cgo dependency, runs everywhere)
 go build -buildvcs=false -o bin/lionsql ./cmd/lionsql
 
-# Build Windows standalone binary (Zero Cgo dependency)
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -buildvcs=false -o bin/lionsql.exe ./cmd/lionsql
+# Build Windows standalone binary with WiredTiger support (requires MinGW / Windows Cgo + wiredtiger.dll)
+CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go build -tags wiredtiger -buildvcs=false -o bin/lionsql.exe ./cmd/lionsql
 ```
 
 ### 2. Starting the Server
@@ -235,7 +235,7 @@ Upon startup, the console displays the connection endpoints:
 
 ```text
 --------------------------------------------------------------------------------
- LionSQL - Single binary High-Concurrency OLTP Database Server with T-SQL & Stored Procedure (v0.95.0)
+ LionSQL - Single binary High-Concurrency OLTP Database Server with T-SQL & Stored Procedure (v0.98.0)
  (built: 2026-11-30 07:30:00 KST, commit: cce29b5, go1.26 darwin/arm64) [tags: wiredtiger]
 --------------------------------------------------------------------------------
  [Configuration]  Zero-Config (Built-in Defaults)
@@ -243,7 +243,7 @@ Upon startup, the console displays the connection endpoints:
  [HTTP API]       http://127.0.0.1:8090/api/health
  [CDC Stream]     http://127.0.0.1:8090/api/cdc/stream (NDJSON / SSE)
  [Superuser Auth] admin@lionsql.local (JWT Auth: false)
- [Supported GUI]  DBeaver / Beekeeper Studio / DbGate / SSMS / Azure Data Studio (macOS/Linux)
+ [Supported GUI]  DBeaver / Beekeeper Studio / DbGate / VS Code (mssql) / SSMS
  [Postgres Wire]  psql -h 127.0.0.1 -p 5433 (PostgreSQL v3 protocol, psql / pgx)
  [TDS / MSSQL]    sqlcmd -S 127.0.0.1,1433 (TDS 7.x/8.0 protocol, sqlcmd / SSMS)
  [Data Directory] data
@@ -616,7 +616,7 @@ Step-by-step zero-modification deployment and integration guides for 10 producti
 - **[Data Import & Migration Guide](doc/DATA_IMPORT_AND_MIGRATION.md)**: Procedures for migrating from PostgreSQL, MSSQL, SQLite, and MySQL.
 - **[Security Policy & Threat Model](doc/SECURITY.md)**: RBAC access control, SQL injection immunity, and vulnerability disclosure.
 - **[Engineering Roadmap & Milestones](ROADMAP.md)**: Versioned engineering milestones from single-node OLTP to Always On HA and decoupled HTAP.
-- **[Actionable Engineering Backlog (TODO.md)](TODO.md)**: Immediate, daily task backlog and prioritized operational execution tracker.
+- **[Actionable Engineering Backlog (TASKS.md)](TASKS.md)**: Active task register synchronized with the `./bin/sprint` SQLite backlog.
 - **[Developer & AI Handover Context Notes](notes/README.md)**: Shared brain, engineering invariants, why alternatives were spec'd out, fragile landmines, and upcoming refactoring context.
 - **[Troubleshooting, Error Diagnostics & FAQ](doc/TROUBLESHOOTING.md)**: Port conflicts, serialization conflicts, slow query tuning, and client driver setup.
 - **[Contributing & Development Guide](CONTRIBUTING.md)**: Engineering standards, 3-stage verification pipeline, and pull request checklist.
@@ -631,7 +631,6 @@ LionSQL strictly adheres to a **3-Stage Verification Pipeline** for every change
 
 1. **Compilation (Build)**:
    ```bash
-   go build -tags wiredtiger -buildvcs=false -o bin/server ./cmd/server && \
    go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql && \
    go build -tags wiredtiger -buildvcs=false -o bin/bench ./cmd/bench && \
    go build -tags wiredtiger -buildvcs=false -o bin/tpcc-runtime ./cmd/tpcc_runtime
@@ -661,7 +660,7 @@ LionSQL strictly adheres to a **3-Stage Verification Pipeline** for every change
      # 2. 8-core concurrent verification (107 files, 551,217 queries in 47.2s)
      ./bin/sqllogictest -dir test/slt -parallel 8
 
-     # 3. Procedural (T-SQL/Babelfish) verification (30 suites, 100% PASS)
+     # 3. Procedural (T-SQL/Babelfish) verification (1,289 suites, 100% PASS)
      go test -tags wiredtiger -v -race ./test/slt_proc/...
      ```
 3. **Commit Integrity**:

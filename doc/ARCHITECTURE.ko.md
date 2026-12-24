@@ -57,7 +57,7 @@ LionSQL은 인체의 유기적 시스템처럼 4개의 기둥이 맞물려 단�
 ```mermaid
 flowchart TD
     subgraph Clients["1. Multi-Wire Clients & Protocols"]
-        SSMS["SSMS / Azure Data Studio / DBeaver\n(TDS 7.x/8.0 - TCP :1433)"]
+        SSMS["VS Code mssql / DBeaver / SSMS\n(TDS 7.x/8.0 - TCP :1433)"]
         PGClient["psql / Metabase / Grafana\n(PGWire v3 - TCP :5433)"]
         Browser["Embedded Web Studio / REST API\n(HTTP - TCP :8090)"]
     end

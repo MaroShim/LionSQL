@@ -186,7 +186,7 @@ LionSQL unites the best of both paradigms within a single binary, delivering **t
    - **HTTP REST & Server-Sent Events (`TCP :8090`)**: Provides zero-config automated CRUD REST APIs, real-time SSE streams, and a browser-based GUI management studio concurrently.
    > [!TIP]
    > **Choosing a Protocol: Pick by SQL Semantics**
-   > Both protocols run on the same engine and the same VDBE bytecode runtime, and both can execute T-SQL stored procedures (`EXEC ...`). Choose **PGWire (`:5433`)** when your application expects PostgreSQL semantics and drivers (`pgx`, `lib/pq`, Node.js, Python, Java), and **TDS (`:1433`)** when your application or tools (SSMS, Azure Data Studio, `.NET SqlClient`) require T-SQL / SQL Server semantics. In `tpcc-client` network benchmarks, both protocols perform within roughly 2–17% of each other (up to ~296,000 tpmC / ~10,940 TPS over PGWire and ~262,000 tpmC / ~9,710 TPS over TDS).
+   > Both protocols run on the same engine and the same VDBE bytecode runtime, and both can execute T-SQL stored procedures (`EXEC ...`). Choose **PGWire (`:5433`)** when your application expects PostgreSQL semantics and drivers (`pgx`, `lib/pq`, Node.js, Python, Java), and **TDS (`:1433`)** when your application or tools (VS Code `mssql`, `.NET SqlClient`, SSMS) require T-SQL / SQL Server semantics. In `tpcc-client` network benchmarks, both protocols perform within roughly 2–17% of each other (up to ~296,000 tpmC / ~10,940 TPS over PGWire and ~262,000 tpmC / ~9,710 TPS over TDS).
 3. **High-Concurrency Dual Storage Engines**:
    - Seamlessly switch between a persistence-oriented disk B+Tree MVCC storage engine (WiredTiger) and an in-memory OCC storage engine (Pure-Go SkipList) delivering microsecond responses via a single configuration flag.
 4. **Sub-Microsecond T-SQL VDBE Bytecode Virtual Machine**:
@@ -197,7 +197,7 @@ LionSQL unites the best of both paradigms within a single binary, delivering **t
 6. **Superset SQL Dialect Model (`PG ∪ T-SQL`)**:
    - LionSQL executes queries inside a **unified superset of PostgreSQL and Microsoft SQL Server T-SQL**. Dialect-specific features and functions (`LIMIT`/`OFFSET`, `ILIKE`, `||`, `::type`, `->>`, `TOP`, `ISNULL()`, `EXEC`, `TRY...CATCH`) work seamlessly regardless of whether you connect over PGWire (`:5433`) or TDS (`:1433`).
    - Behavior branches by wire protocol **only when both dialects assign mutually incompatible semantics to the exact same syntax** (`^` exponentiation vs. bitwise XOR, string collation/padding, `ORDER BY` default `NULL` ordering, and `25P02` transaction-abort vs. statement-level error semantics).
-   - **Protocol Selection**: Choose **PGWire (`:5433`)** for PostgreSQL semantics and broad driver ecosystems (`pgx`, `psycopg3`, `node-postgres`), and **TDS (`:1433`)** for T-SQL / SQL Server semantics and Microsoft tooling (`SSMS`, `Azure Data Studio`, `.NET SqlClient`). Both protocols execute T-SQL stored procedures (`EXEC sp_name ...`) on the same VDBE VM. See [UNIFIED_SQL_SUPERSET_GUIDE.md](UNIFIED_SQL_SUPERSET_GUIDE.md) for details.
+   - **Protocol Selection**: Choose **PGWire (`:5433`)** for PostgreSQL semantics and broad driver ecosystems (`pgx`, `psycopg3`, `node-postgres`), and **TDS (`:1433`)** for T-SQL / SQL Server semantics and Microsoft tooling (`VS Code mssql`, `.NET SqlClient`, `SSMS`). Both protocols execute T-SQL stored procedures (`EXEC sp_name ...`) on the same VDBE VM. See [UNIFIED_SQL_SUPERSET_GUIDE.md](UNIFIED_SQL_SUPERSET_GUIDE.md) for details.
 
 ---
 

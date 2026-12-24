@@ -1,8 +1,8 @@
 # LionSQL
 
-LionSQL은 Microsoft SQL Server 네이티브 T-SQL(저장 프로시저 포함), PostgreSQL 호환성, 듀얼 스토리지 엔진, 그리고 서브마이크로초 쿼리 실행을 사이드카 없는 단일 정적 바이너리 하나로 제공합니다.
+LionSQL은 **PostgreSQL과 Microsoft SQL Server T-SQL의 통합 SQL 수퍼셋(`PostgreSQL ∪ T-SQL`)**을 구현한 OLTP 데이터베이스 엔진으로, 네이티브 T-SQL(저장 프로시저 포함), PostgreSQL 호환성, 듀얼 스토리지 엔진, 서브마이크로초 쿼리 실행을 사이드카 없는 단일 정적 바이너리 하나로 제공합니다.
 
-[![Version](https://img.shields.io/badge/version-v0.97.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v0.98.0-blue.svg)](CHANGELOG.md)
 [![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8.svg?logo=go&logoColor=white)](go.mod)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](README.ko.md)
@@ -16,7 +16,7 @@ LionSQL은 Microsoft SQL Server 네이티브 T-SQL(저장 프로시저 포함), 
 
 ## 1. 개요 (Overview)
 
-LionSQL은 Microsoft SQL Server의 T-SQL & 저장 프로시저(Stored Procedure)와 복잡한 비즈니스 로직을 네이티브 VDBE 가상 머신에서 마이크로초 단위로 고속 실행하며, 동시에 광범위한 PostgreSQL SQL 방언 및 와이어 프로토콜(PGWire v3) 호환성을 제공하는 고성능 임베디드 OLTP 데이터베이스 엔진입니다. 시스템 모니터링과 데이터 조작을 위한 실시간 웹 관리 어드민(Web Studio), Nginx 없이 단일 바이너리로 프론트엔드 웹 앱(SPA)을 직접 서빙하는 자체 웹 서버(`--app`), 그리고 수만 개 동시 연결을 감당하는 커넥션 풀러까지 내장하고 있어, 추가 소프트웨어 없이도 완전한 풀스택 데이터베이스 및 웹 운영 환경을 갖출 수 있습니다. 이 모든 엔터프라이즈 기능을 100MB 미만(약 50MB)의 극히 가벼운 단일 독립 정적 바이너리 하나에 집약하여, 초당 수만 건의 빠른 트랜잭션을 비차단 스냅샷 격리와 예측 가능한 초저지연으로 처리합니다.
+LionSQL은 **PostgreSQL과 Microsoft SQL Server T-SQL의 통합 수퍼셋(`PostgreSQL ∪ T-SQL`)**으로 동작하는 고성능 임베디드 OLTP 데이터베이스 엔진입니다. 네이티브 VDBE 가상 머신에서 T-SQL 저장 프로시저와 복잡한 비즈니스 로직을 서브마이크로초 단위로 실행하면서 **PGWire v3(`:5433`)**와 **MSSQL TDS 7.x/8.0(`:1433`)**을 동시에 지원하므로, 어떤 프로토콜로 접속하든 PostgreSQL과 T-SQL 문법을 함께 사용할 수 있습니다. 시스템 모니터링과 데이터 조작을 위한 실시간 웹 관리 어드민(Web Studio), Nginx 없이 단일 바이너리로 프론트엔드 웹 앱(SPA)을 직접 서빙하는 자체 웹 서버(`--app`), 그리고 수만 개 동시 연결을 감당하는 커넥션 풀러까지 내장하고 있어, 추가 소프트웨어 없이도 완전한 풀스택 데이터베이스 및 웹 운영 환경을 갖출 수 있습니다. 이 모든 엔터프라이즈 기능을 100MB 미만(약 50MB)의 극히 가벼운 단일 독립 정적 바이너리 하나에 집약하여, 초당 수만 건의 빠른 트랜잭션을 비차단 스냅샷 격리와 예측 가능한 초저지연으로 처리합니다.
 
 > [!NOTE]
 > **공식 지원 운영체제 (OS)**: LionSQL은 **macOS**, **Linux**, **Windows** (`x86_64` 및 `arm64`) 환경을 전면 공식 지원합니다. 단독 정적 바이너리(`bin/lionsql` / `bin/lionsql.exe`)는 모든 플랫폼에서 WiredTiger MVCC 디스크 B+Tree 스토리지(Windows 환경에서는 `wiredtiger.dll` 자동 런타임 동적 로딩 지원)와 초고속 순수 Go 인메모리 OCC 엔진을 기본 탑재하고 있습니다.
@@ -32,7 +32,7 @@ LionSQL은 Microsoft SQL Server의 T-SQL & 저장 프로시저(Stored Procedure)
         ▼                                ▼                                ▼
 [Postgres Wire v3]             [MSSQL TDS 7.x/8.0]             [Web Studio & SPA Web Server]
   포트 :5433                      포트 :1433                      포트 :8090 (/_/, /)
- (psql, DBeaver,                  (sqlcmd, SSMS,                  (브라우저 어드민, SPA 호스팅,
+ (psql, DBeaver,                  (sqlcmd, VS Code mssql,        (브라우저 어드민, SPA 호스팅,
   GORM, Prisma)                    Beekeeper Studio)               REST API, 실시간 SSE,
                                                                    웹훅, RLS, 크론, JS SDK)
         └────────────────────────────────┬────────────────────────────────┘
@@ -163,8 +163,8 @@ LionSQL은 외부 DB에 의존하는 오라클 문제를 완전히 극복하기 
 
 - **Debian / Ubuntu (GitHub Releases `.deb`)**:
   ```bash
-  curl -LO https://github.com/MaroShim/LionSQL/releases/download/v0.97.0/lionsql_0.97.0_amd64.deb
-  sudo dpkg -i lionsql_0.97.0_amd64.deb
+  curl -LO https://github.com/MaroShim/LionSQL/releases/download/v0.98.0/lionsql_0.98.0_amd64.deb
+  sudo dpkg -i lionsql_0.98.0_amd64.deb
   sudo systemctl enable --now lionsql
   ```
 - **macOS / Linux (Homebrew Tap)**:
@@ -192,8 +192,8 @@ go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql
 # 순수 Go 인메모리 엔진 전용 단일 바이너리 빌드 (Cgo 의존성 제로, 어디서나 실행 가능)
 go build -buildvcs=false -o bin/lionsql ./cmd/lionsql
 
-# Windows 독립 정적 바이너리 빌드 (Cgo 의존성 제로)
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -buildvcs=false -o bin/lionsql.exe ./cmd/lionsql
+# Windows 독립 바이너리 빌드 (WiredTiger 포함, MinGW/Windows Cgo + wiredtiger.dll 필요)
+CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go build -tags wiredtiger -buildvcs=false -o bin/lionsql.exe ./cmd/lionsql
 ```
 
 ### 3.2. 서버 기동
@@ -233,7 +233,7 @@ docker run -d \
 
 ```text
 --------------------------------------------------------------------------------
- LionSQL - Single binary High-Concurrency OLTP Database Server with T-SQL & Stored Procedure (v0.95.0)
+ LionSQL - Single binary High-Concurrency OLTP Database Server with T-SQL & Stored Procedure (v0.98.0)
  (built: 2026-11-30 07:30:00 KST, commit: cce29b5, go1.26 darwin/arm64) [tags: wiredtiger]
 --------------------------------------------------------------------------------
  [Configuration]  Zero-Config (Built-in Defaults)
@@ -241,7 +241,7 @@ docker run -d \
  [HTTP API]       http://127.0.0.1:8090/api/health
  [CDC Stream]     http://127.0.0.1:8090/api/cdc/stream (NDJSON / SSE)
  [Superuser Auth] admin@lionsql.local (JWT Auth: false)
- [Supported GUI]  DBeaver / Beekeeper Studio / DbGate / SSMS / Azure Data Studio (macOS/Linux)
+ [Supported GUI]  DBeaver / Beekeeper Studio / DbGate / VS Code (mssql) / SSMS
  [Postgres Wire]  psql -h 127.0.0.1 -p 5433 (PostgreSQL v3 protocol, psql / pgx)
  [TDS / MSSQL]    sqlcmd -S 127.0.0.1,1433 (TDS 7.x/8.0 protocol, sqlcmd / SSMS)
  [Data Directory] data
@@ -619,7 +619,7 @@ LionSQL의 모든 내부 문서, 아키텍처 결정 기록(ADR), 프로토콜 �
 - **[모니터링 및 메트릭 가이드](doc/METRICS.md)**: Prometheus 시계열 메트릭, 슬로우 쿼리 추적, Grafana 대시보드 연동.
 - **[문제 해결 및 에러 진단 FAQ](doc/TROUBLESHOOTING.md)**: 포트 충돌, 직렬화 충돌, 성능 지연 튜닝.
 - **[엔지니어링 로드맵 (ROADMAP.md)](ROADMAP.md)**: 단일 노드 OLTP부터 Always On HA 및 HTAP 분리 분석까지의 마일스톤.
-- **[실행 중인 엔지니어링 백로그 (TODO.md)](TODO.md)**: 일 단위 활성 개발 과제 및 우선순위 트래커.
+- **[엔지니어링 백로그 (TASKS.md)](TASKS.md)**: `./bin/sprint` SQLite 백로그와 동기화되는 활성 과제 레지스터.
 - **[변경 이력 (CHANGELOG.md)](CHANGELOG.md)**: Keep a Changelog 표준을 준수하는 버전별 릴리스 노트.
 
 ---
@@ -630,7 +630,6 @@ LionSQL은 모든 코드 변경, 리팩토링, 기능 추가 시 엄격한 **3�
 
 1. **컴파일 무결성 검증 (Build)**:
    ```bash
-   go build -tags wiredtiger -buildvcs=false -o bin/server ./cmd/server && \
    go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql && \
    go build -tags wiredtiger -buildvcs=false -o bin/bench ./cmd/bench && \
    go build -tags wiredtiger -buildvcs=false -o bin/tpcc-runtime ./cmd/tpcc_runtime
@@ -660,7 +659,7 @@ LionSQL은 모든 코드 변경, 리팩토링, 기능 추가 시 엄격한 **3�
      # 2. 8코어 병렬 초고속 검증 (107개 파일, 551,217 쿼리 47.2초 완주)
      ./bin/sqllogictest -dir test/slt -parallel 8
 
-     # 3. 절차형(T-SQL/Babelfish) 스위트 검증 (30개 스위트 100% PASS)
+     # 3. 절차형(T-SQL/Babelfish) 스위트 검증 (1,289개 스위트 100% PASS)
      go test -tags wiredtiger -v -race ./test/slt_proc/...
      ```
 3. **커밋 무결성 규약 (Commit)**:

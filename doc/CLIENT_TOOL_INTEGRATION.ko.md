@@ -31,7 +31,7 @@ LionSQL은 외부 의존성이 전혀 없는 독립형 데이터베이스 엔진
 > 1. **신규 연동 권장 (`PGWire :5433`)**: 프리페어드 슬롯 직결 경로와 바이너리 와이어 프로토콜 덕분에 **둘 중 하나를 선택할 수 있는 신규 연동 상황이라면 `PGWire (:5433)`를 권장**합니다. WiredTiger `tpcc-client` 기준 PGWire가 **`360,000+ tpmC / 13,390+ TPS`**로 TDS(`255,000+ tpmC / 9,440+ TPS`) 대비 약 40% 높은 처리량을 제공하며, T-SQL 저장 프로시저도 동일하게 실행할 수 있습니다.
 > 2. **PGWire (`:5433`) 선택 기준**: PostgreSQL 의미론(`CS`/`NO PAD`, `NULLS LAST`, `25P02` 트랜잭션 중단 정책)이 필요하거나, 인증서 신뢰 협상(`TrustServerCertificate=true`) 없이 검증된 다국어 드라이버(`pgx/v5`, `lib/pq`, `psycopg3`, `node-postgres`, `asyncpg`, `npgsql`)를 사용할 때 적합합니다.
 > 3. **완전한 T-SQL 패리티**: LionSQL은 PGWire 연결을 통해서도 T-SQL 문법, 저장 프로시저, 제어 흐름(`IF`, `WHILE`), 배치 스크립트를 동일하게 실행합니다.
-> 4. **TDS (`:1433`) 선택 기준**: T-SQL / SQL Server 의미론(`CI`/`PAD SPACE`, `NULLS FIRST`, 구문 단위 오류 정책)이나 Microsoft 도구(SSMS, Azure Data Studio, `.NET SqlClient`) 연동이 필요할 때 선택하십시오.
+> 4. **TDS (`:1433`) 선택 기준**: T-SQL / SQL Server 의미론(`CI`/`PAD SPACE`, `NULLS FIRST`, 구문 단위 오류 정책)이나 Microsoft 도구(VS Code `mssql` 확장, `.NET SqlClient`, SSMS) 연동이 필요할 때 선택하십시오.
 
 ---
 

@@ -7,7 +7,7 @@
 ## 1. Overview & Motivation
 
 Releasing a database engine requires strict guarantees beyond creating a simple Git tag:
-1. **Single Source of Truth (SSOT) Consistency**: The source code (`pkg/config/version.go`), changelog (`CHANGELOG.md`), main documentation (`README.md`, `README.ko.md`), and project backlog (`TODO.md`) must be synchronized in lockstep with a single version string.
+1. **Single Source of Truth (SSOT) Consistency**: The source code (`pkg/config/version.go`), changelog (`CHANGELOG.md`), main documentation (`README.md`, `README.ko.md`), and project backlog (`TASKS.md`) must be synchronized in lockstep with a single version string.
 2. **Automated Changelog Categorization**: All commits since the previous release tag must be captured and categorized according to the [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) standard without omissions.
 3. **Cross-Platform Binary Integrity**: Both Unix (macOS/Linux) binaries and standalone Windows executables (`.exe` for amd64 and arm64) must compile cleanly.
 4. **Atomic Release Execution**: If any step across verification, file updates, committing, tagging, or pushing fails, the repository state must remain clean and uncorrupted.

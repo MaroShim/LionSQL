@@ -28,7 +28,7 @@ Foundational engineering principles, architectural invariants, code landmines, a
 * **[`PROTOCOL_EMULATION_BOUNDARIES.md`](../doc/internal/PROTOCOL_EMULATION_BOUNDARIES.md)**
   * **Multi-Protocol Emulation Boundaries**: TDS (1433), PGWire (5433), and MySQL wire compatibility scopes and cutoff boundaries.
 * **Master Roadmap & SSOT Backlogs**:
-  * **[`TODO.md`](../TODO.md)**: 3-tier active engineering dashboard (100% synchronized with SQLite sprint DB).
+  * **[`TASKS.md`](../TASKS.md)**: 3-tier active engineering dashboard (100% synchronized with SQLite sprint DB).
   * **[`ROADMAP.md`](../ROADMAP.md)**: Macro-level release milestones (Phases 1-6) and architectural evolution.
 
 ---

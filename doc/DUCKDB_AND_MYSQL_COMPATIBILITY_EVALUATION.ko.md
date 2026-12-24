@@ -11,7 +11,7 @@
 > - **연계 문서**:  
 >   - 핵심 아키텍처 불변식: [`notes/ENGINEERING_CONTEXT.ko.md`](../notes/ENGINEERING_CONTEXT.ko.md) (불변 원칙 13)  
 >   - 포스트 1.0 후보 과제(Candidates): [`notes/POST_1.0_CANDIDATES.ko.md`](../notes/POST_1.0_CANDIDATES.ko.md)  
->   - 액티브 대시보드: [`TODO.md`](../TODO.md)  
+>   - 액티브 대시보드: [`TASKS.md`](../TASKS.md)  
 
 ---
 

@@ -20,7 +20,7 @@ LionSQL의 SQL 파서는 **단일 통합 슈퍼셋(Unified Superset)**으로 동
 ```
        [PostgreSQL 클라이언트 (psql, DBeaver, Prisma)] ──:5433─┐
                                                                │
-       [SQL Server 클라이언트 (SSMS, Azure Data Studio)] ─:1433─┼─▶ [LionSQL 단일 통합 엔진]
+       [SQL Server 클라이언트 (VS Code mssql, SSMS)] ─:1433─┼─▶ [LionSQL 단일 통합 엔진]
                                                                │   (모든 문법 100% 동일 실행)
        [웹 브라우저 관리도구 (Lion Web Studio)] ─────────:8090─┘
 ```

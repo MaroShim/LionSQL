@@ -32,7 +32,7 @@
 * **[`TSQL_COMPATIBILITY_MATRIX.ko.md`](../doc/TSQL_COMPATIBILITY_MATRIX.ko.md)** (한국어)
   * **T-SQL 호환성 전수 매트릭스 및 갭 분석**: 연산자, 프로시저 제어 구문, 커서, 내장 함수(100여종), 시스템 변수, 트랜잭션 옵션 전수 분석 및 미구현(Gap) 로드맵.
 * **전역 로드맵 및 단일 진실 공급원 (SSOT Backlogs)**:
-  * **[`TODO.md`](../TODO.md)**: 3단계 우선순위 실시간 엔지니어링 대시보드 (Sprint DB와 100% 동기화).
+  * **[`TASKS.md`](../TASKS.md)**: 3단계 우선순위 실시간 엔지니어링 대시보드 (Sprint DB와 100% 동기화).
   * **[`ROADMAP.md`](../ROADMAP.md)**: 거시적 릴리즈 마일스톤(Phase 1~6) 및 아키텍처 진화 방향.
 
 ---
