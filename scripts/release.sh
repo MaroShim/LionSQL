@@ -444,10 +444,13 @@ else
     ./bin/soaktest -duration 5s -engine memory -workers 4 -sample 1s
     echo -e "${CLR_GREEN}Gate 4 OK: Zero-loss crash recovery, resource leak-freedom, and race-free chaos verified${CLR_RESET}"
 
-    echo -e "[Gate 5/6] Running TPC-C OLTP Benchmark Verification (Performance)..."
+    echo -e "[Gate 5/6] Running TPC-C OLTP & SSB OLAP Benchmark Verification (Performance)..."
     ./bin/tpcc-runtime -engine memory -warehouses 2 -workers 10 -duration 5s
     ./bin/tpcc-runtime -engine wiredtiger -warehouses 2 -workers 10 -duration 5s
-    echo -e "${CLR_GREEN}Gate 5 OK: High-throughput OLTP verified (>600k tpmC)${CLR_RESET}"
+    go build -tags wiredtiger -buildvcs=false -o bin/ssb ./cmd/ssb
+    ./bin/ssb -sf 0.001 -engine memory -warmup 1 -iterations 2
+    ./bin/ssb -sf 0.001 -engine wiredtiger -warmup 1 -iterations 2
+    echo -e "${CLR_GREEN}Gate 5 OK: High-throughput OLTP (>600k tpmC) & SSB OLAP verified${CLR_RESET}"
 
     if [ "${SKIP_ORACLE_GATE}" = true ]; then
         echo -e "${CLR_YELLOW}[Gate 6/6] SKIPPED (--skip-oracle-gate flag supplied)${CLR_RESET}"
