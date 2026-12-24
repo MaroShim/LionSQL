@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Fixed
+- **SSMS / VS Code `mssql` SMO Scripting & `Int16` Overflow**: conditionally omit unrequested `Collation` column in `handleSsmsServerPropertiesBatch` (`pkg/wire/tds/server.go`) so positional readers do not shift `ComparisonStyle` onto `SqlCharSet` (`Int16`), and expose `generated_always_type` and `graph_type` in `sys.columns` / `sys.all_columns` (`pkg/catalog/virtual/mssql.go`)
 - **Gate 0 Pre-Release P1 Fix (VDBE DML Vars & `@@ROWCOUNT`)**: pass `f.getStorageVarsMap()` plus `WithDMLRowsAffectedOut` in `execRawDMLViaQueryExecutor` so `UPDATE ... FROM` / `DELETE ... FROM` inside VDBE procedures bind variables and update `@@ROWCOUNT` (`pkg/proc/runtime/vm.go`, `pkg/engine/coordinator_impl.go`)
 - **Binder & Semantic Validator Scope Isolation**: enforce `ScopeLocalOnly` on standard `FROM`/`JOIN` derived tables while preserving `ScopeAllowOuter` for `CROSS APPLY`/`OUTER APPLY` (`LATERAL`), and ensure catalog-backed schema-less subqueries (`SELECT t.id` without `FROM`) still validate column references (`pkg/planner/binder.go`, `pkg/planner/validator.go`)
 

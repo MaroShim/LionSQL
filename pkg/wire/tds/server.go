@@ -4435,7 +4435,12 @@ func (s *Server) handleSsmsServerPropertiesBatch(conn net.Conn, trimmed string, 
 		{Name: "ProductUpdateLevel", Type: TypeNVarChar, Size: 128, Nullable: true},
 		{Name: "IsSingleUser", Type: TypeBitN, Size: 1, Nullable: true},
 		{Name: "EngineEdition", Type: TypeIntN, Size: 4, Nullable: true},
-		{Name: "Collation", Type: TypeNVarChar, Size: 128, Nullable: true},
+	}
+	hasCollationCol := strings.Contains(upper, "AS [COLLATION]") || strings.Contains(upper, "AS COLLATION")
+	if hasCollationCol {
+		cols = append(cols, ColumnInfo{Name: "Collation", Type: TypeNVarChar, Size: 128, Nullable: true})
+	}
+	cols = append(cols, []ColumnInfo{
 		{Name: "IsClustered", Type: TypeBitN, Size: 1, Nullable: true},
 		{Name: "NetName", Type: TypeNVarChar, Size: 256, Nullable: true},
 		{Name: "ComputerNamePhysicalNetBIOS", Type: TypeNVarChar, Size: 256, Nullable: true},
@@ -4475,7 +4480,7 @@ func (s *Server) handleSsmsServerPropertiesBatch(conn net.Conn, trimmed string, 
 		{Name: "PathSeparator", Type: TypeNVarChar, Size: 8, Nullable: true},
 		{Name: "IsContainedAuthentication", Type: TypeIntN, Size: 4, Nullable: true},
 		{Name: "ServerType", Type: TypeIntN, Size: 4, Nullable: true},
-	}
+	}...)
 
 	vals := []any{
 		int32(0),                             // AuditLevel
@@ -4497,7 +4502,11 @@ func (s *Server) handleSsmsServerPropertiesBatch(conn net.Conn, trimmed string, 
 		"",                                   // ProductUpdateLevel
 		false,                                // IsSingleUser
 		int32(3),                             // EngineEdition
-		"SQL_Latin1_General_CP1_CI_AS",       // Collation
+	}
+	if hasCollationCol {
+		vals = append(vals, "SQL_Latin1_General_CP1_CI_AS") // Collation
+	}
+	vals = append(vals, []any{
 		false,                                // IsClustered
 		"MSSQLSERVER",                        // NetName
 		"MSSQLSERVER",                        // ComputerNamePhysicalNetBIOS
@@ -4537,7 +4546,7 @@ func (s *Server) handleSsmsServerPropertiesBatch(conn net.Conn, trimmed string, 
 		"\\",                                 // PathSeparator
 		int32(0),                             // IsContainedAuthentication
 		nil,                                  // ServerType
-	}
+	}...)
 
 	var buf bytes.Buffer
 	buf.Write(BuildColMetaData(cols))

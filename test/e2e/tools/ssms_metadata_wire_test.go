@@ -247,6 +247,85 @@ func TestE2E_SSMSAndDBeaver_MetadataWireTypes(t *testing.T) {
 			if !foundIdx {
 				t.Fatalf("[%s] DbGate TDS sys.indexes did not return idx_ssms_meta_title", sType)
 			}
+
+			// 6. SMO sys.all_columns scripting query (generated_always_type + graph_type)
+			smoCols, err := tdsConn.QueryContext(ctx, `
+				SELECT clmns.name AS [Name]
+				FROM sys.tables AS tbl
+				INNER JOIN sys.all_columns AS clmns ON clmns.object_id=tbl.object_id
+				WHERE (CAST(clmns.is_sparse AS bit)='0' and clmns.generated_always_type='0' and (ISNULL(clmns.graph_type, 0)='0' or ISNULL(clmns.graph_type, 0)='2'))
+				  and (tbl.name='ssms_meta_probe' and SCHEMA_NAME(tbl.schema_id)='dbo')
+				ORDER BY clmns.column_id ASC;
+			`)
+			if err != nil {
+				t.Fatalf("[%s] SMO sys.all_columns query failed: %v", sType, err)
+			}
+			defer smoCols.Close()
+			smoColCount := 0
+			for smoCols.Next() {
+				var colName string
+				if err := smoCols.Scan(&colName); err != nil {
+					t.Fatalf("[%s] SMO sys.all_columns scan failed: %v", sType, err)
+				}
+				smoColCount++
+			}
+			if smoColCount != 4 {
+				t.Fatalf("[%s] SMO sys.all_columns expected 4 columns, got %d", sType, smoColCount)
+			}
+
+			// 7. SMO Server Properties Batch without Collation column: SqlCharSet/SqlSortOrder must fit in Int16 (no shift from ComparisonStyle)
+			smoSrvRows, err := tdsConn.QueryContext(ctx, `
+				declare @HkeyLocal nvarchar(18);
+				declare @SmoAuditLevel int;
+				SELECT 0 AS [AuditLevel], -1 AS [NumberOfLogFiles], 2 AS [LoginMode], '' AS [MailProfile],
+				       '' AS [BackupDirectory], 1000 AS [PerfMonMode], '' AS [InstallDataDirectory],
+				       'MSSQLSERVER' AS [ServiceName], '' AS [ErrorLogPath], '' AS [RootDirectory],
+				       CAST(0 AS bit) AS [IsCaseSensitive], 38 AS [MaxPrecision], CAST(0 AS bit) AS [IsFullTextInstalled],
+				       '15.0' AS [VersionString], 'Developer' AS [Edition], 'RTM' AS [ProductLevel], '' AS [ProductUpdateLevel],
+				       CAST(0 AS bit) AS [IsSingleUser], 3 AS [EngineEdition], CAST(0 AS bit) AS [IsClustered],
+				       'MSSQLSERVER' AS [NetName], 'MSSQLSERVER' AS [ComputerNamePhysicalNetBIOS], 2 AS [ServiceStartMode],
+				       '' AS [MasterDBLogPath], '' AS [MasterDBPath], '' AS [DefaultFile], '' AS [DefaultLog],
+				       '15.0' AS [ResourceVersionString], GETDATE() AS [ResourceLastUpdateDateTime],
+				       872479760 AS [CollationID], 196609 AS [ComparisonStyle], 0 AS [SqlCharSet], 'iso_1' AS [SqlCharSetName],
+				       0 AS [SqlSortOrder], 'nocase' AS [SqlSortOrderName], 'v4' AS [BuildClrVersionString], '' AS [ServiceAccount],
+				       CAST(0 AS bit) AS [NamedPipesEnabled], CAST(1 AS bit) AS [TcpEnabled], '' AS [InstallSharedDirectory],
+				       '' AS [SqlDomainGroup], 0 AS [PolicyHealthState], 0 AS [FilestreamLevel], '' AS [FilestreamShareName],
+				       -1 AS [TapeLoadWaitTime], CAST(0 AS bit) AS [IsHadrEnabled], 0 AS [HadrManagerStatus],
+				       '' AS [ClusterName], 4 AS [ClusterQuorumType], 3 AS [ClusterQuorumState],
+				       0x01 AS [ServiceAccountSid], CAST(0 AS bit) AS [IsPolyBaseInstalled],
+				       'MSSQLSERVER' AS [Name], '' AS [InstanceName], 1 AS [Status], '\\' AS [PathSeparator],
+				       0 AS [IsContainedAuthentication], CAST(null AS int) AS [ServerType];
+			`)
+			if err != nil {
+				t.Fatalf("[%s] SMO Server Properties Batch failed: %v", sType, err)
+			}
+			defer smoSrvRows.Close()
+			if !smoSrvRows.Next() {
+				t.Fatalf("[%s] SMO Server Properties Batch returned 0 rows", sType)
+			}
+			srvCols, err := smoSrvRows.Columns()
+			if err != nil {
+				t.Fatalf("[%s] SMO Server Properties Columns failed: %v", sType, err)
+			}
+			if len(srvCols) != 58 {
+				t.Fatalf("[%s] SMO Server Properties expected 58 columns (no Collation), got %d", sType, len(srvCols))
+			}
+			dest := make([]any, len(srvCols))
+			ptrs := make([]any, len(srvCols))
+			for i := range dest {
+				ptrs[i] = &dest[i]
+			}
+			if err := smoSrvRows.Scan(ptrs...); err != nil {
+				t.Fatalf("[%s] SMO Server Properties Scan failed: %v", sType, err)
+			}
+			for i, colName := range srvCols {
+				if colName == "SqlCharSet" || colName == "SqlSortOrder" {
+					v, ok := dest[i].(int64)
+					if !ok || v < -32768 || v > 32767 {
+						t.Fatalf("[%s] %s at col[%d] = %#v (%T), overflows Int16", sType, colName, i, dest[i], dest[i])
+					}
+				}
+			}
 		})
 	}
 }

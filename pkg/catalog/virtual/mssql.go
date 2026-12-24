@@ -224,6 +224,7 @@ func execSysColumnsJoinedWithTypes(src Source, sql string) (*Result, error) {
 		"charMaxLength", "defaultValue", "defaultConstraint",
 		"computedExpression", "isPersisted", "columnId",
 		"numericPrecision", "numericScale", "isSparse", "columnComment",
+		"generated_always_type", "graph_type",
 	}
 
 	targetIDs := parseTargetObjectIDs(sql, src)
@@ -369,9 +370,13 @@ func execSysColumnsJoinedWithTypes(src Source, sql string) (*Result, error) {
 				"clmns.is_identity":    c.Identity,
 				"clmns.is_rowguidcol":  false,
 				"clmns.is_filestream":  false,
-				"clmns.is_sparse":      false,
-				"clmns.is_column_set":  false,
-				"clmns.is_computed":    false,
+				"clmns.is_sparse":             false,
+				"clmns.is_column_set":         false,
+				"clmns.is_computed":           false,
+				"clmns.generated_always_type": int32(0),
+				"generated_always_type":       int32(0),
+				"clmns.graph_type":            int32(0),
+				"graph_type":                  int32(0),
 				"clmns.max_length":     int64(maxLen),
 				"clmns.precision":      int64(prec),
 				"clmns.scale":          int64(scale),
