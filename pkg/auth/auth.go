@@ -533,11 +533,23 @@ func (s *AuthService) ListAPIKeys() []*APIKey {
 
 func normalizeAPIKeyTable(table string) string {
 	s := strings.TrimSpace(table)
-	if idx := strings.LastIndex(s, "."); idx >= 0 {
-		s = s[idx+1:]
+	if s == "" {
+		return ""
 	}
-	s = strings.Trim(s, "[]\"'` ")
-	return strings.ToLower(s)
+	parts := strings.Split(s, ".")
+	normParts := make([]string, 0, len(parts))
+	for _, p := range parts {
+		clean := strings.ToLower(strings.Trim(strings.TrimSpace(p), "[]\"'` "))
+		if clean != "" {
+			normParts = append(normParts, clean)
+		}
+	}
+	// Preserve default-schema equivalence (dbo.users == users) while keeping
+	// 3-tier logical DB and non-default schema qualifiers distinct.
+	if len(normParts) == 2 && normParts[0] == "dbo" {
+		return normParts[1]
+	}
+	return strings.Join(normParts, ".")
 }
 
 // CheckTableAccess verifies whether an API key has permission to access a specific table.

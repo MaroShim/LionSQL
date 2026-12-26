@@ -135,12 +135,7 @@ func (s *Server) handleExportTable(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if s.rls != nil {
-			rowMap := make(map[string]any, len(schema.Columns))
-			for _, col := range schema.Columns {
-				if v, exists := rec[col.Name]; exists && !v.IsNull {
-					rowMap[col.Name] = v.String()
-				}
-			}
+			rowMap := recordToJSONMap(rec, schema)
 			if listExpr != nil && !listExpr.Matches(rowMap, nil) {
 				continue
 			}

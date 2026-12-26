@@ -630,22 +630,46 @@ func (s *Server) handleUpdateRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.rls != nil {
-		authCtx := s.extractAuthContext(r)
-		existingJSON := recordToJSONMap(existing, schema)
-		if allowed, err := s.rls.CanUpdate(tableName, existingJSON, updates, authCtx); !allowed {
-			writeError(w, http.StatusForbidden, fmt.Errorf("update denied by row-level security rule: %w", err))
-			return
-		}
-	}
-
+	// Canonicalize updates deterministically and reject case-variant duplicate column keys
+	// before evaluating RLS so CanUpdate and the persisted row are strictly identical.
+	canonicalUpdates := make(map[string]any, len(updates))
+	seenCols := make(map[string]string, len(updates))
 	for k, v := range updates {
 		col, _, found := schema.FindColumn(k)
 		if !found {
 			continue
 		}
-		existing[col.Name] = convertValue(v, col.Type)
+		if prevKey, dup := seenCols[col.Name]; dup {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("duplicate column key %q and %q in update payload", prevKey, k))
+			return
+		}
+		seenCols[col.Name] = k
+		canonicalUpdates[col.Name] = v
 	}
+
+	mergedRec := make(storage.Record, len(existing)+len(canonicalUpdates))
+	for k, v := range existing {
+		mergedRec[k] = v
+	}
+	for colName, v := range canonicalUpdates {
+		col, _, found := schema.FindColumn(colName)
+		if !found {
+			continue
+		}
+		mergedRec[col.Name] = convertValue(v, col.Type)
+	}
+
+	if s.rls != nil {
+		authCtx := s.extractAuthContext(r)
+		existingJSON := recordToJSONMap(existing, schema)
+		mergedJSON := recordToJSONMap(mergedRec, schema)
+		if allowed, err := s.rls.CanUpdate(tableName, existingJSON, mergedJSON, authCtx); !allowed {
+			writeError(w, http.StatusForbidden, fmt.Errorf("update denied by row-level security rule: %w", err))
+			return
+		}
+	}
+
+	existing = mergedRec
 
 	if err := tx.Update(tableName, pkVal, existing); err != nil {
 		writeError(w, http.StatusBadRequest, err)

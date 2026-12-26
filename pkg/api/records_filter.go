@@ -191,10 +191,7 @@ func unquote(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) >= 2 {
 		if (s[0] == '\'' && s[len(s)-1] == '\'') || (s[0] == '"' && s[len(s)-1] == '"') {
-			unq := s[1 : len(s)-1]
-			unq = strings.ReplaceAll(unq, "\\'", "'")
-			unq = strings.ReplaceAll(unq, "\\\"", "\"")
-			return unq
+			return s[1 : len(s)-1]
 		}
 	}
 	return s

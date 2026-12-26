@@ -50,11 +50,23 @@ func NewRLSManager() *RLSManager {
 
 func normalizeRLSTableName(table string) string {
 	s := strings.TrimSpace(table)
-	if idx := strings.LastIndex(s, "."); idx >= 0 {
-		s = s[idx+1:]
+	if s == "" {
+		return ""
 	}
-	s = strings.Trim(s, "[]\"'` ")
-	return strings.ToLower(s)
+	parts := strings.Split(s, ".")
+	normParts := make([]string, 0, len(parts))
+	for _, p := range parts {
+		clean := strings.ToLower(strings.Trim(strings.TrimSpace(p), "[]\"'` "))
+		if clean != "" {
+			normParts = append(normParts, clean)
+		}
+	}
+	// Preserve default-schema equivalence (dbo.users == users) while keeping
+	// 3-tier logical DB and non-default schema qualifiers distinct.
+	if len(normParts) == 2 && normParts[0] == "dbo" {
+		return normParts[1]
+	}
+	return strings.Join(normParts, ".")
 }
 
 // SetRules stores or updates RLS rules for a table.
@@ -306,24 +318,29 @@ func SubstituteAuthTokens(ruleStr string, auth *AuthContext) string {
 
 	var sb strings.Builder
 	sb.Grow(len(ruleStr))
-	inSingle := false
+	var quote byte
 	for i := 0; i < len(ruleStr); {
 		c := ruleStr[i]
-		if inSingle {
+		if quote != 0 {
 			sb.WriteByte(c)
-			if c == '\'' {
-				if i+1 < len(ruleStr) && ruleStr[i+1] == '\'' {
+			if c == '\\' && i+1 < len(ruleStr) {
+				sb.WriteByte(ruleStr[i+1])
+				i += 2
+				continue
+			}
+			if c == quote {
+				if quote == '\'' && i+1 < len(ruleStr) && ruleStr[i+1] == '\'' {
 					sb.WriteByte(ruleStr[i+1])
 					i += 2
 					continue
 				}
-				inSingle = false
+				quote = 0
 			}
 			i++
 			continue
 		}
-		if c == '\'' {
-			inSingle = true
+		if c == '\'' || c == '"' {
+			quote = c
 			sb.WriteByte(c)
 			i++
 			continue

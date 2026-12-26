@@ -131,8 +131,12 @@ func (s *Server) handleRealtimeStream(w http.ResponseWriter, r *http.Request) {
 	_ = rc.SetWriteDeadline(time.Time{})
 
 	var authCtx *AuthContext
-	if s.enableAuth && s.rls != nil {
-		authCtx = s.extractAuthContext(r)
+	var recheckAuth func() bool
+	if s.enableAuth {
+		recheckAuth = s.streamAuthRechecker(r)
+		if s.rls != nil {
+			authCtx = s.extractAuthContext(r)
+		}
 	}
 
 	// Send initial connection greeting
@@ -159,6 +163,9 @@ func (s *Server) handleRealtimeStream(w http.ResponseWriter, r *http.Request) {
 		case <-notify:
 			return
 		case <-ticker.C:
+			if recheckAuth != nil && !recheckAuth() {
+				return
+			}
 			if _, err := fmt.Fprintf(w, ": heartbeat\n\n"); err != nil {
 				return
 			}
@@ -167,15 +174,11 @@ func (s *Server) handleRealtimeStream(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			if s.enableAuth && s.rls != nil && event.Table != "" && (authCtx == nil || !authCtx.IsSuperuser) {
-				if event.Record != nil {
-					allowed, rlsErr := s.rls.CanView(event.Table, event.Record, authCtx)
-					if rlsErr != nil || !allowed {
-						continue
-					}
-				} else if rules, hasRules := s.rls.GetRules(event.Table); hasRules && rules.ViewRule != nil {
-					continue
-				}
+			if recheckAuth != nil && !recheckAuth() {
+				return
+			}
+			if !s.allowRealtimeEvent(event, authCtx) {
+				continue
 			}
 			payload, err := json.Marshal(event)
 			if err != nil {
@@ -187,4 +190,25 @@ func (s *Server) handleRealtimeStream(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 	}
+}
+
+// allowRealtimeEvent enforces both ListRule and ViewRule for record mutations and
+// restricts DDL/empty-table events to superusers/admins when auth is enabled.
+func (s *Server) allowRealtimeEvent(event RealtimeEvent, authCtx *AuthContext) bool {
+	if !s.enableAuth || s.rls == nil {
+		return true
+	}
+	if authCtx != nil && (authCtx.IsSuperuser || authCtx.Role == "admin") {
+		return true
+	}
+	if event.Table == "" || event.Record == nil {
+		return false
+	}
+	if listExpr, err := s.rls.GetListRuleExpr(event.Table, authCtx); err != nil {
+		return false
+	} else if listExpr != nil && !listExpr.Matches(event.Record, nil) {
+		return false
+	}
+	allowed, rlsErr := s.rls.CanView(event.Table, event.Record, authCtx)
+	return rlsErr == nil && allowed
 }

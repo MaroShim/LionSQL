@@ -193,12 +193,22 @@ func MarshalWALRecordBinary(rec WALRecord) ([]byte, error) {
 	return appendWALRecordBinary(nil, rec)
 }
 
+const maxWALFrameSize = 64 * 1024 * 1024 // 64MB cap per tx batch (matches ReplayWAL)
+
 // appendWALRecordBinary appends the binary encoding of rec onto buf and returns the resulting slice.
 func appendWALRecordBinary(buf []byte, rec WALRecord) ([]byte, error) {
-	// Pre-calculate estimated buffer size
+	// Pre-calculate estimated buffer size and reject oversized payloads before allocation.
+	startLen := len(buf)
 	size := 1 + 8 + 8 + 8 + 4
 	for _, op := range rec.Ops {
-		size += 1 + 2 + len(op.Table) + 2 + len(op.Key) + 8 + 4 + len(op.Data) + 1
+		if len(op.Data) > maxWALFrameSize {
+			return nil, fmt.Errorf("wal: op data length %d exceeds max frame size (%d)", len(op.Data), maxWALFrameSize)
+		}
+		opSize := 1 + 2 + len(op.Table) + 2 + len(op.Key) + 8 + 4 + len(op.Data) + 1
+		if opSize > maxWALFrameSize-size {
+			return nil, fmt.Errorf("wal: record payload exceeds max frame size (%d)", maxWALFrameSize)
+		}
+		size += opSize
 		if op.Schema != nil || op.IndexSchema != nil || op.IndexName != "" || op.Column != nil || op.Record != nil {
 			size += 4 + 256 // estimated meta size
 		}
@@ -255,6 +265,9 @@ func appendWALRecordBinary(buf []byte, rec WALRecord) ([]byte, error) {
 
 		// Data (tuple bytes)
 		dLen := len(op.Data)
+		if uint64(dLen) > math.MaxUint32 || dLen > maxWALFrameSize {
+			return nil, fmt.Errorf("wal: op data length %d exceeds limit (%d)", dLen, maxWALFrameSize)
+		}
 		binary.BigEndian.PutUint32(numBuf[0:4], uint32(dLen))
 		buf = append(buf, numBuf[0:4]...)
 		if dLen > 0 {
@@ -273,12 +286,18 @@ func appendWALRecordBinary(buf []byte, rec WALRecord) ([]byte, error) {
 			if err != nil {
 				return nil, fmt.Errorf("failed to marshal WALOp metadata: %w", err)
 			}
+			if uint64(len(metaBytes)) > math.MaxUint32 || len(metaBytes) > maxWALFrameSize {
+				return nil, fmt.Errorf("wal: metadata length %d exceeds limit (%d)", len(metaBytes), maxWALFrameSize)
+			}
 			buf = append(buf, 1) // hasMeta = true
 			binary.BigEndian.PutUint32(numBuf[0:4], uint32(len(metaBytes)))
 			buf = append(buf, numBuf[0:4]...)
 			buf = append(buf, metaBytes...)
 		} else {
 			buf = append(buf, 0) // hasMeta = false
+		}
+		if len(buf)-startLen > maxWALFrameSize {
+			return nil, fmt.Errorf("wal: record payload %d exceeds max frame size (%d)", len(buf)-startLen, maxWALFrameSize)
 		}
 	}
 	return buf, nil
@@ -522,6 +541,9 @@ func (w *WALWriter) writeFrame(rec WALRecord) (int64, error) {
 	// Build single contiguous frame [4-byte big-endian length | 4-byte CRC32 | payload]
 	// outside the lock so we issue a single write(2) syscall under w.mu.
 	payload := frame[walFrameHeaderSize:]
+	if uint64(len(payload)) > math.MaxUint32 || len(payload) > maxWALFrameSize {
+		return 0, fmt.Errorf("wal: frame payload %d exceeds max frame size (%d)", len(payload), maxWALFrameSize)
+	}
 	checksum := crc32.ChecksumIEEE(payload)
 	binary.BigEndian.PutUint32(frame[0:4], uint32(len(payload)))
 	binary.BigEndian.PutUint32(frame[4:8], checksum)

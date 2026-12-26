@@ -318,30 +318,45 @@ func EncodeRowToBuffer(schema *TableSchema, row Row, buf []byte) ([]byte, error)
 		case TypeTime:
 			str := val.SVal
 			n := binary.PutUvarint(scratch[:], uint64(len(str)))
+			if n > MaxRowSize-len(buf) || len(str) > MaxRowSize-len(buf)-n {
+				return nil, fmt.Errorf("%w: encoded row size exceeds maximum limit (%d bytes)", ErrRowTooLarge, MaxRowSize)
+			}
 			buf = append(buf, scratch[:n]...)
 			buf = append(buf, str...)
 
 		case TypeBinary:
 			raw := val.BinVal
 			n := binary.PutUvarint(scratch[:], uint64(len(raw)))
+			if n > MaxRowSize-len(buf) || len(raw) > MaxRowSize-len(buf)-n {
+				return nil, fmt.Errorf("%w: encoded row size exceeds maximum limit (%d bytes)", ErrRowTooLarge, MaxRowSize)
+			}
 			buf = append(buf, scratch[:n]...)
 			buf = append(buf, raw...)
 
 		case TypeDecimal:
 			str := val.Decimal().String()
 			n := binary.PutUvarint(scratch[:], uint64(len(str)))
+			if n > MaxRowSize-len(buf) || len(str) > MaxRowSize-len(buf)-n {
+				return nil, fmt.Errorf("%w: encoded row size exceeds maximum limit (%d bytes)", ErrRowTooLarge, MaxRowSize)
+			}
 			buf = append(buf, scratch[:n]...)
 			buf = append(buf, str...)
 
 		case TypeVarChar, TypeJSON, TypeUUID:
 			str := val.SVal
 			n := binary.PutUvarint(scratch[:], uint64(len(str)))
+			if n > MaxRowSize-len(buf) || len(str) > MaxRowSize-len(buf)-n {
+				return nil, fmt.Errorf("%w: encoded row size exceeds maximum limit (%d bytes)", ErrRowTooLarge, MaxRowSize)
+			}
 			buf = append(buf, scratch[:n]...)
 			buf = append(buf, str...)
 
 		default:
 			str := val.String()
 			n := binary.PutUvarint(scratch[:], uint64(len(str)))
+			if n > MaxRowSize-len(buf) || len(str) > MaxRowSize-len(buf)-n {
+				return nil, fmt.Errorf("%w: encoded row size exceeds maximum limit (%d bytes)", ErrRowTooLarge, MaxRowSize)
+			}
 			buf = append(buf, scratch[:n]...)
 			buf = append(buf, str...)
 		}

@@ -267,18 +267,58 @@ func (s *Server) handleCDCStream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "CDC streaming is not configured", http.StatusServiceUnavailable)
 		return
 	}
-	if s.rls != nil {
-		authCtx := s.extractAuthContext(r)
+	var authCtx *AuthContext
+	if s.enableAuth || s.rls != nil {
+		authCtx = s.extractAuthContext(r)
 		if authCtx == nil || (!authCtx.IsSuperuser && authCtx.Role != "admin") {
-			tableFilter := strings.TrimSpace(r.URL.Query().Get("table"))
-			if tableFilter == "" {
-				writeError(w, http.StatusForbidden, fmt.Errorf("admin or superuser authorization required for global CDC stream"))
-				return
+			if s.rls != nil {
+				tableFilter := strings.TrimSpace(r.URL.Query().Get("table"))
+				if tableFilter == "" {
+					writeError(w, http.StatusForbidden, fmt.Errorf("admin or superuser authorization required for global CDC stream"))
+					return
+				}
+				if rules, ok := s.rls.GetRules(tableFilter); ok && (rules.ListRule != nil || rules.ViewRule != nil) {
+					writeError(w, http.StatusForbidden, fmt.Errorf("CDC stream denied on RLS-protected table %q", tableFilter))
+					return
+				}
 			}
-			if rules, ok := s.rls.GetRules(tableFilter); ok && (rules.ListRule != nil || rules.ViewRule != nil) {
-				writeError(w, http.StatusForbidden, fmt.Errorf("CDC stream denied on RLS-protected table %q", tableFilter))
-				return
+		}
+	}
+
+	// Namespace consumer_id by authenticated principal so callers cannot hijack each other's checkpoints.
+	if s.enableAuth {
+		if rawCID := strings.TrimSpace(r.URL.Query().Get("consumer_id")); rawCID != "" {
+			prefix := "anon"
+			if authCtx != nil && authCtx.ID != "" {
+				prefix = authCtx.ID
+				if authCtx.TenantID != "" {
+					prefix = authCtx.TenantID + ":" + authCtx.ID
+				}
 			}
+			q := r.URL.Query()
+			q.Set("consumer_id", prefix+":"+rawCID)
+			r = r.Clone(r.Context())
+			r.URL.RawQuery = q.Encode()
+		}
+		if recheck := s.streamAuthRechecker(r); recheck != nil {
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			go func() {
+				t := time.NewTicker(15 * time.Second)
+				defer t.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-t.C:
+						if !recheck() {
+							cancel()
+							return
+						}
+					}
+				}
+			}()
+			r = r.WithContext(ctx)
 		}
 	}
 	s.cdcStreamer.ServeHTTP(w, r)
@@ -921,18 +961,76 @@ func (s *Server) wrapTableAuth(next http.HandlerFunc, isWrite bool) http.Handler
 	}
 }
 
+// extractRequestCredentials extracts API key and Bearer token with a single unified precedence rule.
+func extractRequestCredentials(r *http.Request) (apiKey string, bearerToken string) {
+	apiKey = r.Header.Get("X-API-Key")
+	if apiKey == "" {
+		apiKey = r.URL.Query().Get("api_key")
+	}
+	authHeader := r.Header.Get("Authorization")
+	if apiKey == "" && strings.HasPrefix(authHeader, "ApiKey ") {
+		apiKey = strings.TrimPrefix(authHeader, "ApiKey ")
+	}
+	if strings.HasPrefix(authHeader, "Bearer ") {
+		bearerToken = strings.TrimPrefix(authHeader, "Bearer ")
+	} else if qToken := r.URL.Query().Get("token"); qToken != "" {
+		bearerToken = qToken
+	}
+	return apiKey, bearerToken
+}
+
+// resolveRequestPrincipal resolves the active caller using the exact same precedence as wrapAuth
+// (API key first, then Bearer JWT) so middleware authorization and RLS context never diverge.
+func (s *Server) resolveRequestPrincipal(r *http.Request) *AuthContext {
+	authCtx := &AuthContext{Custom: make(map[string]string)}
+	apiKey, bearerToken := extractRequestCredentials(r)
+	if apiKey != "" {
+		if keyObj, err := s.auth.ValidateAPIKey(apiKey); err == nil && keyObj != nil {
+			authCtx.ID = keyObj.ID
+			authCtx.Role = string(keyObj.Role)
+			if keyObj.Role == auth.RoleAdmin {
+				authCtx.IsSuperuser = true
+			}
+		}
+		return authCtx
+	}
+	if bearerToken != "" {
+		if claims, err := s.auth.ValidateToken(bearerToken); err == nil && claims != nil {
+			authCtx.ID = claims.ID
+			authCtx.Email = claims.Email
+			authCtx.Role = "admin"
+			authCtx.IsSuperuser = true
+		}
+	}
+	return authCtx
+}
+
+// streamAuthRechecker returns a closure that re-validates the caller's live JWT or API key
+// on long-lived SSE/CDC streams to cut off expired, logged-out, or revoked credentials.
+func (s *Server) streamAuthRechecker(r *http.Request) func() bool {
+	if !s.enableAuth || s.auth == nil {
+		return nil
+	}
+	apiKey, bearerToken := extractRequestCredentials(r)
+	if apiKey != "" {
+		return func() bool {
+			keyObj, err := s.auth.ValidateAPIKey(apiKey)
+			return err == nil && keyObj != nil
+		}
+	}
+	if bearerToken != "" {
+		return func() bool {
+			claims, err := s.auth.ValidateToken(bearerToken)
+			return err == nil && claims != nil
+		}
+	}
+	return func() bool { return false }
+}
+
 func (s *Server) wrapStreamAuth(next http.HandlerFunc) http.HandlerFunc {
 	return s.wrapAuth(func(w http.ResponseWriter, r *http.Request) {
 		if s.enableAuth {
-			apiKey := r.Header.Get("X-API-Key")
-			if apiKey == "" {
-				apiKey = r.URL.Query().Get("api_key")
-			}
-			if apiKey == "" {
-				if ah := r.Header.Get("Authorization"); strings.HasPrefix(ah, "ApiKey ") {
-					apiKey = strings.TrimPrefix(ah, "ApiKey ")
-				}
-			}
+			apiKey, _ := extractRequestCredentials(r)
 			if apiKey != "" {
 				if keyObj, err := s.auth.ValidateAPIKey(apiKey); err == nil && keyObj != nil && len(keyObj.AllowedTables) > 0 {
 					writeError(w, http.StatusForbidden, fmt.Errorf("table-restricted API key cannot subscribe to global change streams"))
@@ -951,20 +1049,7 @@ func (s *Server) wrapAuth(next http.HandlerFunc, isWrite bool, tableName string)
 			return
 		}
 
-		// 1. Check API Key header: X-API-Key or Authorization: ApiKey <key> or ?api_key=<key>
-		apiKey := r.Header.Get("X-API-Key")
-		if apiKey == "" {
-			apiKey = r.URL.Query().Get("api_key")
-		}
-		authHeader := r.Header.Get("Authorization")
-		if authHeader == "" {
-			if qToken := r.URL.Query().Get("token"); qToken != "" {
-				authHeader = "Bearer " + qToken
-			}
-		}
-		if apiKey == "" && strings.HasPrefix(authHeader, "ApiKey ") {
-			apiKey = strings.TrimPrefix(authHeader, "ApiKey ")
-		}
+		apiKey, bearerToken := extractRequestCredentials(r)
 
 		if apiKey != "" {
 			keyObj, err := s.auth.ValidateAPIKey(apiKey)
@@ -988,12 +1073,11 @@ func (s *Server) wrapAuth(next http.HandlerFunc, isWrite bool, tableName string)
 		}
 
 		// 2. Check Bearer JWT token (Superuser)
-		if !strings.HasPrefix(authHeader, "Bearer ") {
+		if bearerToken == "" {
 			writeError(w, http.StatusUnauthorized, fmt.Errorf("missing or invalid authorization header (expected Bearer <token> or X-API-Key)"))
 			return
 		}
-		token := strings.TrimPrefix(authHeader, "Bearer ")
-		_, err := s.auth.ValidateToken(token)
+		_, err := s.auth.ValidateToken(bearerToken)
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, fmt.Errorf("unauthorized: %w", err))
 			return

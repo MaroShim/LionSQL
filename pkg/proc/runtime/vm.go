@@ -2518,6 +2518,25 @@ func sanitizeTransientRows(rows []map[string]any) []map[string]any {
 
 type transientTablesCtxKey struct{}
 type dmlRowsAffectedCtxKey struct{}
+type callerUserCtxKey struct{}
+
+// WithCallerUser attaches the authenticated SQL caller identity to ctx so
+// QueryExecutor callbacks enforce the caller's RBAC privileges rather than escalating to sa.
+func WithCallerUser(ctx context.Context, user string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, callerUserCtxKey{}, user)
+}
+
+// CallerUserFromContext retrieves the caller identity attached by WithCallerUser.
+func CallerUserFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	u, _ := ctx.Value(callerUserCtxKey{}).(string)
+	return u
+}
 
 // WithDMLRowsAffectedOut attaches an output pointer so QueryExecutor DML calls can report affected row counts to VDBE.
 func WithDMLRowsAffectedOut(ctx context.Context, out *int64) context.Context {

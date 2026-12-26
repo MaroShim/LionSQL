@@ -375,7 +375,7 @@ static int go_wt_cursor_next_raw_batch(
             *out_count = count;
             return ret;
         }
-        if (written + sz > cap) {
+        if (cap > UINT32_MAX || sz > cap - written) {
             *out_has_pending = 1;
             break;
         }
@@ -411,7 +411,11 @@ static int go_wt_cursor_get_int_range_batch(
     char key_buf[32];
 
     for (int k = 0; k < num_keys; k++) {
-        int64_t pk = start_pk + (int64_t)k * step;
+        __int128 pk128 = (__int128)start_pk + (__int128)k * (__int128)step;
+        if (pk128 < INT64_MIN || pk128 > INT64_MAX) {
+            break;
+        }
+        int64_t pk = (int64_t)pk128;
         snprintf(key_buf, sizeof(key_buf), "%lld", (long long)pk);
         cursor->set_key(cursor, key_buf);
         int ret = cursor->search(cursor);
@@ -433,7 +437,7 @@ static int go_wt_cursor_get_int_range_batch(
             *out_done_keys = k;
             return ret;
         }
-        if (written + sz > cap) {
+        if (cap > UINT32_MAX || sz > cap - written) {
             cursor->reset(cursor);
             *out_count = count;
             *out_done_keys = k;
@@ -6143,9 +6147,18 @@ func (tx *WTTx) GetIntPKRangeRawBatch(tableName string, startPK, step int64, num
 			return 0, 0, wtOpError("cursor_get_int_range_batch", int(ret))
 		}
 		if outNeedCap > 0 {
+			if uint64(outNeedCap) > uint64(storage.MaxRowSize) {
+				return 0, 0, fmt.Errorf("%w: batch buffer request %d bytes exceeds limit (%d)", storage.ErrRowTooLarge, uint64(outNeedCap), storage.MaxRowSize)
+			}
 			newCap := int(outNeedCap)
+			if newCap <= 0 {
+				return 0, 0, fmt.Errorf("%w: invalid batch buffer size %d", storage.ErrRowTooLarge, newCap)
+			}
 			if newCap < len(*dstSlab)*2 {
 				newCap = len(*dstSlab) * 2
+			}
+			if newCap > storage.MaxRowSize {
+				newCap = storage.MaxRowSize
 			}
 			*dstSlab = make([]byte, newCap)
 			continue

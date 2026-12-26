@@ -371,9 +371,13 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 	})
 
 	executor.SetQueryExecutor(func(ctx context.Context, sql string, stx storage.Transaction, vars map[string]storage.Value) ([]map[string]any, []string, error) {
+		callerUser := runtime.CallerUserFromContext(ctx)
+		if callerUser == "" {
+			callerUser = "sa"
+		}
 		cs := &ClientSession{
 			ID:         "internal-vm-subquery",
-			User:       "sa",
+			User:       callerUser,
 			TxMgr:      tx.NewManager("internal-vm-subquery", nil, coord.engine, nil),
 			sysRegs:    SystemRegisters{FetchStatus: -1},
 			arithAbort: true,

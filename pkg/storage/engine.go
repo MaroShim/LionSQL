@@ -470,49 +470,65 @@ func (s *TableSchema) HasCheckConstraints() bool {
 }
 
 // FixedRowSize computes the minimal in-row footprint of all fixed-size columns and header metadata.
+// Returns math.MaxInt if the cumulative footprint overflows MaxInlineRowSize/int bounds.
 func (s *TableSchema) FixedRowSize() int {
 	if s == nil {
 		return 0
 	}
 	numCols := len(s.Columns)
 	nullBitmapLen := (numCols + 7) / 8
-	size := 4 + nullBitmapLen // 4-byte V2 header + NullBitmap
+	var size int64 = 4 + int64(nullBitmapLen) // 4-byte V2 header + NullBitmap
+	const maxTracked int64 = MaxInlineRowSize + 1
+	add := func(n int64) {
+		if n <= 0 || size >= maxTracked {
+			return
+		}
+		if n > maxTracked-size {
+			size = maxTracked
+			return
+		}
+		size += n
+	}
 	for _, col := range s.Columns {
 		switch col.Type {
 		case TypeInt:
-			size += 8
+			add(8)
 		case TypeFloat:
-			size += 8
+			add(8)
 		case TypeReal:
-			size += 4
+			add(4)
 		case TypeBool:
-			size += 1
+			add(1)
 		case TypeDateTime, TypeDate, TypeTime:
-			size += 8
+			add(8)
 		case TypeUUID:
-			size += 16
+			add(16)
 		case TypeDecimal:
-			size += 16
+			add(16)
 		case TypeVarChar, TypeBinary, TypeJSON:
 			if col.IsFixed || strings.EqualFold(col.RawType, "CHAR") || strings.EqualFold(col.RawType, "NCHAR") || strings.EqualFold(col.RawType, "BINARY") {
-				n := col.Precision
+				n := int64(col.Precision)
 				if n <= 0 {
 					n = 1
 				}
 				if strings.EqualFold(col.RawType, "NCHAR") {
+					if n > maxTracked/2 {
+						size = maxTracked
+						continue
+					}
 					n *= 2
 				}
-				size += n
+				add(n)
 			} else if col.Precision < 0 {
 				// 24-byte in-row LOB pointer footprint for VARCHAR(MAX)/NVARCHAR(MAX)/VARBINARY(MAX)
-				size += 24
+				add(24)
 			} else {
 				// 2-byte variable column offset/length entry
-				size += 2
+				add(2)
 			}
 		}
 	}
-	return size
+	return int(size)
 }
 
 // ValidateRowSize validates that the table schema adheres to identifier length, column uniqueness,
@@ -523,6 +539,9 @@ func (s *TableSchema) ValidateRowSize() error {
 	}
 	if err := ValidateIdentifier(s.Name); err != nil {
 		return err
+	}
+	if len(s.Columns) > MaxColumnsPerTable {
+		return fmt.Errorf("%w: table %q has %d columns (max %d)", ErrTooManyColumns, s.Name, len(s.Columns), MaxColumnsPerTable)
 	}
 	seenCols := make(map[string]bool, len(s.Columns))
 	for _, col := range s.Columns {
@@ -566,7 +585,18 @@ func (s *IndexSchema) Validate(tableSchema *TableSchema) error {
 	}
 	if !s.IsExpression() {
 		seenCols := make(map[string]bool, len(s.Columns))
-		keyBytes := 0
+		keyBytes := int64(0)
+		const maxKeyTracked int64 = MaxIndexKeyBytes + 1
+		addKeyBytes := func(n int64) {
+			if n <= 0 || keyBytes >= maxKeyTracked {
+				return
+			}
+			if n > maxKeyTracked-keyBytes {
+				keyBytes = maxKeyTracked
+				return
+			}
+			keyBytes += n
+		}
 		for _, colName := range s.Columns {
 			lower := strings.ToLower(strings.TrimSpace(colName))
 			if lower != "" {
@@ -582,23 +612,27 @@ func (s *IndexSchema) Validate(tableSchema *TableSchema) error {
 				}
 				switch col.Type {
 				case TypeInt, TypeFloat, TypeDateTime, TypeDate, TypeTime:
-					keyBytes += 8
+					addKeyBytes(8)
 				case TypeReal:
-					keyBytes += 4
+					addKeyBytes(4)
 				case TypeBool:
-					keyBytes += 1
+					addKeyBytes(1)
 				case TypeUUID, TypeDecimal:
-					keyBytes += 16
+					addKeyBytes(16)
 				case TypeVarChar, TypeBinary, TypeJSON:
 					if col.Precision < 0 {
 						return fmt.Errorf("%w: column %q in index %q is of a LOB/MAX type invalid for index key", ErrIndexKeyTooLarge, col.Name, s.Name)
 					}
 					if col.Precision > 0 {
-						n := col.Precision
+						n := int64(col.Precision)
 						if strings.EqualFold(col.RawType, "NCHAR") || strings.EqualFold(col.RawType, "NVARCHAR") {
+							if n > maxKeyTracked/2 {
+								keyBytes = maxKeyTracked
+								continue
+							}
 							n *= 2
 						}
-						keyBytes += n
+						addKeyBytes(n)
 					}
 				}
 			}

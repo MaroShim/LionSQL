@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"lionsql/pkg/auth"
 	"lionsql/pkg/proc"
+	"lionsql/pkg/proc/runtime"
 	"lionsql/pkg/sqlutil"
 	"lionsql/pkg/storage"
 )
@@ -1153,6 +1155,21 @@ func (s *Coordinator) execProcedureCall(query string, start time.Time, cs *Clien
 		}
 	}
 
+	// Enforce EXECUTE privilege on user stored procedures for non-privileged callers.
+	callerUser := ""
+	if cs != nil {
+		cs.Mu.Lock()
+		callerUser = cs.User
+		cs.Mu.Unlock()
+		if callerUser != "" && !strings.EqualFold(callerUser, "sa") && !strings.EqualFold(callerUser, "dbo") && s.auth != nil {
+			allowed, permErr := s.auth.HasTablePermission(callerUser, procName, auth.PrivExecute)
+			if permErr != nil || !allowed {
+				return nil, fmt.Errorf("Msg 229, Level 14, State 5: The EXECUTE permission was denied on the object '%s'.", procName)
+			}
+		}
+		ctx = runtime.WithCallerUser(ctx, callerUser)
+	}
+
 	res, txAborted, err := cs.ExecuteProgram(ctx, prog, s.executor, argMap, s.engine, procName)
 	if txAborted {
 		return nil, errors.New("current transaction is aborted, commands ignored until end of transaction block")
@@ -1180,12 +1197,10 @@ func (s *Coordinator) execProcedureCall(query string, start time.Time, cs *Clien
 			if retVal == nil {
 				retVal = int64(0)
 			}
-			cleanRet := strings.TrimPrefix(returnVar, "@")
-			lowerRet := strings.ToLower(cleanRet)
-			cs.Vars["@"+cleanRet] = retVal
-			cs.Vars[cleanRet] = retVal
-			cs.Vars["@"+lowerRet] = retVal
-			cs.Vars[lowerRet] = retVal
+			if err := cs.CoerceAndSetVarLocked(returnVar, retVal); err != nil {
+				cs.Mu.Unlock()
+				return nil, err
+			}
 		}
 		if len(outputBindings) > 0 && res.Vars != nil {
 			for targetParam, callerVar := range outputBindings {
@@ -1825,6 +1840,9 @@ func (s *Coordinator) execAnonymousBlock(query string, start time.Time, cs *Clie
 		cs.Mu.Lock()
 		if cs.QueryCtx != nil {
 			ctx = cs.QueryCtx
+		}
+		if cs.User != "" {
+			ctx = runtime.WithCallerUser(ctx, cs.User)
 		}
 		cs.Mu.Unlock()
 	}
