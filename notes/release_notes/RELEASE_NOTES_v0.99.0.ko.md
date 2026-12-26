@@ -10,7 +10,7 @@
 
 ## 1. 릴리즈 하이라이트
 
-LionSQL `v0.99.0`은 `v0.98.0` 이후 **64개 이상의 커밋**을 통합한 1.0 직전 최종 안정화 및 실측 검증 릴리즈입니다.
+LionSQL `v0.99.0`은 `v0.98.0` 이후 **68개 이상의 커밋**을 통합한 1.0 직전 최종 안정화 및 실측 검증 릴리즈입니다.
 
 - **TPC-C 100만 tpmC 돌파 & WiredTiger 92.7만 tpmC 달성 (Gate 5, 2W / 10워커 / 5초)**:
   - **In-Memory OCC (`memory`)**: **`1,000,222.75 tpmC`** (`36,984.93 TPS`, `185,058` 커밋 Tx, `0.00%` abort)
@@ -28,6 +28,11 @@ LionSQL `v0.99.0`은 `v0.98.0` 이후 **64개 이상의 커밋**을 통합한 1.
   - `memengine` `txPool`이 `*memengine.Transaction` 포인터 대신 내부 `*txScratch` 컨테이너만 풀링하도록 전환하고, `sessionTxWrapper.Rollback()`에 `rolledBack atomic.Bool` 가드를 추가해 이중 롤백으로 인한 활성 트랜잭션 오염 가능성을 제거했습니다 (`22000d67`).
   - `RowLockQueue` 콜드 스타트 버스트 재시도 상한을 `+12`/`+16`에서 `+48`로 확장해 24워커 경합 시 불필요한 `SQLSTATE 40001`을 해소했습니다.
   - `Engine.mu` → `WTSession.mu` 락 계층을 유지한 채 `WTTx` 쓰기 C-커서 연산을 `sess.mu`로 직렬화했습니다.
+
+- **보안 감사 결함 14건 전량 수정 (`3643ec8b`, `5a232991`)**:
+  - **엔진 / 프로시저 권한 격리 (`#1`, `#14`)**: `runtime.WithCallerUser`로 호출자 `User`를 VM 쿼리 콜백에 전파(하드코딩 `sa` 제거), 인증 활성화 시 `CREATE`/`DROP PROCEDURE|FUNCTION|TRIGGER`에 `checkObjectDDLPermission` 적용(`sa`/`dbo`/`postgres`/`admin` 슈퍼유저 유지), `execProcedureCall` `auth.PrivExecute` 검사 및 `returnVar` `CoerceAndSetVarLocked` 타입 강제 적용.
+  - **API / RLS / 공유 스트림 격리 (`#2`–`#4`, `#6`–`#10`, `#12`)**: `/api/realtime` `ListRule`·`ViewRule` 이중 검사(비슈퍼유저 DDL/빈-테이블 이벤트 차단), 장기 SSE/CDC 스트림 토큰·API 키 폐기 재검증(`streamAuthRechecker`), `PATCH`/`PUT` 대소문자 중복 JSON 키 거부 및 병합 레코드 선검증, 자격증명 우선순위 단일화(`extractRequestCredentials` / `resolveRequestPrincipal`), CDC `consumer_id` 호출자/테넌트 네임스페이스 분리, CSV Export RLS `recordToJSONMap` 적용, `unquote()` 이중 언이스케이프 제거, `SubstituteAuthTokens` `\'`/큰따옴표 처리, 3-Tier DB/스키마 식별자 보존(`dbo.users == users` 유지).
+  - **스토리지 / WAL / CGo 경계 (`#5`, `#11`, `#13`)**: `FixedRowSize`/`ValidateRowSize`/`IndexSchema.Validate` 포화 `int64` 계산 및 `MaxColumnsPerTable` 검사, `EncodeRowToBuffer` 증분 `MaxRowSize` 검사, WiredTiger CGo 배치 헬퍼(`sz > cap - written`, `__int128`, `outNeedCap <= MaxRowSize`) 경계 검사, `appendWALRecordBinary`/`writeFrame` `uint32` 및 64MB 프레임 상한 검사.
 
 - **무음 에러 삼킴 전역 차단 (`HARDEN-LINT-SWALLOW-V099-1`)**:
   - 저장소 전반의 `nilerr`, 프로덕션 `errcheck`, `staticcheck S1005` 이슈를 전량 해소하고 `ci-lint.yml`에서 전역 강제 게이트로 고정했습니다.
@@ -69,9 +74,9 @@ LionSQL `v0.99.0`은 `v0.98.0` 이후 **64개 이상의 커밋**을 통합한 1.
 
 - **Gate 0 (Dual-AI 사전 감사)**: 통과 (`notes/reports/AUDIT_v0.99.0_CONSOLIDATED.ko.md`, 미해결 P0/P1 `0`건).
 - **Gate 0.2 (Zero-Tampering Oracle)**: 통과 (`.slt` 및 corpora 무변경 확인).
-- **Gate 1 (단위, Binder, E2E 및 Spec Defects `-race`)**: 통과 (레이스 `0`건).
-- **Gate 2 (듀얼 엔진 전체 스위트)**: `memory` `13/13` PASS (`22,103` TPC-C Tx); `wiredtiger` `13/13` PASS (`16,239` TPC-C Tx).
-- **Gate 3 (SLT & Fuzz)**: SLT `90/90` 파일, `2,629` 구문, `380,184` 쿼리(`29.261s`, 불일치 `0`건); `test/slt_proc` PASS (`8.603s`); `spec_fuzz` (`5s`, 4w) `47` 테이블 / `948` 쿼리(`175.6 QPS`, 불일치 `0`건).
-- **Gate 4 (Tx Rigor, Crash & Soak)**: `TestTxRigor_` `-race` PASS (`4.851s`); `crashtest` `memory` `3/3` (`4,934` durable Tx), `wiredtiger` `3/3` (`3,104` durable Tx); `soaktest` (`5s`) `529` 커밋, `SUM(balance)=1000000`, `0` 에러.
-- **Gate 5 (`tpcc-runtime`, 2W / 10워커 / 5초)**: `memory` `1,000,222.75 tpmC` (`36,984.93 TPS`, `0.00%` abort); `wiredtiger` `927,389.62 tpmC` (`34,418.01 TPS`, `0.00%` abort).
-- **Gate 6 (`speckit-oracle`, 1분)**: PG16 `20,277` ops (`99.96%` 통과, 값 불일치 `0`건); MSSQL `18,855` ops (`99.75%` 통과, 값 불일치 `0`건).
+- **Gate 1 (단위, Binder, 보안, E2E 및 Spec Defects `-race`)**: 통과 (`Gate 1.1` Binder `-race`, `Gate 1.2` `TestSecurity_*` 및 핵심 동시성 패키지 `-race`, `test/e2e`, `test/spec_defects`, 레이스 `0`건).
+- **Gate 2 (듀얼 엔진 전체 스위트 & 라이브 스모크)**: `memory` `13/13` PASS (`22,544` TPC-C Tx); `wiredtiger` `13/13` PASS (`16,813` TPC-C Tx); `psql` 8개 메타커맨드 스모크 OK; `-auth=true` `/api/health` 200 및 비인증 `/api/tables` 401 OK.
+- **Gate 3 (SLT & 프로토콜 Fuzz)**: SLT `90/90` 파일, `2,629` 구문, `380,184` 쿼리(불일치 `0`건); `test/slt_proc` PASS; `spec_fuzz -protocol=true` (`5s`, 4w) PASS (불일치 `0`건).
+- **Gate 4 (Tx Rigor, Crash & Soak)**: `TestTxRigor_` `-race` PASS; `crashtest` `memory` `3/3`, `wiredtiger` `3/3`; `soaktest` (`5s`) PASS (`0` 에러).
+- **Gate 5 (`tpcc-runtime`, 2W / 10워커 / 5초 & `ssb`)**: `memory` `1,047,044.45 tpmC` (`38,549.52 TPS`, `192,925` Tx, `0.00%` abort); `wiredtiger` `938,032.20 tpmC` (`34,823.92 TPS`, `174,199` Tx, `0.00%` abort); SSB `sf 0.001` `31.51 ms` (`memory`) / `22.23 ms` (`wiredtiger`).
+- **Gate 6 (`/api/health` & `speckit-oracle`, 1분)**: PG16 `10,924` ops (`99.97%` 통과, 값 불일치 `0`건, 오류 차이 `0.03%`); MSSQL `8,757` ops (`99.81%` 통과, 값 불일치 `0`건, 오류 차이 `0.19%`).

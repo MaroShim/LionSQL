@@ -10,7 +10,7 @@
 
 ## 1. Release Highlights
 
-LionSQL `v0.99.0` consolidates **64+ commits** since `v0.98.0` as the final pre-1.0 hardening and verification release:
+LionSQL `v0.99.0` consolidates **68+ commits** since `v0.98.0` as the final pre-1.0 hardening and verification release:
 
 - **1,000,000+ tpmC & 927k tpmC TPC-C Performance (Gate 5, 2W / 10 workers / 5s)**:
   - **In-Memory OCC (`memory`)**: **`1,000,222.75 tpmC`** (`36,984.93 TPS`, `185,058` committed Tx, `0.00%` abort rate)
@@ -28,6 +28,11 @@ LionSQL `v0.99.0` consolidates **64+ commits** since `v0.98.0` as the final pre-
   - Eliminated `memengine` `txPool` double-rollback reuse risk by pooling `*txScratch` internals instead of `*memengine.Transaction` pointers and guarding `sessionTxWrapper.Rollback()` with `rolledBack atomic.Bool` (`22000d67`).
   - Extended bounded `RowLockQueue` cold-start burst retry ceiling from `+12`/`+16` to `+48` so 24-worker contention bursts drain cleanly without spurious `SQLSTATE 40001`.
   - Fixed `WTTx` write C-cursor serialization under `sess.mu` while preserving strict `Engine.mu` → `WTSession.mu` lock hierarchy.
+
+- **Security Audit Remediation — 14 Confirmed Findings (`3643ec8b`, `5a232991`)**:
+  - **Engine & Proc Privilege Isolation (`#1`, `#14`)**: Propagated caller identity via `runtime.WithCallerUser` into VM query callbacks (removing hardcoded `sa`), added `checkObjectDDLPermission` for `CREATE`/`DROP PROCEDURE|FUNCTION|TRIGGER` when auth is enabled (preserving `sa`/`dbo`/`postgres`/`admin` superusers), enforced `auth.PrivExecute` in `execProcedureCall`, and coerced `returnVar` via `CoerceAndSetVarLocked`.
+  - **API, RLS & Shared Stream Isolation (`#2`–`#4`, `#6`–`#10`, `#12`)**: Enforced both `ListRule` and `ViewRule` on `/api/realtime` (blocking nil-record DDL and empty-table events for non-superusers), added live credential re-validation (`streamAuthRechecker`) on long-lived SSE/CDC streams, rejected duplicate case-variant JSON keys and evaluated `CanUpdate` on merged typed records, unified credential precedence (`extractRequestCredentials` / `resolveRequestPrincipal`), namespaced CDC `consumer_id` by caller/tenant, evaluated CSV export RLS on typed `recordToJSONMap` values, removed double-unescaping in `unquote()`, handled `\'` and double quotes in `SubstituteAuthTokens`, and preserved 3-tier DB/schema qualifiers in RLS/API-key normalization (`dbo.users == users` kept).
+  - **Storage, WAL & CGo Bounds (`#5`, `#11`, `#13`)**: Added saturating `int64` arithmetic and `MaxColumnsPerTable` checks in `FixedRowSize`/`ValidateRowSize`/`IndexSchema.Validate`, incremental `MaxRowSize` checks in `EncodeRowToBuffer`, overflow/truncation/cap guards in WiredTiger CGo batch helpers (`sz > cap - written`, `__int128`, `outNeedCap <= MaxRowSize`), and 64MB/`uint32` frame cap checks in `appendWALRecordBinary`/`writeFrame`.
 
 - **Repo-Wide Zero-Swallow Error Enforcement (`HARDEN-LINT-SWALLOW-V099-1`)**:
   - Resolved all remaining `nilerr`, production `errcheck`, and `staticcheck S1005` findings across the codebase and enforced repo-wide CI gates (`ci-lint.yml`).
@@ -69,9 +74,9 @@ LionSQL `v0.99.0` consolidates **64+ commits** since `v0.98.0` as the final pre-
 
 - **Gate 0 (Dual-AI Pre-Release Audit)**: PASS (`notes/reports/AUDIT_v0.99.0_CONSOLIDATED.ko.md`, `0` unresolved P0/P1 items).
 - **Gate 0.2 (Zero-Tampering Oracle)**: PASS (`0` `.slt` or corpora mutations).
-- **Gate 1 (Unit, Binder, E2E & Spec Defects `-race`)**: PASS (`0` races).
-- **Gate 2 (Dual-Engine Full Suite)**: `memory` `13/13` PASS (`22,103` TPC-C Tx); `wiredtiger` `13/13` PASS (`16,239` TPC-C Tx).
-- **Gate 3 (SLT & Fuzz)**: SLT `90/90` suites, `2,629` stmts, `380,184` queries (`29.261s`, `0` mismatches); `test/slt_proc` PASS (`8.603s`); `spec_fuzz` (`5s`, 4w) `47` tables / `948` queries (`175.6 QPS`, `0` discrepancies).
-- **Gate 4 (Tx Rigor, Crash & Soak)**: `TestTxRigor_` `-race` PASS (`4.851s`); `crashtest` `memory` `3/3` (`4,934` durable Tx), `wiredtiger` `3/3` (`3,104` durable Tx); `soaktest` (`5s`) `529` commits, `SUM(balance)=1000000`, `0` errors.
-- **Gate 5 (`tpcc-runtime`, 2W / 10w / 5s)**: `memory` `1,000,222.75 tpmC` (`36,984.93 TPS`, `0.00%` abort); `wiredtiger` `927,389.62 tpmC` (`34,418.01 TPS`, `0.00%` abort).
-- **Gate 6 (`speckit-oracle`, 1m)**: PG16 `20,277` ops (`99.96%` pass, `0` value mismatches); MSSQL `18,855` ops (`99.75%` pass, `0` value mismatches).
+- **Gate 1 (Unit, Binder, Security, E2E & Spec Defects `-race`)**: PASS (`Gate 1.1` Binder `-race`, `Gate 1.2` `TestSecurity_*` & core concurrency packages `-race`, `test/e2e`, `test/spec_defects`, `0` races).
+- **Gate 2 (Dual-Engine Full Suite & Live Smoke)**: `memory` `13/13` PASS (`22,544` TPC-C Tx); `wiredtiger` `13/13` PASS (`16,813` TPC-C Tx); `psql` 8-command live smoke OK; `-auth=true` `/api/health` 200 & unauthenticated `/api/tables` 401 OK.
+- **Gate 3 (SLT & Protocol Fuzz)**: SLT `90/90` suites, `2,629` stmts, `380,184` queries (`0` mismatches); `test/slt_proc` PASS; `spec_fuzz -protocol=true` (`5s`, 4w) PASS (`0` discrepancies).
+- **Gate 4 (Tx Rigor, Crash & Soak)**: `TestTxRigor_` `-race` PASS; `crashtest` `memory` `3/3`, `wiredtiger` `3/3`; `soaktest` (`5s`) PASS (`0` errors).
+- **Gate 5 (`tpcc-runtime`, 2W / 10w / 5s & `ssb`)**: `memory` `1,047,044.45 tpmC` (`38,549.52 TPS`, `192,925` Tx, `0.00%` abort); `wiredtiger` `938,032.20 tpmC` (`34,823.92 TPS`, `174,199` Tx, `0.00%` abort); SSB `sf 0.001` `31.51 ms` (`memory`) / `22.23 ms` (`wiredtiger`).
+- **Gate 6 (`/api/health` & `speckit-oracle`, 1m)**: PG16 `10,924` ops (`99.97%` pass, `0` value mismatches, `0.03%` err mismatch); MSSQL `8,757` ops (`99.81%` pass, `0` value mismatches, `0.19%` err mismatch).
