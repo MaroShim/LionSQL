@@ -257,7 +257,7 @@ func (s *Coordinator) checkObjectDDLPermission(cs *ClientSession) error {
 	caller := cs.User
 	cs.Mu.Unlock()
 	if !isPrivilegedCaller(caller) {
-		return fmt.Errorf("Msg 15247, Level 16, State 1: User does not have permission to perform this action")
+		return fmt.Errorf("Msg 15247, Level 16, State 1: User does not have permission to perform this action.") //nolint:staticcheck // SQL Server canonical Msg format
 	}
 	return nil
 }

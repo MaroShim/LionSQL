@@ -1164,7 +1164,7 @@ func (s *Coordinator) execProcedureCall(query string, start time.Time, cs *Clien
 		if s.enableAuth && callerUser != "" && !isPrivilegedCaller(callerUser) && s.auth != nil {
 			allowed, permErr := s.auth.HasTablePermission(callerUser, procName, auth.PrivExecute)
 			if permErr != nil || !allowed {
-				return nil, fmt.Errorf("Msg 229, Level 14, State 5: The EXECUTE permission was denied on the object '%s'", procName)
+				return nil, fmt.Errorf("Msg 229, Level 14, State 5: The EXECUTE permission was denied on the object '%s'.", procName) //nolint:staticcheck // SQL Server canonical Msg format
 			}
 		}
 		ctx = runtime.WithCallerUser(ctx, callerUser)
