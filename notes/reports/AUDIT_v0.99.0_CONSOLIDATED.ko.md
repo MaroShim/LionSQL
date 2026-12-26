@@ -2,9 +2,9 @@
 (`notes/reports/AUDIT_v0.99.0_CONSOLIDATED.ko.md`)
 
 > - **최초 작성일**: 2026-12-24
-> - **최종 갱신일**: 2026-12-24
+> - **최종 갱신일**: 2026-12-26
 > - **감사 대상 릴리스**: `v0.99.0`
-> - **감사 커밋 범위**: `v0.98.0..HEAD` (124개 프로덕션 Go 파일)
+> - **감사 커밋 범위**: `v0.98.0..HEAD` (124개 프로덕션 Go 파일 + 사후 수정 `22000d67`)
 > - **감사 참여**: Storage/Tx/Wire/API Diff Auditor & Engine/Planner/Execution/Proc Diff Auditor
 > - **상태**: 감사 완료 / P0 0건 · P1 2건 전량 치료 완료 (Gate 0 PASS)
 
@@ -35,4 +35,5 @@
 - [x] `TestTrim_CommaAndFromSyntax` (`go test -v -race ./pkg/proc/...`) 통과
 - [x] `TestVDBE_DeleteAndUpdateFrom_VarsAndRowCount` (`go test -v -race ./pkg/engine/...`) 통과
 - [x] `go build -tags wiredtiger -buildvcs=false -o bin/lionsql ./cmd/lionsql` 및 전체 패키지 `-race` 검증 완료
+- [x] **사후 보강 (`22000d67`, 2026-12-26)**: `chaosaudit-race` 12시간 실행 중 발견된 `memengine` `txPool` 이중 롤백 재사용(`*txScratch` 풀링 전환 및 `sessionTxWrapper.rolledBack atomic.Bool` 가드, `pkg/engine/session_tx_wrapper_test.go`) 및 `RowLockQueue` 24워커 버스트 재시도 상한(`+48`) 수정 완료. 이후 12시간 `chaosaudit-race` (`58.5M ops`, 0 race/violation) 및 12시간 `spec_fuzz` (`11.38M queries`, 0 discrepancy) 재검증 통과.
 - [x] Gate 0 PASS (미해결 P0/P1 0건)

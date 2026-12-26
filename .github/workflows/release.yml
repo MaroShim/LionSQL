@@ -317,6 +317,73 @@ jobs:
           [ -n "${FINAL_NOTES_FILE}" ] && rm -f "${FINAL_NOTES_FILE}"
           echo "GitHub Release ${TAG} assets successfully synchronized."
 
+      - name: Update Homebrew Formula and Tap
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          if [ -z "$TAG" ] || [ "$TAG" = "main" ]; then
+            TAG="${{ inputs.tag_name }}"
+          fi
+          if [ -z "$TAG" ]; then
+            TAG="$(git describe --tags --abbrev=0 2>/dev/null || echo "")"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "Skipping Homebrew update: no release tag resolved."
+            exit 0
+          fi
+          if [[ "$TAG" =~ (beta|alpha|rc) ]] || [ "${{ inputs.prerelease }}" = "true" ] || [ "${{ inputs.draft }}" = "true" ]; then
+            echo "Skipping Homebrew update for prerelease/draft ${TAG}."
+            exit 0
+          fi
+          if [ ! -f "dist/lionsql-darwin-arm64" ] || [ ! -f "dist/lionsql-linux-amd64" ]; then
+            echo "Skipping Homebrew update: missing darwin-arm64 or linux-amd64 binary in dist/."
+            exit 0
+          fi
+
+          VER="${TAG#v}"
+          DARWIN_SHA="$(sha256sum dist/lionsql-darwin-arm64 | awk '{print $1}')"
+          LINUX_SHA="$(sha256sum dist/lionsql-linux-amd64 | awk '{print $1}')"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # 1. Keep in-repo Formula/lionsql.rb synchronized on main
+          git fetch origin main
+          git checkout -B main origin/main
+          bash scripts/gen_homebrew_formula.sh "${VER}" "${DARWIN_SHA}" "${LINUX_SHA}" Formula/lionsql.rb
+          if ! git diff --quiet Formula/lionsql.rb; then
+            git add Formula/lionsql.rb
+            git commit -m "chore(formula): update lionsql to ${TAG}"
+            git push origin main
+            echo "Updated in-repo Formula/lionsql.rb to ${TAG}."
+          fi
+
+          # 2. Push to MaroShim/homebrew-tap when HOMEBREW_TAP_TOKEN secret is configured
+          if [ -n "${HOMEBREW_TAP_TOKEN}" ]; then
+            TAP_DIR="$(mktemp -d)"
+            git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/MaroShim/homebrew-tap.git" "${TAP_DIR}"
+            mkdir -p "${TAP_DIR}/Formula"
+            cp Formula/lionsql.rb "${TAP_DIR}/Formula/lionsql.rb"
+            (
+              cd "${TAP_DIR}"
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add Formula/lionsql.rb
+              if ! git diff --cached --quiet; then
+                git commit -m "chore(formula): update lionsql to ${TAG}"
+                git push origin HEAD
+                echo "Updated MaroShim/homebrew-tap to ${TAG}."
+              else
+                echo "MaroShim/homebrew-tap is already at ${TAG}."
+              fi
+            )
+            rm -rf "${TAP_DIR}"
+          else
+            echo "Note: HOMEBREW_TAP_TOKEN secret is not set; skipped pushing to MaroShim/homebrew-tap."
+          fi
+
   build-and-push-docker:
     name: Build & Push Official Docker Image (Alpine Multi-Arch)
     runs-on: ubuntu-latest
