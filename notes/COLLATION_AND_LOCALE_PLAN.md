@@ -1,8 +1,8 @@
 # LionSQL Collation, Locale & Multi-Language Architecture & Implementation Plan
 
-> - **Status**: DONE (Archived)
+> - **Status**: PARTIAL / PENDING (`LOC-1`: `v1.99.0` — `COLLATIONPROPERTY`, `fn_helpcollations`, and `CS`/`CI`/`BIN` complete; `RegisterCollation` Go UDF SPI and multilingual linguistic collation sorting pending)
 > - **Created**: 2026-10-18
-> - **Last Updated**: 2026-11-12
+> - **Last Updated**: 2026-12-26
 
 
 This technical specification details LionSQL's architectural strategy and phased implementation roadmap for Microsoft SQL Server Collation, Locale, and internationalization (i18n) compatibility. It establishes how LionSQL reconciles MSSQL's legacy CodePage and collation model with a modern, zero-allocation UTF-8 native storage engine while eradicating historical pain points such as "Collation Conflict (Error 468)."
@@ -47,6 +47,8 @@ LionSQL adopts a **pragmatic, dual-layered hybrid architecture** combining **Typ
    - Default collations (`SQL_Latin1_General_CP1_CI_AS`, `DATABASE_DEFAULT`) are normalized to empty string (`""`) in cold paths (parser/planner) so the hot path requires only a single `collation == ""` check.
 3. **Pluggable Go UDF Collation SPI**:
    - Complex multilingual collations (`Korean_Wansung_CI_AS`, custom sorting) are plugged in via lightweight in-process Go UDF callbacks (`RegisterCollation`) rather than bloating the engine core with multi-megabyte ICU tables.
+   - **Prefer `golang.org/x/text/collate` over giant generated tables**: Unlike `go-mysql-server`'s ~4.7M-LOC generated `sql/encodings` tables, multilingual and accent-insensitive (`_AI_CI`) collations should wrap Go's standard extended packages (`golang.org/x/text/collate`, `golang.org/x/text/encoding`) first to preserve fast builds and compact static binaries.
+   - **Isolate any required static tables via `go generate`**: If a specific SQL Server collation ever requires static weight tables, isolate them inside a single dedicated generated package maintained strictly via `go generate`.
 4. **Zero Collation Conflict Policy (Tolerant Coercion)**:
    - LionSQL eliminates MSSQL Error 468 (`Cannot resolve collation conflict`). Mismatched collation comparisons are safely coerced to Unicode canonical comparison rather than aborting transactions.
 5. **Wire-Level Protocol Fidelity**:

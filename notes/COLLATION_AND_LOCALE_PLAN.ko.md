@@ -1,8 +1,8 @@
 # LionSQL Collation, 로케일 및 다국어 아키텍처 & 구현 계획 (`COLLATION_AND_LOCALE_PLAN.ko.md`)
 
-> - **Status**: DONE (Archived)
+> - **Status**: PARTIAL / PENDING (`LOC-1`: `v1.99.0` — `COLLATIONPROPERTY`, `fn_helpcollations`, `CS`/`CI`/`BIN` 완료; `RegisterCollation` Go UDF SPI 및 다국어 특수 로케일 정렬/비교 미구현)
 > - **작성일**: 2026-10-18
-> - **최종 갱신일**: 2026-11-12
+> - **최종 갱신일**: 2026-12-26
 > - **대상 컴포넌트**: `pkg/proc`, `pkg/wire/tds`, `pkg/catalog/virtual`, `pkg/config`, `pkg/engine`
 
 본 기술 사양서는 LionSQL의 Microsoft SQL Server Collation, 로케일(Locale), 및 국제화(i18n) 호환성을 위한 아키텍처 전략과 단계별 구현 로드맵을 정의합니다. 레거시 MSSQL의 CodePage/Collation 결합 모델을 현대적인 무할당(Zero-Allocation) UTF-8 네이티브 스토리지 엔진과 조화시키고, 실무에서 빈번히 발생하는 "Collation 충돌(Error 468)"을 근본적으로 방지하는 방안을 다룹니다.
@@ -47,6 +47,8 @@ LionSQL은 **"TypeScript식 외곽 호환성 및 기본 런타임 소멸(Collati
    - 기본 Collation(`SQL_Latin1_General_CP1_CI_AS`, `DATABASE_DEFAULT`, 생략 시)은 파서/플래너 등 콜드패스에서 빈 문자열(`""`) 또는 `nil` 함수 포인터로 정규화되어 핫패스에서 맵 조회가 발생하지 않습니다.
 3. **플러그형 Go UDF Collation SPI (Pluggable Go UDF Collation)**:
    - 다국어 특수 정렬(`Korean_Wansung_CI_AS`, 커스텀 비즈니스 정렬)은 거대한 ICU C 라이브러리를 엔진 코어에 내장하지 않고, 인프로세스 경량 Go UDF 콜백(`RegisterCollation`)을 통해 필요할 때만 연결됩니다.
+   - **`golang.org/x/text/collate` 우선 활용**: `go-mysql-server`처럼 수백만 줄의 정적 인코딩/가중치 테이블(`sql/encodings`, 약 469만 LOC)을 생성해 바이너리·빌드 시간을 비대화하지 않고, 다국어/악센트 무시(`_AI_CI`) 정렬은 Go 공식 확장 패키지(`golang.org/x/text/collate`, `golang.org/x/text/encoding`)를 우선 래핑합니다.
+   - **정적 테이블 생성물 격리 (`go generate`)**: 특정 SQL Server `COLLATE` 호환을 위해 정적 가중치 테이블이 불가피한 경우에만 별도의 독립 패키지로 격리하고 `go generate` 스크립트로 재생성 가능하게 관리합니다.
 4. **무충돌 Collation 정책 (Zero Collation Conflict Policy)**:
    - MSSQL Error 468(`Cannot resolve collation conflict`)을 제거합니다. 조인이나 조건문에서 서로 다른 Collation이 충돌할 경우 트랜잭션을 강제 종료하지 않고 유니코드 표준 동등 비교로 안전하게 결합합니다.
 5. **와이어 프로토콜 정합성 (Wire-Level Protocol Fidelity)**:
