@@ -12,7 +12,8 @@
 1. **[Post-1.0 이관: `HARDEN-REVIEW-POST10-1`] WiredTiger 트랜잭션 내 `ALTER` / `DROP COLUMN` 풀 스냅샷 롤백 및 `ROLLBACK TO` 정합성**
    - 대상: `pkg/storage/wiredtiger/wt_engine.go` (`AlterTableInTx`, `reencodeTableRowsLocked`, `WTTx.RollbackTo`), `pkg/tx/manager.go` (`Rollback`, `RollbackTo`), `pkg/engine/sqlexec_ddl.go`
    - 보완: `AlterTableInTx` 재인코딩 시 undo 스냅샷 보존 또는 롤백 순서(`RollbackActions` vs `StorageTx.Rollback`) 정합화로 전체 `ROLLBACK` 및 세이브포인트 `ROLLBACK TO` 시 구 스키마/데이터 복원 보장 (`v0.99.0`에서는 우선 안전 가드만 유지).
-2. **[Post-1.0 이관: `HARDEN-REVIEW-POST10-1`] WiredTiger 외래키 Write Skew 방지 (`wtLockShard` 참조 락 보완)**
+2. **[`v1.0.0-rc0` 우선 착수: `HARDEN-REVIEW-POST10-1`] WiredTiger 외래키 Write Skew 방지 (`wtLockShard` 참조 락 보완)**
+   - 일정: `v0.99.0` 릴리즈 직후 바로 TDD Red-Green으로 진행 (2026-12-26 확정).
    - 대상: `pkg/storage/wiredtiger/wt_engine.go` (`checkForeignKeyFromRowLocked`), `wt_fk_adapter.go`
    - 보완: `memengine`과 동일하게 부모 행 참조 시 읽기/참조 락을 확보해 동시 부모 삭제·자식 삽입 간 Write Skew 차단.
 3. **`memengine.Transaction.Commit` WAL fsync 이후 PK 유니크 충돌 & `walHook` 정지**
