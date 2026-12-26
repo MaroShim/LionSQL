@@ -396,10 +396,19 @@ else
     go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/soaktest ./cmd/soaktest
     go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/spec_fuzz ./cmd/spec_fuzz
 
-    echo -e "[Gate 1/5] Running core unit, regression, E2E parity & spec defect tests across all packages..."
+    echo -e "[Gate 1/6] Running core unit, regression, security, E2E parity & spec defect tests across all packages..."
     echo -e "  -> [Gate 1.1] Verifying Dedicated Semantic Binder & Arity Invariants (-race)..."
     go test -tags wiredtiger -race -count=1 -run "TestMetaValidatorAndBinder|TestBinder_Phase1" ./pkg/engine/...
     echo -e "${CLR_GREEN}Gate 1.1 OK: Dedicated Semantic Binder 100% Fail-Closed Entrance Guard Verified${CLR_RESET}"
+    echo -e "  -> [Gate 1.2] Running Security Regression & Core Concurrency Suites (-race)..."
+    go test -tags wiredtiger -race -count=1 -run "TestSecurity_" ./pkg/api/... ./pkg/engine/... ./pkg/storage/... ./pkg/storage/memengine/...
+    go test -tags wiredtiger -race -count=1 ./pkg/storage/... ./pkg/api/... ./pkg/auth/... ./pkg/proc/runtime/...
+    if command -v govulncheck >/dev/null 2>&1; then
+        govulncheck ./...
+    else
+        echo -e "${CLR_YELLOW}Note: govulncheck not installed; skipped dependency vulnerability scan (install via go install golang.org/x/vuln/cmd/govulncheck@latest).${CLR_RESET}"
+    fi
+    echo -e "${CLR_GREEN}Gate 1.2 OK: Security regressions & core concurrency packages verified race-free${CLR_RESET}"
     go test -tags wiredtiger -count=1 ./pkg/... ./test/e2e/... ./test/spec_defects/...
     go test -tags wiredtiger -race -count=1 ./test/spec_defects/...
     echo -e "${CLR_GREEN}Gate 1 OK: 100% PASS across core packages, E2E parity, and race-free spec defect suites${CLR_RESET}"
@@ -434,7 +443,41 @@ else
         rm -rf "${PSQL_TMP_DIR}"
         echo -e "${CLR_GREEN}psql Live Smoke OK: 8 interactive meta-commands verified (\l, \dt, \d, \di, \df, \dn, \du, \dx)${CLR_RESET}"
     fi
-    echo -e "${CLR_GREEN}Gate 2 OK: 100% PASS across 13 domains and live psql CLI smoke${CLR_RESET}"
+    # Auth-enabled HTTP & TDS live smoke
+    SMOKE_TMP_DIR=$(mktemp -d -t lionsql_auth_smoke_XXXXXX)
+    ./bin/lionsql -auth=true -data-dir "${SMOKE_TMP_DIR}" -pg "" -tds "127.0.0.1:11434" -http "127.0.0.1:18091" -admin-pass "smoke_gate_pass" >/dev/null 2>&1 &
+    SMOKE_PID=$!
+    for _ in {1..30}; do
+        if curl -fsS http://127.0.0.1:18091/api/health >/dev/null 2>&1; then break; fi
+        sleep 0.1
+    done
+    curl -fsS http://127.0.0.1:18091/api/health >/dev/null || {
+        kill -9 "${SMOKE_PID}" 2>/dev/null || true
+        rm -rf "${SMOKE_TMP_DIR}"
+        echo -e "${CLR_RED}Auth smoke failed: /api/health unreachable!${CLR_RESET}"
+        exit 1
+    }
+    UNAUTH_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18091/api/tables)
+    if [ "${UNAUTH_CODE}" != "401" ]; then
+        kill -9 "${SMOKE_PID}" 2>/dev/null || true
+        rm -rf "${SMOKE_TMP_DIR}"
+        echo -e "${CLR_RED}Auth smoke failed: expected 401 on unauthenticated /api/tables, got ${UNAUTH_CODE}!${CLR_RESET}"
+        exit 1
+    fi
+    if command -v sqlcmd >/dev/null 2>&1; then
+        sqlcmd -S 127.0.0.1,11434 -U sa -P smoke_gate_pass -Q "SELECT @@VERSION; SELECT TOP 5 name FROM sys.tables; SELECT TOP 5 name FROM sys.columns;" >/dev/null 2>&1 || {
+            kill -9 "${SMOKE_PID}" 2>/dev/null || true
+            rm -rf "${SMOKE_TMP_DIR}"
+            echo -e "${CLR_RED}TDS sqlcmd live smoke failed!${CLR_RESET}"
+            exit 1
+        }
+        echo -e "${CLR_GREEN}TDS sqlcmd Live Smoke OK: @@VERSION, sys.tables, sys.columns verified${CLR_RESET}"
+    fi
+    kill -TERM "${SMOKE_PID}" 2>/dev/null || true
+    wait "${SMOKE_PID}" 2>/dev/null || true
+    rm -rf "${SMOKE_TMP_DIR}"
+    echo -e "${CLR_GREEN}Auth & HTTP Live Smoke OK: /api/health 200, unauthenticated /api/tables 401${CLR_RESET}"
+    echo -e "${CLR_GREEN}Gate 2 OK: 100% PASS across 13 domains, live psql CLI, and auth/HTTP/TDS smoke${CLR_RESET}"
 
     echo -e "[Gate 3/5] Running SQLLogicTest & T-SQL Procedural Conformance (Correctness)..."
     echo -e "  -> Running SQLLogicTest Relational Conformance Suite (400k+ queries)..."
@@ -442,9 +485,9 @@ else
     echo -e "${CLR_GREEN}SQLLogicTest OK: 100% PASS (Zero relational mismatches)${CLR_RESET}"
     echo -e "  -> Running T-SQL Stored Procedure, Babelfish & External Corpora Oracle 1,289-Suite Hermetic Conformance..."
     go test -count=1 ./test/slt_proc/...
-    echo -e "  -> Running Dual-Engine Differential Spec Fuzzing (5s, In-Memory vs WiredTiger)..."
-    ./bin/spec_fuzz -duration 5s -workers 4 -oracle dualengine -v=false
-    echo -e "${CLR_GREEN}Gate 3 OK: 100% PASS across 400k+ relational queries, 1,289 procedural suites, and dual-engine fuzzing${CLR_RESET}"
+    echo -e "  -> Running Dual-Engine Differential & Wire Protocol Spec Fuzzing (5s, In-Memory vs WiredTiger)..."
+    ./bin/spec_fuzz -duration 5s -workers 4 -oracle dualengine -protocol=true -v=false
+    echo -e "${CLR_GREEN}Gate 3 OK: 100% PASS across 400k+ relational queries, 1,289 procedural suites, and dual-engine/protocol fuzzing${CLR_RESET}"
 
     echo -e "[Gate 4/5] Running Concurrency Chaos & Crash Durability Sentinels (Durability)..."
     echo -e "  -> Running 32-Worker Chaos Stress & 6-Stage Transaction Rigor (-race)..."
@@ -482,7 +525,15 @@ else
         rm -rf "${GATE6_DIR}"
         ./bin/lionsql -auth=false -dir "${GATE6_DIR}" -pg 127.0.0.1:15433 -tds 127.0.0.1:11433 -http 127.0.0.1:18090 >/dev/null 2>&1 &
         GATE6_PID=$!
-        sleep 2
+        for _ in {1..30}; do
+            if curl -fsS http://127.0.0.1:18090/api/health >/dev/null 2>&1; then break; fi
+            sleep 0.1
+        done
+        curl -fsS http://127.0.0.1:18090/api/health >/dev/null || {
+            echo -e "${CLR_RED}Gate 6 FAILED: /api/health unreachable on compiled release binary!${CLR_RESET}" >&2
+            cleanup_gate6
+            exit 1
+        }
         ./bin/speckit-oracle -target pg16 -duration 1m -min-pass 98.0 -max-err-pct 0.5 &
         PID_PG16=$!
         ./bin/speckit-oracle -target mssql -duration 1m -min-pass 98.0 -max-err-pct 0.5 &

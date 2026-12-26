@@ -1217,7 +1217,7 @@ func (s *Coordinator) execDropIndex(query string, start time.Time, cs *ClientSes
 }
 
 func (s *Coordinator) execCreateProcedure(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
-	if err := s.checkDCLPermission(cs); err != nil {
+	if err := s.checkObjectDDLPermission(cs); err != nil {
 		return nil, err
 	}
 	plan, err := proc.Parse(query)
@@ -1309,7 +1309,7 @@ func (s *Coordinator) execCreateProcedure(query string, start time.Time, cs *Cli
 }
 
 func (s *Coordinator) execDropProcedure(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
-	if err := s.checkDCLPermission(cs); err != nil {
+	if err := s.checkObjectDDLPermission(cs); err != nil {
 		return nil, err
 	}
 	trimmed := strings.TrimRight(strings.TrimSpace(query), ";")
@@ -1370,7 +1370,7 @@ func (s *Coordinator) execDropProcedure(query string, start time.Time, cs *Clien
 }
 
 func (s *Coordinator) execDropFunction(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
-	if err := s.checkDCLPermission(cs); err != nil {
+	if err := s.checkObjectDDLPermission(cs); err != nil {
 		return nil, err
 	}
 	trimmed := strings.TrimRight(strings.TrimSpace(query), ";")
@@ -1436,7 +1436,7 @@ func (s *Coordinator) execDropFunction(query string, start time.Time, cs *Client
 }
 
 func (s *Coordinator) execCreateFunction(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
-	if err := s.checkDCLPermission(cs); err != nil {
+	if err := s.checkObjectDDLPermission(cs); err != nil {
 		return nil, err
 	}
 	// 1. Check if Table-Valued Function (TVF): CREATE FUNCTION ... RETURNS TABLE AS RETURN ( ... )
@@ -1539,7 +1539,7 @@ func (s *Coordinator) execCreateFunction(query string, start time.Time, cs *Clie
 }
 
 func (s *Coordinator) execCreateTrigger(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
-	if err := s.checkDCLPermission(cs); err != nil {
+	if err := s.checkObjectDDLPermission(cs); err != nil {
 		return nil, err
 	}
 	trgStmt, err := proc.ParseTrigger(query)
@@ -1600,7 +1600,7 @@ func (s *Coordinator) execCreateTrigger(query string, start time.Time, cs *Clien
 }
 
 func (s *Coordinator) execDropTrigger(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
-	if err := s.checkDCLPermission(cs); err != nil {
+	if err := s.checkObjectDDLPermission(cs); err != nil {
 		return nil, err
 	}
 	cleaned := strings.TrimRight(strings.TrimSpace(query), ";")

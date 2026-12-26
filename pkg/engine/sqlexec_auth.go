@@ -239,6 +239,29 @@ func (s *Coordinator) checkDCLPermission(cs *ClientSession) error {
 	return nil
 }
 
+// isPrivilegedCaller reports whether caller is one of the built-in superuser principals.
+func isPrivilegedCaller(caller string) bool {
+	return strings.EqualFold(caller, "sa") ||
+		strings.EqualFold(caller, "dbo") ||
+		strings.EqualFold(caller, "postgres") ||
+		strings.EqualFold(caller, "admin")
+}
+
+// checkObjectDDLPermission enforces superuser authorization for CREATE/DROP PROCEDURE,
+// FUNCTION, and TRIGGER when RBAC authentication is enabled.
+func (s *Coordinator) checkObjectDDLPermission(cs *ClientSession) error {
+	if cs == nil || !s.enableAuth {
+		return nil
+	}
+	cs.Mu.Lock()
+	caller := cs.User
+	cs.Mu.Unlock()
+	if !isPrivilegedCaller(caller) {
+		return fmt.Errorf("Msg 15247, Level 16, State 1: User does not have permission to perform this action")
+	}
+	return nil
+}
+
 // execCreateLogin handles CREATE LOGIN <name> WITH PASSWORD = '<password>'.
 func (s *Coordinator) execCreateLogin(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	if err := s.checkDCLPermission(cs); err != nil {

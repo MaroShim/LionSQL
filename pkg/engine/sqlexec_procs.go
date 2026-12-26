@@ -1161,10 +1161,10 @@ func (s *Coordinator) execProcedureCall(query string, start time.Time, cs *Clien
 		cs.Mu.Lock()
 		callerUser = cs.User
 		cs.Mu.Unlock()
-		if callerUser != "" && !strings.EqualFold(callerUser, "sa") && !strings.EqualFold(callerUser, "dbo") && s.auth != nil {
+		if s.enableAuth && callerUser != "" && !isPrivilegedCaller(callerUser) && s.auth != nil {
 			allowed, permErr := s.auth.HasTablePermission(callerUser, procName, auth.PrivExecute)
 			if permErr != nil || !allowed {
-				return nil, fmt.Errorf("Msg 229, Level 14, State 5: The EXECUTE permission was denied on the object '%s'.", procName)
+				return nil, fmt.Errorf("Msg 229, Level 14, State 5: The EXECUTE permission was denied on the object '%s'", procName)
 			}
 		}
 		ctx = runtime.WithCallerUser(ctx, callerUser)

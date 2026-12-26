@@ -477,7 +477,7 @@ func (s *TableSchema) FixedRowSize() int {
 	}
 	numCols := len(s.Columns)
 	nullBitmapLen := (numCols + 7) / 8
-	var size int64 = 4 + int64(nullBitmapLen) // 4-byte V2 header + NullBitmap
+	size := 4 + int64(nullBitmapLen) // 4-byte V2 header + NullBitmap
 	const maxTracked int64 = MaxInlineRowSize + 1
 	add := func(n int64) {
 		if n <= 0 || size >= maxTracked {
