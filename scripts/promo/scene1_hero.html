@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1280px; height: 720px; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", sans-serif;
+    background: radial-gradient(circle at 20% 15%, rgba(99, 102, 241, 0.28), transparent 45%),
+                radial-gradient(circle at 82% 80%, rgba(16, 185, 129, 0.22), transparent 45%),
+                #090b12;
+    color: #f8fafc;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    position: relative;
+  }
+  .grid {
+    position: absolute; inset: 0;
+    background-image: linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+  .badge {
+    position: relative; z-index: 2;
+    padding: 8px 18px; border-radius: 999px;
+    background: rgba(99,102,241,0.16); border: 1px solid rgba(129,140,248,0.45);
+    color: #c7d2fe; font-size: 16px; font-weight: 600; letter-spacing: 0.04em;
+    margin-bottom: 24px;
+  }
+  h1 {
+    position: relative; z-index: 2;
+    font-size: 92px; font-weight: 800; letter-spacing: -0.04em; line-height: 1.02;
+    background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 60%, #818cf8 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .sub {
+    position: relative; z-index: 2;
+    margin-top: 18px; font-size: 30px; font-weight: 500; color: #cbd5e1;
+    letter-spacing: -0.015em;
+  }
+  .sub span { color: #34d399; font-weight: 700; }
+  .arch {
+    position: relative; z-index: 2;
+    margin-top: 52px; display: flex; align-items: center; gap: 22px;
+  }
+  .proto {
+    width: 210px; padding: 18px 20px; border-radius: 16px;
+    background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(148, 163, 184, 0.22);
+    text-align: center; box-shadow: 0 20px 45px rgba(0,0,0,0.4);
+  }
+  .proto .title { font-size: 18px; font-weight: 700; color: #f1f5f9; }
+  .proto .port { font-size: 14px; font-family: ui-monospace, SFMono-Regular, monospace; color: #38bdf8; margin-top: 6px; }
+  .proto.tds .port { color: #fbbf24; }
+  .proto.http .port { color: #34d399; }
+  .arrow { font-size: 28px; color: #64748b; font-weight: 700; }
+  .core {
+    width: 300px; padding: 24px 26px; border-radius: 20px;
+    background: linear-gradient(145deg, rgba(79,70,229,0.28), rgba(15,23,42,0.95));
+    border: 1px solid rgba(129,140,248,0.65);
+    text-align: center; box-shadow: 0 0 60px rgba(99,102,241,0.28);
+  }
+  .core .name { font-size: 28px; font-weight: 800; color: #fff; }
+  .core .eng { font-size: 14px; color: #cbd5e1; margin-top: 8px; line-height: 1.5; }
+  .row-bottom {
+    position: relative; z-index: 2;
+    margin-top: 28px; display: flex; gap: 16px;
+  }
+  .pill {
+    padding: 8px 16px; border-radius: 10px; font-size: 14px; font-weight: 600;
+    background: rgba(30,41,59,0.75); border: 1px solid rgba(148,163,184,0.2); color: #94a3b8;
+  }
+</style>
+</head>
+<body>
+  <div class="grid"></div>
+  <div class="badge">GO SINGLE-BINARY OLTP ENGINE &nbsp;·&nbsp; v0.99.0</div>
+  <h1>LionSQL</h1>
+  <div class="sub">One Binary. <span>Two Protocols.</span> Zero Sidecars.</div>
+
+  <div class="arch">
+    <div class="proto">
+      <div class="title">PostgreSQL v3</div>
+      <div class="port">PGWire :5433</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="core">
+      <div class="name">lionsql</div>
+      <div class="eng">WiredTiger MVCC B+Tree<br>In-Memory OCC &nbsp;·&nbsp; VDBE VM</div>
+    </div>
+    <div class="arrow">←</div>
+    <div class="proto tds">
+      <div class="title">SQL Server TDS</div>
+      <div class="port">TDS 7.x/8.0 :1433</div>
+    </div>
+  </div>
+
+  <div class="row-bottom">
+    <div class="pill">Embedded Web Studio (:8090)</div>
+    <div class="pill">REST · SSE · RLS · Cron</div>
+    <div class="pill">No PgBouncer · No Redis · No Nginx</div>
+  </div>
+</body>
+</html>

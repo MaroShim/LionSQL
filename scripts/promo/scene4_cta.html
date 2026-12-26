@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1280px; height: 720px; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", sans-serif;
+    background: radial-gradient(circle at 50% 25%, rgba(99, 102, 241, 0.30), transparent 52%),
+                radial-gradient(circle at 50% 90%, rgba(16, 185, 129, 0.22), transparent 48%),
+                #090b12;
+    color: #f8fafc;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    text-align: center; padding: 48px 80px;
+  }
+  .kicker { font-size: 15px; font-weight: 700; letter-spacing: 0.1em; color: #a5b4fc; text-transform: uppercase; margin-bottom: 14px; }
+  h2 { font-size: 48px; font-weight: 800; letter-spacing: -0.03em; margin-bottom: 34px; }
+  .apps {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 14px;
+    max-width: 980px; margin-bottom: 56px;
+  }
+  .chip {
+    padding: 12px 22px; border-radius: 12px;
+    background: rgba(15,23,42,0.82); border: 1px solid rgba(148,163,184,0.28);
+    font-size: 19px; font-weight: 700; color: #e2e8f0;
+  }
+  .cta-box {
+    padding: 26px 46px; border-radius: 20px;
+    background: linear-gradient(135deg, rgba(79,70,229,0.28), rgba(16,185,129,0.18));
+    border: 1px solid rgba(129,140,248,0.6);
+    box-shadow: 0 0 70px rgba(99,102,241,0.25);
+  }
+  .cta-title { font-size: 36px; font-weight: 800; letter-spacing: -0.02em; }
+  .cta-url {
+    margin-top: 10px; font-size: 24px; font-family: ui-monospace, SFMono-Regular, monospace;
+    color: #34d399; font-weight: 600;
+  }
+  .foot { margin-top: 22px; font-size: 16px; color: #94a3b8; }
+</style>
+</head>
+<body>
+  <div class="kicker">Runs 10 Unmodified Open-Source Apps</div>
+  <h2>Drop-in Compatible. Ready to Ship.</h2>
+  <div class="apps">
+    <div class="chip">Gitea</div>
+    <div class="chip">Vaultwarden</div>
+    <div class="chip">Casdoor</div>
+    <div class="chip">Ghost</div>
+    <div class="chip">Metabase</div>
+    <div class="chip">Umami</div>
+    <div class="chip">Apache Answer</div>
+    <div class="chip">AFFiNE</div>
+    <div class="chip">Woodpecker CI</div>
+    <div class="chip">Vikunja</div>
+  </div>
+  <div class="cta-box">
+    <div class="cta-title">Try LionSQL Today</div>
+    <div class="cta-url">github.com/MaroShim/LionSQL</div>
+  </div>
+  <div class="foot">macOS · Linux · Windows &nbsp;·&nbsp; Single Static Binary &nbsp;·&nbsp; Docker Ready</div>
+</body>
+</html>
