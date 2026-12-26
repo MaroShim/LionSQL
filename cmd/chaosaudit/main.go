@@ -176,7 +176,7 @@ func runSingleEngine(parentCtx context.Context, engName string, cfg Config) (Eng
 	defer cleanupEng()
 
 	cat := catalog.New(eng)
-	coord := engine.NewCoordinator(cat, eng, engine.Config{})
+	coord := engine.NewCoordinator(cat, eng, engine.Config{SlowThreshold: 500 * time.Millisecond})
 	defer func() { _ = coord.Close() }()
 
 	setupSess := "chaos_setup"
@@ -320,7 +320,7 @@ func executeChaosStep(
 	case roll < 45:
 		// DML + nested SAVEPOINT transaction
 		if _, err := coord.ExecuteSessionSQL(sessID, "BEGIN TRANSACTION;"); err != nil {
-			return checkBenignChaosErr(err)
+			return wrapChaosStepErr("BEGIN", err)
 		}
 		targetID := rng.Intn(initialRows) + 1
 		varLen := randomTag(rng)
@@ -331,7 +331,7 @@ func executeChaosStep(
 			chaosTableName, newK, varLen, newBal, targetID,
 		)); err != nil {
 			_, _ = coord.ExecuteSessionSQL(sessID, "ROLLBACK;")
-			return checkBenignChaosErr(err)
+			return wrapChaosStepErr("UPDATE", err)
 		}
 
 		if _, err := coord.ExecuteSessionSQL(sessID, "SAVE TRANSACTION sp1;"); err == nil {
@@ -343,12 +343,12 @@ func executeChaosStep(
 			))
 			if insErr != nil {
 				_, _ = coord.ExecuteSessionSQL(sessID, "ROLLBACK;")
-				return checkBenignChaosErr(insErr)
+				return wrapChaosStepErr("INSERT", insErr)
 			}
 			if rng.Intn(2) == 0 {
 				if _, err := coord.ExecuteSessionSQL(sessID, "ROLLBACK TRANSACTION sp1;"); err != nil {
 					_, _ = coord.ExecuteSessionSQL(sessID, "ROLLBACK;")
-					return checkBenignChaosErr(err)
+					return wrapChaosStepErr("ROLLBACK_SP", err)
 				}
 			} else {
 				*ownIDs = append(*ownIDs, insID)
@@ -360,13 +360,13 @@ func executeChaosStep(
 			return nil
 		}
 		if _, err := coord.ExecuteSessionSQL(sessID, "COMMIT;"); err != nil {
-			return checkBenignChaosErr(err)
+			return wrapChaosStepErr("COMMIT", err)
 		}
 		if len(*ownIDs) > 20 {
 			delID := (*ownIDs)[0]
 			*ownIDs = (*ownIDs)[1:]
 			_, err := coord.ExecuteSessionSQL(sessID, fmt.Sprintf("DELETE FROM %s WHERE id = %d;", chaosTableName, delID))
-			return checkBenignChaosErr(err)
+			return wrapChaosStepErr("DELETE", err)
 		}
 		return nil
 
@@ -388,12 +388,12 @@ func executeChaosStep(
 			ddl = fmt.Sprintf("ALTER TABLE %s DROP COLUMN extra_col;", chaosTableName)
 		}
 		_, err := coord.ExecuteSessionSQL(sessID, ddl)
-		return checkBenignChaosErr(err)
+		return wrapChaosStepErr("DDL", err)
 
 	case roll < 75:
 		// Online compaction / VACUUM
 		_, err := coord.ExecuteSessionSQL(sessID, fmt.Sprintf("VACUUM %s;", chaosTableName))
-		return checkBenignChaosErr(err)
+		return wrapChaosStepErr("VACUUM", err)
 
 	default:
 		// Concurrent reads exercising index scans, aggregations, and plan cache invalidation
@@ -407,7 +407,7 @@ func executeChaosStep(
 			q = fmt.Sprintf("SELECT id, k, bal FROM %s WHERE id = %d;", chaosTableName, rng.Intn(initialRows)+1)
 		}
 		_, err := coord.ExecuteSessionSQL(sessID, q)
-		return checkBenignChaosErr(err)
+		return wrapChaosStepErr("SELECT", err)
 	}
 }
 
@@ -415,6 +415,13 @@ func randomTag(rng *rand.Rand) string {
 	n := 4 + rng.Intn(220)
 	ch := byte('a' + rng.Intn(26))
 	return strings.Repeat(string(ch), n)
+}
+
+func wrapChaosStepErr(step string, err error) error {
+	if benign := checkBenignChaosErr(err); benign != nil {
+		return fmt.Errorf("[%s] %w", step, benign)
+	}
+	return nil
 }
 
 func checkBenignChaosErr(err error) error {

@@ -350,7 +350,7 @@ func (s *Coordinator) ExecutePreparedDMLPlan(sessID string, plan *PreparedDMLPla
 			heldLock = tok
 		}
 		if s.rowLockQueue.ShouldExtendRetry(heldLock, s.Metrics() != nil && s.Metrics().TransactionsCommit() > commitsAtStart) && effectiveMaxRetries == maxRetries {
-			effectiveMaxRetries = maxRetries + 12
+			effectiveMaxRetries = maxRetries + 48
 		}
 		if attempt == effectiveMaxRetries && maxRetries > 0 && s.Metrics() != nil {
 			s.Metrics().RecordConflictRetryExhausted()

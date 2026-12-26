@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"lionsql/pkg/proc"
@@ -1841,7 +1842,8 @@ func (cs *ClientSession) UnregisterEphemeralTable(name string) {
 // sessionTxWrapper intercepts table scans and lookups for in-memory session ephemeral tables.
 type sessionTxWrapper struct {
 	storage.Transaction
-	cs *ClientSession
+	cs         *ClientSession
+	rolledBack atomic.Bool
 }
 
 func (w *sessionTxWrapper) isDropped(tableName string) bool {
@@ -2149,8 +2151,19 @@ func wrapSessionTx(cs *ClientSession, tx storage.Transaction) storage.Transactio
 	return &sessionTxWrapper{Transaction: tx, cs: cs}
 }
 
-func (w *sessionTxWrapper) IsClosed() bool {
+func (w *sessionTxWrapper) Rollback() error {
 	if w == nil || w.Transaction == nil {
+		return nil
+	}
+	// Guard against double-Rollback closing a recycled pooled memengine.Transaction ([RULE:DoubleCloseSafety]).
+	if w.rolledBack.Swap(true) {
+		return storage.ErrTxClosed
+	}
+	return w.Transaction.Rollback()
+}
+
+func (w *sessionTxWrapper) IsClosed() bool {
+	if w == nil || w.Transaction == nil || w.rolledBack.Load() {
 		return true
 	}
 	if checker, ok := w.Transaction.(interface{ IsClosed() bool }); ok {

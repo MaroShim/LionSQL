@@ -60,87 +60,39 @@ func (s *Session) BeginTx(opts storage.TxOptions) (storage.Transaction, error) {
 		snapTS = time.Now().UnixNano()
 	}
 
-	var tx *Transaction
+	var sc *txScratch
 	if v := s.engine.txPool.Get(); v != nil {
-		tx = v.(*Transaction)
+		sc = v.(*txScratch)
 	} else {
-		tx = newPooledTransaction().(*Transaction)
+		sc = newTxScratch()
 	}
-	tx.mu.Lock()
-	tx.engine = s.engine
-	tx.txID = s.engine.nextTxID.Add(1)
-	tx.opts = opts
-	tx.snapshotLSN = snapLSN
-	tx.snapshotTimestamp = snapTS
-	tx.commitLSN = 0
-	tx.commitTimestamp = 0
-	tx.closed = false
-	tx.committed = false
-	tx.inPool = false
-	tx.acquiredLocks = tx.acquiredLocks[:0]
+
+	tx := &Transaction{
+		engine:            s.engine,
+		txID:              s.engine.nextTxID.Add(1),
+		opts:              opts,
+		snapshotLSN:       snapLSN,
+		snapshotTimestamp: snapTS,
+		scratch:           sc,
+		tableCache:        sc.tableCache,
+		baseVers:          sc.baseVers,
+		local:             sc.local,
+		localUnique:       sc.localUnique,
+		deleted:           sc.deleted,
+		changes:           sc.changes,
+		savepoints:        sc.savepoints,
+		spNames:           sc.spNames,
+		tableSet:          sc.tableSet,
+		shardMasks:        sc.shardMasks,
+		tableNames:        sc.tableNames,
+		neededShards:      sc.neededShards,
+		acquiredLocks:     sc.acquiredLocks,
+		acquiredRefLocks:  sc.acquiredRefLocks,
+		readCache:         sc.readCache,
+	}
 	if opts.ReadOnly {
 		tx.snapTables = s.engine.tablesAtomic.Load()
-	} else {
-		tx.snapTables = nil
 	}
-
-	if tx.tableCache == nil || len(tx.tableCache) > 64 {
-		tx.tableCache = make(map[string]*TableData, 4)
-	} else {
-		clear(tx.tableCache)
-	}
-
-	if !opts.ReadOnly {
-		if tx.baseVers == nil {
-			tx.baseVers = make(map[string]map[string]int64, 4)
-		} else {
-			for _, m := range tx.baseVers {
-				clear(m)
-			}
-			clear(tx.baseVers)
-		}
-
-		if tx.local == nil {
-			tx.local = make(map[string]map[string]storage.Row, 4)
-		} else {
-			for _, m := range tx.local {
-				clear(m)
-			}
-			clear(tx.local)
-		}
-
-		if tx.localUnique == nil {
-			tx.localUnique = make(map[string]map[string]string, 4)
-		} else {
-			for _, m := range tx.localUnique {
-				clear(m)
-			}
-			clear(tx.localUnique)
-		}
-
-		if tx.deleted == nil {
-			tx.deleted = make(map[string]map[string]bool, 4)
-		} else {
-			for _, m := range tx.deleted {
-				clear(m)
-			}
-			clear(tx.deleted)
-		}
-
-		if tx.changes == nil || len(tx.changes) > 1024 {
-			tx.changes = make(map[string]rowChange, 16)
-		} else {
-			clear(tx.changes)
-		}
-
-		if tx.savepoints == nil || len(tx.savepoints) > 16 {
-			tx.savepoints = make(map[string]savepointState, 2)
-		} else {
-			clear(tx.savepoints)
-		}
-		tx.spNames = tx.spNames[:0]
-	}
-	tx.mu.Unlock()
 	return tx, nil
 }
 
@@ -208,11 +160,30 @@ type lockRef struct {
 
 type shardMask [numTableShards / 64]uint64
 
-func newPooledTransaction() any {
-	return &Transaction{
+type txScratch struct {
+	tableCache       map[string]*TableData
+	baseVers         map[string]map[string]int64
+	local            map[string]map[string]storage.Row
+	localUnique      map[string]map[string]string
+	deleted          map[string]map[string]bool
+	changes          map[string]rowChange
+	savepoints       map[string]savepointState
+	spNames          []string
+	tableSet         map[string]*TableData
+	shardMasks       map[string]shardMask
+	tableNames       []string
+	neededShards     []shardRef
+	acquiredLocks    []lockRef
+	acquiredRefLocks []lockRef
+	readCache        *storage.TxReadCache
+}
+
+func newTxScratch() *txScratch {
+	return &txScratch{
 		tableCache:    make(map[string]*TableData, 4),
 		baseVers:      make(map[string]map[string]int64, 4),
 		local:         make(map[string]map[string]storage.Row, 4),
+		localUnique:   make(map[string]map[string]string, 4),
 		deleted:       make(map[string]map[string]bool, 4),
 		changes:       make(map[string]rowChange, 16),
 		savepoints:    make(map[string]savepointState, 2),
@@ -251,12 +222,13 @@ type Transaction struct {
 	acquiredLocks     []lockRef
 	acquiredRefLocks  []lockRef
 	readCache         *storage.TxReadCache              // Transaction-local read cache ([RULE:ModularAbstraction])
+	scratch           *txScratch
 	closed            bool
 	committed         bool
 	inPool            bool
 }
 
-func (tx *Transaction) resetForPoolLocked() {
+func (tx *Transaction) resetForPoolLocked() *txScratch {
 	tx.engine = nil
 	tx.snapshotLSN = 0
 	tx.snapshotTimestamp = 0
@@ -310,6 +282,43 @@ func (tx *Transaction) resetForPoolLocked() {
 	if cap(tx.acquiredLocks) > 128 {
 		tx.acquiredLocks = make([]lockRef, 0, 16)
 	}
+
+	sc := tx.scratch
+	if sc != nil {
+		sc.tableCache = tx.tableCache
+		sc.baseVers = tx.baseVers
+		sc.local = tx.local
+		sc.localUnique = tx.localUnique
+		sc.deleted = tx.deleted
+		sc.changes = tx.changes
+		sc.savepoints = tx.savepoints
+		sc.spNames = tx.spNames
+		sc.tableSet = tx.tableSet
+		sc.shardMasks = tx.shardMasks
+		sc.tableNames = tx.tableNames
+		sc.neededShards = tx.neededShards
+		sc.acquiredLocks = tx.acquiredLocks
+		sc.acquiredRefLocks = tx.acquiredRefLocks
+		sc.readCache = tx.readCache
+	}
+	// Detach pooled containers so a stale Transaction pointer can never mutate a recycled scratch ([RULE:DoubleCloseSafety]).
+	tx.scratch = nil
+	tx.tableCache = nil
+	tx.baseVers = nil
+	tx.local = nil
+	tx.localUnique = nil
+	tx.deleted = nil
+	tx.changes = nil
+	tx.savepoints = nil
+	tx.spNames = nil
+	tx.tableSet = nil
+	tx.shardMasks = nil
+	tx.tableNames = nil
+	tx.neededShards = nil
+	tx.acquiredLocks = nil
+	tx.acquiredRefLocks = nil
+	tx.readCache = nil
+	return sc
 }
 
 func (tx *Transaction) tryAcquireWriteLockLocked(td *TableData, pkKey string) error {
@@ -507,10 +516,10 @@ func (tx *Transaction) releaseToPoolLocked() {
 		return
 	}
 	eng := tx.engine
-	tx.resetForPoolLocked()
+	sc := tx.resetForPoolLocked()
 	tx.inPool = true
-	if eng != nil {
-		eng.txPool.Put(tx)
+	if eng != nil && sc != nil {
+		eng.txPool.Put(sc)
 	}
 }
 

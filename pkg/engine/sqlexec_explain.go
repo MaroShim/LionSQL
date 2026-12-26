@@ -1697,7 +1697,7 @@ func (s *Coordinator) execCTE(query string, start time.Time, cs *ClientSession) 
 			}
 		}
 		if s.rowLockQueue.ShouldExtendRetry(heldLock, false) && effectiveMaxRetries == maxRetries {
-			effectiveMaxRetries = maxRetries + 12
+			effectiveMaxRetries = maxRetries + 48
 		}
 		if attempt == effectiveMaxRetries && maxRetries > 0 && s.Metrics() != nil {
 			s.Metrics().RecordConflictRetryExhausted()

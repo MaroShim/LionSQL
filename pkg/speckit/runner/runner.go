@@ -130,8 +130,9 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 			eng := memengine.New()
 			_ = eng.Open("")
 			defer func() { _ = eng.Close() }()
+			const fuzzSlowThreshold = 500 * time.Millisecond
 			cat := catalog.New(eng)
-			coord := engine.NewCoordinator(cat, eng, engine.Config{})
+			coord := engine.NewCoordinator(cat, eng, engine.Config{SlowThreshold: fuzzSlowThreshold})
 			defer func() { _ = coord.Close() }()
 
 			var protoH *oracle.ProtocolHarness
@@ -167,7 +168,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 				wtEng = wiredtiger.New()
 				if err := wtEng.Open(wtDir); err == nil {
 					cat2 = catalog.New(wtEng)
-					coord2 = engine.NewCoordinator(cat2, wtEng, engine.Config{})
+					coord2 = engine.NewCoordinator(cat2, wtEng, engine.Config{SlowThreshold: fuzzSlowThreshold})
 					engine2Name = "WiredTiger"
 					defer func() {
 						if wtEng != nil {
@@ -184,7 +185,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 					_ = eng2.Open("")
 					defer func() { _ = eng2.Close() }()
 					cat2 = catalog.New(eng2)
-					coord2 = engine.NewCoordinator(cat2, eng2, engine.Config{})
+					coord2 = engine.NewCoordinator(cat2, eng2, engine.Config{SlowThreshold: fuzzSlowThreshold})
 					engine2Name = "MemEngine2"
 				}
 				// Register coord2.Close() after engine Close() so LIFO runs coord2.Close() first.
@@ -1089,7 +1090,7 @@ func Run(ctx context.Context, cfg Config) (*Result, error) {
 						wtEng = wiredtiger.New()
 						if errOpen := wtEng.Open(wtDir); errOpen == nil {
 							cat2 = catalog.New(wtEng)
-							coord2 = engine.NewCoordinator(cat2, wtEng, engine.Config{})
+							coord2 = engine.NewCoordinator(cat2, wtEng, engine.Config{SlowThreshold: 500 * time.Millisecond})
 							_, _ = coord2.GetOrCreateSession(sessID2)
 							qV := fmt.Sprintf("SELECT COUNT(*) AS total FROM %s;", table.Name)
 							r1, _ := coord.ExecuteSessionSQL(sessID, qV)

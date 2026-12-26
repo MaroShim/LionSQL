@@ -1433,7 +1433,8 @@ func (e *Executor) runContextCore(ctx context.Context, prog *proc.Program, procN
 			}
 		}
 		if e.rowLockQueue.ShouldExtendRetry(heldLock, e.commitSeq.Load() > commitsAtStart) && effectiveMaxRetries == maxRetries {
-			effectiveMaxRetries = maxRetries + 16
+			// Allow cold-start unqueued attempt-0 burst stragglers (e.g. 24-50 workers) to drain ([RULE:BoundedBuffers]).
+			effectiveMaxRetries = maxRetries + 48
 		}
 		if attempt == effectiveMaxRetries {
 			if maxRetries > 0 {
