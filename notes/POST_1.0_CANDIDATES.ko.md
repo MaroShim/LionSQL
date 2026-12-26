@@ -218,7 +218,7 @@ LionSQL은 v0.90.1을 거치며 **1.0 GA 릴리스에 필요한 모든 핵심 �
   - **반드시 1.0 릴리스 이후 별도 격리 브랜치에서 고립 개발 필수**.
 
 #### 10. `LOC-1` ~ `LOC-4`: MSSQL Collation 및 유니코드 다국어 로케일
-- **상세 설계서**: [`notes/COLLATION_AND_LOCALE_PLAN.md`](archive/COLLATION_AND_LOCALE_PLAN.md)
+- **상세 설계서**: [`notes/COLLATION_AND_LOCALE_PLAN.md`](COLLATION_AND_LOCALE_PLAN.md)
 - **주요 구현 내용**:
   1. `Korean_Wansung_CI_AS`, `SQL_Latin1_General_CP1_CI_AS` 등 대소문자 무시(CI), 악센트 구분(AS) 지원.
   2. B+Tree 인덱스 키 생성기 및 정렬 연산자에 언어별 로케일 가중치 키(Collation Key) 인코딩 통합.

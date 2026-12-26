@@ -156,7 +156,7 @@ LionSQL의 `v0.90.0` 릴리스 스프린트(`v0.90.0-beta0`(Feature Freeze 기�
 | **`TDS-MOD-1`** | 와이어/모듈 | **TDS 거대 단일 파일(`server.go` 2.6k줄) 관심사별 모듈 분해 (Handshake/RPC/Batch/Server)** | `pkg/wire/tds` | `v1.1.0` | 1.0 안정성 최우선에 따라 이관 |
 | **`TDS-COMPAT-6`** | ORM/와이어 | **다중 결과셋 (Multiple Result Sets) 스트리밍 지원 (Dapper `QueryMultiple` 필수)** | `pkg/engine`, `pkg/wire/tds` | `v1.1.0` | [`doc/TDS_COMPATIBILITY_REPORT.md`](../reports/TDS_COMPATIBILITY_REPORT.md) |
 | **`S3-1` ~ `S3-4`** | 스토리지/클라우드 | **클라우드 S3 Pre-signed URL 직접 업로드 및 순수 Go SigV4 서명기 연동** | `pkg/storage/s3sign`, `pkg/config`, `pkg/api`, `pkg/proc` | `v1.1.0` | [`notes/S3_PRESIGNED_STORAGE_PLAN.md`](../S3_PRESIGNED_STORAGE_PLAN.md) |
-| **`LOC-1` ~ `LOC-4`** | 다국어/정렬 | **MSSQL Collation/로케일 지원, `COLLATE` 관용 파싱 및 `::fn_helpcollations()`** | `pkg/proc`, `pkg/engine`, `pkg/wire/tds` | `v1.1.0` | [`notes/COLLATION_AND_LOCALE_PLAN.md`](COLLATION_AND_LOCALE_PLAN.md) |
+| **`LOC-1` ~ `LOC-4`** | 다국어/정렬 | **MSSQL Collation/로케일 지원, `COLLATE` 관용 파싱 및 `::fn_helpcollations()`** | `pkg/proc`, `pkg/engine`, `pkg/wire/tds` | `v1.1.0` | [`notes/COLLATION_AND_LOCALE_PLAN.md`](../COLLATION_AND_LOCALE_PLAN.md) |
 | **`SEC-1`** | 와이어/보안 | **TDS 8.0 / Pre-Login SSL/TLS 암호화 핸드셰이크 보강** | `pkg/wire/tds` | `v1.1.0` | MS-TDS 2.2.6.4 규격 보강 |
 | **`AUTH-1`** | 인증/토큰 | **클라이언트 사이드 OIDC 토큰 교환 (Client-Side Token Exchange) 엔드포인트** | `pkg/auth`, `pkg/api` | `v1.1.0` | `GEMINI.md` 8.6절 |
 | **`DOC-EN-1`** | 문서/다국어 | **`doc/` 내 4대 핵심 매뉴얼(`USER_MANUAL`, `REFERENCE_MANUAL`, `PERFORMANCE_GUIDE`, `WEB_STUDIO_GUIDE`) 공식 영문판 작성** | `doc/` | `v1.1.0` | 글로벌 사용자용 영문 문서 완비 |
