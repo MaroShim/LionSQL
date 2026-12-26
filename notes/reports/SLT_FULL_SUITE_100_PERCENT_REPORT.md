@@ -1,38 +1,39 @@
 # SQLLogicTest Full Conformance & 6-Gate Release Verification Report (`notes/reports/SLT_FULL_SUITE_100_PERCENT_REPORT.md`)
 
-> - **Last Updated**: 2026-12-17 (Commit `6966d8ea`)
-> - **Milestone**: `v0.97.0` (Initial SLT Baseline: `v0.90.0`, 2026-11-02)
-> - **Status**: Completed (100% PASS / 0 Mismatches / Gates 1-6 Verified)
+> - **Last Updated**: 2026-12-26 (Commit `ad195f8e`)
+> - **Milestone**: `v0.99.0` (Initial SLT Baseline: `v0.90.0`, 2026-11-02; Prior Refresh: `v0.97.0`, 2026-12-17)
+> - **Status**: Completed (100% PASS / 0 Mismatches / Gates 1-6 Re-Verified on `v0.99.0`)
 > - **Task ID**: `SLT-FULL-100` (Parent Tasks: `DURA-SLT-2`, `GA-VALID-1`)
 > - **Automated Release Verification Gate**: [`scripts/release.sh`](../../scripts/release.sh)
+> - **72h Long-Horizon Verification Report**: [`doc/LONG_HORIZON_VERIFICATION_REPORT.md`](../../doc/LONG_HORIZON_VERIFICATION_REPORT.md)
 
 ---
 
-## 1. Executive Summary & Integrated 6-Gate Release Verification (`v0.97.0`)
+## 1. Executive Summary & Integrated 6-Gate Release Verification (`v0.99.0`)
 
-As the release quality gate for LionSQL `v0.97.0` (verified at commit `6966d8ea` on 2026-12-16/17), **all 6 release gates** in [`scripts/release.sh`](../../scripts/release.sh) passed **100%**: unit/race tests, 13-domain extended smoke tests (`memory` and `wiredtiger`), SQLLogicTest conformance (**90 files, 2,629 statements, 380,184 queries in 28.625s**), T-SQL procedural corpora (`test/slt_proc`), `kill -9` crash-recovery & soak sentinels, TPC-C OLTP benchmarks (**850,858 tpmC** in-memory / **698,255 tpmC** WiredTiger), and live external oracle differential fuzzing against PostgreSQL 16 (**99.97%**) and SQL Server (**99.98%**).
+As the pre-release quality verification for LionSQL `v0.99.0` (verified at commit `ad195f8e` on 2026-12-26), **all 6 release gates (Gates 1-6)** in [`scripts/release.sh`](../../scripts/release.sh) were freshly re-executed and passed **100%**: unit/race tests (**0 data races**), 13-domain extended smoke tests (`memory` **22,103 Tx** / `wiredtiger` **16,239 Tx**), SQLLogicTest conformance (**90 files, 2,629 statements, 380,184 queries in 29.261s**), T-SQL procedural corpora (`test/slt_proc`, **8.603s**), `spec_fuzz` dual-engine fuzzing (**948 queries, 0 discrepancies**), `kill -9` crash-recovery & soak sentinels (**4,934** memory / **3,104** WiredTiger durable Tx), TPC-C OLTP benchmarks (**1,000,222.75 tpmC** in-memory / **927,389.62 tpmC** WiredTiger, **0.00% abort**), and live external oracle differential fuzzing against PostgreSQL 16 (**99.96%**, 0 value mismatches) and SQL Server (**99.75%**, 0 value mismatches).
 
 ### 1.1 Measured Gate 1-6 Verification Matrix
 
-| Gate | Scope & Commands | Measured Result | Status |
+| Gate | Scope & Commands | Measured Result (`v0.99.0`, `ad195f8e`) | Status |
 | :--- | :--- | :--- | :---: |
-| **Gate 1: Core, E2E & Spec Defects** | Semantic Binder (`-race`), `./pkg/...`, `./test/e2e/...`, `./test/spec_defects/...` (`-race`) | All packages and E2E/spec-defect suites passed with 0 data races (`1m 26s`) | **PASS** |
-| **Gate 2: 13-Domain Smoke** | `bash scripts/verify_report.sh --engine=memory` and `--engine=wiredtiger` | `memory`: **13/13 PASS** (Phase 3 TPC-C 19,085 Tx); `wiredtiger`: **13/13 PASS** (Phase 3 TPC-C 14,769 Tx) (`21s`) | **PASS** |
-| **Gate 3: SLT, T-SQL Proc & Fuzzing** | `./bin/sqllogictest -dir test/slt -parallel 16`, `go test -count=1 ./test/slt_proc/...`, `./bin/spec_fuzz -duration 5s -workers 4 -oracle dualengine` | SLT: **90/90 files, 380,184 queries in 28.625s** (0 mismatches); `slt_proc`: **PASS** (`9.465s`); `spec_fuzz`: **1,040 queries (197.4 QPS), 0 discrepancies** | **PASS** |
-| **Gate 4: Chaos, Crash & Soak** | `TestTxRigor_` (`-race`), `crashtest` (`memory` & `wiredtiger`, 3 rounds), `soaktest` (5s) | `TestTxRigor_`: **PASS** (`4.525s`); `crashtest` `memory`: **3/3 PASS** (4,348 durable Tx); `wiredtiger`: **3/3 PASS** (3,748 durable Tx); `soaktest`: **529 commits, `SUM(balance)=1000000`, 0 errs** | **PASS** |
-| **Gate 5: TPC-C OLTP Benchmark** | `./bin/tpcc-runtime -warehouses 2 -workers 10 -duration 5s` (`memory` & `wiredtiger`) | `memory`: **850,858.36 tpmC** (`31,479.43 TPS`, 157,504 Tx, 0.00% abort); `wiredtiger`: **698,255.99 tpmC** (`25,915.98 TPS`, 129,620 Tx, 0.00% abort) | **PASS** |
-| **Gate 6: External Oracle Parity** | `./bin/speckit-oracle` (`pg16` & `mssql`, 1m, `>= 98.0%`, `<= 0.5%` err mismatch) | **PG16**: `17,681 ops`, **99.97% pass** (0 value mismatches, 0.03% err mismatch); **MSSQL**: `13,056 ops`, **99.98% pass** (0 value mismatches, 0.02% err mismatch) | **PASS** |
+| **Gate 1: Core, E2E & Spec Defects** | Semantic Binder (`-race`), `./pkg/...`, `./test/e2e/...`, `./test/spec_defects/...` (`-race`) | `Gate 1.1`: **PASS** (`1.603s`); all packages, E2E, and `spec_defects` (`-race`) passed with 0 data races (`1m 25s` combined with Gate 2) | **PASS** |
+| **Gate 2: 13-Domain Smoke** | `bash scripts/verify_report.sh --engine=memory` and `--engine=wiredtiger` | `memory`: **13/13 PASS** (Phase 3 TPC-C **22,103** Tx); `wiredtiger`: **13/13 PASS** (Phase 3 TPC-C **16,239** Tx) | **PASS** |
+| **Gate 3: SLT, T-SQL Proc & Fuzzing** | `./bin/sqllogictest -dir test/slt -parallel 16`, `go test -count=1 ./test/slt_proc/...`, `./bin/spec_fuzz -duration 5s -workers 4 -oracle dualengine` | SLT: **90/90 files, 2,629 stmts, 380,184 queries in 29.261s** (0 mismatches); `slt_proc`: **PASS** (`8.603s`); `spec_fuzz`: **47 tables, 948 queries (175.6 QPS), 0 discrepancies** | **PASS** |
+| **Gate 4: Chaos, Crash & Soak** | `TestTxRigor_` (`-race`), `crashtest` (`memory` & `wiredtiger`, 3 rounds), `soaktest` (5s) | `TestTxRigor_`: **PASS** (`4.851s`); `crashtest` `memory`: **3/3 PASS** (4,934 durable Tx); `wiredtiger`: **3/3 PASS** (3,104 durable Tx); `soaktest`: **529 commits, `SUM(balance)=1000000`, 0 errs** | **PASS** |
+| **Gate 5: TPC-C OLTP Benchmark** | `./bin/tpcc-runtime -warehouses 2 -workers 10 -duration 5s` (`memory` & `wiredtiger`) | `memory`: **1,000,222.75 tpmC** (`36,984.93 TPS`, 185,058 Tx, 0.00% abort); `wiredtiger`: **927,389.62 tpmC** (`34,418.01 TPS`, 172,570 Tx, 0.00% abort) | **PASS** |
+| **Gate 6: External Oracle Parity** | `./bin/speckit-oracle` (`pg16` & `mssql`, 1m, `>= 98.0%`, `<= 0.5%` err mismatch) | **PG16**: `20,277 ops`, **99.96% pass** (0 value mismatches, 0.04% err mismatch, `1m0.215s`); **MSSQL**: `18,855 ops`, **99.75% pass** (0 value mismatches, 0.25% err mismatch, `1m0.03s`) | **PASS** |
 
 ---
 
 ## 2. SQLLogicTest (`test/slt`) Conformance Breakdown
 
-### 2.1 Overall Execution Metrics (Latest `v0.97.0` Run)
+### 2.1 Overall Execution Metrics (Latest `v0.99.0` Run)
 - **Execution Command**: `./bin/sqllogictest -dir test/slt -parallel 16`
 - **Total Verified Files**: **90 files** (`90 passed, 0 failed`)
 - **Total Statements Executed**: **2,629 statements**
 - **Total Queries Verified**: **380,184 queries**
-- **Total Elapsed Time**: **28.625s** (16 parallel workers, **~13,281 queries/second**)
+- **Total Elapsed Time**: **29.261s** (16 parallel workers, **~12,993 queries/second**)
 - **Cross-Protocol Verification**: 100% PASS across both In-Process (`CoordinatorExecutor`) and PostgreSQL v3 Wire Protocol (`PGWireExecutor`, `TestSQLLogicTest_AllSuites_PGWire`) with 0 data races under `go test -race`.
 
 ### 2.2 Detailed Breakdown by Test Category
@@ -152,14 +153,14 @@ During `v0.97.0` stabilization, 14 SQLite-specific non-standard syntax and rando
 
 ## Appendix A. Performance Comparison & Architectural Analysis Against Major DBMSs
 
-When running the SQLLogicTest corpus in parallel in-memory/non-sync mode (LionSQL `v0.97.0` Gate 3: **380,184 queries in 28.625s** at **~13,281 QPS**; `v0.90.0` 551k baseline: **47.225s** at **~11,670 QPS**), comparative characteristics against major relational database engines are summarized below.
+When running the SQLLogicTest corpus in parallel in-memory/non-sync mode (LionSQL `v0.99.0` Gate 3: **380,184 queries in 29.261s** at **~12,993 QPS**; `v0.90.0` 551k baseline: **47.225s** at **~11,670 QPS**), comparative characteristics against major relational database engines are summarized below.
 
 ### A.1 SLT Query Throughput Comparison Across Major DBMSs
 
 | DBMS / Engine | Implementation Language & Architecture | Typical Throughput (QPS) | Architectural Characteristics & Primary Bottlenecks |
 | :--- | :--- | :---: | :--- |
 | **SQLite 3** (In-Memory) | Native C Embedded / VDBE | ~15,000 - 22,000 | The canonical SLT reference engine. Lightest due to direct in-process C function calls, though slows down on multi-table joins in `select4/5`. |
-| **LionSQL** (`inproc` / Memory) | **Pure Go / 2-Tier (VDBE + Volcano)** | **~13,281 (Measured, `v0.97.0`)** | **Directly approaches C/C++ embedded engine speeds** (**28.625s** for 380k queries). Pure AST parser + 64-table Spanning Tree join optimization. |
+| **LionSQL** (`inproc` / Memory) | **Pure Go / 2-Tier (VDBE + Volcano)** | **~12,993 (Measured, `v0.99.0`)** | **Directly approaches C/C++ embedded engine speeds** (**29.261s** for 380k queries). Pure AST parser + 64-table Spanning Tree join optimization. |
 | **DuckDB** (In-Memory) | C++ Columnar Vectorized Engine | ~9,000 - 15,000 | Unmatched on large analytical scans, but incurs vector pipeline initialization overhead when compiling hundreds of thousands of micro-queries (10~100 rows). |
 | **PostgreSQL 16** | C Process / TCP Socket (`fsync=off`) | ~1,500 - 3,000 | IPC and TCP socket roundtrips per query + heavy CBO planning overhead. Especially slow on `select5` (64-way joins) due to GEQO genetic algorithm search. |
 | **MySQL 8.0** | C++ Thread / TCP Socket (`innodb_flush=0`) | ~900 - 1,800 | Optimizer overhead and storage engine latency under iterative `index/delete` and `random/groupby` (Hard fails on `select5` due to 61-table join limit). |

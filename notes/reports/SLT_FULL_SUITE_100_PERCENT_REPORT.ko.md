@@ -1,27 +1,40 @@
-# SQLLogicTest 107개 풀세트 (551,217 쿼리) 100% 무결점 인증 완료 보고서 (`notes/SLT_FULL_SUITE_100_PERCENT_REPORT.ko.md`)
+# SQLLogicTest 전수 정합성 및 6대 릴리즈 게이트 검증 보고서 (`notes/reports/SLT_FULL_SUITE_100_PERCENT_REPORT.ko.md`)
 
-> - **최초 작성일**: 2026-11-02
-> - **최종 갱신일**: 2026-11-03
-> - **작성일**: 2026-11-02
-> - **상태**: 완료 (100% PASS / 불일치 0건)
+> - **최초 작성일**: 2026-11-02 (`v0.90.0` 초기 베이스라인: 107개 파일 / 551,217 쿼리)
+> - **최종 갱신일**: 2026-12-26 (커밋 `ad195f8e`)
+> - **마일스톤**: **`v0.99.0`** (이전 갱신: `v0.97.0`, 2026-12-17)
+> - **상태**: 완료 (100% PASS / 불일치 0건 / `v0.99.0` 기준 Gate 1~6 전수 재검증 완료)
 > - **과제 식별 코드**: `SLT-FULL-100` (상위 과제: `DURA-SLT-2`, `GA-VALID-1`)
-> - **자동화 검증 게이트**: [`scripts/verify_0.90.sh`](../../scripts/verify_0.90.sh)
+> - **자동화 검증 게이트**: [`scripts/release.sh`](../../scripts/release.sh)
+> - **72시간 장시간 검증 종합 리포트**: [`doc/LONG_HORIZON_VERIFICATION_REPORT.ko.md`](../../doc/LONG_HORIZON_VERIFICATION_REPORT.ko.md)
 
 ---
 
-## 1. 개요 및 최종 실측 요약 (Executive Summary)
+## 1. 개요 및 `v0.99.0` 6대 릴리즈 게이트 실측 요약
 
-LionSQL `v0.90.0` 릴리즈 품질 게이트의 핵심 과제인 **SQLLogicTest (SLT) 107개 풀세트 전수 정합성 검증**을 완료하였습니다. SQLite 공식 SLT 코퍼스(`full`, `index`, `random`, `evidence`)와 LionSQL 자체 고난도 확장 스위트(`core`, `boundary`, `whitespace`)를 포함한 **총 107개 파일, 19,211개 문장, 551,217개 쿼리**가 단 1건의 해시/값 불일치나 패닉 없이 **100% PASS**를 달성하였습니다.
+LionSQL `v0.99.0` 출시 직전 커밋(`ad195f8e`, 2026-12-26) 기준으로 [`scripts/release.sh`](../../scripts/release.sh)의 **Gate 1~6 전체**를 재실행하여 **100% PASS**를 확인했습니다.
 
-### 1.1 종합 실행 지표
-- **실행 명령**: `./bin/sqllogictest -dir test/slt -parallel 8`
-- **총 검증 파일 수**: **107개** (`107 passed, 0 failed`)
-- **총 실행 문장(Statements)**: **19,211개**
-- **총 검증 쿼리(Queries)**: **551,217개**
-- **총 소요 시간**: **47.225s** (8코어 병렬 워커 기준, 초당 약 11,670 쿼리 처리)
+### 1.1 Gate 1~6 실측 매트릭스
+
+| 게이트 | 범위 및 실행 명령 | 실측 결과 (`v0.99.0`, `ad195f8e`) | 상태 |
+| :--- | :--- | :--- | :---: |
+| **Gate 1: Core, E2E & Spec Defects** | Semantic Binder (`-race`), `./pkg/...`, `./test/e2e/...`, `./test/spec_defects/...` (`-race`) | `Gate 1.1`: **PASS (`1.603s`)**; 전 패키지/E2E/`spec_defects` (`-race`) 데이터 레이스 0건 PASS (Gate 2 포함 `1m 25s`) | **PASS** |
+| **Gate 2: 13-Domain Smoke** | `bash scripts/verify_report.sh --engine=memory` / `--engine=wiredtiger` | `memory`: **13/13 PASS** (Phase 3 TPC-C **22,103** Tx); `wiredtiger`: **13/13 PASS** (Phase 3 TPC-C **16,239** Tx) | **PASS** |
+| **Gate 3: SLT, T-SQL Proc & Fuzzing** | `./bin/sqllogictest -dir test/slt -parallel 16`, `go test -count=1 ./test/slt_proc/...`, `./bin/spec_fuzz -duration 5s -workers 4 -oracle dualengine` | SLT: **90/90 파일, 2,629 문장, 380,184 쿼리 (`29.261s`, 불일치 0건)**; `slt_proc` **PASS (`8.603s`)**; `spec_fuzz` **47개 테이블, 948 쿼리 (`175.6 QPS`), 불일치 0건** | **PASS** |
+| **Gate 4: Chaos, Crash & Soak** | `TestTxRigor_` (`-race`), `crashtest` (`memory`/`wiredtiger`, 3라운드), `soaktest` (5s) | `TestTxRigor_` **PASS (`4.851s`)**; `crashtest` `memory` **3/3 PASS** (`4,934` 내구 Tx); `wiredtiger` **3/3 PASS** (`3,104` 내구 Tx); `soaktest` **529 commits, `SUM(balance)=1000000`, 0 errs** | **PASS** |
+| **Gate 5: TPC-C OLTP Benchmark** | `./bin/tpcc-runtime -warehouses 2 -workers 10 -duration 5s` (`memory`/`wiredtiger`) | `memory`: **1,000,222.75 tpmC** (`36,984.93 TPS`, 185,058 Tx, 0.00% abort); `wiredtiger`: **927,389.62 tpmC** (`34,418.01 TPS`, 172,570 Tx, 0.00% abort) | **PASS** |
+| **Gate 6: External Oracle Parity** | `./bin/speckit-oracle` (`pg16` & `mssql`, 1m, `>= 98.0%`, `<= 0.5%` err mismatch) | **PG16**: `20,277 ops`, **99.96% pass** (값 불일치 0건, 에러 불일치 0.04%, `1m0.215s`); **MSSQL**: `18,855 ops`, **99.75% pass** (값 불일치 0건, 에러 불일치 0.25%, `1m0.03s`) | **PASS** |
+
+### 1.2 최신 SLT 실행 지표 (`v0.99.0`, `ad195f8e`)
+- **실행 명령**: `./bin/sqllogictest -dir test/slt -parallel 16`
+- **총 검증 파일 수**: **90개** (`90 passed, 0 failed`)
+- **총 실행 문장(Statements)**: **2,629개**
+- **총 검증 쿼리(Queries)**: **380,184개**
+- **총 소요 시간**: **29.261s** (16병렬 워커 기준, 초당 약 **12,993** 쿼리 처리)
 - **프로토콜 교차 검증**: In-Process (`CoordinatorExecutor`) 및 PostgreSQL v3 Wire Protocol (`PGWireExecutor`, `TestSQLLogicTest_AllSuites_PGWire`) 양쪽 모두 100% PASS, `go test -race` 데이터 레이스 0건.
 
-### 1.2 카테고리별 세부 통과 현황
+### 1.3 초기 `v0.90.0` 베이스라인 (107개 파일 / 551,217 쿼리, 참고 보존)
+*(중복/비표준 인덱스 퍼징 스위트 통합 전인 `v0.90.0` 시점의 카테고리별 상세 내역입니다.)*
 
 | 카테고리 | 경로 패턴 | 파일 수 | 문장(Stmts) | 쿼리(Queries) | 결과 | 주요 검증 범위 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |

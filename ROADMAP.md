@@ -40,7 +40,7 @@ LionSQL follows an evolutionary roadmap designed to scale single-node hardware t
   10k+ Pooling + Arrow CDC & DuckDB PGWire + Superset Dialect Config + Flat Hash Join + Full-Codebase Hardening
 
 [ Phase 8: Official 1.0 LTS Production Release ] ────► v1.0.0 LTS [READY / TARGET Q4 2026]
-  All 6 Release Gates Passed + External PG16/MSSQL Oracle Parity (>=99.97%) + LTS Packaging (WiredTiger MVCC + In-Memory OCC)
+  All 6 Release Gates Passed + External PG16/MSSQL Oracle Parity (99.96%/99.75%) + LTS Packaging (WiredTiger MVCC + In-Memory OCC)
 
 [ Phase 9A: WT Binary Key Migration & Select Dedup ] ► v1.10.0 [TARGET Q1 2027]
   WT Int-PK/Index Binary Key + SELECT Values/Rows Dedupe + Exhaustive Type Switch + WAL S3 Archiver + Multicall CLI
@@ -80,7 +80,7 @@ LionSQL follows an evolutionary roadmap designed to scale single-node hardware t
 | **Phase 7A** | `v0.92.0` | **P0 Zero-Defect Reliability Baseline**<br>Comprehensive 100-scope code audit with P0 (Must-Fix 31 items) 100% resolved. Zero OOM/crash/corruption/security injection guaranteed. Tagged as foundational reliability baseline. | **100% Completed** |
 | **Phase 7B** | `v0.93.0` - `v0.95.0` | **P1 Hardening, Semantic Binder & 6 Golden Release Gates**<br>P1 (53 items) enterprise stabilization, Dedicated Semantic Binder, Unified TxManager, 10 production apps verified, `scripts/release.sh` 6 Release Gates automated. | **100% Completed** |
 | **Phase 7C** | `v0.96.0` - `v0.99.0` | **10k+ Session Pooling, Arrow CDC HTAP & Pre-1.0 Hardening**<br>True 10k+ connection pooling, Apache Arrow IPC CDC + DuckDB PGWire scripts, Logical Namespace (`__db_*`) & Sonic JSON replication, Superset dialect config, PG COPY / TDS BCP, Flat Hash Join, Top-N/GROUP BY OLAP speedup, Full-Codebase & Validator/Lint/Spike Hardening, Gates 1-6 PASS. | **100% Completed (Current)** |
-| **Phase 8** | `v1.0.0 LTS` | **Official 1.0 Production Release & Long-Term Support**<br>All 6 Release Gates verified (PG16 99.97%, MSSQL 99.98%), Always On HA, lossless CDC, certified drivers, 1.0-GA sign-off (`GA-RELEASE-AUDIT-1`, `GA-VALID-3`, `TEST-OCC-FLAT-4`). | **Ready / Target Q4 2026** |
+| **Phase 8** | `v1.0.0 LTS` | **Official 1.0 Production Release & Long-Term Support**<br>All 6 Release Gates verified (PG16 99.96%, MSSQL 99.75%, 0 val mismatches), 72h long-horizon verification complete (`TEST-OCC-FLAT-4`, `CHAOS-INVARIANT-AUDIT-1`, `FUZZ-LONG-HORIZON-PARITY-1`), Always On HA, lossless CDC, certified drivers, 1.0-GA sign-off (`GA-RELEASE-AUDIT-1`, `GA-VALID-3`). | **Ready / Target Q4 2026** |
 | **Phase 9A** | `v1.10.0` | **WT Binary Key Migration, Select Dedup & Operations**<br>WiredTiger Int-PK (`key_format=u`) & Secondary Index raw binary key migrations, WiredTiger OCC workspace buffering (`PERF-WT-OCC-WORKSPACE-BUFFER-1`), `SELECT` Values/Rows deduplication (`PERF-OPT-SELECT-VALUES-ROWS-DEDUPE-1`), exhaustive DataType switch enforcement, S3/remote async WAL archiver, multicall profile dispatch (`lionsql-pg` / `lionsql-mssql`), offline docs bundle. | **Target Q1 2027** |
 | **Phase 9B** | `v1.20.0` | **Pure-Go Engine Preview, VDBE Hotpath & All-in-One HTAP**<br>Native Pure-Go B+Tree storage preview (`--storage=purego`, `CGO_ENABLED=0`), DuckDB Arrow All-in-One HTAP (`FEAT-HTAP-ALL-IN-ONE-1`), VDBE variable slots (`VDBE-VAR-SLOTS-1`), `EvalRowExpr` elimination (`VDBE-EVALROWEXPR-ELIM-1`), expression bytecode flattening (`PERF-EXPR-BYTECODE-FLATTENING-1`), unified `storage.Value` codec & legacy agg cleanup, Materialized View Virtual Alias (`FEAT-MATVIEW-ALIAS-1`), and operational observability (`POST-1.0-OBSERVABILITY-1`). | **Target Q1-Q2 2027** |
 | **Phase 9C** | `v1.30.0` | **AI Agent Starter, S3 Pre-signed URLs & Planner ColTypes**<br>AI Agent Context (`llms.txt`, `AGENTS.md`, `AI-STARTER-1~3`), client-side S3 pre-signed URL/SigV4 (`S3-1`), and static `ColumnTypes` propagation for expressions/`VALUES` (`PLANNER-EXPR-COLTYPES-1`). | **Target Q2 2027** |
@@ -103,8 +103,8 @@ To tag the official **LionSQL 1.0 / v1.0.0 LTS** release, every candidate build 
     ▼             ▼             ▼                               ▼             ▼             ▼
 [ Gate 1 ]    [ Gate 2 ]    [ Gate 3 ]                      [ Gate 4 ]    [ Gate 5 ]    [ Gate 6 ]
 Core, E2E &   13-Domain     SLT (90/380k),                  Chaos (-race), TPC-C OLTP    External Oracle
-Spec Defects  E2E Smoke     T-SQL slt_proc                  kill -9 Crash (>690k/850k    PG16 (99.97%) &
-(0 Races)     (Dual Engine) & DualEngine Fuzz               & Soak Leak   tpmC)          MSSQL (99.98%)
+Spec Defects  E2E Smoke     T-SQL slt_proc                  kill -9 Crash (>920k/1.0M    PG16 (99.96%) &
+(0 Races)     (Dual Engine) & DualEngine Fuzz               & Soak Leak   tpmC)          MSSQL (99.75%)
 ```
 
 ### 2.1. The 6 Automated Release Verification Gates (`scripts/release.sh`)
@@ -114,7 +114,7 @@ Spec Defects  E2E Smoke     T-SQL slt_proc                  kill -9 Crash (>690k
    - Automated via `scripts/verify_report.sh` across both In-Memory OCC and WiredTiger backends plus live `psql` 8-command interactive smoke.
    - 13 domains verified: DDL/DML, Transactions, CBO Optimizer, Multi-Wire Listeners, BaaS REST APIs, RBAC, RLS, Hot Backup/Restore, CDC Streams, Connection Pooling, Cron Scheduler, and Mailer.
 3. **Gate 3: SQLLogicTest, T-SQL Procedural & Dual-Engine Fuzzing (100% PASS)**:
-   - `bin/sqllogictest -dir test/slt -parallel 16`: 90 files and 380,184 queries pass in 28.625s with 0 mismatches.
+   - `bin/sqllogictest -dir test/slt -parallel 16`: 90 files and 380,184 queries pass in 29.261s with 0 mismatches.
    - `test/slt_proc/...`: T-SQL stored procedures, AWS Babelfish, `sqlglot`, `mssql-jdbc`, and driver/ORM corpora convergence.
    - `bin/spec_fuzz -oracle dualengine`: Differential fuzzing between In-Memory OCC and WiredTiger with 0 discrepancies.
 4. **Gate 4: Concurrency Chaos, `SIGKILL` Crash Recovery & Leak-Free Soak Sentinel**:
@@ -122,9 +122,9 @@ Spec Defects  E2E Smoke     T-SQL slt_proc                  kill -9 Crash (>690k
    - `bin/crashtest`: 4-point consistency oracles (D1 Commit Durability, D2 Atomicity, D3 Checksum Consistency, D4 Recoverability) under unexpected `kill -9` termination across both `memory` and `wiredtiger`.
    - `bin/soaktest`: Verifies zero descriptor leaks (`open_fds`), zero memory/goroutine growth, and strict balance invariants.
 5. **Gate 5: TPC-C OLTP Extreme Load Benchmark (>690k / >850k tpmC)**:
-   - Executes `bin/tpcc-runtime` (`-warehouses 2 -workers 10 -duration 5s`) across both engines (`memory`: **850,858 tpmC / 31,479 TPS**; `wiredtiger`: **698,255 tpmC / 25,915 TPS**, 0.00% abort rate).
+   - Executes `bin/tpcc-runtime` (`-warehouses 2 -workers 10 -duration 5s`) across both engines (`memory`: **1,000,222 tpmC / 36,984 TPS**; `wiredtiger`: **927,389 tpmC / 34,418 TPS**, 0.00% abort rate).
 6. **Gate 6: External Oracle SpecKit Differential Gate (PG16 & MSSQL, >= 98.0%)**:
-   - Live differential fuzzing via `bin/speckit-oracle` against PostgreSQL 16 (**99.97% pass**, 0 value mismatches) and SQL Server (**99.98% pass**, 0 value mismatches).
+   - Live differential fuzzing via `bin/speckit-oracle` against PostgreSQL 16 (**99.96% pass**, 0 value mismatches) and SQL Server (**99.75% pass**, 0 value mismatches).
 
 ### 2.2. Enterprise Ecosystem & Governance Criteria (100% Validated)
 - **Multi-Protocol & Driver Conformance**: Certified zero-regression compatibility across Go (`pgx/v5`, `lib/pq`, `go-mssqldb`), Python (`psycopg3`, `pymssql`), Java JDBC (`pgjdbc`, `mssql-jdbc`), C ODBC (`psqlODBC`), and enterprise GUIs (DBeaver, SSMS, Beekeeper Studio).
