@@ -24,12 +24,14 @@
 #   ./scripts/release.sh v0.90.0 --push-only
 #
 # Flags:
-#   --dry-run          Preview actions and changelog output without modifying files
-#   --skip-tests       Bypass 'go test' verification step (fast path)
-#   --skip-audit       Bypass Gate 0 Dual-AI pre-release audit check (emergency hotfixes only)
-#   --skip-oracle-gate Bypass Gate 6 external PG16/MSSQL SpecKit oracle gate (offline environments only)
-#   --no-push          Commit and tag locally without pushing to remote origin
-#   --push-only    Push an existing local release commit/tag and create GitHub release
+#   --dry-run              Preview actions and changelog output without modifying files or building
+#   --skip-build           Skip local 3-platform cross-compilation, binary checks, and .deb packaging
+#   --skip-tests           Bypass test and gate verification pipeline (still builds unless --skip-build)
+#   --skip-audit           Bypass Gate 0 Dual-AI pre-release audit check (emergency hotfixes only)
+#   --skip-oracle-gate     Bypass Gate 6 external PG16/MSSQL SpecKit oracle gate (offline environments only)
+#   --no-push              Commit and tag locally without pushing to remote origin
+#   --push-only            Push an existing local release commit/tag and create GitHub release
+#   --skip-github-release  Do not create GitHub Release via gh CLI
 # ==============================================================================
 
 set -euo pipefail
@@ -56,6 +58,7 @@ TODO_FILE="${ROOT_DIR}/TODO.md"
 
 # Defaults
 DRY_RUN=false
+SKIP_BUILD=false
 SKIP_TESTS=false
 SKIP_AUDIT=false
 SKIP_ORACLE_GATE=false
@@ -69,6 +72,9 @@ for arg in "$@"; do
     case "$arg" in
         --dry-run)
             DRY_RUN=true
+            ;;
+        --skip-build)
+            SKIP_BUILD=true
             ;;
         --skip-tests)
             SKIP_TESTS=true
@@ -92,8 +98,10 @@ for arg in "$@"; do
             echo -e "${CLR_BOLD}Usage:${CLR_RESET} ./scripts/release.sh <version> [options]"
             echo ""
             echo "Options:"
-            echo "  --dry-run              Preview changelog and version updates without applying"
-            echo "  --skip-tests           Skip build and test verification pipeline"
+            echo "  --dry-run              Preview changelog and version updates without modifying files or building"
+            echo "  --skip-build           Skip local 3-platform cross-compilation, binary checks, and .deb packaging"
+            echo "  --skip-tests           Skip test and gate verification pipeline (still builds unless --skip-build)"
+            echo "  --skip-audit           Skip Gate 0 Dual-AI pre-release audit check (emergency hotfixes only)"
             echo "  --skip-oracle-gate     Skip Gate 6 external PG16/MSSQL SpecKit oracle gate"
             echo "  --no-push              Create commit and tag locally without pushing to origin"
             echo "  --push-only            Push existing local release commit/tag and publish release"
@@ -317,62 +325,66 @@ RELEASE_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo "dev")"
 RELEASE_BUILD_DATE="$(date +"%Y-%m-%d %H:%M:%S %Z")"
 RELEASE_LDFLAGS="-s -w -X 'lionsql/pkg/config.Version=${VER}' -X 'lionsql/pkg/config.GitCommit=${RELEASE_COMMIT}' -X 'lionsql/pkg/config.BuildDate=${RELEASE_BUILD_DATE}'"
 
-echo "Compiling 3 official release binaries (Version: ${VER}, Commit: ${RELEASE_COMMIT}, Date: ${RELEASE_BUILD_DATE})..."
-# 1. macOS Apple Silicon (arm64)
-go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-darwin-arm64 ./cmd/lionsql
-cp bin/lionsql-darwin-arm64 bin/lionsql
-echo -e "${CLR_GREEN}Build OK: bin/lionsql-darwin-arm64 (macOS Apple Silicon)${CLR_RESET}"
-
-# 2. Linux amd64 (CGO_ENABLED=1 + -tags wiredtiger)
-if [ "$(uname -s)" = "Linux" ] && [ "$(uname -m)" = "x86_64" ]; then
-    CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-linux-amd64 ./cmd/lionsql
-elif command -v x86_64-linux-musl-gcc >/dev/null 2>&1; then
-    CGO_ENABLED=1 GOOS=linux GOARCH=amd64 CC=x86_64-linux-musl-gcc go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-linux-amd64 ./cmd/lionsql
-elif command -v x86_64-linux-gnu-gcc >/dev/null 2>&1; then
-    CGO_ENABLED=1 GOOS=linux GOARCH=amd64 CC=x86_64-linux-gnu-gcc go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-linux-amd64 ./cmd/lionsql
+if [ "${DRY_RUN}" = true ] || [ "${SKIP_BUILD}" = true ]; then
+    echo -e "${CLR_YELLOW}Skipping local 3-platform binary build and .deb packaging ($([ "${DRY_RUN}" = true ] && echo "--dry-run" || echo "--skip-build") specified).${CLR_RESET}"
 else
-    echo -e "${CLR_RED}Build FAILED: Linux amd64 WiredTiger build requires native Linux or x86_64-linux-musl-gcc/x86_64-linux-gnu-gcc (never CGO_ENABLED=0).${CLR_RESET}" >&2
-    exit 1
-fi
-echo -e "${CLR_GREEN}Build OK: bin/lionsql-linux-amd64 (Linux x86_64, WiredTiger)${CLR_RESET}"
+    echo "Compiling 3 official release binaries (Version: ${VER}, Commit: ${RELEASE_COMMIT}, Date: ${RELEASE_BUILD_DATE})..."
+    # 1. macOS Apple Silicon (arm64)
+    go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-darwin-arm64 ./cmd/lionsql
+    cp bin/lionsql-darwin-arm64 bin/lionsql
+    echo -e "${CLR_GREEN}Build OK: bin/lionsql-darwin-arm64 (macOS Apple Silicon)${CLR_RESET}"
 
-# 3. Windows amd64 (CGO_ENABLED=1 + -tags wiredtiger, embeds wiredtiger.dll)
-if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* || "$(uname -s)" == CYGWIN* || "${OS:-}" == "Windows_NT" ]]; then
-    CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-windows-amd64.exe ./cmd/lionsql
-elif command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
-    CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=x86_64-w64-mingw32-gcc go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-windows-amd64.exe ./cmd/lionsql
-else
-    echo -e "${CLR_RED}Build FAILED: Windows amd64 WiredTiger build requires Windows or x86_64-w64-mingw32-gcc (brew install mingw-w64).${CLR_RESET}" >&2
-    exit 1
-fi
-echo -e "${CLR_GREEN}Build OK: bin/lionsql-windows-amd64.exe (Windows x86_64, WiredTiger)${CLR_RESET}"
-
-# Automated Release Binary Integrity Gate (Firewall against unstripped symbols & missing tags)
-echo "Validating compiled release binaries integrity..."
-for bin_target in "bin/lionsql-darwin-arm64" "bin/lionsql-linux-amd64" "bin/lionsql-windows-amd64.exe"; do
-    if [ ! -f "${bin_target}" ]; then
-        echo -e "${CLR_RED}Binary Validation FAILED: Required release binary ${bin_target} not found!${CLR_RESET}"
+    # 2. Linux amd64 (CGO_ENABLED=1 + -tags wiredtiger)
+    if [ "$(uname -s)" = "Linux" ] && [ "$(uname -m)" = "x86_64" ]; then
+        CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-linux-amd64 ./cmd/lionsql
+    elif command -v x86_64-linux-musl-gcc >/dev/null 2>&1; then
+        CGO_ENABLED=1 GOOS=linux GOARCH=amd64 CC=x86_64-linux-musl-gcc go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-linux-amd64 ./cmd/lionsql
+    elif command -v x86_64-linux-gnu-gcc >/dev/null 2>&1; then
+        CGO_ENABLED=1 GOOS=linux GOARCH=amd64 CC=x86_64-linux-gnu-gcc go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-linux-amd64 ./cmd/lionsql
+    else
+        echo -e "${CLR_RED}Build FAILED: Linux amd64 WiredTiger build requires native Linux or x86_64-linux-musl-gcc/x86_64-linux-gnu-gcc (never CGO_ENABLED=0).${CLR_RESET}" >&2
         exit 1
     fi
-    bin_size=$(wc -c < "${bin_target}" | tr -d ' ')
-    # 54 MiB ceiling (56,623,104 bytes) to strictly reject unstripped DWARF bloating (>60 MiB)
-    if [ "${bin_size}" -gt 56623104 ]; then
-        echo -e "${CLR_RED}Binary Validation FAILED: ${bin_target} size (${bin_size} bytes) exceeds 54 MiB ceiling! Must be stripped via -s -w.${CLR_RESET}"
+    echo -e "${CLR_GREEN}Build OK: bin/lionsql-linux-amd64 (Linux x86_64, WiredTiger)${CLR_RESET}"
+
+    # 3. Windows amd64 (CGO_ENABLED=1 + -tags wiredtiger, embeds wiredtiger.dll)
+    if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* || "$(uname -s)" == CYGWIN* || "${OS:-}" == "Windows_NT" ]]; then
+        CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-windows-amd64.exe ./cmd/lionsql
+    elif command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+        CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=x86_64-w64-mingw32-gcc go build -tags wiredtiger -ldflags "${RELEASE_LDFLAGS}" -buildvcs=false -o bin/lionsql-windows-amd64.exe ./cmd/lionsql
+    else
+        echo -e "${CLR_RED}Build FAILED: Windows amd64 WiredTiger build requires Windows or x86_64-w64-mingw32-gcc (brew install mingw-w64).${CLR_RESET}" >&2
         exit 1
     fi
-done
+    echo -e "${CLR_GREEN}Build OK: bin/lionsql-windows-amd64.exe (Windows x86_64, WiredTiger)${CLR_RESET}"
 
-if ! ./bin/lionsql version | grep -q "v${VER}"; then
-    echo -e "${CLR_RED}Binary Validation FAILED: ./bin/lionsql version does not match target v${VER}!${CLR_RESET}"
-    exit 1
+    # Automated Release Binary Integrity Gate (Firewall against unstripped symbols & missing tags)
+    echo "Validating compiled release binaries integrity..."
+    for bin_target in "bin/lionsql-darwin-arm64" "bin/lionsql-linux-amd64" "bin/lionsql-windows-amd64.exe"; do
+        if [ ! -f "${bin_target}" ]; then
+            echo -e "${CLR_RED}Binary Validation FAILED: Required release binary ${bin_target} not found!${CLR_RESET}"
+            exit 1
+        fi
+        bin_size=$(wc -c < "${bin_target}" | tr -d ' ')
+        # 54 MiB ceiling (56,623,104 bytes) to strictly reject unstripped DWARF bloating (>60 MiB)
+        if [ "${bin_size}" -gt 56623104 ]; then
+            echo -e "${CLR_RED}Binary Validation FAILED: ${bin_target} size (${bin_size} bytes) exceeds 54 MiB ceiling! Must be stripped via -s -w.${CLR_RESET}"
+            exit 1
+        fi
+    done
+
+    if ! ./bin/lionsql version | grep -q "v${VER}"; then
+        echo -e "${CLR_RED}Binary Validation FAILED: ./bin/lionsql version does not match target v${VER}!${CLR_RESET}"
+        exit 1
+    fi
+    if ! ./bin/lionsql version | grep -q "WiredTiger"; then
+        echo -e "${CLR_RED}Binary Validation FAILED: ./bin/lionsql missing WiredTiger engine! Must be built with -tags wiredtiger.${CLR_RESET}"
+        exit 1
+    fi
+    echo -e "${CLR_GREEN}Binary Validation Gate OK: All 3 binaries verified (<54MB stripped, valid version, WiredTiger engine).${CLR_RESET}"
+    DEB_ASSET="bin/lionsql_${VER}_amd64.deb"
+    go run ./cmd/debpkg -version "${VER}" -arch amd64 -bin "bin/lionsql-linux-amd64" -out "${DEB_ASSET}"
 fi
-if ! ./bin/lionsql version | grep -q "WiredTiger"; then
-    echo -e "${CLR_RED}Binary Validation FAILED: ./bin/lionsql missing WiredTiger engine! Must be built with -tags wiredtiger.${CLR_RESET}"
-    exit 1
-fi
-echo -e "${CLR_GREEN}Binary Validation Gate OK: All 3 binaries verified (<54MB stripped, valid version, WiredTiger engine).${CLR_RESET}"
-DEB_ASSET="bin/lionsql_${VER}_amd64.deb"
-go run ./cmd/debpkg -version "${VER}" -arch amd64 -bin "bin/lionsql-linux-amd64" -out "${DEB_ASSET}"
 
 if [ "${SKIP_TESTS}" = true ]; then
     echo -e "${CLR_YELLOW}Skipping test pipeline (--skip-tests specified).${CLR_RESET}"
@@ -751,7 +763,7 @@ echo ""
 echo -e "${CLR_BLUE}[5/5] Creating Release Commit, Git Tag, and Pushing...${CLR_RESET}"
 
 # Stage modified version files and generated notes
-if [ -f "bin/lionsql-darwin-arm64" ] && [ -f "bin/lionsql-linux-amd64" ] && [ -f "scripts/gen_homebrew_formula.sh" ]; then
+if [ "${SKIP_BUILD}" = false ] && [ -f "bin/lionsql-darwin-arm64" ] && [ -f "bin/lionsql-linux-amd64" ] && [ -f "scripts/gen_homebrew_formula.sh" ]; then
     DARWIN_SHA=$(shasum -a 256 bin/lionsql-darwin-arm64 | awk '{print $1}')
     LINUX_SHA=$(shasum -a 256 bin/lionsql-linux-amd64 | awk '{print $1}')
     bash scripts/gen_homebrew_formula.sh "${VER}" "${DARWIN_SHA}" "${LINUX_SHA}" "${ROOT_DIR}/Formula/lionsql.rb"
@@ -861,8 +873,12 @@ echo ""
 echo -e "${CLR_CYAN}======================================================================${CLR_RESET}"
 echo -e "${CLR_GREEN}${CLR_BOLD}Release ${TAG} Successfully Completed!${CLR_RESET}"
 echo -e "${CLR_CYAN}======================================================================${CLR_RESET}"
-echo -e "Compiled 3 Official Release Binaries in bin/:"
-echo -e "  - ${CLR_BOLD}bin/lionsql-darwin-arm64${CLR_RESET} (macOS Apple Silicon)"
-echo -e "  - ${CLR_BOLD}bin/lionsql-linux-amd64${CLR_RESET} (Linux x86_64)"
-echo -e "  - ${CLR_BOLD}bin/lionsql-windows-amd64.exe${CLR_RESET} (Windows x86_64)"
+if [ "${SKIP_BUILD}" = true ]; then
+    echo -e "Local binary build skipped (--skip-build); release.yml builds official binaries on tag push."
+else
+    echo -e "Compiled 3 Official Release Binaries in bin/:"
+    echo -e "  - ${CLR_BOLD}bin/lionsql-darwin-arm64${CLR_RESET} (macOS Apple Silicon)"
+    echo -e "  - ${CLR_BOLD}bin/lionsql-linux-amd64${CLR_RESET} (Linux x86_64)"
+    echo -e "  - ${CLR_BOLD}bin/lionsql-windows-amd64.exe${CLR_RESET} (Windows x86_64)"
+fi
 echo ""
