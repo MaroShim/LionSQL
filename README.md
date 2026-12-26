@@ -612,6 +612,7 @@ Step-by-step zero-modification deployment and integration guides for 10 producti
 - **[Observability, Metrics & Telemetry Guide](doc/METRICS.md)**: Prometheus time-series metrics, health probes, alerting rules, and Grafana integration.
 - **[Production Deployment & Operations Runbook](doc/OPERATIONS.md)**: Systemd services, Docker deployment, 1-writer replication failover, and security hardening.
 - **[Performance Tuning & Benchmark Guide](doc/BENCHMARK.md)**: High-concurrency banking benchmark harness, TPS measurement, and memory tuning.
+- **[Long-Horizon Verification Report (24h Soak · 12h Chaos · 12h Fuzzing)](doc/LONG_HORIZON_VERIFICATION_REPORT.md)**: Consolidated 72-hour verification across In-Memory OCC & WiredTiger (`58.5M` chaos ops, `11.3M` fuzz queries, 0 races, 0 discrepancies). ([Korean](doc/LONG_HORIZON_VERIFICATION_REPORT.ko.md))
 - **[Local Testing & Regression Guide](doc/TESTING.md)**: Build and test pipeline, running single tests, build tags, regression test map, and TPC-C performance regression procedure.
 - **[Data Import & Migration Guide](doc/DATA_IMPORT_AND_MIGRATION.md)**: Procedures for migrating from PostgreSQL, MSSQL, SQLite, and MySQL.
 - **[Security Policy & Threat Model](doc/SECURITY.md)**: RBAC access control, SQL injection immunity, and vulnerability disclosure.

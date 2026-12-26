@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-23
+> - **Last Synced**: 2026-12-26
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -286,7 +286,7 @@
 | `DONE` | **`CBO-STATS-HISTOGRAM-1`** | `v0.95.0` | Planner | P1 | CBO 64-버킷 등고선 히스토그램 및 MCV 카디널리티 엔진 | [`--priority`](--priority) |  |
 | `DONE` | **`CFG-MEMORY-COMPACT-DEFAULT-1`** |  | STORAGE | P1 | 인메모리 컴팩트(compact) 모드 4대 게이트 검증 및 기본값 공식 승격 | [`notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md`](notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md) |  |
 | `DONE` | **`CFG-STORAGE-OPT-1`** |  | CONFIG | P1 | 스토리지 옵션 계층 분리(--disk/--memory) 및 하위 호환성 매핑 | [`notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md`](notes/plans/STORAGE_OPTIONS_AND_MEMORY_COMPACT_PLAN.ko.md) |  |
-| `IN_PROGRESS` | **`CHAOS-INVARIANT-AUDIT-1`** |  | Test | P1 | -race 기반 DML+DDL+Index+Savepoint+Compact 혼합 카오스 및 전수 감사 | [`notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md`](notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md) |  |
+| `DONE` | **`CHAOS-INVARIANT-AUDIT-1`** |  | Test | P1 | -race 기반 DML+DDL+Index+Savepoint+Compact 혼합 카오스 및 전수 감사 | [`notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md`](notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md) |  |
 | `COMPLETED` | **`CHAOS-TIERED-INTEGRATION-EXPANSION-1`** | `v0.97.0` | Test | P2 | 카오스 테스트 3-Tier 분류체계 및 WiredTiger 실제 크래시 복구 통합 | [`notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md`](notes/20261130_POST_REVIEW_STABILIZATION_PLAN.ko.md) |  |
 | `DONE` | **`CI-RELEASE-MULTI-OS-WT-1`** | `v0.94.0` | CI/CD | P1 | GitHub Actions Multi-OS (macOS/Linux/Windows) Native WiredTiger Release Workflow | [`.github/workflows/release.yml`](.github/workflows/release.yml) |  |
 | `DONE` | **`COMPAT-BABELFISH-CALIBRATION-86`** | `v0.94.0` | Compatibility | P2 | Babelfish 잔여 86개 오라클 스위트 Microsoft SQL Server 2022 실측 정답지 전수 캘리브레이션 | [`notes/plans/BABELFISH_SQLSERVER_CALIBRATION_PLAN.ko.md`](notes/plans/BABELFISH_SQLSERVER_CALIBRATION_PLAN.ko.md) |  |
@@ -545,7 +545,7 @@
 | `DONE` | **`FRIENDLY-SQL`** |  | Ecosystem | P3 | DuckDB-Style Friendly SQL 문법 지원 | [`notes/plans/DUCKDB_STYLE_FRIENDLY_SQL_ERGONOMICS_PLAN.ko.md`](notes/plans/DUCKDB_STYLE_FRIENDLY_SQL_ERGONOMICS_PLAN.ko.md) |  |
 | `PENDING` | **`FTS-GIN-MULTILINGUAL-POST10-1`** |  | Execution | P2 | Post-1.0: FTS 1b 할당 최적화, USING GIN 역인덱스, 다국어/근접 연산 | [`notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md`](notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`FTS-STREAMING-OPT-1`** |  | Execution | P2 | FTS 1단계(1a): tsquery AST 캐시 및 제로 할당 스트리밍 스캐너 | [`notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md`](notes/FULL_TEXT_SEARCH_OPTIMIZATION_PLAN.ko.md) |  |
-| `IN_PROGRESS` | **`FUZZ-LONG-HORIZON-PARITY-1`** |  | Test | P1 | 장시간 Differential/Metamorphic 및 Wire Protocol 대칭성 퍼징 (12~24h) | [`notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md`](notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md) |  |
+| `DONE` | **`FUZZ-LONG-HORIZON-PARITY-1`** |  | Test | P1 | 장시간 Differential/Metamorphic 및 Wire Protocol 대칭성 퍼징 (12~24h) | [`notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md`](notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md) |  |
 | `DONE` | **`GA-REGEX-FINAL-2`** |  | Engine | P2 | CBO Planner 및 VDBE 잔여 정규식 100% 완전 제거 | [`notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md`](notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md) |  |
 | `DONE` | **`GA-REGEX-FINAL-3`** |  | Engine | P2 | 쿼리 실행 런타임 LIKE 정규식 100% 완전 제거 | [`notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md`](notes/plans/REGULAR_EXPRESSION_REFACTORING_PLAN.ko.md) |  |
 | `PENDING` | **`GA-RELEASE-AUDIT-1`** | `1.0-GA` | Durability | P2 | 1.0 GA 직전 릴리스 게이트 (Dual-AI Audit Diff 점검, Version SSOT 동기화, release.sh 태깅) | [`doc/RELEASE_AUDIT_PROTOCOL.ko.md`](doc/RELEASE_AUDIT_PROTOCOL.ko.md) |  |
@@ -625,7 +625,7 @@
 | `DONE` | **`PERF-EXEC-TUPLE-DEFENSIVE-PAD-1`** | `1.0-GA` | Engine | P2 | Volcano 쿼리 실행기 동적 프로젝션 슬라이스 경계 방어 및 가변 폭 튜플 자동 Null 패딩 | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
 | `SPEC_OUT` | **`PERF-EXEC-VECTORIZED-BATCH-1`** | `Spec-Out` | Execution | P4 | Vectorized 1024-Row Batch Processing Pipeline across Volcano Operators | [`notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-EXISTS-SUBQUERY-LIMIT-1`** | `1.0-GA` | Engine | P2 | EXISTS (SELECT ...) 구문 평가 시 암시적 LIMIT 1 푸시다운 및 1건 조기 탈출(결함 73) | [`notes/plans/ACID_CORE_INTEGRITY_STABILIZATION_PLAN.ko.md`](notes/plans/ACID_CORE_INTEGRITY_STABILIZATION_PLAN.ko.md) |  |
-| `PENDING` | **`PERF-EXPR-BYTECODE-FLATTENING-1`** | `Post-1.0` | Execution | P1 | 표현식 바이트코드 평탄화 및 0-Alloc 선형 레지스터 평가 엔진 | [`notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-EXPR-BYTECODE-FLATTENING-1`** | `v1.20.0` | Execution | P1 | 표현식 바이트코드 평탄화 및 0-Alloc 선형 레지스터 평가 엔진 | [`notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-FILTER-AST-SLOT-BIND-1`** | `Post-1.0` | Execution | P2 | FilterIterator Open() 시점 AST 리프 컬럼 정수 슬롯 인플레이스 캐싱 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-FLAT-ARRAY-HASH-JOIN-1`** | `v0.95.0` | Execution | P1 | Flat Array Direct Probe 해시 조인 (소형 빌드 테이블 L1/L2 캐시 상주) | [`notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-GATHER-LOCAL-PARTIAL-AGG-1`** | `v0.98.0` | Execution | P1 | [v0.98.0] GatherIterator 워커 로컬 부분 집계(Partial Aggregate) + Gather 최종 머지 (Phase 3 Fast-Path: COUNT/SUM/AVG/MIN/MAX, 단순 GROUP BY/전역 집계) | [`notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`](notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md) |  |
@@ -659,8 +659,8 @@
 | `PENDING` | **`PERF-OPT-SELECT-VALUES-ROWS-DEDUPE-1`** | `v1.10.0` | Engine | P2 | sqlexec_select.go Values/Rows 이중 할당 제거, execIndexSelect RowToRecord 우회 및 Wire Values 직결 | [`notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md`](notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-ORDER-BY-INDEX-SCAN-BYPASS-1`** | `v0.95.0` | Planner | P1 | B-Tree Index Scan 정렬 순서 일치 시 Sort 연산자 완전 생략 / Order Bypass | [`notes/ORDER_BY_ACCELERATION_AND_BYPASS_PLAN.ko.md`](notes/ORDER_BY_ACCELERATION_AND_BYPASS_PLAN.ko.md) |  |
 | `DONE` | **`PERF-ORDER-BY-PREBOUND-MULTI-SLOT-1`** | `v0.95.0` | Execution | P1 | Order By 다중 컬럼 정적 슬롯 인덱싱 및 원시 타입(Int, Float, String) 직결 비교기 | [`notes/ORDER_BY_ACCELERATION_AND_BYPASS_PLAN.ko.md`](notes/ORDER_BY_ACCELERATION_AND_BYPASS_PLAN.ko.md) |  |
-| `PENDING` | **`PERF-PARALLEL-HASH-AGG-1`** | `Post-1.0` | Execution | P1 | Parallel Hash Aggregation: 멀티코어 동시 파티션 스캔 및 Coordinator 최종 머지 | [`notes/plans/PARALLEL_HASH_AGG_PLAN.ko.md`](notes/plans/PARALLEL_HASH_AGG_PLAN.ko.md) |  |
-| `PENDING` | **`PERF-PARALLEL-HASH-JOIN-1`** | `Post-1.0` | Execution | P2 | Parallel Hash Join (1-Build N-Probe) Probe 병렬화 실행기 | [`notes/plans/PARALLEL_HASH_JOIN_PLAN.ko.md`](notes/plans/PARALLEL_HASH_JOIN_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-PARALLEL-HASH-AGG-1`** | `v1.40.0` | Execution | P1 | Parallel Hash Aggregation: 멀티코어 동시 파티션 스캔 및 Coordinator 최종 머지 | [`notes/plans/PARALLEL_HASH_AGG_PLAN.ko.md`](notes/plans/PARALLEL_HASH_AGG_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-PARALLEL-HASH-JOIN-1`** | `v1.40.0` | Execution | P2 | Parallel Hash Join (1-Build N-Probe) Probe 병렬화 실행기 | [`notes/plans/PARALLEL_HASH_JOIN_PLAN.ko.md`](notes/plans/PARALLEL_HASH_JOIN_PLAN.ko.md) |  |
 | `DONE` | **`PERF-PARALLEL-HASH-JOIN-LOCAL-AGG-1`** | `v0.95.0` | Execution | P1 | Parallel Hash Join 및 워커 로컬 부분 집계 (Local Aggregation & Gather Sum) | [`notes/PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md`](notes/PARALLEL_HASH_JOIN_AND_OPERATOR_FUSION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-PGWIRE-POINT-LOOKUP-FASTPATH-1`** | `v0.95.0` | Wire | P1 | PGWire 단일 PK 포인트 룩업(WHERE pk = ?) Fast-Path tryPointLookup 직결 및 복잡 쿼리 플랜 캐싱 Spec-Out | [`notes/plans/POINT_LOOKUP_FASTPATH_PLAN.ko.md`](notes/plans/POINT_LOOKUP_FASTPATH_PLAN.ko.md) |  |
 | `DONE` | **`PERF-PGWIRE-ZERO-COPY-CHUNK-FLUSH-1`** | `v0.95.0` | Wire | P1 | 1만 건 데이터 전송을 위한 PGWire 직렬화 버퍼 Zero-Copy 및 Chunk Flush 파이프라인 구축 | [`1만 건 데이터 전송을 위한 PGWire 직렬화 버퍼 Zero-Copy 및 Chunk Flush 파이프라인 구축`](1만 건 데이터 전송을 위한 PGWire 직렬화 버퍼 Zero-Copy 및 Chunk Flush 파이프라인 구축) |  |
@@ -672,7 +672,7 @@
 | `DONE` | **`PERF-RESULT-ROW-STREAM-1`** | `v1.10.0` | Engine | P2 | 쿼리 결과셋 Rows 맵 이중 구체화 제거 및 []storage.Row Zero-Boxing 스트리밍 | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
 | `DONE` | **`PERF-RUNTIME-BLOOM-FILTER-1`** | `v0.95.0` | Execution | P2 | Runtime Bloom Filter 푸시다운 (해시 조인 빌드 측 비트셋 기반 대형 프로브 테이블 조기 필터링) | [`notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/plans/PRE_1_0_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-RUNTIME-BLOOM-FILTER-JOIN-1`** | `Post-1.0` | Execution | P2 | Runtime Bloom Filter Pushdown (Join Build-side 블룸 필터 Probe Scan 주입) | [`notes/plans/RUNTIME_BLOOM_FILTER_PLAN.ko.md`](notes/plans/RUNTIME_BLOOM_FILTER_PLAN.ko.md) |  |
-| `PENDING` | **`PERF-SCAN-AGG-ZEROALLOC-DECODE-1`** | `Post-1.0` | Execution | P1 | [v0.98.0] RawTuple 선택 컬럼 제로-할당 디코딩 및 워커 로컬 누산기 직접 결합 (Phase 2: DecodeTupleSelectedInto 기반 박싱 제거) | [`notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`](notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-SCAN-AGG-ZEROALLOC-DECODE-1`** | `v1.40.0` | Execution | P1 | [v0.98.0] RawTuple 선택 컬럼 제로-할당 디코딩 및 워커 로컬 누산기 직접 결합 (Phase 2: DecodeTupleSelectedInto 기반 박싱 제거) | [`notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`](notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md) |  |
 | `DONE` | **`PERF-SCAN-FILTER-FUSION-1`** | `v0.95.0` | Execution | P2 | Scan-Filter Operator Fusion (스캔 루프 내 조건 직결 평가 및 불일치 튜플 객체 생성 스킵) | [`notes/plans/SCAN_FILTER_FUSION_PLAN.ko.md`](notes/plans/SCAN_FILTER_FUSION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-SERVER-PIPELINE-P3-P4`** |  | Ecosystem | P3 | 서버 파이프라인 Phase 3/4 | [`notes/plans/SERVER_PIPELINE_PERFORMANCE_OPTIMIZATION_PLAN.ko.md`](notes/plans/SERVER_PIPELINE_PERFORMANCE_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-SINGLE-PASS-LEXER-POOL-1`** | `v0.96.0` | Engine | P2 | Single-pass NewLexer + pooled token buffer & QueryCharacteristics on PointLookup miss | [`notes/SINGLE_PASS_LEXER_TOKEN_POOL_PLAN.ko.md`](notes/SINGLE_PASS_LEXER_TOKEN_POOL_PLAN.ko.md) |  |
@@ -680,7 +680,7 @@
 | `DONE` | **`PERF-SORT-PREBOUND-COMPARATOR-1`** | `v0.95.0` | Execution | P1 | SortIterator 정렬 키 사전 바인딩 및 int64 전용 Primitive Fast-Path 비교기 | [`notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md`](notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-SORT-SPILL-BINARY-CODEC-1`** | `v0.95.0` | Execution | P2 | SortIterator 디스크 스필 시 JSON 직렬화 대체 및 고속 바이너리 튜플 인코딩 | [`notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md`](notes/SORT_AND_JOIN_MICRO_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-STORAGE-PROJECTION-PUSHDOWN-1`** | `v0.95.0` | Execution | P2 | Storage Projection Pushdown 및 불필요 컬럼 디코딩 생략 (Column Pruning) | [`notes/plans/STORAGE_PROJECTION_PUSHDOWN_PLAN.ko.md`](notes/plans/STORAGE_PROJECTION_PUSHDOWN_PLAN.ko.md) |  |
-| `PENDING` | **`PERF-STORAGE-SCAN-FILTER-BYTE-FUSION-1`** | `Post-1.0` | Storage | P1 | Storage Scan-Filter Early Byte Elimination (원시 바이트 오프셋 기반 조기 필터 판정) | [`notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-STORAGE-SCAN-FILTER-BYTE-FUSION-1`** | `v1.40.0` | Storage | P1 | Storage Scan-Filter Early Byte Elimination (원시 바이트 오프셋 기반 조기 필터 판정) | [`notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-SUBQUERY-MEMO-1`** | `1.0-GA` | Engine | P2 | [1.0(?)] 집계 포함 상관 서브쿼리 결과 유계 메모이제이션 캐시 | [`notes/plans/CORRELATED_SUBQUERY_MEMOIZATION_PLAN.ko.md`](notes/plans/CORRELATED_SUBQUERY_MEMOIZATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-TDS-OPTIMIZATION-1`** | `1.0-GA` | Wire | P1 | TDS 성능 가속화: sp_executesql VDBE FastPath 직결, COLMETADATA 캐싱, 소켓 버퍼링 | [`notes/plans/TDS_PERFORMANCE_OPTIMIZATION_PLAN.ko.md`](notes/plans/TDS_PERFORMANCE_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-TDS-ZEROCOPY-FRAME-1`** | `v1.10.0` | Wire | P2 | TDS tdsStreamWriter 8바이트 헤더 예약 인플레이스 직렬화 및 슬라이딩 copy 제거 | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
@@ -697,7 +697,7 @@
 | `DONE` | **`PERF-WT-ARENA-SLAB-DECODE-1`** | `v0.95.0` | Storage | P2 | WiredTiger sync.Pool/Arena 기반 고정 버퍼 디코딩 및 C.GoBytes 절감 | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WT-BEGINTX-SNAPTABLES-1`** |  | Engine | P2 | Replace ReadOnly BeginTx ListTables() deep-clone with CoW atomic.Pointer snapshot in WiredTiger |  |  |
 | `DONE` | **`PERF-WT-INSTANT-ADD-COL-1`** | `1.0-GA` | Storage | P2 | WiredTiger decodeRow 가변 컬럼 기본값 패딩을 통한 Instant ADD COLUMN (O(1) DDL) 지원 (디스크 전수 재작성 제거) | [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md) |  |
-| `PENDING` | **`PERF-WT-OCC-WORKSPACE-BUFFER-1`** | `Post-1.0` | Storage | P2 | WiredTiger In-Memory Private Workspace 버퍼링 (OCC-on-WiredTiger) | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-WT-OCC-WORKSPACE-BUFFER-1`** | `v1.10.0` | Storage | P2 | WiredTiger In-Memory Private Workspace 버퍼링 (OCC-on-WiredTiger) | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WT-READ-CACHE-1`** | `v0.95.0` | Storage | P1 | WiredTiger 트랜잭션 로컬 제로-카피 Read Cache (WTTx.readCache) | [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-WT-ROW-DIRECT-1`** | `v1.10.0` | Storage | P2 | WiredTiger InsertRow 중간 Record 맵 2중 할당 우회 및 EncodeRowToBuffer 직결 | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
 | `PENDING` | **`PKG-OFFLINE-DOCS`** | `v1.10.0` | Ecosystem | P3 | 배포 패키지 오프라인 문서 번들링 (`docs/index.html`) | [`notes/plans/OFFLINE_DOCS_PACKAGING_PLAN.ko.md`](notes/plans/OFFLINE_DOCS_PACKAGING_PLAN.ko.md) |  |
@@ -707,7 +707,7 @@
 | `PENDING` | **`PLANNER-EXPR-COLTYPES-1`** | `v1.30.0` | Planner | P2 | 계산식/VALUES 결과 ColumnTypes 정적 전파로 폴백 추론 완전 제거 (Post-1.0) | [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md) |  |
 | `DONE` | **`PLANNER-SLIM-1`** |  | Durability | P2 | & `PLANNER-AST-1~3` 플래너·엔진 정규식 완전 제거 및 순수 AST 전환 | [`notes/plans/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md`](notes/plans/PLANNER_SLIMMING_AND_PURE_AST_TRANSITION_PLAN.ko.md) |  |
 | `PENDING` | **`POST-1.0-HA-SYNC-SEED-1`** |  | Replication | P2 | [Post-1.0] Implement Always On HA synchronous/semi-sync commit (RPO=0) and automatic snapshot seeding for replicas | [`notes/POST_1.0_ALWAYS_ON_HA_PLAN.ko.md`](notes/POST_1.0_ALWAYS_ON_HA_PLAN.ko.md) |  |
-| `PENDING` | **`POST-1.0-OBSERVABILITY-1`** |  | Observability | P2 | [Post-1.0] Enhance 1.x operational observability: EXPLAIN ANALYZE actuals, RowLockQueue contention hotspots, replication lag_ms, and WT cache pressure diagnostics | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
+| `PENDING` | **`POST-1.0-OBSERVABILITY-1`** | `v1.20.0` | Observability | P2 | [Post-1.0] Enhance 1.x operational observability: EXPLAIN ANALYZE actuals, RowLockQueue contention hotspots, replication lag_ms, and WT cache pressure diagnostics | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `PENDING` | **`POST-1.0-ORM-INTROSPECTION-1`** |  | Engine | P2 | [Post-1.0] Complete unpatched ORM/migration tool compatibility (Liquibase/Metabase, ActiveRecord/Redmine, Prisma) for pg_catalog and information_schema | [`notes/PG_ORM_COMPAT_ARCHITECTURE_PLAN.ko.md`](notes/PG_ORM_COMPAT_ARCHITECTURE_PLAN.ko.md) |  |
 | `PENDING` | **`POST-1.0-TX-DDL-CHAOS-1`** |  | Storage | P2 | [Post-1.0] Harden transactional DDL+DML boundaries (rollback/savepoint), long-tx checkpoint/compaction, and crash-recovery chaos testing | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`R-6`** |  | Ecosystem | P3 | 세션 캡슐화 및 모듈 디커플링 (Lean 3단계 리팩토링) | [`notes/plans/MODULAR_ARCHITECTURE_PLAN.ko.md`](notes/plans/MODULAR_ARCHITECTURE_PLAN.ko.md) |  |
@@ -777,7 +777,7 @@
 | `DONE` | **`TEST-OCC-FLAT-1`** |  | Storage | P2 | Flat 모드 크래시 복구 무결성 검증 (AOF/RDB 및 kill -9) | [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md) |  |
 | `DONE` | **`TEST-OCC-FLAT-2`** |  | Storage | P2 | Flat 모드 복합 DDL/DML 회귀 검증 (복합 보조 인덱스, SkipList, FK) | [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md) |  |
 | `DONE` | **`TEST-OCC-FLAT-3`** |  | Storage | P2 | Flat 모드 쿼리 엔진 풀 스위트 회귀 검증 (SLT 및 Babelfish) | [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md) |  |
-| `PENDING` | **`TEST-OCC-FLAT-4`** | `1.0-GA` | Storage | P2 | Flat 모드 24h 장기 소크 및 가변 길이 UPDATE 단편화 검증 | [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md) |  |
+| `DONE` | **`TEST-OCC-FLAT-4`** | `1.0-GA` | Storage | P2 | Flat 모드 24h 장기 소크 및 가변 길이 UPDATE 단편화 검증 | [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md) |  |
 | `DONE` | **`TEST-SPECKIT-SLIDING-WINDOW-PK-ORDER-1`** | `v0.97.0` | Test | P3 | Disambiguate ORDER BY pk in GenerateSlidingWindowDualityPair when no numeric col exists | [`notes/v0.97.0_PLAN.ko.md`](notes/v0.97.0_PLAN.ko.md) |  |
 | `DONE` | **`TEST-SQLGLOT-TSQL-ORACLE-1`** | `1.0-GA` | Engine | P1 | tobymao/sqlglot test_tsql.py(3,274줄, 63개 메서드, 526개 validate 케이스) T-SQL 표현식·내장함수·날짜약어·집합연산 파서/실행 오라클 검증 | [`1.0-GA`](1.0-GA) |  |
 | `DONE` | **`TEST-SUPERSET-GUIDE-E2E-PARITY-1`** | `v0.94.0` | Test | P2 | 단일 통합 슈퍼셋 가이드 문서 E2E 듀얼 프로토콜 검증 테스트 | [`notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md`](notes/plans/UNIFIED_SQL_SUPERSET_PRE_1_0_IMPLEMENTATION_PLAN.ko.md) |  |
@@ -806,7 +806,7 @@
 | `DONE` | **`TX-SESSION-TIMEOUT-1`** | `v0.95.0` | Session | P1 | 세션 비정상 단절 시 1.5초 롤백 타임아웃 강제 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `PENDING` | **`TYPE-CODEC-CONSOLIDATE-1`** | `v1.20.0` | Engine | P2 | storage.Value 변환 함수 단일화 및 전 타입 라운드트립 테스트 (Post-1.0) | [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md) |  |
 | `PENDING` | **`TYPE-SWITCH-EXHAUSTIVE-1`** | `v1.10.0` | Engine | P2 | DataType 변환 default 폴백 제거 및 exhaustive 정적 검사 (Post-1.0) | [`notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md`](notes/RESULT_SCHEMA_TYPE_PRESERVATION_PLAN.ko.md) |  |
-| `PENDING` | **`VDBE-EVALROWEXPR-ELIM-1`** | `Post-1.0` | Runtime | P2 | [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) | [`notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md`](notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md) |  |
+| `PENDING` | **`VDBE-EVALROWEXPR-ELIM-1`** | `v1.20.0` | Runtime | P2 | [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) | [`notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md`](notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md) |  |
 | `DONE` | **`VDBE-IDENTITY-FLAG-CHECK-1`** |  | Execution | P1 | VDBE @@IDENTITY/SCOPE_IDENTITY Identity 컬럼 플래그 검증 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
 | `PENDING` | **`VDBE-VAR-SLOTS-1`** | `v1.20.0` | Runtime | P2 | [v0.97/v0.98] Replace string-keyed f.vars map (getVar/setVar) with compile-time integer variable slot array in VMFrame |  |  |
 | `DONE` | **`WAL-DELTA-1`** | `Spec-Out` | Engine | P2 | Partial / Delta WAL 로깅 (UPDATE 컬럼 차분 비트마스킹) |  |  |
@@ -3455,8 +3455,8 @@ WiredTiger 복합 인덱스 스캔 시 첫 번째 컬럼만 비교하고 컬럼 
 
 ---
 
-### [IN_PROGRESS] -race 기반 DML+DDL+Index+Savepoint+Compact 혼합 카오스 및 전수 감사 `CHAOS-INVARIANT-AUDIT-1`
-- **Domain**: Test | **Priority**: P1 | **Updated**: 2026-12-17 11:10:13
+### [DONE] -race 기반 DML+DDL+Index+Savepoint+Compact 혼합 카오스 및 전수 감사 `CHAOS-INVARIANT-AUDIT-1`
+- **Domain**: Test | **Priority**: P1 | **Updated**: 2026-12-25 03:51:18
 - **Plan Doc**: [`notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md`](notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md)
 
 ---
@@ -5298,8 +5298,8 @@ MemoryCompact 기본값 전환(af21018)에 따른 2단계 Audit 결함 수정 (�
 
 ---
 
-### [IN_PROGRESS] 장시간 Differential/Metamorphic 및 Wire Protocol 대칭성 퍼징 (12~24h) `FUZZ-LONG-HORIZON-PARITY-1`
-- **Domain**: Test | **Priority**: P1 | **Updated**: 2026-12-17 09:57:22
+### [DONE] 장시간 Differential/Metamorphic 및 Wire Protocol 대칭성 퍼징 (12~24h) `FUZZ-LONG-HORIZON-PARITY-1`
+- **Domain**: Test | **Priority**: P1 | **Updated**: 2026-12-25 15:51:56
 - **Plan Doc**: [`notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md`](notes/1_0_LONG_HORIZON_VERIFICATION_PLAN.ko.md)
 
 ---
@@ -5967,8 +5967,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ---
 
 ### [PENDING] 표현식 바이트코드 평탄화 및 0-Alloc 선형 레지스터 평가 엔진 `PERF-EXPR-BYTECODE-FLATTENING-1`
-- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-11-28 05:40:56
-- **Milestone**: `Post-1.0`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-24 04:08:29
+- **Milestone**: `v1.20.0`
 - **Plan Doc**: [`notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md)
 
 ---
@@ -6215,15 +6215,15 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ---
 
 ### [PENDING] Parallel Hash Aggregation: 멀티코어 동시 파티션 스캔 및 Coordinator 최종 머지 `PERF-PARALLEL-HASH-AGG-1`
-- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-11-24 05:52:51
-- **Milestone**: `Post-1.0`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-24 04:09:17
+- **Milestone**: `v1.40.0`
 - **Plan Doc**: [`notes/plans/PARALLEL_HASH_AGG_PLAN.ko.md`](notes/plans/PARALLEL_HASH_AGG_PLAN.ko.md)
 
 ---
 
 ### [PENDING] Parallel Hash Join (1-Build N-Probe) Probe 병렬화 실행기 `PERF-PARALLEL-HASH-JOIN-1`
-- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-19 12:26:26
-- **Milestone**: `Post-1.0`
+- **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-12-24 04:09:17
+- **Milestone**: `v1.40.0`
 - **Plan Doc**: [`notes/plans/PARALLEL_HASH_JOIN_PLAN.ko.md`](notes/plans/PARALLEL_HASH_JOIN_PLAN.ko.md)
 
 ---
@@ -6312,8 +6312,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ---
 
 ### [PENDING] [v0.98.0] RawTuple 선택 컬럼 제로-할당 디코딩 및 워커 로컬 누산기 직접 결합 (Phase 2: DecodeTupleSelectedInto 기반 박싱 제거) `PERF-SCAN-AGG-ZEROALLOC-DECODE-1`
-- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-13 10:41:42
-- **Milestone**: `Post-1.0`
+- **Domain**: Execution | **Priority**: P1 | **Updated**: 2026-12-24 04:09:17
+- **Milestone**: `v1.40.0`
 - **Plan Doc**: [`notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`](notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md)
 
 ---
@@ -6370,8 +6370,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ---
 
 ### [PENDING] Storage Scan-Filter Early Byte Elimination (원시 바이트 오프셋 기반 조기 필터 판정) `PERF-STORAGE-SCAN-FILTER-BYTE-FUSION-1`
-- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-11-26 02:07:57
-- **Milestone**: `Post-1.0`
+- **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-12-24 04:09:17
+- **Milestone**: `v1.40.0`
 - **Plan Doc**: [`notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md`](notes/POST_1_0_EXTREME_QUERY_PERFORMANCE_ACCELERATION_PLAN.ko.md)
 
 ---
@@ -6495,8 +6495,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ---
 
 ### [PENDING] WiredTiger In-Memory Private Workspace 버퍼링 (OCC-on-WiredTiger) `PERF-WT-OCC-WORKSPACE-BUFFER-1`
-- **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-11-23 02:19:19
-- **Milestone**: `Post-1.0`
+- **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-12-24 04:08:29
+- **Milestone**: `v1.10.0`
 - **Plan Doc**: [`notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md`](notes/WIREDTIGER_HYBRID_PERFORMANCE_PLAN.ko.md)
 
 ---
@@ -6579,7 +6579,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ---
 
 ### [PENDING] [Post-1.0] Enhance 1.x operational observability: EXPLAIN ANALYZE actuals, RowLockQueue contention hotspots, replication lag_ms, and WT cache pressure diagnostics `POST-1.0-OBSERVABILITY-1`
-- **Domain**: Observability | **Priority**: P2 | **Updated**: 2026-12-11 07:35:36
+- **Domain**: Observability | **Priority**: P2 | **Updated**: 2026-12-24 03:08:38
+- **Milestone**: `v1.20.0`
 - **Plan Doc**: [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md)
 
 ---
@@ -7088,8 +7089,8 @@ SSMS Object Explorer 테이블 하위 트리(Columns, Keys, Indexes, Triggers) �
 
 ---
 
-### [PENDING] Flat 모드 24h 장기 소크 및 가변 길이 UPDATE 단편화 검증 `TEST-OCC-FLAT-4`
-- **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-11-16 14:21:04
+### [DONE] Flat 모드 24h 장기 소크 및 가변 길이 UPDATE 단편화 검증 `TEST-OCC-FLAT-4`
+- **Domain**: Storage | **Priority**: P2 | **Updated**: 2026-12-24 04:11:38
 - **Milestone**: `1.0-GA`
 - **Plan Doc**: [`notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md`](notes/plans/FLAT_RECORD_RELIABILITY_PLAN.ko.md)
 
@@ -7333,8 +7334,8 @@ SQL Server 호환성 매트릭스 §9.9 잔여 항목(Post-1.0). 클라이언트
 ---
 
 ### [PENDING] [v0.97/v0.98] Eliminate remaining buildRowEvalMap + proc.EvalRowExpr fallbacks in VDBE DML/WHERE hot paths (OpInsert, OpUpdateWhere, OpDeleteWhere, OpSelectInto, OpScanRange) `VDBE-EVALROWEXPR-ELIM-1`
-- **Domain**: Runtime | **Priority**: P2 | **Updated**: 2026-12-13 03:19:59
-- **Milestone**: `Post-1.0`
+- **Domain**: Runtime | **Priority**: P2 | **Updated**: 2026-12-24 04:08:29
+- **Milestone**: `v1.20.0`
 - **Plan Doc**: [`notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md`](notes/VDBE_EVALROWEXPR_ELIMINATION_PLAN.ko.md)
 
 ---

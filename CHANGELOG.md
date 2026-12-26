@@ -7,7 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Verified
+- consolidated report: [`doc/LONG_HORIZON_VERIFICATION_REPORT.md`](doc/LONG_HORIZON_VERIFICATION_REPORT.md) ([Korean](doc/LONG_HORIZON_VERIFICATION_REPORT.ko.md))
+- complete 12-hour Differential / Metamorphic & Wire Protocol parity fuzzing (`FUZZ-LONG-HORIZON-PARITY-1`, `cmd/spec_fuzz -duration=12h -oracle=all -protocol=true -max-discrepancies=10 -report-interval=5m -v=false`, 2026-12-26):
+  - `468,831` tables fuzzed, `11,376,837` queries evaluated (`263.4 QPS`), `elapsed=12h0m0.378s` (`seed=1798170705086923000`), **`0` discrepancies detected** (`0` TDD test files generated)
+- complete 12-hour `-race` mixed DML+DDL+Index+Savepoint+Compact chaos & invariant audit (`CHAOS-INVARIANT-AUDIT-1`, `cmd/chaosaudit -engine=both -duration=12h -workers=4 -audit-interval=30s`, 2026-12-25):
+  - **In-Memory (`mem`)**: `47,499,244` ops, `720` audit passes, `elapsed=6h0m0.097s` (`seed=1798127459990883000`), `0` data races, `0` invariant violations
+  - **WiredTiger (`wiredtiger`)**: `11,047,299` ops, `720` audit passes, `elapsed=6h0m0.837s` (`seed=1798127459991883003`), `0` data races, `0` invariant violations
+
 ### Fixed
+- **In-Memory `txPool` Double-Rollback Reuse Safety (`[RULE:DoubleCloseSafety]`)**: pool internal containers (`*txScratch`) instead of recycling `*memengine.Transaction` pointers (`pkg/storage/memengine/tx.go`), and guard `sessionTxWrapper.Rollback()` with `rolledBack atomic.Bool` (`pkg/engine/session.go`) so stale `defer tx.Rollback()` calls can never close a recycled live transaction (regression test: `pkg/engine/session_tx_wrapper_test.go`)
+- **RowLockQueue Cold-Start Retry Budget**: extend bounded `RowLockQueue` retry ceiling from `+12`/`+16` to `+48` when `heldLock` is acquired so 24-worker cold-start bursts drain cleanly without spurious `SQLSTATE 40001` (`pkg/proc/runtime/vm.go`, `pkg/engine/sqlexec_explain.go`, `pkg/engine/prepared_dml.go`)
 - **SSMS / VS Code `mssql` SMO Scripting & `Int16` Overflow**: conditionally omit unrequested `Collation` column in `handleSsmsServerPropertiesBatch` (`pkg/wire/tds/server.go`) so positional readers do not shift `ComparisonStyle` onto `SqlCharSet` (`Int16`), and expose `generated_always_type` and `graph_type` in `sys.columns` / `sys.all_columns` (`pkg/catalog/virtual/mssql.go`)
 - **Gate 0 Pre-Release P1 Fix (VDBE DML Vars & `@@ROWCOUNT`)**: pass `f.getStorageVarsMap()` plus `WithDMLRowsAffectedOut` in `execRawDMLViaQueryExecutor` so `UPDATE ... FROM` / `DELETE ... FROM` inside VDBE procedures bind variables and update `@@ROWCOUNT` (`pkg/proc/runtime/vm.go`, `pkg/engine/coordinator_impl.go`)
 - **Binder & Semantic Validator Scope Isolation**: enforce `ScopeLocalOnly` on standard `FROM`/`JOIN` derived tables while preserving `ScopeAllowOuter` for `CROSS APPLY`/`OUTER APPLY` (`LATERAL`), and ensure catalog-backed schema-less subqueries (`SELECT t.id` without `FROM`) still validate column references (`pkg/planner/binder.go`, `pkg/planner/validator.go`)

@@ -1,5 +1,8 @@
 # LionSQL 1시간 장시간 부하(Soak Test) 실측 검증 및 메모리/내구성 분석 보고서 (`notes/SOAK_TEST_1H_VERIFICATION_REPORT.ko.md`)
 
+> [!NOTE]
+> 이 문서는 초기 1시간 베이스라인 기록입니다. 최신 v1.0 GA 종합 검증 결과(24시간 소크 x 2 · 12시간 `-race` 카오스 · 12시간 퍼징)는 [`doc/LONG_HORIZON_VERIFICATION_REPORT.ko.md`](../../doc/LONG_HORIZON_VERIFICATION_REPORT.ko.md)를 참조하세요.
+
 > - **최종 갱신일**: 2026-10-31
 > - **최초 작성일**: 2026-10-31
 > - **과제 식별 코드**: `DURA-SOAK-1`, `DURA-SOAK-F1`, `DURA-SOAK-F2`

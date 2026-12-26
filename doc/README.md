@@ -22,6 +22,8 @@ Primary authoritative references covering fundamentals, SQL/T-SQL specifications
   * End-to-end architectural blueprint (dual storage engines, 2-Tier CBO/VDBE query runtime, goroutine connection pooler).
 * **[`BENCHMARK.md`](BENCHMARK.md)** ([Korean](BENCHMARK.ko.md))
   * Official verified benchmarks: TPC-C (up to 1.18M tpmC), Banking SP (218k TPS), SQLLogicTest 107 full suite, and WiredTiger vs OCC comparisons with Mermaid XYCharts.
+* **[`LONG_HORIZON_VERIFICATION_REPORT.md`](LONG_HORIZON_VERIFICATION_REPORT.md)** ([Korean](LONG_HORIZON_VERIFICATION_REPORT.ko.md))
+  * Consolidated 72-hour v1.0 GA verification report covering 24h soaks (`memengine`, `wiredtiger`), 12h `-race` mixed chaos audit (`58.5M` ops), and 12h Differential/Metamorphic & Wire Protocol parity fuzzing (`11.3M` queries).
 * **[`TSQL_CHEATSHEET.md`](TSQL_CHEATSHEET.md)** ([Korean](TSQL_CHEATSHEET.ko.md))
   * Single-page 3-second cheatsheet for T-SQL functions, system variables, and procedural syntax sorted alphabetically A-Z.
 * **[`TROUBLESHOOTING.md`](TROUBLESHOOTING.md)** ([Korean](TROUBLESHOOTING.ko.md))

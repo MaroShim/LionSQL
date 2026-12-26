@@ -129,7 +129,9 @@ LionSQL 1.0 정식 릴리스 품질 완성을 위해 현재 집중 진행 중인
 ### 4.2. 표준 벤치마크 및 장기 부하 실측
 * **[`SLT_FULL_SUITE_100_PERCENT_REPORT.ko.md`](reports/SLT_FULL_SUITE_100_PERCENT_REPORT.ko.md)** ([English](reports/SLT_FULL_SUITE_100_PERCENT_REPORT.md))
   * SQLite 공식 SQLLogicTest (SLT) 107개 풀세트(551,217 쿼리) 100% 무결점 통과 실측 보고서 및 8대 심층 엔진 결함 완치 기록.
-* **[`SOAK_TEST_1H_VERIFICATION_REPORT.ko.md`](reports/SOAK_TEST_1H_VERIFICATION_REPORT.ko.md)**
+* **[`LONG_HORIZON_VERIFICATION_REPORT.ko.md`](../doc/LONG_HORIZON_VERIFICATION_REPORT.ko.md)** ([English](../doc/LONG_HORIZON_VERIFICATION_REPORT.md))
+  * 최신 v1.0 GA 72시간 종합 검증 리포트 (24시간 소크 x 2, 12시간 `-race` 카오스 감사, 12시간 Differential/프로토콜 퍼징; 레이스·불일치 0건).
+* **[`SOAK_TEST_1H_VERIFICATION_REPORT.ko.md`](reports/SOAK_TEST_1H_VERIFICATION_REPORT.ko.md)** *(초기 베이스라인)*
   * 1시간 장시간 고부하(72만 ops / 39.3만 커밋) 실측 검증, `SQLSTATE 40001` 충돌 처리 및 WiredTiger 500MB 캐시 수렴 분석 보고서.
 * **[`COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md`](archive/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md)**
   * SSB (Star Schema Benchmark) 및 Mini TPC-H 5대 대표 쿼리 실측, DuckDB/ClickHouse 비교 분석 및 1.0 완료 동결 보고.

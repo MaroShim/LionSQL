@@ -36,20 +36,20 @@ LionSQL follows an evolutionary roadmap designed to scale single-node hardware t
 [ Phase 7B: P1 Hardening & Pre-Release Polish ] ───► v0.93.0 - v0.95.0 [COMPLETED]
   P1 (53 Items) Enterprise Polish + Dedicated Semantic Binder + Unified TxManager + 6 Golden Release Gates Automation
 
-[ Phase 7C: Scale Pooling, HTAP & Full-Codebase Audit ] ► v0.96.0 - v0.97.0 [COMPLETED / CURRENT]
-  10k+ Session Pooling + Arrow IPC CDC & DuckDB PGWire + Full-Codebase Adversarial Audit & TDD Remediation + Gates 1-6 Verified
+[ Phase 7C: Scale Pooling, HTAP & Pre-1.0 Hardening ] ► v0.96.0 - v0.99.0 [COMPLETED / CURRENT]
+  10k+ Pooling + Arrow CDC & DuckDB PGWire + Superset Dialect Config + Flat Hash Join + Full-Codebase Hardening
 
 [ Phase 8: Official 1.0 LTS Production Release ] ────► v1.0.0 LTS [READY / TARGET Q4 2026]
   All 6 Release Gates Passed + External PG16/MSSQL Oracle Parity (>=99.97%) + LTS Packaging (WiredTiger MVCC + In-Memory OCC)
 
-[ Phase 9A: Logical Namespace & Cross-DB Engine ] ──► v1.10.0 [TARGET Q1 2027]
-  Prefix-Based Logical Database Namespace (__db_<dbname>_*) + Local Cross-DB Join + Virtual Catalog Transparency
+[ Phase 9A: WT Binary Key Migration & Select Dedup ] ► v1.10.0 [TARGET Q1 2027]
+  WT Int-PK/Index Binary Key + SELECT Values/Rows Dedupe + Exhaustive Type Switch + WAL S3 Archiver + Multicall CLI
 
-[ Phase 9B: Native Pure-Go Engine Preview & MatView Alias ] ─► v1.20.0 [TARGET Q1-Q2 2027]
-  Native Pure-Go B+Tree Storage Preview (--storage=purego) + Unified Projection + Materialized View Virtual Alias
+[ Phase 9B: Pure-Go Preview, HTAP & Observability ] ─► v1.20.0 [TARGET Q1-Q2 2027]
+  Native Pure-Go Storage Preview (--storage=purego) + DuckDB Arrow HTAP + VDBE Var Slots + MatView Alias + Observability
 
-[ Phase 9C: AI Starter, S3 & Headless Ecosystem ] ──► v1.30.0 [TARGET Q2 2027]
-  AI App Starter Context (llms.txt) + S3 Pre-signed URLs + Headless CMS (Directus, Ghost)
+[ Phase 9C: AI Starter, S3 & Planner ColTypes ] ────► v1.30.0 [TARGET Q2 2027]
+  AI App Starter Context (llms.txt) + S3 Pre-signed URLs + Static Expr ColumnTypes Propagation
 
 [ Phase 9D: Query Optimizer Deep Tuning & Enterprise Apps ] ──► v1.40.0 [TARGET Q3 2027]
   Cost-Based Optimizer Histogram Refining + Partition Pruning + Enterprise Integrations (Mattermost, NocoDB)
@@ -61,7 +61,7 @@ LionSQL follows an evolutionary roadmap designed to scale single-node hardware t
   Pure-Go pgvector HNSW + T-SQL TVP/TVF Extensions + Length-Prefixed Binary Replication Streaming
 
 [ Phase 10B: Long-Term Horizons & Research Pool ] ────► v1.99.0 [ACTIVE POOL]
-  Cryptographic Audit Log (SHA-256) + ParallelScan + Wasm UDF + Timeseries LSM Chunk + MARS Streaming
+  VDBE 300ns Hotpath + Cryptographic Audit Log (SHA-256) + Wasm UDF + Timeseries LSM + DPhyp Research + MARS Streaming
 
 [ Phase 11: Distributed Scale-Out & Next-Gen Cloud ] ─► v2.0.0+ [TARGET 2028+]
   Raft Consensus Multi-Node Replication + Distributed Sharding + Dynamic Partition Rebalancing (Major Breaking Architecture)
@@ -79,15 +79,15 @@ LionSQL follows an evolutionary roadmap designed to scale single-node hardware t
 | **Phase 6** | `v0.90.0`<br>(Betas 0~3) | **Production Hardening & Feature Freeze Baseline**<br>Single-binary CLI (`lionsql`), Web Studio suite, memory governor, OCC 5-point tuning, TDS positional mapping, 2-Tier query engine. | **100% Completed** |
 | **Phase 7A** | `v0.92.0` | **P0 Zero-Defect Reliability Baseline**<br>Comprehensive 100-scope code audit with P0 (Must-Fix 31 items) 100% resolved. Zero OOM/crash/corruption/security injection guaranteed. Tagged as foundational reliability baseline. | **100% Completed** |
 | **Phase 7B** | `v0.93.0` - `v0.95.0` | **P1 Hardening, Semantic Binder & 6 Golden Release Gates**<br>P1 (53 items) enterprise stabilization, Dedicated Semantic Binder, Unified TxManager, 10 production apps verified, `scripts/release.sh` 6 Release Gates automated. | **100% Completed** |
-| **Phase 7C** | `v0.96.0` - `v0.97.0` | **10k+ Session Pooling, Arrow CDC HTAP & Full-Codebase Audit**<br>True 10k+ connection pooling, Apache Arrow IPC CDC + DuckDB PGWire analytics scripts, full-codebase Critical/High/Medium/Low TDD remediation, Gates 1-6 100% PASS. | **100% Completed (Current)** |
-| **Phase 8** | `v1.0.0 LTS` | **Official 1.0 Production Release & Long-Term Support**<br>All 6 Release Gates verified (PG16 99.97%, MSSQL 99.98%), Always On HA, lossless CDC, certified drivers, LTS release sign-off (WiredTiger MVCC + In-Memory OCC). | **Ready / Target Q4 2026** |
-| **Phase 9A** | `v1.10.0` | **Logical Namespace & Local Cross-DB Engine**<br>Prefix-based logical database namespace (`__db_<dbname>_*`), local cross-DB join, virtual catalog transparent filtering, Sonic SIMD JSON replication. | **Target Q1 2027** |
-| **Phase 9B** | `v1.20.0` | **Native Pure-Go B+Tree Engine Preview & Unified Projection**<br>Native Pure-Go B+Tree storage engine developer preview (`--storage=purego`, `CGO_ENABLED=0`), cross-engine unified projection pushdown decoding, and Materialized View Virtual Alias (`FEAT-MATVIEW-ALIAS-1`). | **Target Q1-Q2 2027** |
-| **Phase 9C** | `v1.30.0` | **AI Agent Starter, S3 & Headless CMS Ecosystem**<br>AI Agent Context (`llms.txt`, `AGENTS.md`), client-side S3 pre-signed URL/SigV4 (`S3-1`), Headless CMS compatibility (`Directus`, `Ghost`). | **Target Q2 2027** |
-| **Phase 9D** | `v1.40.0` | **Query Optimizer Deep Tuning & Heavy Enterprise App Integrations**<br>Cost-based optimizer histogram refining, partition pruning acceleration, scratch buffer pool hardening, and enterprise app integrations (Mattermost, NocoDB). | **Target Q3 2027** |
+| **Phase 7C** | `v0.96.0` - `v0.99.0` | **10k+ Session Pooling, Arrow CDC HTAP & Pre-1.0 Hardening**<br>True 10k+ connection pooling, Apache Arrow IPC CDC + DuckDB PGWire scripts, Logical Namespace (`__db_*`) & Sonic JSON replication, Superset dialect config, PG COPY / TDS BCP, Flat Hash Join, Top-N/GROUP BY OLAP speedup, Full-Codebase & Validator/Lint/Spike Hardening, Gates 1-6 PASS. | **100% Completed (Current)** |
+| **Phase 8** | `v1.0.0 LTS` | **Official 1.0 Production Release & Long-Term Support**<br>All 6 Release Gates verified (PG16 99.97%, MSSQL 99.98%), Always On HA, lossless CDC, certified drivers, 1.0-GA sign-off (`GA-RELEASE-AUDIT-1`, `GA-VALID-3`, `TEST-OCC-FLAT-4`). | **Ready / Target Q4 2026** |
+| **Phase 9A** | `v1.10.0` | **WT Binary Key Migration, Select Dedup & Operations**<br>WiredTiger Int-PK (`key_format=u`) & Secondary Index raw binary key migrations, WiredTiger OCC workspace buffering (`PERF-WT-OCC-WORKSPACE-BUFFER-1`), `SELECT` Values/Rows deduplication (`PERF-OPT-SELECT-VALUES-ROWS-DEDUPE-1`), exhaustive DataType switch enforcement, S3/remote async WAL archiver, multicall profile dispatch (`lionsql-pg` / `lionsql-mssql`), offline docs bundle. | **Target Q1 2027** |
+| **Phase 9B** | `v1.20.0` | **Pure-Go Engine Preview, VDBE Hotpath & All-in-One HTAP**<br>Native Pure-Go B+Tree storage preview (`--storage=purego`, `CGO_ENABLED=0`), DuckDB Arrow All-in-One HTAP (`FEAT-HTAP-ALL-IN-ONE-1`), VDBE variable slots (`VDBE-VAR-SLOTS-1`), `EvalRowExpr` elimination (`VDBE-EVALROWEXPR-ELIM-1`), expression bytecode flattening (`PERF-EXPR-BYTECODE-FLATTENING-1`), unified `storage.Value` codec & legacy agg cleanup, Materialized View Virtual Alias (`FEAT-MATVIEW-ALIAS-1`), and operational observability (`POST-1.0-OBSERVABILITY-1`). | **Target Q1-Q2 2027** |
+| **Phase 9C** | `v1.30.0` | **AI Agent Starter, S3 Pre-signed URLs & Planner ColTypes**<br>AI Agent Context (`llms.txt`, `AGENTS.md`, `AI-STARTER-1~3`), client-side S3 pre-signed URL/SigV4 (`S3-1`), and static `ColumnTypes` propagation for expressions/`VALUES` (`PLANNER-EXPR-COLTYPES-1`). | **Target Q2 2027** |
+| **Phase 9D** | `v1.40.0` | **Query Optimizer, Parallel OLAP & Heavy Enterprise Apps**<br>Scan-filter early byte elimination (`PERF-STORAGE-SCAN-FILTER-BYTE-FUSION-1`), zero-alloc scan-agg decode (`PERF-SCAN-AGG-ZEROALLOC-DECODE-1`), parallel hash agg/join (`PERF-PARALLEL-HASH-AGG-1`, `PERF-PARALLEL-HASH-JOIN-1`), CBO histogram refining, and enterprise app integrations (`INTEG-MATTERMOST-1`, `INTEG-NOCODB-1`). | **Target Q3 2027** |
 | **Phase 10** | `v1.50.0 LTS` | **Multi-Engine Portfolio Expansion: Pure-Go Production LTS**<br>Native Pure-Go storage engine promoted to first-class production tier, coexisting permanently alongside WiredTiger. Full static binary distribution without external C toolchains for lightweight edge/container deployments. | **Target Q3-Q4 2027** |
 | **Phase 10A** | `v1.60.0` | **Vector Search, Procedural TVP/TVF & Zero-Copy Replication**<br>Pure-Go `pgvector` HNSW vector search (`FEAT-VECTOR-1`), T-SQL Table-Valued Parameters (`TSQL-TVP-TYPE-1`), multi-statement TVF (`TSQL-MULTI-TVF-1`), binary frame zero-copy replication (`REPL-STREAM-BIN-1`). | **Target Q4 2027** |
-| **Phase 10B** | `v1.99.0` | **Long-Term Horizons & Research Pool**<br>Cryptographic immutable audit log (SHA-256), multi-core parallel analytical query (`ParallelSeqScan`), Wasm UDF sandbox (`wazero`), Timeseries LSM chunk storage (`FEAT-TIMESERIES-LSM-1`), TDS MARS streaming (`TDS-COMPAT-6`), collation & locale sorting (`LOC-1`). | **Active Research Pool** |
+| **Phase 10B** | `v1.99.0` | **Long-Term Horizons & Research Pool**<br>VDBE 300ns hotpath expansion (`PERF-VDBE-HOTPATH-EXPANSION-1`), cryptographic immutable audit log (`AUDIT-LOG-1`), declarative compatibility (`COMPAT-DECLARATIVE-1`), Wasm UDF sandbox (`FEAT-WASM-UDF-1`), Timeseries LSM chunk storage (`FEAT-TIMESERIES-LSM-1`), TDS MARS streaming (`TDS-COMPAT-6`), normalized plan cache (`ARCH-PLAN-CACHE-PARAMETERIZATION-1`), DPhyp join enumeration research (`CBO-DPHYP-RESEARCH-1`), collation (`LOC-1`), Go embedded feasibility (`AI-STARTER-4`), P2 audit pool (`P2-BACKLOG`). | **Active Research Pool** |
 | **Phase 11** | `v2.0.0+` | **Distributed Scale-Out & Next-Gen Cloud Architecture**<br>Multi-node Raft consensus replication, distributed horizontal sharding, dynamic partition rebalancing, enterprise cross-datacenter active-active federation. | **Target 2028+** |
 
 ---
@@ -239,14 +239,16 @@ Spec Defects  E2E Smoke     T-SQL slt_proc                  kill -9 Crash (>690k
 * **WiredTiger VDBE Lazy Tuple Decoding (`P-2`)**:
   Integrated `RawTupleCursor` with zero-allocation direct column extraction (`ExtractColumnFromTuple`) in VDBE scan/DML paths (`scanCursorRows`, `execUpdateWhere`, `execDeleteWhere`, `execSelectInto`), accelerating selective table scans by 6.59x, reducing heap allocations by 87.5%, and driving WiredTiger TPC-C throughput past 813,000 tpmC.
 
-### 3.8. Phase 7C: Scale Pooling, Arrow CDC HTAP & Full-Codebase Audit (`v0.96.0` ~ `v0.97.0`, Completed)
+### 3.8. Phase 7C: Scale Pooling, Arrow CDC HTAP & Pre-1.0 Hardening (`v0.96.0` ~ `v0.99.0`, Completed)
 * **True 10k+ Session Pooling (`ARCH-TRUE-SESSION-POOLING-10K-1`)**:
   Multiplexes 10,000+ client connections onto bounded WiredTiger sessions (`<= 256`) with zero session-limit errors.
 * **Decoupled HTAP via Apache Arrow IPC & DuckDB PGWire (`scripts/duckdb_arrow_worker.py`, `scripts/duckdb_pg_server.py`)**:
   Replaced embedded DuckDB CGO coupling with zero-copy Arrow IPC CDC streaming and standalone DuckDB PGWire scripts for BI tools (DBeaver).
-* **Full-Codebase Adversarial Audit & TDD Remediation**:
-  Resolved all Critical, High, Medium, and Low findings across storage WAL hooks, replication failover locking, cursor navigation/TOCTOU, writable CTE row-lock serialization, CSV/realtime RLS enforcement, `work_mem` operator bounds, and Invariant 12 `sqlutil` parser compliance.
-* **Full 6-Gate Verification (`v0.97.0`)**:
+* **Logical Namespace, Dialect Superset & Wire Streaming (`v0.98.0` ~ `v0.99.0`)**:
+  Delivered prefix-based logical database namespace (`ARCH-LOGICAL-NAMESPACE-1`), `AT TIME ZONE` (`TSQL-FUNC-AT-TIME-ZONE`), SIMD JSON replication (`PERF-REPL-SONIC-1`), global `dialect_preference` config, PG `COPY FROM/TO` & TDS `0x07 BCP` bulk load streaming, Open-Addressing Flat Hash Join (`PERF-COMPLEX-QUERY-2`), Top-N/GROUP BY OLAP speedup, and Wire-to-VDBE direct slot binding.
+* **Full-Codebase Adversarial Audit & Pre-1.0 Hardening**:
+  Resolved all Critical, High, Medium, and Low findings across storage WAL hooks, replication failover locking, cursor navigation/TOCTOU, writable CTE row-lock serialization, CSV/realtime RLS enforcement, `work_mem` operator bounds, Invariant 12 `sqlutil` parser compliance, silent error-swallowing lint guards (`HARDEN-LINT-SWALLOW-V099-1`), validator unification (`HARDEN-VALIDATOR-V099-1`), and SQL resource spike guards (`HARDEN-SQL-SPIKE-V099-1`).
+* **Full 6-Gate Verification**:
   Passed all 6 release gates in `scripts/release.sh` ([`notes/reports/SLT_FULL_SUITE_100_PERCENT_REPORT.md`](notes/reports/SLT_FULL_SUITE_100_PERCENT_REPORT.md)).
 
 ### 3.9. Phase 8: Official 1.0 LTS Production Release Readiness
@@ -279,29 +281,28 @@ The following capabilities represent strategic architectural expansions planned 
          ┌─────────────────────────┼─────────────────────────┬─────────────────────────┬─────────────────────────┬─────────────────────────┬─────────────────────────┐
          ▼                         ▼                         ▼                         ▼                         ▼                         ▼                         ▼
     [ v1.10.0 ]               [ v1.20.0 ]               [ v1.30.0 ]               [ v1.40.0 ]              [ v1.50.0 LTS ]            [ v1.60.0 ]               [ v1.99.0 ]
-Logical Namespace &       Native Pure-Go B+Tree     AI Starter, S3 &          Query Optimization &     Dual Multi-Engine         Vector Search, TVP/TVF    Immutable Audit Log,
-Cross-DB Join & Sonic     Storage Engine Preview    Headless CMS Ecosystem    Memory Hardening         Production Graduation     & Zero-Copy Replication   Parallel Analytics &
-(__db_<dbname>_*)         (--storage=purego)        (llms.txt, S3, Directus)  (CBO & Pushdown)         (WiredTiger + Pure-Go)    (HNSW, TVP, Binary Repl)  Timeseries LSM & Wasm
+WT Binary Key Migration,  Pure-Go Engine Preview,   AI Starter, S3 &          Query Optimization &     Dual Multi-Engine         Vector Search, TVP/TVF    VDBE 300ns Hotpath,
+Select Values/Rows Dedupe DuckDB Arrow HTAP, Var    Static Expr ColTypes      Memory Hardening         Production Graduation     & Zero-Copy Replication   Audit Log, Wasm UDF,
+& WAL S3 Archiver         Slots & Observability     (llms.txt, S3, Planner)   (Mattermost, NocoDB)     (WiredTiger + Pure-Go)    (HNSW, TVP, Binary Repl)  Timeseries LSM & DPhyp
 ```
 
-### 5.1. Logical Database Namespace, Cross-DB Join & T-SQL Extensions (`v1.10.0`)
-- **Objective**: Implement prefix-based logical database namespaces (`__db_<dbname>_*`) to provide 100% collision-free multi-database separation and sub-microsecond local cross-database joins without physical process reboot overhead ([`notes/plans/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md`](notes/archive/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md)), alongside enterprise app compatibility extensions and SIMD JSON acceleration.
+### 5.1. WiredTiger Binary Key Migration, Select Dedupe & Operations (`v1.10.0`)
+- **Objective**: Eliminate string key formatting overhead in WiredTiger primary/secondary B+Trees, remove redundant `Values`/`Rows` dual allocations in `SELECT` paths, enforce compile-time exhaustive `DataType` switches, and deliver operational packaging & async WAL archiving.
 - **Deliverables**:
-  - `USE <dbname>` logical context binding with `__db_<dbname>_*` physical table routing (`ARCH-LOGICAL-NAMESPACE-1`).
-  - 3-Part Name resolution (`SalesDB.dbo.Orders`) in SELECT, JOIN, DML, and subqueries.
-  - Transparent virtual catalog filtering in `sys.databases` and `sys.tables` (stripping internal prefix).
-  - Cross-database relational joins executed directly in-memory via Volcano Hash Join with zero IPC overhead.
-  - T-SQL Lightweight Built-in Functions Extension: `AT TIME ZONE` (`TSQL-FUNC-AT-TIME-ZONE`), `COMPRESS`/`DECOMPRESS` (`TSQL-FUNC-COMPRESS`), `PARSE`/`TRY_PARSE` (`TSQL-FUNC-PARSE`), `@@DATEFIRST`/`@@DBTS` (`TSQL-SYSVAR-DATEFIRST-DBTS`).
-  - High-Performance SIMD JSON Replication Streaming (`PERF-REPL-SONIC-1`): Replace standard `encoding/json` reflection in WAL replication streams with ByteDance Sonic SIMD acceleration for 3~5x serialization throughput gains with zero wire protocol breakage.
+  - **WiredTiger Binary Key Migration & OCC Workspace (`ARCH-WT-INT-PK-BINARY-KEY-1`, `ARCH-WT-INDEX-BINARY-KEY-1`, `PERF-WT-OCC-WORKSPACE-BUFFER-1`)**: Migrate base table integer PKs to order-preserving binary keys (`key_format=u`), migrate secondary index keys to raw 8-byte binary encoding with automatic open-time migration ([`notes/WT_INT_PK_BINARY_KEY_PLAN.ko.md`](notes/WT_INT_PK_BINARY_KEY_PLAN.ko.md)), and add In-Memory Private Workspace buffering for OCC-on-WiredTiger.
+  - **SELECT Values/Rows Deduplication (`PERF-OPT-SELECT-VALUES-ROWS-DEDUPE-1`)**: Eliminate dual `Values`/`Rows` allocations in `sqlexec_select.go`, bypass `RowToRecord` in `execIndexSelect`, and wire results directly ([`notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md`](notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md)).
+  - **Exhaustive Type Switch Enforcement (`TYPE-SWITCH-EXHAUSTIVE-1`)**: Remove `default` fallbacks in `DataType` switch statements and add static exhaustiveness checks ([`notes/POST_1_0_CODEBASE_REFACTORING_PLAN.ko.md`](notes/POST_1_0_CODEBASE_REFACTORING_PLAN.ko.md)).
+  - **In-Process Async WAL Archiver (`FEAT-WAL-ARCHIVER-INPROCESS-1`)**: Asynchronously archive completed WAL segments to S3/remote object storage.
+  - **Multicall Profile Dispatch & Offline Docs (`PACK-MULTICALL-PROFILE-DISPATCH-1`, `PKG-OFFLINE-DOCS`)**: Support `argv[0]` symlink profile dispatch (`lionsql-pg` / `lionsql-mssql`) and bundle offline `docs/index.html` in release packages.
 
-### 5.2. Native Pure-Go B+Tree Storage Engine, Unified Projection & MatView Virtual Alias (Experimental `v1.20.0` -> Production LTS `v1.50.0`)
+### 5.2. Native Pure-Go B+Tree Engine Preview, All-in-One HTAP & Operational Observability (Experimental `v1.20.0` -> Production LTS `v1.50.0`)
 - **Objective & Multi-Engine Architectural Spectrum**:
   - Implement a 100% pure-Go persistent storage backend satisfying the canonical `storage.Engine` interface, featuring a lock-free hazard-pointer B+Tree, MVCC timestamped transaction isolation, and autonomous block caching (`FEAT-PUREGO-WT-ENGINE`).
-  - **Unified Projection Pushdown & LazyTuple Elimination (`PERF-PROJECTION-PUSHDOWN-1`)**:
-    - Eliminate legacy `LazyTuple` complexity across WiredTiger and MemoryCompact engines.
-    - Introduce planner-driven projection pushdown decoding (`DecodeTupleSelectedWithArena` / `DecodeFlatSelectedWithArena`), decoding only requested columns directly into unified `ArenaRowCursor` slabs across all three storage engines (WiredTiger, MemoryCompact, Pure-Go).
+  - **All-in-One HTAP Solution (`FEAT-HTAP-ALL-IN-ONE-1`)**: Unify LionSQL OLTP with an external DuckDB Arrow worker (`os/exec` subprocess supervisor + UDS IPC + smart query router + automatic DDL propagation) without bloating the core `lionsql` binary ([`notes/UNIFIED_HTAP_ALL_IN_ONE_SOLUTION_PLAN.ko.md`](notes/UNIFIED_HTAP_ALL_IN_ONE_SOLUTION_PLAN.ko.md)).
+  - **Runtime, VDBE & Type Codec Modernization (`VDBE-VAR-SLOTS-1`, `VDBE-EVALROWEXPR-ELIM-1`, `PERF-EXPR-BYTECODE-FLATTENING-1`, `TYPE-CODEC-CONSOLIDATE-1`, `LEGACY-AGG-TYPE-CLEANUP-1`)**: Replace string-keyed `f.vars` maps in `VMFrame` with compile-time integer variable slot arrays, eliminate remaining `EvalRowExpr` map fallbacks in VDBE DML/WHERE hotpaths, flatten expression evaluation into linear register bytecode, consolidate `storage.Value` conversion helpers with full round-trip tests, and remove legacy `GROUP BY SUM/AVG` string Decimal inference ([`notes/POST_1_0_CODEBASE_REFACTORING_PLAN.ko.md`](notes/POST_1_0_CODEBASE_REFACTORING_PLAN.ko.md)).
+  - **Operational Observability (`POST-1.0-OBSERVABILITY-1`)**: Enhance 1.x diagnostics with `EXPLAIN ANALYZE` actuals, `RowLockQueue` contention hotspots (zero-alloc atomic counters on write hotpaths), replication `lag_ms`, and WiredTiger cache pressure metrics ([`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md)).
   - **Materialized View Virtual Alias & Tolerant Refresh (`FEAT-MATVIEW-ALIAS-1`)**:
-    - Provide lightweight virtual alias rewrite and tolerant no-op refresh (`REFRESH MATERIALIZED VIEW`) to eliminate DDL syntax errors across enterprise ORMs and tools ([`notes/plans/MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md`](notes/archive/MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md)).
+    - Provide lightweight virtual alias rewrite and tolerant no-op refresh (`REFRESH MATERIALIZED VIEW`) to eliminate DDL syntax errors across enterprise ORMs and tools ([`notes/archive/MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md`](notes/archive/MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md)).
   - **Partial / Delta WAL Logging (`WAL-DELTA-1`, Permanently Spec-Out)**:
     - Permanently Spec-Out due to severe Read-Modify-Write replay penalty during crash recovery, secondary index corruption risks, and negligible physical I/O benefits under 4KB OS pages and WAL group commit. Full-Row WAL logging remains the single verified standard.
   - **Permanent Multi-Engine Coexistence (Zero Deprecation)**:
@@ -316,13 +317,17 @@ Cross-DB Join & Sonic     Storage Engine Preview    Headless CMS Ecosystem    Me
   - Expanding storage engine choices while preserving 100% binary wire protocol (PGWire v3, TDS 7.x/8.0), SQL procedural syntax, and client driver compatibility introduces **zero breaking changes** to client applications.
   - Adhering to Semantic Versioning (SemVer), this milestone is designated as **`v1.50.0 LTS`**—a milestone symbolizing architectural maturity and multi-engine flexibility without imposing enterprise upgrade friction.
 
-### 5.3. AI App Starter Suite, S3 Pre-signed URLs & Headless CMS Integrations (`v1.30.0`)
-- **AI App Starter Positioning & Agent-Friendly Documentation (`AI-STARTER-1~3`)**: Position LionSQL as "a SQLite-light, PostgreSQL-compatible server database" for AI-generated services, leveraging the single binary, dual wire protocols, built-in BaaS (REST, webhooks, RLS, SSE), and SQLLogicTest 100% evidence ([`notes/plans/AI_APP_STARTER_PLAN.ko.md`](notes/archive/AI_APP_STARTER_PLAN.ko.md)). Deliverables include `llms.txt` / `AGENTS.md` agent context (`AI-STARTER-1`), compatibility matrix (`AI-STARTER-3`), and landing page starter section with Go/Node/Python examples (`AI-STARTER-2`).
-- **Client-Side S3 Pre-signed URLs & SigV4 Signer (`S3-1`)**: Lightweight AWS SigV4 signer generating direct S3/MinIO upload/download URLs, offloading large binary blob handling without in-kernel bloat.
-- **Headless CMS & Publishing Integrations (`INTEG-DIRECTUS-1`, `INTEG-GHOST-1`)**: Fast-fail compatibility exploration and driver verification for Directus (data API engine) and Ghost (publishing platform).
+### 5.3. AI App Starter Suite, S3 Pre-signed URLs & Planner ColTypes (`v1.30.0`)
+- **AI App Starter Positioning & Agent-Friendly Documentation (`AI-STARTER-1~3`)**: Position LionSQL as "a SQLite-light, PostgreSQL-compatible server database" for AI-generated services, leveraging the single binary, dual wire protocols, built-in BaaS (REST, webhooks, RLS, SSE), and SQLLogicTest 100% evidence ([`notes/archive/AI_APP_STARTER_PLAN.ko.md`](notes/archive/AI_APP_STARTER_PLAN.ko.md)). Deliverables include `llms.txt` / `AGENTS.md` agent context (`AI-STARTER-1`), landing page starter section with Go/Node/Python examples (`AI-STARTER-2`), and compatibility matrix (`AI-STARTER-3`).
+- **Client-Side S3 Pre-signed URLs & SigV4 Signer (`S3-1`)**: Lightweight AWS SigV4 signer generating direct S3/MinIO upload/download URLs, offloading large binary blob handling without in-kernel bloat ([`notes/S3_PRESIGNED_STORAGE_PLAN.md`](notes/S3_PRESIGNED_STORAGE_PLAN.md)).
+- **Static Expression `ColumnTypes` Propagation (`PLANNER-EXPR-COLTYPES-1`)**: Propagate `ColumnTypes` statically through computed expressions and `VALUES` to eliminate fallback type inference ([`notes/POST_1_0_CODEBASE_REFACTORING_PLAN.ko.md`](notes/POST_1_0_CODEBASE_REFACTORING_PLAN.ko.md)).
 
-### 5.4. Query Optimizer Deep Tuning & Heavy Enterprise App Integrations (`v1.40.0`)
-- **Objective**: Cost-based optimizer histogram refining, partition pruning acceleration, scratch buffer pool hardening, and heavy enterprise application validation in preparation for multi-engine production graduation.
+### 5.4. Query Optimizer Deep Tuning, Parallel OLAP & Heavy Enterprise App Integrations (`v1.40.0`)
+- **Objective**: Accelerate analytical scans, aggregations, and joins alongside cost-based optimizer histogram refining, partition pruning, scratch buffer pool hardening, and heavy enterprise application validation in preparation for multi-engine production graduation.
+- **OLAP Hotpath Deliverables**:
+  - **Storage Scan-Filter Early Byte Elimination (`PERF-STORAGE-SCAN-FILTER-BYTE-FUSION-1`)**: Evaluate simple filters directly on raw tuple byte offsets before full row decoding.
+  - **Zero-Alloc Scan-to-Aggregator Decode (`PERF-SCAN-AGG-ZEROALLOC-DECODE-1`)**: Combine `DecodeTupleSelectedInto` directly with worker-local accumulators to eliminate `storage.Value` boxing.
+  - **Parallel Hash Aggregation & Join (`PERF-PARALLEL-HASH-AGG-1`, `PERF-PARALLEL-HASH-JOIN-1`)**: Multi-core partitioned scan-aggregation with coordinator merge, and 1-Build N-Probe parallel hash join probe execution.
 - **Enterprise Application Integrations**:
   - **Mattermost (`INTEG-MATTERMOST-1`)**: High-concurrency team collaboration, large-scale channel/message indexing, and full-text search.
   - **NocoDB (`INTEG-NOCODB-1`)**: No-code database studio, dynamic complex metadata queries, nested filters, and spreadsheet view pagination.
@@ -335,16 +340,18 @@ Cross-DB Join & Sonic     Storage Engine Preview    Headless CMS Ecosystem    Me
 - **T-SQL Table-Valued Parameters (TVP, `TSQL-TVP-TYPE-1`) & Multi-Statement TVF (`TSQL-MULTI-TVF-1`)**: Support user-defined table types (`CREATE TYPE ... AS TABLE`), binary TVP token parameter deserialization (`0xF3 TVPTYPE`), and procedural multi-statement table-valued functions.
 - **Length-Prefixed Binary Frame Zero-Copy Replication (`REPL-STREAM-BIN-1`)**: Direct socket streaming of raw binary WAL frames to eliminate reflection/JSON overhead under 100k+ TPS multi-replica topologies.
 
-### 5.7. Long-Term Horizons: Immutable Audit Log, Parallel Analytics, Timeseries LSM & Wasm Sandbox (`v1.99.0`)
-- **Immutable Audit Log (`pkg/audit`, `AUDIT-LOG-1`)**: Implement SHA-256 hash-chained tamper-evident audit logging ($H_n = \text{SHA256}(H_{n-1} \parallel R_n)$) with lock-free MPSC ring buffers and offline verification CLI (`lionsql audit verify`) for PCI-DSS v4.0 Req 10 and SOC 2 Type II compliance ([`notes/IMMUTABLE_AUDIT_LOG_PLAN.md`](notes/archive/IMMUTABLE_AUDIT_LOG_PLAN.md)).
+### 5.7. Long-Term Horizons: VDBE Hotpath, Immutable Audit Log, Timeseries LSM & Wasm Sandbox (`v1.99.0`)
+- **VDBE Single-Row Hotpath Expansion (`PERF-VDBE-HOTPATH-EXPANSION-1`)**: Direct VDBE bytecode fast-path for single-table point lookups and single-row DML targeting 300ns & 0-alloc execution.
+- **Immutable Audit Log (`pkg/audit`, `AUDIT-LOG-1`)**: Implement SHA-256 hash-chained tamper-evident audit logging ($H_n = \text{SHA256}(H_{n-1} \parallel R_n)$) with lock-free MPSC ring buffers and offline verification CLI (`lionsql audit verify`) for PCI-DSS v4.0 Req 10 and SOC 2 Type II compliance ([`notes/archive/IMMUTABLE_AUDIT_LOG_PLAN.md`](notes/archive/IMMUTABLE_AUDIT_LOG_PLAN.md)).
+- **Normalized Plan Cache & Parameterization (`ARCH-PLAN-CACHE-PARAMETERIZATION-1`)**: Parameterize and normalize query ASTs for reusable cached execution plans.
+- **DPhyp Join Enumeration Research (`CBO-DPHYP-RESEARCH-1`)**: Technical feasibility review of hypergraph DP join enumeration (`DPhyp`) for complex multi-way joins.
 - **LSM Time-Series Chunk Storage & `time_bucket` (`FEAT-TIMESERIES-LSM-1`)**: Specialized time-series chunk compression and temporal grouping.
-- **Multi-Core Parallel Analytical Query Execution (`ARCH-PARALLEL-SCAN-1`)**: Multi-threaded Volcano execution partitioning large table scans across worker pools without impacting concurrent OLTP transactions.
-- **Open-Addressing Flat Integer Hash Join (`PERF-COMPLEX-QUERY-2`)**: Low-overhead hash join for complex analytical workloads.
 - **TDS 7.x/8.0 MARS (`TDS-COMPAT-6`)**: Multiple Active Result Sets multiplexing.
 - **WebAssembly Runtime Sandbox UDF (`FEAT-WASM-UDF-1`)**: Embed the pure-Go `wazero` Wasm runtime to execute dynamically loaded WebAssembly scalar functions (`CREATE FUNCTION ... AS WASM`) in isolated memory sandboxes.
 - **Declarative Compatibility Engine (`COMPAT-DECLARATIVE-1`)**: Declarative externalized rules for client tool dialect variations.
 - **MSSQL Collation & Multi-Language Locale Sorting (`LOC-1`)**: ICU-based collation and unicode sorting rules.
 - **Embedded Go Mode Feasibility (`AI-STARTER-4`)**: Research SQLite-like in-process library mode.
+- **Post-1.0 Deferred Audit Pool (`P2-BACKLOG`)**: Remaining non-blocking P2 audit items tracked for incremental resolution.
 
 ### 5.8. Distributed Scale-Out & Next-Gen Cloud Architecture (`v2.0.0+`)
 - **Objective**: Implement multi-node Raft consensus replication and distributed horizontal sharding for large-scale enterprise deployments.
@@ -387,7 +394,7 @@ Cross-DB Join & Sonic     Storage Engine Preview    Headless CMS Ecosystem    Me
 | **Phase 6** | 13-Domain Extended Integration Smoke Suite (`SMOKE-EXT-1`) | Quality & Testing | `v0.90.0` | **Completed** | [`scripts/README.md`](scripts/README.md) |
 | **Phase 7** | 10대 실전 프로덕션 앱 생태계 연동 (Gitea ~ Vikunja) | Ecosystem | `v0.95.0` | **Completed** | [`notes/APP_INTEGRATION_EXPANSION_PLAN.ko.md`](notes/archive/APP_INTEGRATION_EXPANSION_PLAN.ko.md) |
 | **Phase 7** | `kill -9` 크래시 복구 내구성 오라클 하네스 (`DURA-KILL-1`) | Storage & WAL | `v0.95.0` | **Completed** | [`notes/DURABILITY_VERIFICATION_PLAN.ko.md`](notes/archive/DURABILITY_VERIFICATION_PLAN.ko.md) |
-| **Phase 7** | 24h 장기 소크 부하 안정성 및 자원 유계 검증 (`DURA-SOAK-1`) | Quality & Soak | `v0.95.0` | **Completed** | [`notes/SOAK_TEST_1H_VERIFICATION_REPORT.ko.md`](notes/reports/SOAK_TEST_1H_VERIFICATION_REPORT.ko.md) |
+| **Phase 7** | 24h 장기 소크 부하 안정성 및 자원 유계 검증 (`DURA-SOAK-1`, `TEST-OCC-FLAT-4`) | Quality & Soak | `v0.98.0` | **Completed** | [`doc/LONG_HORIZON_VERIFICATION_REPORT.ko.md`](doc/LONG_HORIZON_VERIFICATION_REPORT.ko.md) |
 | **Phase 7** | AST 심볼 테이블 기반 쿼리 라우팅 리팩토링 (`ROUTING-AST-CATALOG-1`) | Query Routing | `v0.95.0` | **Completed** | [`notes/AST_CATALOG_ROUTING_REFACTORING_PLAN.ko.md`](notes/archive/AST_CATALOG_ROUTING_REFACTORING_PLAN.ko.md) |
 | **Phase 7** | 호환성 규칙 Table-Driven 정식화 (`COMPAT-TABLE-DRIVEN-1`) | Compatibility | `v0.95.0` | **In Progress** | [`notes/TABLE_DRIVEN_COMPATIBILITY_PLAN.ko.md`](notes/archive/TABLE_DRIVEN_COMPATIBILITY_PLAN.ko.md) |
 | **Phase 7** | In-Memory OCC 104만 tpmC 초격차 성능 달성 | Storage Engine | `v0.95.0` | **Completed** | [`notes/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md`](notes/archive/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md) |
@@ -398,27 +405,36 @@ Cross-DB Join & Sonic     Storage Engine Preview    Headless CMS Ecosystem    Me
 | **Phase 7** | 단일 바이너리 내장 SPA 웹 서버 호스팅 (`WEB-SPA-1`) | Tooling & UI | `v0.91.0` | **Completed** | [`notes/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md`](notes/archive/SINGLE_PAGE_HTML_WEB_SERVER_PLAN.ko.md) |
 | **Phase 7A** | 100단계 듀얼 AI 전수 감사 P0(31선) 완치 및 신뢰성 베이스라인 태깅 | Quality & Audit | `v0.92.0` | **In Progress** | `notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md` |
 | **Phase 7B** | P1(53선) 엔터프라이즈 완결성 및 6대 게이트 최종 검증 (`v1.0.0-rc1`) | Quality & Hardening | `v0.95.0` | **Scheduled** | `notes/reports/PRE_RELEASE_AUDIT_TRIAGE.ko.md` |
-| **Phase 8** | 공식 LionSQL v1.0.0 LTS 출시 및 6대 게이트 최종 사인오프 | Release | `v1.0.0 LTS` | **Target Q4 2026** | [`CHANGELOG.md`](CHANGELOG.md) |
-| **Phase 8** | 집계 포함 상관 서브쿼리 결과 유계 메모이제이션 캐시 (`PERF-SUBQUERY-MEMO-1`) | Query Engine | `v1.0.0 LTS` | **Completed** | [`notes/plans/CORRELATED_SUBQUERY_MEMOIZATION_PLAN.ko.md`](notes/archive/CORRELATED_SUBQUERY_MEMOIZATION_PLAN.ko.md) |
-| **Phase 9A** | 프리픽스 기반 논리적 네임스페이스 및 로컬 크로스 DB 조인 (`ARCH-LOGICAL-NAMESPACE-1`) | Query Engine | `v1.10.0` | **Planned** | [`notes/plans/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md`](notes/archive/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md) |
-| **Phase 9A** | T-SQL 확장 내장 스칼라 함수 (`TSQL-FUNC-AT-TIME-ZONE`, `PARSE` 등) | Query Engine | `v1.10.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#51-logical-database-namespace-cross-db-join--t-sql-extensions-v1100) |
-| **Phase 9A** | 고성능 SIMD JSON (ByteDance Sonic) 기반 복제 스트리밍 가속 (`PERF-REPL-SONIC-1`) | High Availability | `v1.10.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#51-logical-database-namespace-cross-db-join--t-sql-extensions-v1100) |
-| **Phase 9B** | Native Pure-Go B+Tree 엔진 프리뷰 & 공통 Projection Pushdown 디코딩 (`FEAT-PUREGO-WT-ENGINE`, `PERF-PROJECTION-PUSHDOWN-1`, `--storage=purego`, `CGO_ENABLED=0`) | Storage Engine | `v1.20.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#52-native-pure-go-btree-storage-engine-unified-projection--matview-virtual-alias-experimental-v1200---production-lts-v1500) |
-| **Phase 9B** | Materialized View 가상 앨리어스 & Tolerant Refresh (`FEAT-MATVIEW-ALIAS-1`) | Query Engine | `v1.20.0` | **Planned** | [`notes/plans/MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md`](notes/archive/MATERIALIZED_VIEW_VIRTUAL_ALIAS_PLAN.ko.md) |
-| **Phase 9C** | AI App Starter Positioning & Agent-Friendly Documentation (`AI-STARTER-1~3`) | Ecosystem | `v1.30.0` | **Planned** | [`notes/plans/AI_APP_STARTER_PLAN.ko.md`](notes/archive/AI_APP_STARTER_PLAN.ko.md) |
+| **Phase 7C** | 프리픽스 기반 논리적 네임스페이스 및 USE 매핑 (`ARCH-LOGICAL-NAMESPACE-1`) | Query Engine | `v0.98.0` | **Completed** | [`notes/archive/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md`](notes/archive/LOGICAL_NAMESPACE_DATABASE_PREFIX_PLAN.ko.md) |
+| **Phase 7C** | 고성능 SIMD JSON (ByteDance Sonic) 기반 복제 스트리밍 가속 (`PERF-REPL-SONIC-1`) | High Availability | `v0.98.0` | **Completed** | [`TASKS.md`](TASKS.md) |
+| **Phase 7C** | `AT TIME ZONE` 시간대 변환 구문 및 Open-Addressing 플랫 해시 조인 (`PERF-COMPLEX-QUERY-2`) | Query Engine | `v0.99.0` | **Completed** | [`TASKS.md`](TASKS.md) |
+| **Phase 8** | 12h `-race` 혼합 카오스 감사 (`CHAOS-INVARIANT-AUDIT-1`) & 12h Differential/프로토콜 퍼징 (`FUZZ-LONG-HORIZON-PARITY-1`) | Quality & Parity | `v1.0.0 LTS` | **Completed** | [`doc/LONG_HORIZON_VERIFICATION_REPORT.ko.md`](doc/LONG_HORIZON_VERIFICATION_REPORT.ko.md) |
+| **Phase 8** | 공식 LionSQL v1.0.0 LTS 출시 및 6대 게이트 최종 사인오프 (`GA-RELEASE-AUDIT-1`) | Release | `v1.0.0 LTS` | **Target Q4 2026** | [`CHANGELOG.md`](CHANGELOG.md) |
+| **Phase 8** | 집계 포함 상관 서브쿼리 결과 유계 메모이제이션 캐시 (`PERF-SUBQUERY-MEMO-1`) | Query Engine | `v1.0.0 LTS` | **Completed** | [`notes/archive/CORRELATED_SUBQUERY_MEMOIZATION_PLAN.ko.md`](notes/archive/CORRELATED_SUBQUERY_MEMOIZATION_PLAN.ko.md) |
+| **Phase 9A** | WiredTiger 정수 PK / 보조 인덱스 바이너리 키 전환 (`ARCH-WT-INT-PK-BINARY-KEY-1`, `ARCH-WT-INDEX-BINARY-KEY-1`) | Storage Engine | `v1.10.0` | **Planned** | [`notes/WT_INT_PK_BINARY_KEY_PLAN.ko.md`](notes/WT_INT_PK_BINARY_KEY_PLAN.ko.md) |
+| **Phase 9A** | SELECT / execIndexSelect Values·Rows 이중 할당 제거 (`PERF-OPT-SELECT-VALUES-ROWS-DEDUPE-1`) | Query Engine | `v1.10.0` | **Planned** | [`notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md`](notes/SELECT_VALUES_ROWS_DEDUPE_PLAN.ko.md) |
+| **Phase 9A** | DataType switch exhaustive 정적 검사 (`TYPE-SWITCH-EXHAUSTIVE-1`) | Engine Quality | `v1.10.0` | **Planned** | [`notes/POST_1_0_CODEBASE_REFACTORING_PLAN.ko.md`](notes/POST_1_0_CODEBASE_REFACTORING_PLAN.ko.md) |
+| **Phase 9A** | WAL 세그먼트 비동기 S3 아카이빙 (`FEAT-WAL-ARCHIVER-INPROCESS-1`) & 멀티콜/오프라인 문서 (`PACK-MULTICALL-PROFILE-DISPATCH-1`, `PKG-OFFLINE-DOCS`) | Storage & Packaging | `v1.10.0` | **Planned** | [`TASKS.md`](TASKS.md) |
+| **Phase 9B** | Native Pure-Go B+Tree 엔진 프리뷰 (`FEAT-PUREGO-WT-ENGINE`, `--storage=purego`, `CGO_ENABLED=0`) | Storage Engine | `v1.20.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#52-native-pure-go-btree-engine-preview-all-in-one-htap--operational-observability-experimental-v1200---production-lts-v1500) |
+| **Phase 9B** | LionSQL + DuckDB Arrow 올인원 HTAP 솔루션 (`FEAT-HTAP-ALL-IN-ONE-1`) | Architecture & HTAP | `v1.20.0` | **Planned** | [`notes/UNIFIED_HTAP_ALL_IN_ONE_SOLUTION_PLAN.ko.md`](notes/UNIFIED_HTAP_ALL_IN_ONE_SOLUTION_PLAN.ko.md) |
+| **Phase 9B** | VDBE 변수 슬롯 배열화 (`VDBE-VAR-SLOTS-1`), `storage.Value` 코덱 단일화 (`TYPE-CODEC-CONSOLIDATE-1`), 레거시 집계 정리 (`LEGACY-AGG-TYPE-CLEANUP-1`) | Runtime & Engine | `v1.20.0` | **Planned** | [`notes/POST_1_0_CODEBASE_REFACTORING_PLAN.ko.md`](notes/POST_1_0_CODEBASE_REFACTORING_PLAN.ko.md) |
+| **Phase 9B** | Materialized View 가상 앨리어스 (`FEAT-MATVIEW-ALIAS-1`) & 1.x 운영 관측성 강화 (`POST-1.0-OBSERVABILITY-1`) | Engine & Observability | `v1.20.0` | **Planned** | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |
+| **Phase 9C** | AI App Starter Positioning & Agent-Friendly Documentation (`AI-STARTER-1~3`) | Ecosystem | `v1.30.0` | **Planned** | [`notes/archive/AI_APP_STARTER_PLAN.ko.md`](notes/archive/AI_APP_STARTER_PLAN.ko.md) |
 | **Phase 9C** | 클라이언트 사이드 S3 Pre-signed URL 및 SigV4 서명기 (`S3-1`) | Cloud & Storage | `v1.30.0` | **Planned** | [`notes/S3_PRESIGNED_STORAGE_PLAN.md`](notes/S3_PRESIGNED_STORAGE_PLAN.md) |
-| **Phase 9C** | Headless CMS & Publishing 연동 Fast-Fail 탐색 (`INTEG-DIRECTUS-1`, `INTEG-GHOST-1`) | Ecosystem | `v1.30.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#53-ai-app-starter-suite-s3-pre-signed-urls--headless-cms-integrations-v1300) |
-| **Phase 9D** | Query Optimizer Deep Tuning & Buffer Hardening | Query Planner | `v1.40.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#54-query-optimizer-deep-tuning--heavy-enterprise-app-integrations-v1400) |
+| **Phase 9C** | 계산식/VALUES `ColumnTypes` 정적 전파 (`PLANNER-EXPR-COLTYPES-1`) | Query Planner | `v1.30.0` | **Planned** | [`notes/POST_1_0_CODEBASE_REFACTORING_PLAN.ko.md`](notes/POST_1_0_CODEBASE_REFACTORING_PLAN.ko.md) |
+| **Phase 9D** | 스캔-필터 바이트 조기 판정 (`PERF-STORAGE-SCAN-FILTER-BYTE-FUSION-1`) & 제로-할당 스캔-집계 (`PERF-SCAN-AGG-ZEROALLOC-DECODE-1`) | Storage & Execution | `v1.40.0` | **Planned** | [`notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md`](notes/POST_1_0_PARALLEL_SCAN_AGG_PLAN.ko.md) |
+| **Phase 9D** | Parallel Hash Agg (`PERF-PARALLEL-HASH-AGG-1`) & Parallel Hash Join (`PERF-PARALLEL-HASH-JOIN-1`) | Query Execution | `v1.40.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#54-query-optimizer-deep-tuning-parallel-olap--heavy-enterprise-app-integrations-v1400) |
+| **Phase 9D** | Query Optimizer Deep Tuning & Heavy Enterprise Apps (`INTEG-MATTERMOST-1`, `INTEG-NOCODB-1`) | Query Planner & Ecosystem | `v1.40.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#54-query-optimizer-deep-tuning-parallel-olap--heavy-enterprise-app-integrations-v1400) |
 | **Phase 10** | **Native Pure-Go 엔진 정식 프로덕션 승격 (WiredTiger 엔터프라이즈 티어와 영구 공존)** | Storage Engine | `v1.50.0 LTS` | **Target Q3-Q4 2027** | [`ROADMAP.md`](ROADMAP.md#55-native-pure-go-btree-engine-production-lts-graduation-v1500-lts) |
 | **Phase 10A** | Pure-Go Vector Search Engine (`pgvector` 호환 벡터 검색 및 HNSW 인덱스) (`FEAT-VECTOR-1`) | Query & AI | `v1.60.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#56-vector-search-procedural-tvptvf--zero-copy-replication-v1600) |
 | **Phase 10A** | T-SQL TVP 매개변수 (`TSQL-TVP-TYPE-1`) 및 멀티-스테이트먼트 TVF (`TSQL-MULTI-TVF-1`) | Query Engine | `v1.60.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#56-vector-search-procedural-tvptvf--zero-copy-replication-v1600) |
 | **Phase 10A** | 복제 네트워크 Length-Prefixed Binary Frame Zero-Copy 스트리밍 (`REPL-STREAM-BIN-1`) | High Availability | `v1.60.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#56-vector-search-procedural-tvptvf--zero-copy-replication-v1600) |
-| **Phase 10B** | Enterprise Cryptographic Immutable Audit Log (`AUDIT-LOG-1`, `pkg/audit`) | Security & Audit | `v1.99.0` | **Planned** | [`notes/plans/IMMUTABLE_AUDIT_LOG_PLAN.md`](notes/archive/IMMUTABLE_AUDIT_LOG_PLAN.md) |
-| **Phase 10B** | Multi-Core Parallel Analytical Query Execution (`ARCH-PARALLEL-SCAN-1`) | Query Execution | `v1.99.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#57-long-term-horizons-immutable-audit-log-parallel-analytics-timeseries-lsm--wasm-sandbox-v1990) |
-| **Phase 10B** | Open-Addressing Flat Integer Hash Join (`PERF-COMPLEX-QUERY-2`) | Query Engine | `v1.99.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#57-long-term-horizons-immutable-audit-log-parallel-analytics-timeseries-lsm--wasm-sandbox-v1990) |
-| **Phase 10B** | WebAssembly Runtime Sandbox UDF (`FEAT-WASM-UDF-1`, `wazero`) | Extensibility | `v1.99.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#57-long-term-horizons-immutable-audit-log-parallel-analytics-timeseries-lsm--wasm-sandbox-v1990) |
-| **Phase 10B** | LSM Time-Series Chunk Storage & `time_bucket` (`FEAT-TIMESERIES-LSM-1`) | Storage Engine | `v1.99.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#57-long-term-horizons-immutable-audit-log-parallel-analytics-timeseries-lsm--wasm-sandbox-v1990) |
-| **Phase 10B** | TDS 7.x/8.0 MARS (`TDS-COMPAT-6`) | Wire Protocols | `v1.99.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#57-long-term-horizons-immutable-audit-log-parallel-analytics-timeseries-lsm--wasm-sandbox-v1990) |
+| **Phase 10B** | 단일 행 포인트 룩업/DML VDBE 300ns 핫패스 (`PERF-VDBE-HOTPATH-EXPANSION-1`) | Execution & VM | `v1.99.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#57-long-term-horizons-vdbe-hotpath-immutable-audit-log-timeseries-lsm--wasm-sandbox-v1990) |
+| **Phase 10B** | Enterprise Cryptographic Immutable Audit Log (`AUDIT-LOG-1`, `pkg/audit`) | Security & Audit | `v1.99.0` | **Planned** | [`notes/archive/IMMUTABLE_AUDIT_LOG_PLAN.md`](notes/archive/IMMUTABLE_AUDIT_LOG_PLAN.md) |
+| **Phase 10B** | 정규화 플랜 캐시 (`ARCH-PLAN-CACHE-PARAMETERIZATION-1`) & DPhyp 조인 열거 검토 (`CBO-DPHYP-RESEARCH-1`) | Query Planner | `v1.99.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#57-long-term-horizons-vdbe-hotpath-immutable-audit-log-timeseries-lsm--wasm-sandbox-v1990) |
+| **Phase 10B** | WebAssembly Runtime Sandbox UDF (`FEAT-WASM-UDF-1`, `wazero`) | Extensibility | `v1.99.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#57-long-term-horizons-vdbe-hotpath-immutable-audit-log-timeseries-lsm--wasm-sandbox-v1990) |
+| **Phase 10B** | LSM Time-Series Chunk Storage & `time_bucket` (`FEAT-TIMESERIES-LSM-1`) | Storage Engine | `v1.99.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#57-long-term-horizons-vdbe-hotpath-immutable-audit-log-timeseries-lsm--wasm-sandbox-v1990) |
+| **Phase 10B** | TDS 7.x/8.0 MARS (`TDS-COMPAT-6`), Collation (`LOC-1`), 선언적 호환성 (`COMPAT-DECLARATIVE-1`) | Wire & Engine | `v1.99.0` | **Planned** | [`ROADMAP.md`](ROADMAP.md#57-long-term-horizons-vdbe-hotpath-immutable-audit-log-timeseries-lsm--wasm-sandbox-v1990) |
 | **Spec-Out** | In-Process Graceful Reboot Multi-DB Switching (`RESEARCH-INPROCESS-REBOOT-USE`) | Research & Engine | - | **Spec-Out** | [`GEMINI.md`](GEMINI.md#3-explicit-spec-out-decisions-engine-simplicity--kiss) |
 | **Spec-Out** | Partial / Delta WAL Logging (UPDATE column delta masking) | Storage & WAL | - | **Spec-Out** | [`GEMINI.md`](GEMINI.md#3-explicit-spec-out-decisions-engine-simplicity--kiss) |
 | **Spec-Out** | In-Kernel OAuth2 Social Web Login | Auth & BaaS | - | **Spec-Out** | [`doc/ENTERPRISE_AUTHENTICATION_SPI.md`](doc/ENTERPRISE_AUTHENTICATION_SPI.md) |
