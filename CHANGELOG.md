@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.99.1] - 2026-12-27
+
+### Fixed
+- enforce 3-tier composite key mapping (`db.schema.table` -> `__db_<db>_<schema>_<table>`) across DDL, DML, views (`rewriteViewsAsCTEForSession`, `execCreateView`, `execDropView`), and system catalog views (`sys.views`, `sys.objects`, `sp_tables`), while rejecting omitted-segment identifiers (`..t`, `master..t`) via `sqlutil` (52a7499a)
+- prevent WiredTiger foreign key write skew with sharded parent shared reference locks (`wtLockShard.activeReaders`, `acquiredRefLocks`, `spRefLocks`), lock-free `tablesMapSnap.Load()` parent-update checks, and zero-reentry `cursorCurrentPK` (1bfecab1)
+- preserve pre-alter row byte snapshots in `activeWTTx.undoLog` during `AlterTableInTx` re-encoding and restore schema metadata without re-encoding on `ROLLBACK` / `ROLLBACK TO` via `RestoreTableSchema` / `RestoreTableSchemaInTx` (e61cd139)
+
+### Tests
+- add `-race` regression tests for `AuthService` value-copy safety, concurrent WiredTiger FK write skew stress (0 orphan rows), nested `ALTER TABLE DROP COLUMN` savepoint rollback, and WiredTiger 3-tier persistence/reopen and cross-DB rollback isolation (a6bd02da)
+
+### Docs
+- mark `CODEBASE_REVIEW_V099_HARDENING_PLAN.ko.md` completed after finishing all `HARDEN-REVIEW-POST10-1` items (1634f75c)
+- document v1.0 Spec-Out boundaries, Post-1.0 roadmap items, and intentional SQL Server builtin function parity differences (`146/158`, `92.41%`, 0 calculation bugs) in `README.md`, `README.ko.md`, and `doc/TSQL_COMPATIBILITY_MATRIX.ko.md` (e6afd206)
+
 ## [0.99.0] - 2026-12-27
 
 ### Fixed
