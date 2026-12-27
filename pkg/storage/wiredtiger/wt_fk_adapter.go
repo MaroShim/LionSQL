@@ -28,6 +28,11 @@ func (a *wtFkAdapter) HasRowByPK(tableName string, pk string, lockParent bool) (
 		}
 		return false, err
 	}
+	if lockParent {
+		if err := a.tx.tryAcquireRefLockLocked(tableName, pk); err != nil {
+			return false, err
+		}
+	}
 	return true, nil
 }
 
@@ -75,13 +80,23 @@ func (a *wtFkAdapter) SeekUniqueIndex(tableName string, cols []string, vals []st
 	}
 	defer func() { _ = cur.Close() }()
 	found := cur.Next()
+	var matchedPK string
+	if found && lockParent {
+		matchedPK = cursorCurrentPK(cur, tbl)
+	}
 	if err := cur.Err(); err != nil {
 		return false, err
+	}
+	if found && lockParent && matchedPK != "" {
+		if err := a.tx.tryAcquireRefLockLocked(tbl.Name, matchedPK); err != nil {
+			return false, err
+		}
 	}
 	return found, nil
 }
 
 func (a *wtFkAdapter) ScanRowsForFK(tableName string, matchFunc func(row storage.Row) bool, lockParent bool) (bool, error) {
+	tbl, _ := a.tx.getTableLocked(tableName)
 	cur, err := a.tx.scanLocked(tableName)
 	if err != nil {
 		return false, err
@@ -94,6 +109,13 @@ func (a *wtFkAdapter) ScanRowsForFK(tableName string, matchFunc func(row storage
 			return false, rErr
 		}
 		if matchFunc(row) {
+			if lockParent && tbl != nil {
+				if pkVal, ok := tbl.ResolveRowPK(row); ok && !pkVal.IsNull {
+					if err := a.tx.tryAcquireRefLockLocked(tbl.Name, pkVal.String()); err != nil {
+						return false, err
+					}
+				}
+			}
 			return true, nil
 		}
 	}

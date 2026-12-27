@@ -521,7 +521,12 @@ const numWTLockShards = 1024
 
 type wtLockShard struct {
 	mu            sync.RWMutex
-	activeWriters map[string]uint64 // lockKey (table + "\x00" + pk) -> txID
+	activeWriters map[string]uint64              // lockKey (lower(table) + "\x00" + pk) -> txID
+	activeReaders map[string]map[uint64]struct{} // lockKey -> set of txIDs holding FK shared reference locks
+}
+
+func wtRowLockKey(tableName, pkKey string) string {
+	return strings.ToLower(tableName) + "\x00" + pkKey
 }
 
 type wtLockRef struct {
@@ -3801,6 +3806,7 @@ type WTTx struct {
 	txID              uint64
 	lockMu            sync.Mutex
 	acquiredLocks     []wtLockRef
+	acquiredRefLocks  []wtLockRef
 	tempTx            storage.Transaction
 	opts              storage.TxOptions
 	snapshotLSN       int64
@@ -3815,6 +3821,7 @@ type WTTx struct {
 	undoLog           []*storage.PhysiologicalRecord
 	savepoints        map[string]int
 	spLocks           map[string]int
+	spRefLocks        map[string]int
 	spNames           []string
 	tempSpPreCreated  map[string]bool
 	walOps            []memengine.WALOp
@@ -4042,11 +4049,19 @@ func (tx *WTTx) closeOpenCursorsLocked() {
 }
 
 func (tx *WTTx) tryAcquireWriteLockLocked(tableName string, pkKey string) error {
+	return tx.tryAcquireWriteLockInternal(tableName, pkKey, false)
+}
+
+func (tx *WTTx) tryAcquireDeleteLockLocked(tableName string, pkKey string) error {
+	return tx.tryAcquireWriteLockInternal(tableName, pkKey, true)
+}
+
+func (tx *WTTx) tryAcquireWriteLockInternal(tableName string, pkKey string, isDelete bool) error {
 	eng := tx.sess.engine
 	if eng == nil {
 		return nil
 	}
-	lockKey := tableName + "\x00" + pkKey
+	lockKey := wtRowLockKey(tableName, pkKey)
 	sIdx := hashWTLockKey(lockKey)
 
 	tx.lockMu.Lock()
@@ -4062,6 +4077,16 @@ func (tx *WTTx) tryAcquireWriteLockLocked(tableName string, pkKey string) error 
 	if owner, exists := sh.activeWriters[lockKey]; exists && owner != tx.txID {
 		return storage.ErrSerializationFailure
 	}
+	// Shared FK reference locks on parent rows only conflict with DELETE / PK-or-referenced-col mutation.
+	if isDelete && sh.activeReaders != nil {
+		if readers, hasReaders := sh.activeReaders[lockKey]; hasReaders {
+			for rTxID := range readers {
+				if rTxID != tx.txID {
+					return storage.ErrSerializationFailure
+				}
+			}
+		}
+	}
 	if _, exists := sh.activeWriters[lockKey]; !exists {
 		sh.activeWriters[lockKey] = tx.txID
 		tx.acquiredLocks = append(tx.acquiredLocks, wtLockRef{
@@ -4072,20 +4097,140 @@ func (tx *WTTx) tryAcquireWriteLockLocked(tableName string, pkKey string) error 
 	return nil
 }
 
+// tryAcquireRefLockLocked acquires a shared FK reference lock on a parent row so concurrent
+// DELETE or PK/referenced-column UPDATE fails with ErrSerializationFailure (write-skew prevention).
+func (tx *WTTx) tryAcquireRefLockLocked(tableName string, pkKey string) error {
+	eng := tx.sess.engine
+	if eng == nil {
+		return nil
+	}
+	lockKey := wtRowLockKey(tableName, pkKey)
+	sIdx := hashWTLockKey(lockKey)
+
+	tx.lockMu.Lock()
+	defer tx.lockMu.Unlock()
+
+	sh := &eng.lockShards[sIdx]
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+
+	if sh.activeWriters != nil {
+		if owner, exists := sh.activeWriters[lockKey]; exists && owner != tx.txID {
+			return storage.ErrSerializationFailure
+		}
+	}
+	if sh.activeReaders == nil {
+		sh.activeReaders = make(map[string]map[uint64]struct{})
+	}
+	readers, ok := sh.activeReaders[lockKey]
+	if !ok {
+		readers = make(map[uint64]struct{})
+		sh.activeReaders[lockKey] = readers
+	}
+	if _, exists := readers[tx.txID]; !exists {
+		readers[tx.txID] = struct{}{}
+		tx.acquiredRefLocks = append(tx.acquiredRefLocks, wtLockRef{
+			shardIdx: sIdx,
+			key:      lockKey,
+		})
+	}
+	return nil
+}
+
+// checkRefLockConflictLocked returns ErrSerializationFailure if any other transaction holds a
+// shared FK reference lock on the specified parent row.
+func (tx *WTTx) checkRefLockConflictLocked(tableName string, pkKey string) error {
+	eng := tx.sess.engine
+	if eng == nil {
+		return nil
+	}
+	lockKey := wtRowLockKey(tableName, pkKey)
+	sIdx := hashWTLockKey(lockKey)
+
+	sh := &eng.lockShards[sIdx]
+	sh.mu.RLock()
+	defer sh.mu.RUnlock()
+
+	if sh.activeReaders != nil {
+		if readers, hasReaders := sh.activeReaders[lockKey]; hasReaders {
+			for rTxID := range readers {
+				if rTxID != tx.txID {
+					return storage.ErrSerializationFailure
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (tx *WTTx) checkRefLockOnParentUpdateLocked(tbl *storage.TableSchema, pk storage.Value, existing, incoming storage.Record) error {
+	if tx.sess == nil || tx.sess.engine == nil || tbl == nil {
+		return nil
+	}
+	// Fast path: check PK column mutation first.
+	if pkCol, err := tbl.PrimaryKeyColumn(); err == nil && pkCol != nil {
+		if newVal, has := incoming.Get(pkCol.Name); has {
+			if oldVal, had := existing.Get(pkCol.Name); !had || !oldVal.Equal(newVal) {
+				return tx.checkRefLockConflictLocked(tbl.Name, pk.String())
+			}
+		}
+	}
+	// Check non-PK columns referenced by any child table foreign key using the lock-free
+	// tablesMapSnap snapshot (never acquires eng.mu while sess.mu may be held, preventing
+	// lock-order inversion with evictAllCursors and avoiding RWMutex contention on hot UPDATEs).
+	eng := tx.sess.engine
+	tablesPtr := eng.tablesMapSnap.Load()
+	if tablesPtr == nil {
+		return nil
+	}
+	mutatesRefCol := false
+	for _, otherTd := range *tablesPtr {
+		if otherTd == nil || len(otherTd.ForeignKeys) == 0 {
+			continue
+		}
+		for _, fk := range otherTd.ForeignKeys {
+			if !strings.EqualFold(fk.ParentTable, tbl.Name) {
+				continue
+			}
+			for _, pCol := range fk.ParentColumns {
+				if newVal, has := incoming.Get(pCol); has {
+					if oldVal, had := existing.Get(pCol); !had || !oldVal.Equal(newVal) {
+						mutatesRefCol = true
+						break
+					}
+				}
+			}
+			if mutatesRefCol {
+				break
+			}
+		}
+		if mutatesRefCol {
+			break
+		}
+	}
+	if mutatesRefCol {
+		return tx.checkRefLockConflictLocked(tbl.Name, pk.String())
+	}
+	return nil
+}
+
 func (tx *WTTx) releaseAcquiredLocksLocked() {
 	tx.lockMu.Lock()
 	defer tx.lockMu.Unlock()
 
 	nLocks := len(tx.acquiredLocks)
-	if nLocks == 0 {
+	nRefLocks := len(tx.acquiredRefLocks)
+	if nLocks == 0 && nRefLocks == 0 {
 		return
 	}
 	eng := tx.sess.engine
 	if eng == nil {
 		tx.acquiredLocks = nil
+		tx.acquiredRefLocks = nil
 		return
 	}
 	shrinkMap := nLocks > 128
+	shrinkRefMap := nRefLocks > 128
 
 	if nLocks > 1 {
 		sort.Slice(tx.acquiredLocks, func(i, j int) bool {
@@ -4114,43 +4259,100 @@ func (tx *WTTx) releaseAcquiredLocksLocked() {
 		sh.mu.Unlock()
 	}
 
+	if nRefLocks > 1 {
+		sort.Slice(tx.acquiredRefLocks, func(i, j int) bool {
+			return tx.acquiredRefLocks[i].shardIdx < tx.acquiredRefLocks[j].shardIdx
+		})
+	}
+	for i := 0; i < nRefLocks; {
+		shardIdx := tx.acquiredRefLocks[i].shardIdx
+		if shardIdx < 0 || shardIdx >= numWTLockShards {
+			i++
+			continue
+		}
+		sh := &eng.lockShards[shardIdx]
+		sh.mu.Lock()
+		for i < nRefLocks && tx.acquiredRefLocks[i].shardIdx == shardIdx {
+			curKey := tx.acquiredRefLocks[i].key
+			if sh.activeReaders != nil {
+				if readers, ok := sh.activeReaders[curKey]; ok {
+					delete(readers, tx.txID)
+					if len(readers) == 0 {
+						delete(sh.activeReaders, curKey)
+					}
+				}
+			}
+			i++
+		}
+		if shrinkRefMap && len(sh.activeReaders) == 0 {
+			sh.activeReaders = nil
+		}
+		sh.mu.Unlock()
+	}
+
 	if shrinkMap {
 		tx.acquiredLocks = nil
 	} else {
 		tx.acquiredLocks = tx.acquiredLocks[:0]
 	}
+	if shrinkRefMap {
+		tx.acquiredRefLocks = nil
+	} else {
+		tx.acquiredRefLocks = tx.acquiredRefLocks[:0]
+	}
 }
 
-// releaseLocksSinceLocked releases only the locks acquired after targetLocks index.
-// Used during RollbackTo savepoint to reclaim exclusive write locks acquired since the savepoint.
-func (tx *WTTx) releaseLocksSinceLocked(targetLocks int) {
+// releaseLocksSinceLocked releases only the locks and FK reference locks acquired after the given indices.
+// Used during RollbackTo savepoint to reclaim exclusive write locks and shared refLocks acquired since the savepoint.
+func (tx *WTTx) releaseLocksSinceLocked(targetLocks, targetRefLocks int) {
 	tx.lockMu.Lock()
 	defer tx.lockMu.Unlock()
 
-	nLocks := len(tx.acquiredLocks)
-	if targetLocks < 0 || targetLocks >= nLocks {
-		return
-	}
 	eng := tx.sess.engine
-	if eng == nil {
+	nLocks := len(tx.acquiredLocks)
+	if targetLocks >= 0 && targetLocks < nLocks {
+		if eng != nil {
+			for i := targetLocks; i < nLocks; i++ {
+				shardIdx := tx.acquiredLocks[i].shardIdx
+				if shardIdx < 0 || shardIdx >= numWTLockShards {
+					continue
+				}
+				lockKey := tx.acquiredLocks[i].key
+				sh := &eng.lockShards[shardIdx]
+				sh.mu.Lock()
+				if sh.activeWriters != nil && sh.activeWriters[lockKey] == tx.txID {
+					delete(sh.activeWriters, lockKey)
+				}
+				sh.mu.Unlock()
+			}
+		}
 		tx.acquiredLocks = tx.acquiredLocks[:targetLocks]
-		return
 	}
 
-	for i := targetLocks; i < nLocks; i++ {
-		shardIdx := tx.acquiredLocks[i].shardIdx
-		if shardIdx < 0 || shardIdx >= numWTLockShards {
-			continue
+	nRefLocks := len(tx.acquiredRefLocks)
+	if targetRefLocks >= 0 && targetRefLocks < nRefLocks {
+		if eng != nil {
+			for i := targetRefLocks; i < nRefLocks; i++ {
+				shardIdx := tx.acquiredRefLocks[i].shardIdx
+				if shardIdx < 0 || shardIdx >= numWTLockShards {
+					continue
+				}
+				lockKey := tx.acquiredRefLocks[i].key
+				sh := &eng.lockShards[shardIdx]
+				sh.mu.Lock()
+				if sh.activeReaders != nil {
+					if readers, ok := sh.activeReaders[lockKey]; ok {
+						delete(readers, tx.txID)
+						if len(readers) == 0 {
+							delete(sh.activeReaders, lockKey)
+						}
+					}
+				}
+				sh.mu.Unlock()
+			}
 		}
-		lockKey := tx.acquiredLocks[i].key
-		sh := &eng.lockShards[shardIdx]
-		sh.mu.Lock()
-		if sh.activeWriters != nil && sh.activeWriters[lockKey] == tx.txID {
-			delete(sh.activeWriters, lockKey)
-		}
-		sh.mu.Unlock()
+		tx.acquiredRefLocks = tx.acquiredRefLocks[:targetRefLocks]
 	}
-	tx.acquiredLocks = tx.acquiredLocks[:targetLocks]
 }
 
 func (tx *WTTx) clearUndoLogLocked() {
@@ -5274,6 +5476,9 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 	if len(tbl.Indexes) > 0 {
 		oldRec = existing.Clone()
 	}
+	if err := tx.checkRefLockOnParentUpdateLocked(tbl, pk, existing, record); err != nil {
+		return err
+	}
 
 	for col, val := range record {
 		if colSchema, _, ok := tbl.FindColumn(col); ok {
@@ -5510,7 +5715,7 @@ func (tx *WTTx) deleteWithDepthLocked(tableName string, pk storage.Value, depth 
 	if err := tx.sess.engine.checkTainted(); err != nil {
 		return err
 	}
-	if err := tx.tryAcquireWriteLockLocked(tableName, pk.String()); err != nil {
+	if err := tx.tryAcquireDeleteLockLocked(tableName, pk.String()); err != nil {
 		return err
 	}
 	if err := tx.checkReferencingFKsOnDeleteWithDepthLocked(tableName, pk, depth); err != nil {
@@ -5794,6 +5999,9 @@ func (tx *WTTx) checkForeignKeyFromRowLocked(tbl *storage.TableSchema, row stora
 				}
 				return err
 			}
+			if err := tx.tryAcquireRefLockLocked(pTbl.Name, childVals[0].String()); err != nil {
+				return err
+			}
 			continue
 		}
 
@@ -5838,6 +6046,9 @@ func (tx *WTTx) parentRecordExistsUnderLock(pTbl *storage.TableSchema, pCols []s
 			}
 			return false, err
 		}
+		if err := tx.tryAcquireRefLockLocked(pTbl.Name, childVals[0].String()); err != nil {
+			return false, err
+		}
 		return true, nil
 	}
 
@@ -5876,10 +6087,19 @@ func (tx *WTTx) parentRecordExistsUnderLock(pTbl *storage.TableSchema, pCols []s
 			}
 			if err == nil {
 				matched := cur.Next()
+				var matchedPK string
+				if matched {
+					matchedPK = cursorCurrentPK(cur, pTbl)
+				}
 				curErr := cur.Err()
 				_ = cur.Close()
 				if curErr != nil {
 					return false, curErr
+				}
+				if matched && matchedPK != "" {
+					if err := tx.tryAcquireRefLockLocked(pTbl.Name, matchedPK); err != nil {
+						return false, err
+					}
 				}
 				return matched, nil
 			}
@@ -5898,6 +6118,11 @@ func (tx *WTTx) parentRecordExistsUnderLock(pTbl *storage.TableSchema, pCols []s
 			return false, rErr
 		}
 		if pTbl.RowMatchesFK(r, pCols, childVals) {
+			if pkVal, ok := pTbl.ResolveRowPK(r); ok && !pkVal.IsNull {
+				if err := tx.tryAcquireRefLockLocked(pTbl.Name, pkVal.String()); err != nil {
+					return false, err
+				}
+			}
 			return true, nil
 		}
 	}
@@ -5905,6 +6130,20 @@ func (tx *WTTx) parentRecordExistsUnderLock(pTbl *storage.TableSchema, pCols []s
 		return false, err
 	}
 	return false, nil
+}
+
+func cursorCurrentPK(cur storage.Cursor, tbl *storage.TableSchema) string {
+	if idxCur, ok := cur.(*wtIndexBTreeCursor); ok {
+		return idxCur.currPK
+	}
+	if tbl != nil {
+		if r, rErr := cur.Row(); rErr == nil {
+			if pkVal, ok := tbl.ResolveRowPK(r); ok && !pkVal.IsNull {
+				return pkVal.String()
+			}
+		}
+	}
+	return ""
 }
 
 func extractCompositeIndexKey(vals []storage.Value) storage.Value {
@@ -7179,6 +7418,9 @@ func (tx *WTTx) Savepoint(name string) error {
 	if tx.spLocks == nil {
 		tx.spLocks = make(map[string]int)
 	}
+	if tx.spRefLocks == nil {
+		tx.spRefLocks = make(map[string]int)
+	}
 
 	for i, n := range tx.spNames {
 		if n == normName {
@@ -7190,6 +7432,7 @@ func (tx *WTTx) Savepoint(name string) error {
 	tx.savepoints[normName] = len(tx.undoLog)
 	tx.spWALIndices[normName] = len(tx.walOps)
 	tx.spLocks[normName] = len(tx.acquiredLocks)
+	tx.spRefLocks[normName] = len(tx.acquiredRefLocks)
 	return nil
 }
 
@@ -7300,8 +7543,10 @@ func (tx *WTTx) RollbackTo(name string) error {
 		tx.walOps = tx.walOps[:targetWAL]
 	}
 
-	if savedLocks, hasLocks := tx.spLocks[normName]; hasLocks {
-		tx.releaseLocksSinceLocked(savedLocks)
+	savedLocks, hasLocks := tx.spLocks[normName]
+	savedRefLocks := tx.spRefLocks[normName]
+	if hasLocks {
+		tx.releaseLocksSinceLocked(savedLocks, savedRefLocks)
 	}
 
 	// Invalidate subsequent savepoints defined after this savepoint
@@ -7317,6 +7562,7 @@ func (tx *WTTx) RollbackTo(name string) error {
 			delete(tx.savepoints, tx.spNames[i])
 			delete(tx.spWALIndices, tx.spNames[i])
 			delete(tx.spLocks, tx.spNames[i])
+			delete(tx.spRefLocks, tx.spNames[i])
 			delete(tx.tempSpPreCreated, tx.spNames[i])
 		}
 		tx.spNames = tx.spNames[:idx+1]
@@ -7360,6 +7606,7 @@ func (tx *WTTx) ReleaseSavepoint(name string) error {
 			delete(tx.savepoints, tx.spNames[i])
 			delete(tx.spWALIndices, tx.spNames[i])
 			delete(tx.spLocks, tx.spNames[i])
+			delete(tx.spRefLocks, tx.spNames[i])
 			delete(tx.tempSpPreCreated, tx.spNames[i])
 		}
 		tx.spNames = tx.spNames[:idx]
