@@ -102,7 +102,7 @@ func TestEncodeIndexKeyPart_MonotonicOrder(t *testing.T) {
 	prev := nullKey
 	for _, n := range ints {
 		cur := EncodeIndexKeyPart(IntValue(n))
-		if !(prev < cur) {
+		if prev >= cur {
 			t.Fatalf("int key order violated at %d: %q >= %q", n, prev, cur)
 		}
 		prev = cur
@@ -112,7 +112,7 @@ func TestEncodeIndexKeyPart_MonotonicOrder(t *testing.T) {
 	prevF := EncodeIndexKeyPart(NullValue(TypeFloat))
 	for _, f := range floats {
 		cur := EncodeIndexKeyPart(FloatValue(f))
-		if !(prevF < cur) {
+		if prevF >= cur {
 			t.Fatalf("float key order violated at %f: %q >= %q", f, prevF, cur)
 		}
 		prevF = cur
