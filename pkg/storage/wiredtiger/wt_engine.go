@@ -2599,7 +2599,7 @@ func (e *Engine) AlterTableInTx(tx storage.Transaction, tableName string, mutato
 	}
 	if needsReencode {
 		if activeSess != nil || e.tableHasRowsLocked(t) {
-			if err := e.reencodeTableRowsLocked(activeSess, t, &trialSchema); err != nil {
+			if err := e.reencodeTableRowsLocked(activeSess, activeWTTx, t, &trialSchema); err != nil {
 				return fmt.Errorf("failed to re-encode rows on ALTER TABLE: %w", err)
 			}
 		}
@@ -2651,7 +2651,70 @@ func (e *Engine) AlterTableInTx(tx storage.Transaction, tableName string, mutato
 	return nil
 }
 
-func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, oldSchema, newSchema *storage.TableSchema) error {
+// RestoreTableSchema restores a table's schema metadata without re-encoding rows.
+// Used when rolling back an in-transaction ALTER TABLE after WiredTiger's Rollback()
+// or RollbackTo() has already restored the physical pre-alter row bytes.
+func (e *Engine) RestoreTableSchema(tableName string, schema *storage.TableSchema) error {
+	return e.RestoreTableSchemaInTx(nil, tableName, schema)
+}
+
+// RestoreTableSchemaInTx restores schema metadata without re-encoding rows and, when tx is an
+// active *WTTx, refreshes its tableCache and writtenTables generation so subsequent operations
+// and Commit() inside the same transaction proceed cleanly after ROLLBACK TO.
+func (e *Engine) RestoreTableSchemaInTx(tx storage.Transaction, tableName string, schema *storage.TableSchema) error {
+	if schema == nil {
+		return fmt.Errorf("cannot restore nil schema for table %q", tableName)
+	}
+	if storage.IsTemporaryTable(tableName) {
+		return e.tempEng.AlterTable(tableName, func(sch *storage.TableSchema) error {
+			*sch = schema.Clone()
+			return nil
+		})
+	}
+
+	var activeWTTx *WTTx
+	if wtTx, ok := tx.(*WTTx); ok && wtTx != nil && !wtTx.closed {
+		activeWTTx = wtTx
+	}
+
+	e.schemaEpochLock.Lock()
+	defer e.schemaEpochLock.Unlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	t, exists := sqlutil.MapGetFold(e.tables, tableName)
+	if !exists {
+		return fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
+	}
+
+	e.evictAllCursors(t.Name)
+	if t.PhysicalName != "" && t.PhysicalName != t.Name {
+		e.evictAllCursors(t.PhysicalName)
+	}
+
+	restored := schema.Clone()
+	if restored.Generation <= t.Generation {
+		restored.Generation = t.Generation + 1
+	}
+	*t = restored
+	if activeWTTx != nil {
+		activeWTTx.mu.Lock()
+		if activeWTTx.writtenTables != nil {
+			if _, ok := activeWTTx.writtenTables[t.Name]; ok {
+				activeWTTx.writtenTables[t.Name] = restored.Generation
+			}
+		}
+		if activeWTTx.tableCache != nil {
+			delete(activeWTTx.tableCache, t.Name)
+		}
+		activeWTTx.mu.Unlock()
+	}
+	e.schemaEpoch.Add(1)
+	e.refreshTablesSnapLocked()
+	return e.saveCatalog()
+}
+
+func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, activeWTTx *WTTx, oldSchema, newSchema *storage.TableSchema) error {
 	var sess *C.WT_SESSION
 	ownSess := activeSess == nil
 	if ownSess {
@@ -2673,8 +2736,9 @@ func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, oldSchema, ne
 	defer C.go_wt_cursor_close(cur)
 
 	type rowUpdate struct {
-		pk   string
-		data []byte
+		pk      string
+		oldData []byte
+		data    []byte
 	}
 	var updates []rowUpdate
 
@@ -2697,7 +2761,13 @@ func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, oldSchema, ne
 		if vret := C.go_wt_cursor_get_val_raw(cur, &pData, &sz); vret != 0 || pData == nil {
 			return wtOpError("cursor_get_val during alter table reencode", int(vret))
 		}
-		rec, err := decodeRecord(oldSchema, unsafe.Slice((*byte)(pData), int(sz)))
+		rawSlice := unsafe.Slice((*byte)(pData), int(sz))
+		var oldCopy []byte
+		if activeWTTx != nil && len(rawSlice) > 0 {
+			oldCopy = make([]byte, len(rawSlice))
+			copy(oldCopy, rawSlice)
+		}
+		rec, err := decodeRecord(oldSchema, rawSlice)
 		if err != nil {
 			return fmt.Errorf("alter table reencode decode pk %s: %w", pkStr, err)
 		}
@@ -2716,7 +2786,7 @@ func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, oldSchema, ne
 		if err != nil {
 			return fmt.Errorf("alter table reencode encode pk %s: %w", pkStr, err)
 		}
-		updates = append(updates, rowUpdate{pk: pkStr, data: newBytes})
+		updates = append(updates, rowUpdate{pk: pkStr, oldData: oldCopy, data: newBytes})
 	}
 
 	C.go_wt_cursor_reset(cur)
@@ -2726,6 +2796,10 @@ func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, oldSchema, ne
 			if ret := C.go_wt_session_begin(sess, nil); ret != 0 {
 				return wtOpError("begin_transaction during alter table reencode", int(ret))
 			}
+		}
+		var pkType storage.DataType = storage.TypeVarChar
+		if pkCol, pkErr := oldSchema.PrimaryKeyColumn(); pkErr == nil && pkCol != nil && !oldSchema.IsCompositePK() {
+			pkType = pkCol.Type
 		}
 		for _, up := range updates {
 			cKey := C.CString(up.pk)
@@ -2740,6 +2814,16 @@ func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, oldSchema, ne
 					_ = C.go_wt_session_rollback(sess, nil)
 				}
 				return wtOpError("cursor_update during alter table reencode", int(ret))
+			}
+			if activeWTTx != nil && len(up.oldData) > 0 {
+				physRec := storage.AcquirePhysRecord(storage.OpUpdate, oldSchema.Name, storage.ParsePKValue(up.pk, pkType), up.oldData, up.data)
+				activeWTTx.mu.Lock()
+				activeWTTx.undoLog = append(activeWTTx.undoLog, physRec)
+				activeWTTx.hasWrites = true
+				if activeWTTx.readCache != nil {
+					activeWTTx.readCache.Invalidate(oldSchema.Name, up.pk)
+				}
+				activeWTTx.mu.Unlock()
 			}
 		}
 		if ownSess {
@@ -7527,6 +7611,9 @@ func (tx *WTTx) RollbackTo(name string) error {
 			if len(op.OldTuple) > 0 {
 				if perr := tx.putRawBytesLocked(op.Table, op.PK, op.OldTuple, false); perr != nil {
 					rbErrs = append(rbErrs, perr)
+				}
+				if tx.readCache != nil {
+					tx.readCache.Invalidate(op.Table, op.PK.String())
 				}
 			}
 		}

@@ -145,15 +145,41 @@ func (s *Coordinator) recordDDLRestoreDroppedColumn(cs *ClientSession, tableName
 	}
 }
 
+type schemaRestorer interface {
+	RestoreTableSchemaInTx(tx storage.Transaction, tableName string, schema *storage.TableSchema) error
+}
+
+func (s *Coordinator) restoreTableSchemaOnRollback(cs *ClientSession, tableName string, snap *storage.TableSchema) error {
+	if restorer, ok := s.engine.(schemaRestorer); ok && snap != nil {
+		// WiredTiger Rollback()/RollbackTo() has already reverted raw row bytes;
+		// restore metadata only so rows are not decoded with the wrong schema.
+		var activeTx storage.Transaction
+		if cs != nil && cs.Tx() != nil {
+			activeTx = cs.Tx()
+			if w, ok := activeTx.(*sessionTxWrapper); ok {
+				activeTx = w.Transaction
+			}
+		}
+		return restorer.RestoreTableSchemaInTx(activeTx, tableName, snap)
+	}
+	return s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
+		*sch = snap.Clone()
+		return nil
+	})
+}
+
 func (s *Coordinator) recordDDLRestoreTableSchema(cs *ClientSession, tableName string, origCols []storage.Column, origIndexes []storage.IndexSchema, origFKs []storage.ForeignKeySchema, origRows []storage.Record) {
 	if txCtx := s.getTxContext(cs); txCtx != nil {
+		var origSnap *storage.TableSchema
+		if cur, err := s.engine.GetTable(tableName); err == nil && cur != nil {
+			cp := cur.Clone()
+			cp.Columns = append([]storage.Column(nil), origCols...)
+			cp.Indexes = append([]storage.IndexSchema(nil), origIndexes...)
+			cp.ForeignKeys = append([]storage.ForeignKeySchema(nil), origFKs...)
+			origSnap = &cp
+		}
 		txCtx.AddRollbackAction(func() error {
-			err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
-				sch.Columns = append([]storage.Column(nil), origCols...)
-				sch.Indexes = append([]storage.IndexSchema(nil), origIndexes...)
-				sch.ForeignKeys = append([]storage.ForeignKeySchema(nil), origFKs...)
-				return nil
-			})
+			err := s.restoreTableSchemaOnRollback(cs, tableName, origSnap)
 			if err == nil && len(origRows) > 0 {
 				if sess, serr := s.engine.NewSession(); serr == nil {
 					defer func() { _ = sess.Close() }()
@@ -1917,10 +1943,7 @@ func (s *Coordinator) alterTable(cs *ClientSession, tableName string, mutator fu
 			if txCtx := s.getTxContext(cs); txCtx != nil {
 				snap := *origSnap
 				txCtx.AddRollbackAction(func() error {
-					rbErr := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
-						*sch = snap.Clone()
-						return nil
-					})
+					rbErr := s.restoreTableSchemaOnRollback(cs, tableName, &snap)
 					s.InvalidatePKBypassCache()
 					return rbErr
 				})
