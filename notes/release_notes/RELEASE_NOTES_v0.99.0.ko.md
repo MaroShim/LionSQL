@@ -59,6 +59,7 @@ LionSQL `v0.99.0`은 `v0.98.0` 이후 **68개 이상의 커밋**을 통합한 1.
 - 자동 eviction `threads_max` 상한 `20` 적용 (`08d526a8`).
 - `HARDEN-REVIEW-V099-1` Batch 1~5 완료 (tx/WAL/스키마 한도, 세션 락 계층, DDL 롤백, 숫자 오버플로, 파서 우선순위, ANTLR UTF-8, `JSON_OBJECTAGG`, `WindowIterator` PG/RANGE, 가상 카탈로그 OID/타입, 인증 격리, TDS/PGWire 경계 검사, `TRY/CATCH` 내부 `GOTO` 차단, `10M` VM 스텝 가드).
 - T-SQL `COALESCE` / 숫자 변환 오류 `Msg 245` 통합 (`e2f6d7c4`, `b862cdb9`, `a794e991`).
+- SQL Server 문자열 내장 함수 엣지 케이스 정합화 (`d29c2dd7`): `CHARINDEX('', ...)` → `0`, `STUFF(..., NULL)` 구간 삭제, `SPACE(-1)` → `NULL`, `TRANSLATE` 길이 불일치 → `Msg 9828`; 158케이스 라이브 SQL Server 패리티 매트릭스 추가 (`TestE2E_MSSQL_BuiltinFunctionParityMatrix`, `146/158`, `92.41%`, `SQRT(-1)`/`ASIN(2)`/`ACOS(-2)` 의도된 `Msg 3623` 주석화 `6f44a850`).
 
 ### 2.3. 와이어 프로토콜, 문서 및 릴리즈 엔지니어링
 - SSMS/DBeaver/Beekeeper/DbGate 와이어 메타데이터 E2E 및 Gate 5 SSB OLAP 점검 추가 (`9f7289fe`).

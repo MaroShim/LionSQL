@@ -59,6 +59,7 @@ LionSQL `v0.99.0` consolidates **68+ commits** since `v0.98.0` as the final pre-
 - Capped auto eviction `threads_max` at `20` (`08d526a8`).
 - Completed `HARDEN-REVIEW-V099-1` Batches 1–5 (tx/WAL/schema limits, session lock hierarchy, DDL rollbacks, numeric overflow, parser precedence, ANTLR UTF-8, `JSON_OBJECTAGG`, `WindowIterator` PG/RANGE, virtual catalog OID/types, auth isolation, TDS/PGWire bounds, `GOTO` into `TRY/CATCH` block, `10M` VM step guard).
 - Unified T-SQL `COALESCE`/numeric coercion errors on SQL Server `Msg 245` (`e2f6d7c4`, `b862cdb9`, `a794e991`).
+- Matched SQL Server string builtin edge cases (`d29c2dd7`): `CHARINDEX('', ...)` → `0`, `STUFF(..., NULL)` deletes slice, `SPACE(-1)` → `NULL`, and `TRANSLATE` length mismatch → `Msg 9828`; added 158-case live SQL Server parity matrix (`TestE2E_MSSQL_BuiltinFunctionParityMatrix`, `146/158`, `92.41%`, `6f44a850` documenting intentional `Msg 3623` on `SQRT(-1)`/`ASIN(2)`/`ACOS(-2)`).
 
 ### 2.3. Wire Protocols, Docs & Release Engineering
 - Added SSMS/DBeaver/Beekeeper/DbGate wire metadata E2E and Gate 5 SSB OLAP check (`9f7289fe`).
