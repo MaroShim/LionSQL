@@ -668,6 +668,24 @@ LionSQL은 모든 코드 변경, 리팩토링, 기능 추가 시 엄격한 **3�
 
 ---
 
+## 호환성 경계 및 의도적 차이 (v1.0 기준)
+
+- **영구 Spec-Out (아키텍처 원칙상 제외)**:
+  - 프로세스 내 물리적 다중 DB 스토리지 분리 (단일 커널 기반 논리 3-tier 복합키 `__db_<db>_<schema>_<table>` 지원)
+  - 2PC 분산 트랜잭션 및 멀티 마스터 샤딩 (1-Writer Multi-Reader WAL 복제만 지원)
+  - `READ UNCOMMITTED` 더티 리드 및 전통적 2PL 공유 읽기 락 (Non-Blocking Read Committed / Snapshot Isolation)
+  - 양방향 스크롤 커서 (`FETCH PRIOR`/`FIRST`/`LAST`/`ABSOLUTE`/`RELATIVE`, `FORWARD_ONLY`만 지원)
+- **Post-1.0 로드맵 이관**:
+  - 다국어 Collation / Locale 확장 (`notes/COLLATION_AND_LOCALE_PLAN.ko.md`), Cross-DB `FOREIGN KEY`, TVP(`CREATE TYPE ... AS TABLE`), 멀티-스테이트먼트 TVF, `AT TIME ZONE`, `PARSE`/`TRY_PARSE`
+- **의도적 SQL Server 내장 함수 차이 (`146/158`, `92.41%`, 계산 버그 0건)**:
+  - `ROUND(...)`: 수학적 값은 동일하며 SQL Server의 입력 `NUMERIC` scale 패딩(`123.4600`, `3.0`) 대신 PG 방식의 후행 `0` 제거 형식(`123.46`, `3`)을 반환합니다. 고정 자릿수가 필요하면 `CAST(ROUND(...) AS DECIMAL(p, s))`를 명시합니다.
+  - `DATALENGTH(N'...')`: UTF-16LE(`4`) 대신 내부 UTF-8 바이트 길이(`N'한글'` -> `6`)를 반환합니다.
+  - `SQRT(-1)`, `ASIN(2)`, `ACOS(-2)`: `NaN` 대신 Windows SQL Server 공식 문서와 동일한 `Msg 3623` 오류를 발생시킵니다.
+  - `GREATEST` / `LEAST`는 SQL Server 2022+ 및 PG16 표준으로 지원하며, `COALESCE(NULL, NULL)`은 PG/표준 SQL 호환을 위해 `NULL`을 반환합니다.
+- 전체 매트릭스: [doc/TSQL_COMPATIBILITY_MATRIX.ko.md](doc/TSQL_COMPATIBILITY_MATRIX.ko.md)
+
+---
+
 ## 10. 라이선스 및 저작권 (License & Third-Party Notices)
 
 ### 오픈 소스 라이선스

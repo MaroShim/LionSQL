@@ -215,3 +215,26 @@ LionSQL은 T-SQL의 **핵심 제어 흐름(TRY/CATCH, WHILE, IF, GOTO, RETURN, s
   - `COMPAT-TSQL-MATRIX-1`: 최신 T-SQL 구현 항목 전수 동기화 완료.
   - `ARCH-LOGICAL-NAMESPACE-1` (Stage 1~2): `CREATE DATABASE`/`DROP DATABASE`/`USE <dbname>` 논리 DB 테이블·플랜·메타데이터 격리 및 3단 식별자(`db.schema.table`) 조회·조인 완료.
 - **차기 확장 (`PENDING`)**: `ARCH-LOGICAL-NAMESPACE-1` Stage 3(Cross-DB `FOREIGN KEY` 검증·연결)을 필요 시 후속 확장합니다.
+
+---
+
+## 11. 호환성 경계 및 의도적 차이 (v1.0 기준)
+
+### 11.1 영구 Spec-Out 및 Post-1.0 이관 범위
+- **영구 Spec-Out (아키텍처 원칙상 제외)**:
+  - 프로세스 내 물리적 다중 DB 스토리지 분리 (논리 3-tier 복합키 `__db_<db>_<schema>_<table>` 단일 커널 모델만 지원)
+  - 2PC 분산 트랜잭션 및 멀티 마스터 샤딩 (1-Writer Multi-Reader WAL 복제만 지원)
+  - `READ UNCOMMITTED` 더티 리드 및 전통적 2PL 공유 읽기 락 (Non-Blocking Read Committed / Snapshot Isolation)
+  - 양방향 스크롤 커서 (`FETCH PRIOR`, `FIRST`, `LAST`, `ABSOLUTE`, `RELATIVE`)
+- **Post-1.0 로드맵 이관**:
+  - 다국어 Collation / Locale 정렬 규칙 확장 ([`COLLATION_AND_LOCALE_PLAN.ko.md`](../notes/COLLATION_AND_LOCALE_PLAN.ko.md))
+  - Cross-DB `FOREIGN KEY` (`ARCH-LOGICAL-NAMESPACE-1` Stage 3)
+  - 사용자 정의 테이블 타입 / TVP (`TSQL-TVP-TYPE-1`), 멀티-스테이트먼트 TVF (`TSQL-MULTI-TVF-1`), `AT TIME ZONE`, `PARSE`/`TRY_PARSE`
+
+### 11.2 라이브 SQL Server 내장 함수 패리티 및 의도적 차이 (`146/158`, `92.41%`)
+로컬 SQL Server 오라클(`127.0.0.1:11434`, `test/e2e/mssql_function_parity_test.go`) 검증에서 확인된 12건의 차이는 모두 계산/로직 버그가 아니며 다음과 같이 고정됩니다:
+- **`ROUND` 계열 후행 `0` 표기 (5건)**: `ROUND(123.4567, 2)` 등은 수학적 값이 동일하며, SQL Server는 입력 `NUMERIC(p, s)` scale을 보존(`123.4600`, `3.0`)하는 반면 LionSQL은 PostgreSQL에 가까운 후행 `0` 제거 형식(`123.46`, `3`)을 반환합니다. 고정 자릿수 출력이 필요한 경우 `CAST(ROUND(...) AS DECIMAL(p, s))`를 명시합니다.
+- **`DATALENGTH(N'한글')` (1건)**: SQL Server는 UTF-16LE 기준 `4`, LionSQL은 내부 UTF-8 저장 인코딩 기준 `6`을 반환합니다.
+- **`SQRT(-1)`, `ASIN(2)`, `ACOS(-2)` (3건)**: Linux/컨테이너 SQL Server(`go-mssqldb`)는 `NaN`을 반환하지만, LionSQL은 Windows SQL Server 공식 문서와 동일하게 `Msg 3623` 오류를 발생시킵니다.
+- **`GREATEST`, `LEAST` (2건)**: SQL Server 2022+ 및 PostgreSQL 16 표준 함수로, 구버전 오라클 컨테이너의 `Msg 195` 대신 정상 결과(`5`, `1`)를 반환합니다.
+- **`COALESCE(NULL, NULL)` (1건)**: PG/표준 SQL 호환성을 위해 `Msg 4127` 오류 대신 `NULL`을 반환합니다.
