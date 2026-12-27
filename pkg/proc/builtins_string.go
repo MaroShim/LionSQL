@@ -395,6 +395,12 @@ func evalStringBuiltinWithErr(upper string, args []storage.Value) (storage.Value
 				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("STUFF result exceeds maximum row size %d", storage.MaxRowSize)
 			}
 		}
+	case "TRANSLATE":
+		if len(args) >= 3 && !args[0].IsNull && !args[1].IsNull && !args[2].IsNull {
+			if len([]rune(valToString(args[1]))) != len([]rune(valToString(args[2]))) {
+				return storage.NullValue(storage.TypeVarChar), fmt.Errorf("Msg 9828, Level 16, State 1: The second and third arguments of the TRANSLATE built-in function must contain an equal number of characters.") //nolint:staticcheck // SQL Server canonical Msg format
+			}
+		}
 	case "AWK", "SPLIT_PART":
 		if len(args) >= 2 && !args[0].IsNull {
 			const maxSplitElements = 100000
@@ -824,7 +830,7 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		subRunes := runes[start-1:]
 		needleRunes := []rune(sub)
 		if len(needleRunes) == 0 {
-			return storage.IntValue(int64(start))
+			return storage.IntValue(0)
 		}
 		for i := 0; i <= len(subRunes)-len(needleRunes); i++ {
 			if equalFoldRunes(subRunes[i:i+len(needleRunes)], needleRunes) {
@@ -834,7 +840,7 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		return storage.IntValue(0)
 
 	case "STUFF":
-		if len(args) < 4 || args[0].IsNull || args[1].IsNull || args[2].IsNull || args[3].IsNull {
+		if len(args) < 4 || args[0].IsNull || args[1].IsNull || args[2].IsNull {
 			return storage.NullValue(storage.TypeVarChar)
 		}
 		runes := []rune(valToString(args[0]))
@@ -846,7 +852,10 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		if args[2].Type == storage.TypeFloat || args[2].Type == storage.TypeReal {
 			length = int(args[2].FVal)
 		}
-		replacement := valToString(args[3])
+		replacement := ""
+		if !args[3].IsNull {
+			replacement = valToString(args[3])
+		}
 
 		if start < 1 || start > len(runes)+1 || length < 0 {
 			return storage.NullValue(storage.TypeVarChar)
@@ -868,7 +877,10 @@ func evalStringBuiltin(upper string, args []storage.Value) storage.Value {
 		if len(args) == 0 || args[0].IsNull {
 			return storage.NullValue(storage.TypeVarChar)
 		}
-		if args[0].IVal <= 0 {
+		if args[0].IVal < 0 {
+			return storage.NullValue(storage.TypeVarChar)
+		}
+		if args[0].IVal == 0 {
 			return storage.StringValue("")
 		}
 		n := int(args[0].IVal)
