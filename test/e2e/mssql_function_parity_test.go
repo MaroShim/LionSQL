@@ -123,6 +123,8 @@ func mssqlFunctionParityCases() []fnParityCase {
 		{"math", "SIGN_neg", "SELECT SIGN(-10)"},
 		{"math", "POWER_2_10", "SELECT POWER(2, 10)"},
 		{"math", "SQRT_16", "SELECT SQRT(16)"},
+		// Note: Linux/container SQL Server may return NaN here; Windows SQL Server docs and
+		// LionSQL intentionally raise Msg 3623 (fail-closed) for out-of-domain inputs.
 		{"math", "SQRT_neg", "SELECT SQRT(-1)"},
 		{"math", "SQUARE_5", "SELECT SQUARE(5)"},
 		{"math", "LOG_e", "SELECT ROUND(LOG(10), 6)"},
@@ -135,6 +137,7 @@ func mssqlFunctionParityCases() []fnParityCase {
 		{"math", "PI_round", "SELECT ROUND(PI(), 6)"},
 		{"math", "DEGREES_pi", "SELECT ROUND(DEGREES(PI()), 4)"},
 		{"math", "RADIANS_180", "SELECT ROUND(RADIANS(180.0), 6)"},
+		// Intentionally raises Msg 3623 in LionSQL (see SQRT_neg note above).
 		{"math", "ASIN_oob", "SELECT ASIN(2)"},
 		{"math", "ACOS_oob", "SELECT ACOS(-2)"},
 		{"math", "COT_zero", "SELECT COT(0)"},
