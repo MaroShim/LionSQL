@@ -2,7 +2,7 @@
 
 LionSQL은 **PostgreSQL과 Microsoft SQL Server T-SQL의 통합 SQL 수퍼셋(`PostgreSQL ∪ T-SQL`)**을 구현한 OLTP 데이터베이스 엔진으로, 네이티브 T-SQL(저장 프로시저 포함), PostgreSQL 호환성, 듀얼 스토리지 엔진, 서브마이크로초 쿼리 실행을 사이드카 없는 단일 정적 바이너리 하나로 제공합니다.
 
-[![Version](https://img.shields.io/badge/version-v0.98.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v0.99.0-blue.svg)](CHANGELOG.md)
 [![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8.svg?logo=go&logoColor=white)](go.mod)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](README.ko.md)

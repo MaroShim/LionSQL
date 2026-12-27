@@ -2,7 +2,7 @@
 
 LionSQL is a **unified SQL superset (`PostgreSQL ∪ T-SQL`)** OLTP database engine—delivering native Microsoft SQL Server T-SQL (including stored procedures), PostgreSQL compatibility, dual storage engines, and sub-microsecond query execution in a single static binary with zero sidecars.
 
-[![Version](https://img.shields.io/badge/version-v0.98.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v0.99.0-blue.svg)](CHANGELOG.md)
 [![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8.svg?logo=go&logoColor=white)](go.mod)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](README.md)
