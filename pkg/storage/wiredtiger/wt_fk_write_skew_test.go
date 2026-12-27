@@ -4,6 +4,7 @@ package wiredtiger_test
 
 import (
 	"errors"
+	"sync"
 	"testing"
 
 	"lionsql/pkg/storage"
@@ -352,5 +353,143 @@ func TestWT_FK_WriteSkew_RefLock_ReleasedOnRollbackAndSavepoint(t *testing.T) {
 	}
 	if err := txParent.Commit(); err != nil {
 		t.Fatalf("txParent.Commit failed: %v", err)
+	}
+}
+
+func TestWT_FK_WriteSkew_ConcurrentStress_ZeroOrphans(t *testing.T) {
+	eng := setupWTFKWriteSkewDB(t)
+
+	// Seed 20 parent rows (id = 1..20).
+	seedSess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession seed: %v", err)
+	}
+	seedTx, err := seedSess.BeginTx(storage.TxOptions{})
+	if err != nil {
+		t.Fatalf("BeginTx seed: %v", err)
+	}
+	for i := int64(2); i <= 20; i++ {
+		if err := seedTx.Insert("parent_ws", storage.Record{
+			"id":   storage.IntValue(i),
+			"code": storage.StringValue("P" + storage.IntValue(i).String()),
+			"name": storage.StringValue("p"),
+		}); err != nil {
+			t.Fatalf("seed parent %d failed: %v", i, err)
+		}
+	}
+	if err := seedTx.Commit(); err != nil {
+		t.Fatalf("seed commit failed: %v", err)
+	}
+	seedSess.Close()
+
+	const numChildWorkers = 4
+	const numParentWorkers = 4
+	const opsPerWorker = 40
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+
+	// Child inserters racing against parent deleters on overlapping parent IDs 1..20.
+	for w := 0; w < numChildWorkers; w++ {
+		w := w
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sess, err := eng.NewSession()
+			if err != nil {
+				return
+			}
+			defer sess.Close()
+			<-start
+			for i := 0; i < opsPerWorker; i++ {
+				parentID := int64((w*7+i)%20 + 1)
+				cid := int64(10000 + w*1000 + i)
+				tx, err := sess.BeginTx(storage.TxOptions{})
+				if err != nil {
+					continue
+				}
+				if err := tx.Insert("child_ws", storage.Record{
+					"cid":       storage.IntValue(cid),
+					"parent_id": storage.IntValue(parentID),
+				}); err != nil {
+					_ = tx.Rollback()
+					continue
+				}
+				if err := tx.Commit(); err != nil {
+					_ = tx.Rollback()
+				}
+			}
+		}()
+	}
+
+	for w := 0; w < numParentWorkers; w++ {
+		w := w
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sess, err := eng.NewSession()
+			if err != nil {
+				return
+			}
+			defer sess.Close()
+			<-start
+			for i := 0; i < opsPerWorker; i++ {
+				parentID := int64((w*5+i)%20 + 1)
+				tx, err := sess.BeginTx(storage.TxOptions{})
+				if err != nil {
+					continue
+				}
+				if err := tx.Delete("parent_ws", storage.IntValue(parentID)); err != nil {
+					_ = tx.Rollback()
+					continue
+				}
+				if err := tx.Commit(); err != nil {
+					_ = tx.Rollback()
+				}
+			}
+		}()
+	}
+
+	close(start)
+	wg.Wait()
+
+	// Invariant: zero orphan rows in child_ws!
+	checkSess, err := eng.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession check: %v", err)
+	}
+	defer checkSess.Close()
+	checkTx, err := checkSess.BeginTx(storage.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatalf("BeginTx check: %v", err)
+	}
+	defer checkTx.Rollback()
+
+	cur, err := checkTx.Scan("child_ws")
+	if err != nil {
+		t.Fatalf("Scan child_ws: %v", err)
+	}
+	defer cur.Close()
+
+	orphans := 0
+	for cur.Next() {
+		rec, rErr := cur.Record()
+		if rErr != nil {
+			t.Fatalf("Record child_ws: %v", rErr)
+		}
+		pID, ok := rec.Get("parent_id")
+		if !ok || pID.IsNull {
+			continue
+		}
+		if _, gErr := checkTx.Get("parent_ws", pID); gErr != nil {
+			orphans++
+			t.Errorf("orphan child row found: %+v (parent lookup err: %v)", rec, gErr)
+		}
+	}
+	if err := cur.Err(); err != nil {
+		t.Fatalf("cursor err: %v", err)
+	}
+	if orphans > 0 {
+		t.Fatalf("FK write skew invariant violated: %d orphan child rows", orphans)
 	}
 }

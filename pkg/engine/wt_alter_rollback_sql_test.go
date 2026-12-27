@@ -68,3 +68,55 @@ func TestWT_SQL_AlterTable_DropColumn_RollbackAndSavepoint(t *testing.T) {
 		t.Fatalf("unexpected rows after savepoint ROLLBACK TO: %+v", res2.Rows)
 	}
 }
+
+func TestWT_SQL_AlterTable_DropColumn_SavepointWithDMLAndNested(t *testing.T) {
+	eng := wiredtiger.New()
+	if err := eng.Open(t.TempDir()); err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer eng.Close()
+
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, Config{})
+	defer coord.Close()
+
+	sessID := "wt-alter-rb-nested"
+	for _, q := range []string{
+		`CREATE TABLE items_nested (id INT PRIMARY KEY, mid VARCHAR(32), tail INT)`,
+		`CREATE INDEX idx_items_nested_mid ON items_nested (mid)`,
+		`INSERT INTO items_nested (id, mid, tail) VALUES (1, 'one', 100), (2, 'two', 200)`,
+	} {
+		if _, err := coord.ExecuteSessionSQL(sessID, q); err != nil {
+			t.Fatalf("setup %q failed: %v", q, err)
+		}
+	}
+
+	// Nested savepoints: sp1 -> DROP indexed col mid -> INSERT/UPDATE -> sp2 -> DELETE -> ROLLBACK sp2 -> ROLLBACK sp1 -> COMMIT
+	for _, q := range []string{
+		`BEGIN TRAN`,
+		`SAVE TRANSACTION sp1`,
+		`ALTER TABLE items_nested DROP COLUMN mid`,
+		`INSERT INTO items_nested (id, tail) VALUES (3, 300)`,
+		`UPDATE items_nested SET tail = 999 WHERE id = 1`,
+		`SAVE TRANSACTION sp2`,
+		`DELETE FROM items_nested WHERE id = 2`,
+		`ROLLBACK TRANSACTION sp2`,
+		`ROLLBACK TRANSACTION sp1`,
+		`COMMIT`,
+	} {
+		if _, err := coord.ExecuteSessionSQL(sessID, q); err != nil {
+			t.Fatalf("nested savepoint sequence %q failed: %v", q, err)
+		}
+	}
+
+	res, err := coord.ExecuteSessionSQL(sessID, `SELECT id, mid, tail FROM items_nested ORDER BY id`)
+	if err != nil {
+		t.Fatalf("SELECT after nested rollback failed: %v", err)
+	}
+	if len(res.Rows) != 2 {
+		t.Fatalf("expected 2 rows after nested rollback, got %d: %+v", len(res.Rows), res.Rows)
+	}
+	if res.Rows[0]["mid"] != "one" || res.Rows[1]["mid"] != "two" {
+		t.Fatalf("expected original mid values restored, got: %+v", res.Rows)
+	}
+}
