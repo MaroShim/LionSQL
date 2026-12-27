@@ -672,11 +672,12 @@ func (s *Coordinator) execBuiltinSystemProc(procLower string, rawArgs []string, 
 		if wantView && matchOwner("dbo") && s.catalog != nil {
 			views := s.catalog.ListViews()
 			for _, v := range views {
-				if matchName(v.Name) {
+				vName := v.LogicalName()
+				if matchName(vName) || matchName(v.Name) {
 					rows = append(rows, map[string]any{
 						"TABLE_QUALIFIER": dbName,
 						"TABLE_OWNER":     "dbo",
-						"TABLE_NAME":      v.Name,
+						"TABLE_NAME":      vName,
 						"TABLE_TYPE":      "VIEW",
 						"REMARKS":         nil,
 					})

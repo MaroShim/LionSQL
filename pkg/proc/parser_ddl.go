@@ -773,7 +773,7 @@ func (p *Parser) ParseCreateTable() (*CreateTableStmt, error) {
 		rawTableName = strings.ReplaceAll(rawTableName, ". ", ".")
 		rawTableName = strings.ReplaceAll(rawTableName, " .", ".")
 	}
-	tableName := cleanSchemaPrefix(rawTableName)
+	tableName := preserveQualifiedOrCleanTableName(rawTableName)
 	if tableName == "" {
 		return nil, fmt.Errorf("invalid CREATE TABLE syntax: missing table name")
 	}
@@ -1804,7 +1804,7 @@ func (p *Parser) ParseAlterTable() (*AlterTableStmt, error) {
 	if p.curToken.Literal == "" || p.curTokenIs(TokenEOF) || p.curTokenIs(TokenSemicolon) {
 		return nil, fmt.Errorf("invalid ALTER TABLE syntax: missing table name")
 	}
-	tableName := cleanSchemaPrefix(p.curToken.Literal)
+	tableName := preserveQualifiedOrCleanTableName(p.curToken.Literal)
 	p.nextToken()
 
 	stmt := &AlterTableStmt{
@@ -2433,7 +2433,7 @@ func (p *Parser) ParseCreateIndex() (*CreateIndexStmt, error) {
 	if !p.curTokenIs(TokenIdent) {
 		return nil, fmt.Errorf("expected table name in CREATE INDEX")
 	}
-	tblName := cleanSchemaPrefix(p.curToken.Literal)
+	tblName := preserveQualifiedOrCleanTableName(p.curToken.Literal)
 	p.nextToken()
 
 	// Optional USING <method> (e.g. USING GIN, USING BTREE, USING HASH, USING BRIN)
@@ -2622,7 +2622,7 @@ func (p *Parser) parseDropTable() (*DropTableStmt, error) {
 			p.curTokenIs(TokenRestrict) || strings.EqualFold(p.curToken.Literal, "RESTRICT") {
 			break
 		}
-		name := cleanSchemaPrefix(p.curToken.Literal)
+		name := preserveQualifiedOrCleanTableName(p.curToken.Literal)
 		if name != "" {
 			names = append(names, name)
 		}
@@ -2712,7 +2712,7 @@ func (p *Parser) parseDropIndex() (*DropIndexStmt, error) {
 		if p.curTokenIs(TokenOn) || strings.EqualFold(p.curToken.Literal, "ON") {
 			p.nextToken()
 			if p.curToken.Literal != "" && !p.curTokenIs(TokenSemicolon) && !p.curTokenIs(TokenEOF) {
-				tblName = cleanSchemaPrefix(p.parseDotQualifiedIdent())
+				tblName = preserveQualifiedOrCleanTableName(p.parseDotQualifiedIdent())
 			}
 			continue
 		}
@@ -2788,7 +2788,7 @@ func (p *Parser) ParseTruncate() (*TruncateStmt, error) {
 			continue
 		}
 
-		tbl := cleanSchemaPrefix(strings.TrimSuffix(p.curToken.Literal, "*"))
+		tbl := preserveQualifiedOrCleanTableName(strings.TrimSuffix(p.curToken.Literal, "*"))
 		if tbl != "" {
 			tables = append(tables, tbl)
 		}
@@ -2833,7 +2833,7 @@ func (p *Parser) ParseDropView() (*DropViewStmt, error) {
 	if p.curToken.Literal == "" || p.curTokenIs(TokenEOF) || p.curTokenIs(TokenSemicolon) {
 		return nil, fmt.Errorf("invalid DROP VIEW syntax: missing view name")
 	}
-	viewName := cleanSchemaPrefix(p.curToken.Literal)
+	viewName := preserveQualifiedOrCleanTableName(p.curToken.Literal)
 	p.nextToken()
 
 	return &DropViewStmt{
@@ -2867,7 +2867,7 @@ func (p *Parser) ParseCreateStatistics() (*CreateStatisticsStmt, error) {
 	if p.curToken.Literal == "" || p.curTokenIs(TokenLParen) || p.curTokenIs(TokenEOF) {
 		return nil, fmt.Errorf("invalid CREATE STATISTICS syntax: expected CREATE STATISTICS <name> ON <table> (<cols>)")
 	}
-	tableName := cleanSchemaPrefix(p.curToken.Literal)
+	tableName := preserveQualifiedOrCleanTableName(p.curToken.Literal)
 	p.nextToken()
 
 	if !p.curTokenIs(TokenLParen) {
@@ -2902,7 +2902,7 @@ func (p *Parser) ParseDropStatistics() (*DropStatisticsStmt, error) {
 
 	if p.curTokenIs(TokenOn) || strings.EqualFold(p.curToken.Literal, "ON") {
 		p.nextToken() // eat ON
-		tableName := cleanSchemaPrefix(p.curToken.Literal)
+		tableName := preserveQualifiedOrCleanTableName(p.curToken.Literal)
 		p.nextToken()
 		return &DropStatisticsStmt{
 			Name:  cleanSchemaPrefix(rawFirst),

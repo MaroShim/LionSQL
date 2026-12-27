@@ -70,10 +70,24 @@ type Trigger struct {
 
 // View represents a named SQL view backed by a SELECT query.
 type View struct {
-	Name      string    `json:"name"`
-	Query     string    `json:"query"` // the SELECT body of the view
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Name        string    `json:"name"`
+	Database    string    `json:"database,omitempty"`
+	Schema      string    `json:"schema,omitempty"`
+	DisplayName string    `json:"display_name,omitempty"`
+	Query       string    `json:"query"` // the SELECT body of the view
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// LogicalName returns DisplayName when set (for views in logical databases), otherwise Name.
+func (v *View) LogicalName() string {
+	if v != nil && v.DisplayName != "" {
+		return v.DisplayName
+	}
+	if v != nil {
+		return v.Name
+	}
+	return ""
 }
 
 // StatisticDef defines an extended multi-column statistics object (C-5).

@@ -511,7 +511,13 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 				return nil, err
 			}
 		} else if stmt.From.Name != "" {
-			sch := findSchemaFromMap(schemas, stmt.From.Name)
+			var sch *storage.TableSchema
+			if stmt.From.RawName != "" && strings.Count(stmt.From.RawName, ".") >= 2 {
+				sch = findSchemaFromMap(schemas, stmt.From.RawName)
+			}
+			if sch == nil {
+				sch = findSchemaFromMap(schemas, stmt.From.Name)
+			}
 			if sch == nil {
 				if stmt.From.IsTVF || isScalarFromBuiltin(stmt.From.Name) || strings.HasPrefix(strings.ToLower(stmt.From.Name), "sys.") || isOpenRowsetBuiltin(stmt.From.Name) {
 					if err := scope.RegisterWithOpen(stmt.From.Name, stmt.From.Alias, nil, true); err != nil {
@@ -534,7 +540,13 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 					return nil, err
 				}
 			} else if j.Table.Name != "" {
-				sch := findSchemaFromMap(schemas, j.Table.Name)
+				var sch *storage.TableSchema
+				if j.Table.RawName != "" && strings.Count(j.Table.RawName, ".") >= 2 {
+					sch = findSchemaFromMap(schemas, j.Table.RawName)
+				}
+				if sch == nil {
+					sch = findSchemaFromMap(schemas, j.Table.Name)
+				}
 				if sch == nil {
 					if j.Table.IsTVF || isScalarFromBuiltin(j.Table.Name) || strings.HasPrefix(strings.ToLower(j.Table.Name), "sys.") || isOpenRowsetBuiltin(j.Table.Name) {
 						if err := scope.RegisterWithOpen(j.Table.Name, j.Table.Alias, nil, true); err != nil {
@@ -567,7 +579,13 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 				return nil, err
 			}
 		} else if stmt.From.Name != "" {
-			sch := findSchemaFromMap(schemas, stmt.From.Name)
+			var sch *storage.TableSchema
+			if stmt.From.RawName != "" && strings.Count(stmt.From.RawName, ".") >= 2 {
+				sch = findSchemaFromMap(schemas, stmt.From.RawName)
+			}
+			if sch == nil {
+				sch = findSchemaFromMap(schemas, stmt.From.Name)
+			}
 			isOpen := (sch == nil)
 			if err := joinScope.RegisterWithOpen(stmt.From.Name, stmt.From.Alias, sch, isOpen); err != nil {
 				return nil, err
@@ -580,7 +598,13 @@ func setupTableScopeAndValidateJoins(stmt *proc.GeneralSelectStmt, schemas map[s
 					return nil, err
 				}
 			} else if j.Table.Name != "" {
-				sch := findSchemaFromMap(schemas, j.Table.Name)
+				var sch *storage.TableSchema
+				if j.Table.RawName != "" && strings.Count(j.Table.RawName, ".") >= 2 {
+					sch = findSchemaFromMap(schemas, j.Table.RawName)
+				}
+				if sch == nil {
+					sch = findSchemaFromMap(schemas, j.Table.Name)
+				}
 				isOpen := (sch == nil)
 				if err := joinScope.RegisterWithOpen(j.Table.Name, j.Table.Alias, sch, isOpen); err != nil {
 					return nil, err

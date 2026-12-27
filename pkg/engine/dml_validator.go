@@ -41,30 +41,33 @@ func (s *Coordinator) ValidateDMLStatementAST(query string, cs *ClientSession) e
 		return s.validateDialectDMLFallback(query, err, cs)
 	}
 	var schemas map[string]*storage.TableSchema
-	if !sqlutil.ContainsKeyword(query, "SELECT", true) && !sqlutil.ContainsKeyword(query, "EXISTS", true) && !sqlutil.ContainsKeyword(query, "MERGE", true) {
-		if _, rawTable, ok := dmlHead(query); ok && rawTable != "" {
-			tblName := cleanIdentifier(rawTable)
-			resolvedName, synErr := s.resolveSynonymTarget(cs, rawTable)
-			if synErr != nil {
-				return synErr
-			}
-			lookupName := tblName
-			if resolvedName != rawTable {
-				lookupName = cleanIdentifier(s.resolveStorageTableName(cs, resolvedName))
-			}
-			var targetSchema *storage.TableSchema
-			if tbl, tblErr := s.getTable(cs, lookupName); tblErr == nil && tbl != nil {
-				targetSchema = tbl
-			} else if baseSchema, _, _, viewOk := s.resolveUpdatableView(cs, lookupName); viewOk && baseSchema != nil {
-				targetSchema = baseSchema
-			}
-			if targetSchema != nil {
+	if _, rawTable, ok := dmlHead(query); ok && rawTable != "" {
+		tblName := cleanIdentifier(rawTable)
+		resolvedName, synErr := s.resolveSynonymTarget(cs, rawTable)
+		if synErr != nil {
+			return synErr
+		}
+		lookupName := cleanIdentifier(s.resolveStorageTableName(cs, resolvedName))
+		var targetSchema *storage.TableSchema
+		if tbl, tblErr := s.getTable(cs, lookupName); tblErr == nil && tbl != nil {
+			targetSchema = tbl
+		} else if baseSchema, _, _, viewOk := s.resolveUpdatableView(cs, lookupName); viewOk && baseSchema != nil {
+			targetSchema = baseSchema
+		}
+		if targetSchema != nil {
+			if !sqlutil.ContainsKeyword(query, "SELECT", true) && !sqlutil.ContainsKeyword(query, "EXISTS", true) && !sqlutil.ContainsKeyword(query, "MERGE", true) {
 				schemas = map[string]*storage.TableSchema{
 					targetSchema.Name:                  targetSchema,
 					strings.ToLower(targetSchema.Name): targetSchema,
 					tblName:                            targetSchema,
 					strings.ToLower(tblName):           targetSchema,
 				}
+			} else {
+				schemas = s.buildValidationSchemas(cs)
+				schemas[tblName] = targetSchema
+				schemas[strings.ToLower(tblName)] = targetSchema
+				schemas[lookupName] = targetSchema
+				schemas[strings.ToLower(lookupName)] = targetSchema
 			}
 		}
 	}
@@ -77,31 +80,36 @@ func (s *Coordinator) ValidateDMLStatementAST(query string, cs *ClientSession) e
 func (s *Coordinator) buildValidationSchemas(cs *ClientSession) map[string]*storage.TableSchema {
 	schemas := make(map[string]*storage.TableSchema)
 	curDB := s.activeLogicalDB(cs)
+	registerSchema := func(t *storage.TableSchema) {
+		if t == nil {
+			return
+		}
+		schemas[strings.ToLower(t.Name)] = t
+		schemas[t.Name] = t
+		if t.DisplayName != "" && strings.EqualFold(t.Database, curDB) {
+			schemas[strings.ToLower(t.DisplayName)] = t
+			schemas[t.DisplayName] = t
+		}
+		if t.Database != "" && t.DisplayName != "" {
+			sch := t.Schema
+			if sch == "" {
+				sch = "dbo"
+			}
+			fq := strings.ToLower(t.Database + "." + sch + "." + t.DisplayName)
+			schemas[fq] = t
+		}
+	}
 	if s.engine != nil {
 		if tables, err := s.engine.ListTables(); err == nil {
 			for _, t := range tables {
-				if t != nil {
-					schemas[strings.ToLower(t.Name)] = t
-					schemas[t.Name] = t
-					if t.DisplayName != "" && strings.EqualFold(t.Database, curDB) {
-						schemas[strings.ToLower(t.DisplayName)] = t
-						schemas[t.DisplayName] = t
-					}
-				}
+				registerSchema(t)
 			}
 		}
 	}
 	if cs != nil {
 		if shadow := cs.GetShadowCatalog(); shadow != nil {
 			for _, t := range shadow.ListCreatedTables() {
-				if t != nil {
-					schemas[strings.ToLower(t.Name)] = t
-					schemas[t.Name] = t
-					if t.DisplayName != "" && strings.EqualFold(t.Database, curDB) {
-						schemas[strings.ToLower(t.DisplayName)] = t
-						schemas[t.DisplayName] = t
-					}
-				}
+				registerSchema(t)
 			}
 		}
 	}

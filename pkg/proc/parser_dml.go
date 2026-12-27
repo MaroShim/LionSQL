@@ -225,7 +225,7 @@ func (p *Parser) parseUpdate() (Statement, error) {
 	if !p.curTokenIs(TokenIdent) && !p.curTokenIs(TokenVariable) {
 		return nil, fmt.Errorf("expected table name in UPDATE, got %s", p.curToken.Literal)
 	}
-	tblName := cleanSchemaPrefix(p.curToken.Literal)
+	tblName := preserveQualifiedOrCleanTableName(p.curToken.Literal)
 	p.nextToken()
 
 	if !p.curTokenIs(TokenSet) {
@@ -364,7 +364,7 @@ func (p *Parser) parseDelete() (Statement, error) {
 	if !p.curTokenIs(TokenIdent) && !p.curTokenIs(TokenVariable) {
 		return nil, fmt.Errorf("expected table name in DELETE, got %s", p.curToken.Literal)
 	}
-	tblName := cleanSchemaPrefix(p.curToken.Literal)
+	tblName := preserveQualifiedOrCleanTableName(p.curToken.Literal)
 	p.nextToken()
 
 	outputCols, intoVars, intoTable, intoTableCols := p.parseOutputClause()
@@ -1718,7 +1718,7 @@ func (p *Parser) parseGeneralInsert() (Statement, error) {
 	if !p.curTokenIs(TokenIdent) && !p.curTokenIs(TokenVariable) {
 		return nil, fmt.Errorf("expected table name in INSERT, got %s", p.curToken.Literal)
 	}
-	tblName := cleanSchemaPrefix(p.curToken.Literal)
+	tblName := preserveQualifiedOrCleanTableName(p.curToken.Literal)
 	p.nextToken()
 	if p.curTokenIs(TokenAs) {
 		p.nextToken() // eat AS

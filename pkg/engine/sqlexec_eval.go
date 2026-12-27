@@ -1245,16 +1245,50 @@ func deduplicateRowsAndValues(rows []map[string]any, values [][]any) ([]map[stri
 // Multiple views are accumulated into a single WITH clause.
 // Returns the rewritten query and true if at least one view was found.
 func (s *Coordinator) rewriteViewsAsCTE(query string) (string, bool) {
+	return s.rewriteViewsAsCTEForSession(query, nil)
+}
+
+func (s *Coordinator) rewriteViewsAsCTEForSession(query string, cs *ClientSession) (string, bool) {
 	views := s.catalog.ListViews()
 	if len(views) == 0 {
 		return query, false
 	}
 
+	activeDB := ""
+	if cs != nil {
+		activeDB = s.activeLogicalDB(cs)
+	}
+
 	// Collect all views referenced in this query (word-boundary match against view names).
 	var cteParts []string
+	rewrittenQuery := query
 	for _, v := range views {
-		if sqlutil.ContainsKeyword(query, v.Name, false) {
+		if sqlutil.ContainsKeyword(rewrittenQuery, v.Name, false) {
 			cteParts = append(cteParts, fmt.Sprintf("%s AS (%s)", v.Name, v.Query))
+			continue
+		}
+		dbName := v.Database
+		schName := v.Schema
+		dispName := v.DisplayName
+		if schName == "" {
+			schName = "dbo"
+		}
+		if dbName != "" && dispName != "" {
+			fq := dbName + "." + schName + "." + dispName
+			if idx := findCaseInsensitiveSubstring(rewrittenQuery, fq); idx >= 0 {
+				cteParts = append(cteParts, fmt.Sprintf("%s AS (%s)", v.Name, v.Query))
+				rewrittenQuery = rewrittenQuery[:idx] + v.Name + rewrittenQuery[idx+len(fq):]
+				continue
+			}
+			if activeDB != "" && strings.EqualFold(activeDB, dbName) {
+				if sqlutil.ContainsKeyword(rewrittenQuery, dispName, false) {
+					cteParts = append(cteParts, fmt.Sprintf("%s AS (%s)", v.Name, v.Query))
+					rewrittenQuery = sqlutil.SubstituteIdentsSinglePass(rewrittenQuery, map[string]string{
+						dispName: v.Name,
+					})
+					continue
+				}
+			}
 		}
 	}
 
@@ -1262,8 +1296,12 @@ func (s *Coordinator) rewriteViewsAsCTE(query string) (string, bool) {
 		return query, false
 	}
 
-	rewritten := "WITH " + strings.Join(cteParts, ", ") + " " + query
+	rewritten := "WITH " + strings.Join(cteParts, ", ") + " " + rewrittenQuery
 	return rewritten, true
+}
+
+func findCaseInsensitiveSubstring(haystack, needle string) int {
+	return strings.Index(strings.ToLower(haystack), strings.ToLower(needle))
 }
 
 // parseEqualityConditions parses AND-separated equality conditions (col = val) from a WHERE clause.

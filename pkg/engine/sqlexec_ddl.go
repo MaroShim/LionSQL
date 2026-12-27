@@ -1729,11 +1729,15 @@ func (s *Coordinator) execCreateView(query string, start time.Time, cs *ClientSe
 		return nil, fmt.Errorf("invalid CREATE VIEW syntax: missing view name")
 	}
 
-	viewName := cleanIdentifier(tokens[0])
+	dbName, schemaName, displayName, storageName := s.resolveLogicalTable(cs, tokens[0])
+	viewName := cleanIdentifier(storageName)
 
 	view := &catalog.View{
-		Name:  viewName,
-		Query: selectQuery,
+		Name:        viewName,
+		Database:    dbName,
+		Schema:      schemaName,
+		DisplayName: displayName,
+		Query:       selectQuery,
 	}
 
 	cmdName := "CREATE VIEW"
@@ -1789,8 +1793,9 @@ func (s *Coordinator) execDropView(query string, start time.Time, cs *ClientSess
 		return nil, err
 	}
 
-	oldV, _ := s.catalog.GetView(stmt.Name)
-	if err := s.catalog.DropView(stmt.Name); err != nil {
+	viewName := cleanIdentifier(s.resolveStorageTableName(cs, stmt.Name))
+	oldV, _ := s.catalog.GetView(viewName)
+	if err := s.catalog.DropView(viewName); err != nil {
 		if stmt.IfExists {
 			return &QueryResult{
 				Success:      true,

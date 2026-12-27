@@ -1136,6 +1136,7 @@ func execSysObjectsMetadata(src Source, sql string) (*Result, error) {
 
 	views := src.GetSortedViews()
 	for vIdx, v := range views {
+		vName := v.LogicalName()
 		allRows = append(allRows, map[string]any{
 			"objectId":    2000 + vIdx,
 			"object_id":   2000 + vIdx,
@@ -1145,15 +1146,15 @@ func execSysObjectsMetadata(src Source, sql string) (*Result, error) {
 			"create_date": defaultDate,
 			"type":        "V",
 			"type_desc":   "VIEW",
-			"pureName":    v.Name,
-			"pure_name":   v.Name,
-			"name":        v.Name,
+			"pureName":    vName,
+			"pure_name":   vName,
+			"name":        vName,
 			"schemaName":  "dbo",
 			"schema_name": "dbo",
 			"schema":      "dbo",
-			"table":       v.Name,
+			"table":       vName,
 			"s.name":      "dbo",
-			"o.name":      v.Name,
+			"o.name":      vName,
 			"schema_id":   1,
 			"role":        nil,
 			"select":      1,
@@ -1710,10 +1711,11 @@ func execSysObjectsViews(src Source, sql string) (*Result, error) {
 
 	views := src.GetSortedViews()
 	for vIdx, v := range views {
+		vName := v.LogicalName()
 		allRows = append(allRows, map[string]any{
-			"pureName":    v.Name,
-			"pure_name":   v.Name,
-			"name":        v.Name,
+			"pureName":    vName,
+			"pure_name":   vName,
+			"name":        vName,
 			"schemaName":  "dbo",
 			"schema_name": "dbo",
 			"objectId":    2000 + vIdx,
@@ -1767,10 +1769,11 @@ func execSysCommentsSqlCode(src Source, sql string) (*Result, error) {
 
 	views := src.GetSortedViews()
 	for vIdx, v := range views {
+		vName := v.LogicalName()
 		allRows = append(allRows, map[string]any{
-			"pureName":                v.Name,
-			"pure_name":               v.Name,
-			"name":                    v.Name,
+			"pureName":                vName,
+			"pure_name":               vName,
+			"name":                    vName,
 			"schemaName":              "dbo",
 			"schema_name":             "dbo",
 			"codeText":                v.Query,
@@ -1961,7 +1964,7 @@ func execSysAllObjectsJoined(src Source, sql string) (*Result, error) {
 	views := src.GetSortedViews()
 	for vIdx, v := range views {
 		allRows = append(allRows, map[string]any{
-			"name":                v.Name,
+			"name":                v.LogicalName(),
 			"object_id":           2000 + vIdx,
 			"principal_id":        nil,
 			"schema_id":           1,

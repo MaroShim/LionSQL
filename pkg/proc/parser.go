@@ -382,6 +382,26 @@ func cleanSchemaPrefix(name string) string {
 	return CleanSchemaPrefix(name)
 }
 
+// preserveQualifiedOrCleanTableName keeps true 3-tier db.schema.table identifiers intact
+// (non-empty db and table segments) so engine logical-database resolution can map them to
+// __db_<db>_<schema>_<table>, while preserving legacy CleanSchemaPrefix behavior for
+// 1-tier, 2-tier, and omitted-segment names (e.g. "..t", ".s.t").
+func preserveQualifiedOrCleanTableName(name string) string {
+	trimmed := strings.TrimSpace(name)
+	if sqlutil.FindTopLevelChar(trimmed, '.') >= 0 {
+		parts := sqlutil.SplitTopLevel(trimmed, '.')
+		if len(parts) >= 3 {
+			dbPart := strings.TrimSpace(parts[len(parts)-3])
+			schPart := strings.TrimSpace(parts[len(parts)-2])
+			tblPart := strings.TrimSpace(parts[len(parts)-1])
+			if dbPart != "" && schPart != "" && tblPart != "" {
+				return trimmed
+			}
+		}
+	}
+	return CleanSchemaPrefix(trimmed)
+}
+
 func isSetOpIdent(tok Token) bool {
 	if tok.Type != TokenIdent {
 		return false

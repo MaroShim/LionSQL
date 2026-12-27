@@ -241,14 +241,14 @@ func (s *Coordinator) resolveLogicalTable(cs *ClientSession, rawIdent string) (d
 // ResolveTableInActiveDB resolves rawIdent against an explicit active logical database name
 // for contexts (such as the VDBE VM) that only hold the session's active database string.
 func ResolveTableInActiveDB(activeDB, rawIdent string) string {
-	if isDefaultLogicalDB(activeDB) {
-		return ""
-	}
 	trimmed := strings.TrimSpace(rawIdent)
 	if trimmed == "" || isEphemeralOrInternalTable(trimmed) {
 		return ""
 	}
 	parts := sqlutil.SplitTopLevel(trimmed, '.')
+	if len(parts) < 3 && isDefaultLogicalDB(activeDB) {
+		return ""
+	}
 	var explicitDB, explicitSchema, tblPart string
 	switch {
 	case len(parts) >= 3:

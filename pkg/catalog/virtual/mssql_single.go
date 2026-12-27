@@ -432,7 +432,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 		if src != nil {
 			for vIdx, v := range src.GetSortedViews() {
 				allRows = append(allRows, map[string]any{
-					"name":                v.Name,
+					"name":                v.LogicalName(),
 					"object_id":           viewObjectID(vIdx),
 					"id":                  viewObjectID(vIdx),
 					"uid":                 1,
@@ -476,7 +476,7 @@ func GenerateSysCatalogRows(src Source, norm string, currDb string) (columns []s
 		if src != nil {
 			for vIdx, v := range src.GetSortedViews() {
 				allRows = append(allRows, map[string]any{
-					"name":        v.Name,
+					"name":        v.LogicalName(),
 					"object_id":   viewObjectID(vIdx),
 					"schema_id":   1,
 					"create_date": defaultDate,
