@@ -1,13 +1,13 @@
 class Lionsql < Formula
   desc "Autonomous high-concurrency embedded OLTP database engine (PGWire & TDS)"
   homepage "https://github.com/MaroShim/LionSQL"
-  version "0.97.0"
+  version "0.99.0"
   license "Apache-2.0"
 
   on_macos do
     on_arm do
-      url "https://github.com/MaroShim/LionSQL/releases/download/v0.97.0/lionsql-darwin-arm64"
-      sha256 "f17fc00d9ed902266a515615ac7c419e118a61d934f0fb0e954087527e59697f"
+      url "https://github.com/MaroShim/LionSQL/releases/download/v0.99.0/lionsql-darwin-arm64"
+      sha256 "e1eea3dcab286f6c1f5178910856b37dd68096471b1e044ae20cd6775113f9b0"
 
       def install
         bin.install "lionsql-darwin-arm64" => "lionsql"
@@ -17,8 +17,8 @@ class Lionsql < Formula
 
   on_linux do
     on_intel do
-      url "https://github.com/MaroShim/LionSQL/releases/download/v0.97.0/lionsql-linux-amd64"
-      sha256 "90d8a103ad7bf5d287b57859ab721b052f3eaba4516fd2f36057c291987f2ba7"
+      url "https://github.com/MaroShim/LionSQL/releases/download/v0.99.0/lionsql-linux-amd64"
+      sha256 "a61095e37ba2a894cafeeb8d14b5100a38ca6fe106f8e31649f705286ff2736d"
 
       def install
         bin.install "lionsql-linux-amd64" => "lionsql"
