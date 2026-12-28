@@ -93,4 +93,19 @@ func TestInferParamOID_EdgeCases(t *testing.T) {
 	if got := wire.InferParamOID(q6, 1); got != 25 {
 		t.Errorf("InferParamOID with multiple $1 = %d; want 25", got)
 	}
+
+	// 7. Prisma 6 pg_views & information_schema.sequences ANY($1) queries
+	for _, tc := range []struct {
+		name string
+		sql  string
+		want int32
+	}{
+		{"schemaname", "SELECT viewname FROM pg_catalog.pg_views WHERE schemaname = ANY ( $1 )", 1009},
+		{"sequence_schema", "SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = ANY ( $1 )", 1009},
+		{"table_schema", "SELECT table_name FROM information_schema.tables WHERE table_schema = ANY ( $1 )", 1009},
+	} {
+		if got := wire.InferParamOID(tc.sql, 1); got != tc.want {
+			t.Errorf("InferParamOID(%s) = %d; want %d", tc.name, got, tc.want)
+		}
+	}
 }

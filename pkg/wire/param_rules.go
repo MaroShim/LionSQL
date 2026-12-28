@@ -30,6 +30,56 @@ var defaultParamOIDRules = map[string]ParamRule{
 		ScalarOID:   25,   // text
 		ArrayOID:    1009, // _text
 	},
+	"SCHEMANAME": {
+		ColumnToken: "SCHEMANAME",
+		ScalarOID:   25,   // text
+		ArrayOID:    1009, // _text
+	},
+	"VIEWNAME": {
+		ColumnToken: "VIEWNAME",
+		ScalarOID:   25,   // text
+		ArrayOID:    1009, // _text
+	},
+	"TABLENAME": {
+		ColumnToken: "TABLENAME",
+		ScalarOID:   25,   // text
+		ArrayOID:    1009, // _text
+	},
+	"TABLE_SCHEMA": {
+		ColumnToken: "TABLE_SCHEMA",
+		ScalarOID:   25,   // text
+		ArrayOID:    1009, // _text
+	},
+	"TABLE_NAME": {
+		ColumnToken: "TABLE_NAME",
+		ScalarOID:   25,   // text
+		ArrayOID:    1009, // _text
+	},
+	"SEQUENCE_SCHEMA": {
+		ColumnToken: "SEQUENCE_SCHEMA",
+		ScalarOID:   25,   // text
+		ArrayOID:    1009, // _text
+	},
+	"SEQUENCE_NAME": {
+		ColumnToken: "SEQUENCE_NAME",
+		ScalarOID:   25,   // text
+		ArrayOID:    1009, // _text
+	},
+	"ROUTINE_SCHEMA": {
+		ColumnToken: "ROUTINE_SCHEMA",
+		ScalarOID:   25,   // text
+		ArrayOID:    1009, // _text
+	},
+	"ROUTINE_NAME": {
+		ColumnToken: "ROUTINE_NAME",
+		ScalarOID:   25,   // text
+		ArrayOID:    1009, // _text
+	},
+	"INDEXNAME": {
+		ColumnToken: "INDEXNAME",
+		ScalarOID:   25,   // text
+		ArrayOID:    1009, // _text
+	},
 	"RELNAME": {
 		ColumnToken: "RELNAME",
 		ScalarOID:   25,   // text
