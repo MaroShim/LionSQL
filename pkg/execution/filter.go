@@ -312,6 +312,19 @@ func EvalConditionTupleWithContextErr(t Tuple, cond string, subExec proc.Subquer
 		return false, nil
 	}
 
+	if pred, ok := sqlutil.ParseInPredicate(cond); ok && len(pred.Items) == 1 {
+		trimmedItem := strings.TrimSpace(pred.Items[0])
+		if strings.HasPrefix(trimmedItem, "__subq_hashset_") && strings.HasSuffix(trimmedItem, "__") {
+			set, found := proc.LookupSubqueryHashSet(trimmedItem)
+			if !found {
+				return false, fmt.Errorf("subquery hashset token %q expired or missing", trimmedItem)
+			}
+			val, ok := lookupVal(t, pred.Column)
+			normKey, isNull := proc.NormalizeSubqueryKey(val)
+			return set.Evaluate(normKey, !ok || isNull, pred.IsNot), nil
+		}
+	}
+
 	// Try AST expression parsing
 	p := proc.NewParser(proc.NewLexer(cond))
 	expr := p.ParseExpr()
@@ -379,6 +392,7 @@ func evalSinglePredicate(t Tuple, cond string, sessionVars map[string]any) bool 
 					normKey, isNull := proc.NormalizeSubqueryKey(val)
 					return set.Evaluate(normKey, !ok || isNull, pred.IsNot)
 				}
+				return false
 			}
 		}
 		if !ok || val == nil {
@@ -386,17 +400,26 @@ func evalSinglePredicate(t Tuple, cond string, sessionVars map[string]any) bool 
 		}
 		strVal := fmt.Sprintf("%v", val)
 		found := false
+		hasNull := false
 		for _, rawItem := range pred.Items {
-			item := strings.Trim(strings.TrimSpace(rawItem), "'\"")
+			trimmed := strings.TrimSpace(rawItem)
+			if strings.EqualFold(trimmed, "NULL") {
+				hasNull = true
+				continue
+			}
+			item := strings.Trim(trimmed, "'\"")
 			if strings.EqualFold(strVal, item) {
 				found = true
 				break
 			}
 		}
-		if pred.IsNot {
-			return !found
+		if found {
+			return !pred.IsNot
 		}
-		return found
+		if hasNull && pred.IsNot {
+			return false
+		}
+		return pred.IsNot
 	}
 
 	// Comparison operators (context-aware: ignores operators inside string literals, brackets, comments, or parens)

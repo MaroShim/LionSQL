@@ -403,11 +403,7 @@ func ParseBinaryComparison(s string) (*BinaryComparison, bool) {
 						}
 					}
 					left := strings.TrimSpace(s[:i])
-					right := strings.TrimSpace(s[i+opLen:])
-					// Strip trailing SQL line comment from right if present
-					if commentIdx := strings.Index(right, "--"); commentIdx != -1 {
-						right = strings.TrimSpace(right[:commentIdx])
-					}
+					right := stripTrailingSQLComment(strings.TrimSpace(s[i+opLen:]))
 					if left != "" && right != "" {
 						fullCol := CleanIdentifierParts(left)
 						if strings.Contains(left, "->") {
@@ -434,6 +430,58 @@ func ParseBinaryComparison(s string) (*BinaryComparison, bool) {
 	}
 
 	return nil, false
+}
+
+// stripTrailingSQLComment removes a trailing "-- ..." line comment only when it
+// appears outside string literals, quoted/bracketed identifiers, and block comments.
+func stripTrailingSQLComment(s string) string {
+	var quote byte
+	inBracket := false
+	inBlock := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if inBlock {
+			if ch == '*' && i+1 < len(s) && s[i+1] == '/' {
+				inBlock = false
+				i++
+			}
+			continue
+		}
+		if quote != 0 {
+			if ch == quote {
+				if i+1 < len(s) && s[i+1] == quote {
+					i++
+					continue
+				}
+				quote = 0
+			}
+			continue
+		}
+		if inBracket {
+			if ch == ']' {
+				if i+1 < len(s) && s[i+1] == ']' {
+					i++
+					continue
+				}
+				inBracket = false
+			}
+			continue
+		}
+		if ch == '-' && i+1 < len(s) && s[i+1] == '-' {
+			return strings.TrimSpace(s[:i])
+		}
+		if ch == '/' && i+1 < len(s) && s[i+1] == '*' {
+			inBlock = true
+			i++
+			continue
+		}
+		if ch == '\'' || ch == '"' || ch == '`' {
+			quote = ch
+		} else if ch == '[' {
+			inBracket = true
+		}
+	}
+	return s
 }
 
 // DesugarBareTableIn rewrites SQLite-style bare table IN expressions:

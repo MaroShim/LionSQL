@@ -2934,7 +2934,8 @@ func (s *Coordinator) checkWriteAllowed() error {
 	return nil
 }
 
-// checkDDLAllowed verifies replica read-only mode and active session read-only transaction mode.
+// checkDDLAllowed verifies replica read-only mode, active session read-only transaction mode,
+// and RBAC DDL authorization when authentication is enabled.
 func (s *Coordinator) checkDDLAllowed(cs *ClientSession) error {
 	if err := s.checkWriteAllowed(); err != nil {
 		return err
@@ -2947,7 +2948,7 @@ func (s *Coordinator) checkDDLAllowed(cs *ClientSession) error {
 			return fmt.Errorf("Msg 3923, Level 16, State 1: Cannot execute DDL statements in a read-only transaction.")
 		}
 	}
-	return nil
+	return s.checkObjectDDLPermission(cs)
 }
 
 // SQLError represents a structured SQL Server error containing error number, severity, and state.

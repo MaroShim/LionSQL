@@ -1968,13 +1968,6 @@ func (f *VMFrame) bindWhereVariables(where string) string {
 		if !seen[lowerK] {
 			seen[lowerK] = true
 			bindings = append(bindings, varBinding{name: tblKey, val: physName})
-			if strings.HasPrefix(tblKey, "#") {
-				bare := strings.TrimPrefix(tblKey, "#")
-				if !seen[bare] {
-					seen[bare] = true
-					bindings = append(bindings, varBinding{name: bare, val: physName})
-				}
-			}
 		}
 	}
 
@@ -1986,6 +1979,10 @@ func (f *VMFrame) bindWhereVariables(where string) string {
 		res = replaceVariableBoundaries(res, b.name, b.val)
 	}
 	return res
+}
+
+func isVarBoundaryChar(b byte) bool {
+	return sqlutil.IsIdentChar(b) || b == '@' || b == '#' || b == '$'
 }
 
 func replaceVariableBoundaries(s, target, replacement string) string {
@@ -2005,7 +2002,7 @@ func replaceVariableBoundaries(s, target, replacement string) string {
 	for i := 0; i < n; i++ {
 		ch := s[i]
 
-		// Comments
+		// Active comments
 		if inLineComment {
 			sb.WriteByte(ch)
 			if ch == '\n' {
@@ -2022,20 +2019,8 @@ func replaceVariableBoundaries(s, target, replacement string) string {
 			}
 			continue
 		}
-		if ch == '-' && i+1 < n && s[i+1] == '-' {
-			sb.WriteString("--")
-			i++
-			inLineComment = true
-			continue
-		}
-		if ch == '/' && i+1 < n && s[i+1] == '*' {
-			sb.WriteString("/*")
-			i++
-			inBlockComment = true
-			continue
-		}
 
-		// Quotes
+		// Active quotes/brackets must be checked before starting comments
 		if inSingleQuote {
 			sb.WriteByte(ch)
 			if ch == '\'' {
@@ -2068,6 +2053,21 @@ func replaceVariableBoundaries(s, target, replacement string) string {
 			continue
 		}
 
+		// Start comments
+		if ch == '-' && i+1 < n && s[i+1] == '-' {
+			sb.WriteString("--")
+			i++
+			inLineComment = true
+			continue
+		}
+		if ch == '/' && i+1 < n && s[i+1] == '*' {
+			sb.WriteString("/*")
+			i++
+			inBlockComment = true
+			continue
+		}
+
+		// Start quotes/brackets
 		if ch == '\'' {
 			inSingleQuote = true
 			sb.WriteByte(ch)
@@ -2086,8 +2086,8 @@ func replaceVariableBoundaries(s, target, replacement string) string {
 
 		// Check word boundary matching
 		if i+tLen <= n && strings.EqualFold(s[i:i+tLen], target) {
-			// Boundary before: start of string or non-ident
-			leftOk := (i == 0 || !sqlutil.IsIdentChar(s[i-1]))
+			// Boundary before: start of string or non-ident (including @/#/$ to preserve @@VAR)
+			leftOk := (i == 0 || !isVarBoundaryChar(s[i-1]))
 			// Boundary after: end of string or non-ident
 			rightOk := (i+tLen == n || !sqlutil.IsIdentChar(s[i+tLen]))
 			if leftOk && rightOk {

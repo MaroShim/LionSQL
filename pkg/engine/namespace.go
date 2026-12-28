@@ -97,25 +97,19 @@ func (s *Coordinator) DropLogicalDatabase(rawName string, ifExists bool) error {
 
 	if s.engine != nil {
 		if tables, err := s.engine.ListTables(); err == nil {
-			dbPrefix := "__db_" + dbName + "_"
 			var remaining []*storage.TableSchema
 			for _, t := range tables {
 				if t == nil {
 					continue
 				}
 				lowerName := strings.ToLower(t.Name)
-				if strings.EqualFold(t.Database, dbName) || strings.Contains(lowerName, dbPrefix) {
+				if strings.EqualFold(t.Database, dbName) {
 					remaining = append(remaining, t)
 					if s.catalog != nil {
-						for _, tblKey := range []string{t.Name, t.DisplayName} {
-							if tblKey == "" {
-								continue
-							}
-							for _, trg := range s.catalog.GetTableTriggers(tblKey) {
-								_ = s.catalog.DropTrigger(trg.Name)
-								if s.executor != nil {
-									s.executor.UnregisterTrigger(trg.Name)
-								}
+						for _, trg := range s.catalog.GetTableTriggers(t.Name) {
+							_ = s.catalog.DropTrigger(trg.Name)
+							if s.executor != nil {
+								s.executor.UnregisterTrigger(trg.Name)
 							}
 						}
 						for _, col := range t.Columns {

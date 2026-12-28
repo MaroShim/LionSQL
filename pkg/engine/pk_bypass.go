@@ -414,12 +414,16 @@ func (s *Coordinator) tryPKLookupBypass(query string, start time.Time, cs *Clien
 			SchemaVersion: currSchemaVer,
 		}
 
-		s.pkBypassMu.Lock()
-		if len(s.pkBypassCache) >= 2048 {
-			s.pkBypassCache = make(map[uint64]*PKLookupPlan, 256)
+		// Do not cache uncommitted ShadowCatalog schemas into the global bypass cache.
+		hasShadow := cs != nil && cs.GetShadowCatalog() != nil
+		if !hasShadow {
+			s.pkBypassMu.Lock()
+			if len(s.pkBypassCache) >= 2048 {
+				s.pkBypassCache = make(map[uint64]*PKLookupPlan, 256)
+			}
+			s.pkBypassCache[pq.templateKey] = plan
+			s.pkBypassMu.Unlock()
 		}
-		s.pkBypassCache[pq.templateKey] = plan
-		s.pkBypassMu.Unlock()
 	}
 
 	// Respect in-transaction DROP TABLE in ShadowCatalog

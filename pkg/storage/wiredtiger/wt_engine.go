@@ -2553,100 +2553,155 @@ func (e *Engine) AlterTableInTx(tx storage.Transaction, tableName string, mutato
 	}
 
 	var activeSess *C.WT_SESSION
+	var activeWTSess *WTSession
 	var activeWTTx *WTTx
-	if wtTx, ok := tx.(*WTTx); ok && wtTx != nil && !wtTx.closed && wtTx.sess != nil && !wtTx.sess.closed {
-		activeWTTx = wtTx
-		activeSess = wtTx.sess.sess
-	}
-
-	e.schemaEpochLock.Lock()
-	defer e.schemaEpochLock.Unlock()
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	t, exists := sqlutil.MapGetFold(e.tables, tableName)
-	if !exists {
-		return fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
-	}
-
-	trialSchema := t.Clone()
-	if err := mutator(&trialSchema); err != nil {
-		return err
-	}
-	if len(trialSchema.Columns) > storage.MaxColumnsPerTable {
-		return fmt.Errorf("%w: altered table %q would have %d columns (max %d)", storage.ErrTooManyColumns, tableName, len(trialSchema.Columns), storage.MaxColumnsPerTable)
-	}
-	if err := trialSchema.ValidateRowSize(); err != nil {
-		return err
-	}
-
-	// [Invariant 13: Row-Threshold DROP COLUMN Policy]
-	// Empty tables (0 rows) and small tables (< MaxDropColumnReencodeRows) allow dropping
-	// columns at any position via tuple re-encoding. Tables with >= MaxDropColumnReencodeRows
-	// fail-closed immediately before scanning to prevent long locks and memory spikes.
-	needsReencode := len(trialSchema.Columns) < len(t.Columns)
-	if needsReencode {
-		if rowCnt := e.getRowCountAtomicLocked(t.Name).Load(); rowCnt >= storage.MaxDropColumnReencodeRows {
-			return fmt.Errorf("%w (table %q has %d rows, limit %d)", storage.ErrDropColumnTooManyRows, tableName, rowCnt, storage.MaxDropColumnReencodeRows)
+	if wtTx, ok := tx.(*WTTx); ok && wtTx != nil {
+		wtTx.mu.Lock()
+		txClosed := wtTx.closed
+		ws := wtTx.sess
+		wtTx.mu.Unlock()
+		if !txClosed && ws != nil {
+			ws.mu.Lock()
+			if !ws.closed && ws.sess != nil {
+				activeWTTx = wtTx
+				activeWTSess = ws
+				activeSess = ws.sess
+			}
+			ws.mu.Unlock()
 		}
-	} else {
-		for i := 0; i < len(t.Columns) && i < len(trialSchema.Columns); i++ {
-			if !strings.EqualFold(trialSchema.Columns[i].Name, t.Columns[i].Name) || trialSchema.Columns[i].Type != t.Columns[i].Type {
-				needsReencode = true
-				break
+	}
+
+	var updatedTableName string
+	var updatedGen uint64
+	var pendingUndo []*storage.PhysiologicalRecord
+	var invalidatedPKs []string
+	var err error
+
+	func() {
+		e.schemaEpochLock.Lock()
+		defer e.schemaEpochLock.Unlock()
+		e.mu.Lock()
+		defer e.mu.Unlock()
+
+		t, exists := sqlutil.MapGetFold(e.tables, tableName)
+		if !exists {
+			err = fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
+			return
+		}
+
+		prevSchema := t.Clone()
+		trialSchema := t.Clone()
+		if mErr := mutator(&trialSchema); mErr != nil {
+			err = mErr
+			return
+		}
+		if len(trialSchema.Columns) > storage.MaxColumnsPerTable {
+			err = fmt.Errorf("%w: altered table %q would have %d columns (max %d)", storage.ErrTooManyColumns, tableName, len(trialSchema.Columns), storage.MaxColumnsPerTable)
+			return
+		}
+		if vErr := trialSchema.ValidateRowSize(); vErr != nil {
+			err = vErr
+			return
+		}
+
+		// [Invariant 13: Row-Threshold DROP COLUMN Policy]
+		// Empty tables (0 rows) and small tables (< MaxDropColumnReencodeRows) allow dropping
+		// columns at any position via tuple re-encoding. Tables with >= MaxDropColumnReencodeRows
+		// fail-closed immediately before scanning to prevent long locks and memory spikes.
+		needsReencode := len(trialSchema.Columns) < len(t.Columns)
+		if needsReencode {
+			if rowCnt := e.getRowCountAtomicLocked(t.Name).Load(); rowCnt >= storage.MaxDropColumnReencodeRows {
+				err = fmt.Errorf("%w (table %q has %d rows, limit %d)", storage.ErrDropColumnTooManyRows, tableName, rowCnt, storage.MaxDropColumnReencodeRows)
+				return
+			}
+		} else {
+			for i := 0; i < len(t.Columns) && i < len(trialSchema.Columns); i++ {
+				if !strings.EqualFold(trialSchema.Columns[i].Name, t.Columns[i].Name) || trialSchema.Columns[i].Type != t.Columns[i].Type {
+					needsReencode = true
+					break
+				}
 			}
 		}
-	}
-	if needsReencode {
-		if activeSess != nil || e.tableHasRowsLocked(t) {
-			if err := e.reencodeTableRowsLocked(activeSess, activeWTTx, t, &trialSchema); err != nil {
-				return fmt.Errorf("failed to re-encode rows on ALTER TABLE: %w", err)
+		if !t.IsPartitioned() && trialSchema.IsPartitioned() {
+			keys, partErr := e.ensurePartitionKeysLoaded(&trialSchema)
+			if partErr != nil {
+				err = partErr
+				return
+			}
+			if len(keys) > storage.MaxPartitionsPerTable {
+				err = storage.ErrTooManyPartitions
+				return
 			}
 		}
-	}
 
-	if !t.IsPartitioned() && trialSchema.IsPartitioned() {
-		keys, partErr := e.ensurePartitionKeysLoaded(&trialSchema)
-		if partErr != nil {
-			return partErr
+		if needsReencode {
+			if activeSess != nil || e.tableHasRowsLocked(t) {
+				var rErr error
+				pendingUndo, invalidatedPKs, rErr = e.reencodeTableRowsLocked(activeSess, activeWTSess, activeWTTx != nil, t, &trialSchema)
+				if rErr != nil {
+					err = fmt.Errorf("failed to re-encode rows on ALTER TABLE: %w", rErr)
+					return
+				}
+			}
 		}
-		if len(keys) > storage.MaxPartitionsPerTable {
-			return storage.ErrTooManyPartitions
+
+		e.evictAllCursors(t.Name)
+		if t.PhysicalName != "" && t.PhysicalName != t.Name {
+			e.evictAllCursors(t.PhysicalName)
 		}
+
+		trialSchema.Generation++
+		*t = trialSchema
+		if saveErr := e.saveCatalog(); saveErr != nil {
+			*t = prevSchema
+			if activeSess != nil && len(pendingUndo) > 0 {
+				e.revertReencodedRowsLocked(activeSess, activeWTSess, t, pendingUndo)
+				pendingUndo = nil
+				invalidatedPKs = nil
+			}
+			err = saveErr
+			return
+		}
+		e.schemaEpoch.Add(1)
+		e.refreshTablesSnapLocked()
+		updatedTableName = t.Name
+		updatedGen = trialSchema.Generation
+
+		if !storage.IsTemporaryTable(tableName) {
+			walSchema := trialSchema.Clone()
+			e.recordWALLocked([]memengine.WALOp{{
+				Type:   memengine.OpAlterTable,
+				Table:  tableName,
+				Schema: &walSchema,
+			}})
+		}
+	}()
+
+	if err != nil {
+		return err
 	}
 
-	e.evictAllCursors(t.Name)
-	if t.PhysicalName != "" && t.PhysicalName != t.Name {
-		e.evictAllCursors(t.PhysicalName)
-	}
-
-	trialSchema.Generation++
-	*t = trialSchema
-	if activeWTTx != nil {
+	// Update per-tx metadata strictly after releasing e.mu to preserve tx.mu -> eng.mu lock order.
+	if activeWTTx != nil && updatedTableName != "" {
 		activeWTTx.mu.Lock()
 		if activeWTTx.writtenTables != nil {
-			if _, ok := activeWTTx.writtenTables[t.Name]; ok {
-				activeWTTx.writtenTables[t.Name] = trialSchema.Generation
+			if _, ok := activeWTTx.writtenTables[updatedTableName]; ok {
+				activeWTTx.writtenTables[updatedTableName] = updatedGen
 			}
 		}
 		if activeWTTx.tableCache != nil {
-			delete(activeWTTx.tableCache, t.Name)
+			delete(activeWTTx.tableCache, updatedTableName)
+		}
+		if len(pendingUndo) > 0 {
+			activeWTTx.undoLog = append(activeWTTx.undoLog, pendingUndo...)
+			activeWTTx.hasWrites = true
+		}
+		if activeWTTx.readCache != nil {
+			for _, pk := range invalidatedPKs {
+				activeWTTx.readCache.Invalidate(updatedTableName, pk)
+			}
 		}
 		activeWTTx.mu.Unlock()
-	}
-	e.schemaEpoch.Add(1)
-	e.refreshTablesSnapLocked()
-	if err := e.saveCatalog(); err != nil {
-		return err
-	}
-
-	if !storage.IsTemporaryTable(tableName) {
-		walSchema := trialSchema.Clone()
-		e.recordWALLocked([]memengine.WALOp{{
-			Type:   memengine.OpAlterTable,
-			Table:  tableName,
-			Schema: &walSchema,
-		}})
 	}
 	return nil
 }
@@ -2673,57 +2728,111 @@ func (e *Engine) RestoreTableSchemaInTx(tx storage.Transaction, tableName string
 	}
 
 	var activeWTTx *WTTx
-	if wtTx, ok := tx.(*WTTx); ok && wtTx != nil && !wtTx.closed {
-		activeWTTx = wtTx
+	if wtTx, ok := tx.(*WTTx); ok && wtTx != nil {
+		wtTx.mu.Lock()
+		if !wtTx.closed {
+			activeWTTx = wtTx
+		}
+		wtTx.mu.Unlock()
 	}
 
-	e.schemaEpochLock.Lock()
-	defer e.schemaEpochLock.Unlock()
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	var updatedTableName string
+	var updatedGen uint64
+	var err error
 
-	t, exists := sqlutil.MapGetFold(e.tables, tableName)
-	if !exists {
-		return fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
+	func() {
+		e.schemaEpochLock.Lock()
+		defer e.schemaEpochLock.Unlock()
+		e.mu.Lock()
+		defer e.mu.Unlock()
+
+		t, exists := sqlutil.MapGetFold(e.tables, tableName)
+		if !exists {
+			err = fmt.Errorf("%w: %s", storage.ErrTableNotFound, tableName)
+			return
+		}
+
+		e.evictAllCursors(t.Name)
+		if t.PhysicalName != "" && t.PhysicalName != t.Name {
+			e.evictAllCursors(t.PhysicalName)
+		}
+
+		restored := schema.Clone()
+		if restored.Generation <= t.Generation {
+			restored.Generation = t.Generation + 1
+		}
+		*t = restored
+		e.schemaEpoch.Add(1)
+		e.refreshTablesSnapLocked()
+		updatedTableName = t.Name
+		updatedGen = restored.Generation
+		err = e.saveCatalog()
+	}()
+
+	if err != nil {
+		return err
 	}
 
-	e.evictAllCursors(t.Name)
-	if t.PhysicalName != "" && t.PhysicalName != t.Name {
-		e.evictAllCursors(t.PhysicalName)
-	}
-
-	restored := schema.Clone()
-	if restored.Generation <= t.Generation {
-		restored.Generation = t.Generation + 1
-	}
-	*t = restored
-	if activeWTTx != nil {
+	// Update per-tx metadata strictly after releasing e.mu to preserve tx.mu -> eng.mu lock order.
+	if activeWTTx != nil && updatedTableName != "" {
 		activeWTTx.mu.Lock()
 		if activeWTTx.writtenTables != nil {
-			if _, ok := activeWTTx.writtenTables[t.Name]; ok {
-				activeWTTx.writtenTables[t.Name] = restored.Generation
+			if _, ok := activeWTTx.writtenTables[updatedTableName]; ok {
+				activeWTTx.writtenTables[updatedTableName] = updatedGen
 			}
 		}
 		if activeWTTx.tableCache != nil {
-			delete(activeWTTx.tableCache, t.Name)
+			delete(activeWTTx.tableCache, updatedTableName)
 		}
 		activeWTTx.mu.Unlock()
 	}
-	e.schemaEpoch.Add(1)
-	e.refreshTablesSnapLocked()
-	return e.saveCatalog()
+	return nil
 }
 
-func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, activeWTTx *WTTx, oldSchema, newSchema *storage.TableSchema) error {
+func (e *Engine) revertReencodedRowsLocked(activeSess *C.WT_SESSION, activeWTSess *WTSession, schema *storage.TableSchema, undoRecords []*storage.PhysiologicalRecord) {
+	if activeSess == nil || len(undoRecords) == 0 {
+		return
+	}
+	if activeWTSess != nil {
+		activeWTSess.mu.Lock()
+		defer activeWTSess.mu.Unlock()
+	}
+	uri := C.CString(schema.TableURI())
+	defer C.free(unsafe.Pointer(uri))
+	var cur *C.WT_CURSOR
+	if ret := C.go_wt_open_cursor(activeSess, uri, &cur); ret != 0 {
+		log.Printf("[wiredtiger] WARN: open_cursor during alter revert failed: %v", wtOpError("open_cursor", int(ret)))
+		return
+	}
+	defer C.go_wt_cursor_close(cur)
+	for i := len(undoRecords) - 1; i >= 0; i-- {
+		rec := undoRecords[i]
+		if rec == nil || len(rec.OldTuple) == 0 {
+			continue
+		}
+		cKey := C.CString(rec.PK.String())
+		pData := unsafe.Pointer(&rec.OldTuple[0])
+		if ret := C.go_wt_cursor_update_raw(cur, cKey, pData, C.size_t(len(rec.OldTuple))); ret != 0 {
+			log.Printf("[wiredtiger] WARN: cursor_update during alter revert failed: %v", wtOpError("cursor_update", int(ret)))
+		}
+		C.free(unsafe.Pointer(cKey))
+	}
+}
+
+func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, activeWTSess *WTSession, captureUndo bool, oldSchema, newSchema *storage.TableSchema) ([]*storage.PhysiologicalRecord, []string, error) {
 	var sess *C.WT_SESSION
 	ownSess := activeSess == nil
 	if ownSess {
 		if ret := C.go_wt_open_session(e.conn, &sess); ret != 0 {
-			return wtOpError("open_session during alter table reencode", int(ret))
+			return nil, nil, wtOpError("open_session during alter table reencode", int(ret))
 		}
 		defer C.go_wt_session_close(sess)
 	} else {
 		sess = activeSess
+		if activeWTSess != nil {
+			activeWTSess.mu.Lock()
+			defer activeWTSess.mu.Unlock()
+		}
 	}
 
 	uri := C.CString(oldSchema.TableURI())
@@ -2731,7 +2840,7 @@ func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, activeWTTx *W
 
 	var cur *C.WT_CURSOR
 	if ret := C.go_wt_open_cursor(sess, uri, &cur); ret != 0 {
-		return wtOpError("open_cursor during alter table reencode", int(ret))
+		return nil, nil, wtOpError("open_cursor during alter table reencode", int(ret))
 	}
 	defer C.go_wt_cursor_close(cur)
 
@@ -2746,34 +2855,34 @@ func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, activeWTTx *W
 		nret := C.go_wt_cursor_next(cur)
 		if nret != 0 {
 			if nret != C.WT_NOTFOUND {
-				return wtOpError("cursor_next during alter table reencode", int(nret))
+				return nil, nil, wtOpError("cursor_next during alter table reencode", int(nret))
 			}
 			break
 		}
 		var pKey *C.char
 		if kret := C.go_wt_cursor_get_key(cur, &pKey); kret != 0 || pKey == nil {
-			return wtOpError("cursor_get_key during alter table reencode", int(kret))
+			return nil, nil, wtOpError("cursor_get_key during alter table reencode", int(kret))
 		}
 		pkStr := C.GoString(pKey)
 
 		var pData unsafe.Pointer
 		var sz C.size_t
 		if vret := C.go_wt_cursor_get_val_raw(cur, &pData, &sz); vret != 0 || pData == nil {
-			return wtOpError("cursor_get_val during alter table reencode", int(vret))
+			return nil, nil, wtOpError("cursor_get_val during alter table reencode", int(vret))
 		}
 		rawSlice := unsafe.Slice((*byte)(pData), int(sz))
 		var oldCopy []byte
-		if activeWTTx != nil && len(rawSlice) > 0 {
+		if captureUndo && len(rawSlice) > 0 {
 			oldCopy = make([]byte, len(rawSlice))
 			copy(oldCopy, rawSlice)
 		}
 		rec, err := decodeRecord(oldSchema, rawSlice)
 		if err != nil {
-			return fmt.Errorf("alter table reencode decode pk %s: %w", pkStr, err)
+			return nil, nil, fmt.Errorf("alter table reencode decode pk %s: %w", pkStr, err)
 		}
 
 		if len(updates)+1 >= storage.MaxDropColumnReencodeRows {
-			return fmt.Errorf("%w (table %q reached %d rows)", storage.ErrDropColumnTooManyRows, oldSchema.Name, storage.MaxDropColumnReencodeRows)
+			return nil, nil, fmt.Errorf("%w (table %q reached %d rows)", storage.ErrDropColumnTooManyRows, oldSchema.Name, storage.MaxDropColumnReencodeRows)
 		}
 		for _, col := range newSchema.Columns {
 			if v, ok := rec[col.Name]; ok && !v.IsNull && v.Type != col.Type {
@@ -2784,24 +2893,26 @@ func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, activeWTTx *W
 		}
 		newBytes, err := storage.EncodeTuple(newSchema, rec)
 		if err != nil {
-			return fmt.Errorf("alter table reencode encode pk %s: %w", pkStr, err)
+			return nil, nil, fmt.Errorf("alter table reencode encode pk %s: %w", pkStr, err)
 		}
 		updates = append(updates, rowUpdate{pk: pkStr, oldData: oldCopy, data: newBytes})
 	}
 
 	C.go_wt_cursor_reset(cur)
 
+	var pendingUndo []*storage.PhysiologicalRecord
+	var invalidatedPKs []string
 	if len(updates) > 0 {
 		if ownSess {
 			if ret := C.go_wt_session_begin(sess, nil); ret != 0 {
-				return wtOpError("begin_transaction during alter table reencode", int(ret))
+				return nil, nil, wtOpError("begin_transaction during alter table reencode", int(ret))
 			}
 		}
 		var pkType storage.DataType = storage.TypeVarChar
 		if pkCol, pkErr := oldSchema.PrimaryKeyColumn(); pkErr == nil && pkCol != nil && !oldSchema.IsCompositePK() {
 			pkType = pkCol.Type
 		}
-		for _, up := range updates {
+		for idx, up := range updates {
 			cKey := C.CString(up.pk)
 			var pData unsafe.Pointer
 			if len(up.data) > 0 {
@@ -2812,28 +2923,33 @@ func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, activeWTTx *W
 			if ret != 0 {
 				if ownSess {
 					_ = C.go_wt_session_rollback(sess, nil)
+				} else {
+					for r := idx - 1; r >= 0; r-- {
+						prev := updates[r]
+						if len(prev.oldData) == 0 {
+							continue
+						}
+						rk := C.CString(prev.pk)
+						_ = C.go_wt_cursor_update_raw(cur, rk, unsafe.Pointer(&prev.oldData[0]), C.size_t(len(prev.oldData)))
+						C.free(unsafe.Pointer(rk))
+					}
 				}
-				return wtOpError("cursor_update during alter table reencode", int(ret))
+				return nil, nil, wtOpError("cursor_update during alter table reencode", int(ret))
 			}
-			if activeWTTx != nil && len(up.oldData) > 0 {
+			if captureUndo && len(up.oldData) > 0 {
 				physRec := storage.AcquirePhysRecord(storage.OpUpdate, oldSchema.Name, storage.ParsePKValue(up.pk, pkType), up.oldData, up.data)
-				activeWTTx.mu.Lock()
-				activeWTTx.undoLog = append(activeWTTx.undoLog, physRec)
-				activeWTTx.hasWrites = true
-				if activeWTTx.readCache != nil {
-					activeWTTx.readCache.Invalidate(oldSchema.Name, up.pk)
-				}
-				activeWTTx.mu.Unlock()
+				pendingUndo = append(pendingUndo, physRec)
+				invalidatedPKs = append(invalidatedPKs, up.pk)
 			}
 		}
 		if ownSess {
 			if ret := C.go_wt_session_commit(sess, nil); ret != 0 {
 				_ = C.go_wt_session_rollback(sess, nil)
-				return wtOpError("commit_transaction during alter table reencode", int(ret))
+				return nil, nil, wtOpError("commit_transaction during alter table reencode", int(ret))
 			}
 		}
 	}
-	return nil
+	return pendingUndo, invalidatedPKs, nil
 }
 
 func (e *Engine) findTableLocked(tableName string) (*storage.TableSchema, bool) {

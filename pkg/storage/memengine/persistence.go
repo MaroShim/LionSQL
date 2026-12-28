@@ -196,8 +196,15 @@ func (e *Engine) applyWALRecordLocked(rec WALRecord) error {
 					}
 					targetTd.mu.Lock()
 					targetTd.Keys = savedKeys
-					if rErr := targetTd.restoreIndexesLocked(); rErr != nil {
-						log.Printf("[memengine] WARN: truncate rollback restoreIndexesLocked failed for table %q: %v", targetTd.Schema.Name, rErr)
+					for _, idx := range targetTd.Indexes {
+						if rErr := targetTd.rebuildIndexLocked(idx); rErr != nil {
+							log.Printf("[memengine] WARN: truncate rollback rebuildIndexLocked failed for table %q index %q: %v", targetTd.Schema.Name, idx.Schema.Name, rErr)
+							idx.Schema.Disabled = true
+							targetTd.updateSchemaIndexDisabled(idx.Schema.Name, true)
+						} else {
+							idx.Schema.Disabled = false
+							targetTd.updateSchemaIndexDisabled(idx.Schema.Name, false)
+						}
 					}
 					targetTd.mu.Unlock()
 				})
