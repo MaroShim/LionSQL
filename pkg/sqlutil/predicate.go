@@ -475,9 +475,10 @@ func stripTrailingSQLComment(s string) string {
 			i++
 			continue
 		}
-		if ch == '\'' || ch == '"' || ch == '`' {
+		switch ch {
+		case '\'', '"', '`':
 			quote = ch
-		} else if ch == '[' {
+		case '[':
 			inBracket = true
 		}
 	}
