@@ -189,6 +189,25 @@ func ParsePointLookupCandidate(query string) *PointLookupCandidate {
 	if !ok {
 		return nil
 	}
+	cleanAlias := ""
+	if tblAlias != "" {
+		cleanAlias = cleanIdentifier(tblAlias)
+	}
+	for _, proj := range projections {
+		if proj == "*" {
+			continue
+		}
+		expr, _, hasAs := sqlutil.SplitAsAlias(proj)
+		if !hasAs {
+			expr = proj
+		}
+		if qual, leaf, qok := proc.ParseQualifiedIdent(expr); qok && leaf != "" && qual != "" {
+			cleanQual := cleanSimpleIdent(qual)
+			if !strings.EqualFold(cleanQual, cleanTbl) && (cleanAlias == "" || !strings.EqualFold(cleanQual, cleanAlias)) {
+				return nil
+			}
+		}
+	}
 
 	cand := &PointLookupCandidate{
 		TableName:   cleanTbl,

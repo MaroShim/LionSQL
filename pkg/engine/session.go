@@ -1450,6 +1450,17 @@ func (cs *ClientSession) EvalContextMap() map[string]any {
 // ExecuteProgram executes a compiled program in the session's active transaction if present,
 // or in an autocommit session. Mutex synchronization, transaction failure flags, and session
 // life cycles are completely encapsulated within this method.
+// getSkipRowMaps safely reads SkipRowMaps under stateMu.
+func (cs *ClientSession) getSkipRowMaps() bool {
+	if cs == nil {
+		return false
+	}
+	cs.stateMu.RLock()
+	v := cs.SkipRowMaps
+	cs.stateMu.RUnlock()
+	return v
+}
+
 // withoutSkipRowMaps temporarily disables SkipRowMaps for internal sub-executors
 // that consume QueryResult.Rows directly, returning a restore closure.
 func (cs *ClientSession) withoutSkipRowMaps() func() {
@@ -1504,9 +1515,9 @@ func (cs *ClientSession) ExecuteProgramWithSlots(
 			env.ScopeIdentity = cs.sysRegs.ScopeIdentity
 		}
 		env.ArithAbortOff = !cs.arithAbort
-		env.SkipRowMaps = cs.SkipRowMaps
-		env.CurrentDatabase = cs.Database
 		cs.Mu.Unlock()
+		env.SkipRowMaps = cs.getSkipRowMaps()
+		env.CurrentDatabase = cs.GetDatabase()
 	} else {
 		env.ParamSlots = slots
 		env.ParamValues = vals
@@ -1559,20 +1570,20 @@ func (cs *ClientSession) ExecuteProgram(
 		if _, exists := paramMap["arithabort"]; !exists {
 			paramMap["arithabort"] = cs.arithAbort
 		}
-		if cs.SkipRowMaps {
+		cs.Mu.Unlock()
+		if cs.getSkipRowMaps() {
 			if _, exists := paramMap["__skip_row_maps__"]; !exists {
 				paramMap["__skip_row_maps__"] = true
 			}
 		}
-		if cs.Database != "" {
+		if curDB := cs.GetDatabase(); curDB != "" {
 			if _, exists := paramMap["current_database"]; !exists {
-				paramMap["current_database"] = cs.Database
+				paramMap["current_database"] = curDB
 			}
 			if _, exists := paramMap["db_name"]; !exists {
-				paramMap["db_name"] = cs.Database
+				paramMap["db_name"] = curDB
 			}
 		}
-		cs.Mu.Unlock()
 	}
 	return cs.executeProgramCore(ctx, prog, exec, paramMap, nil, eng, stmtLabel)
 }
@@ -1612,6 +1623,7 @@ func (cs *ClientSession) executeProgramCore(
 		}
 	}
 
+	activeDB := cs.GetDatabase()
 	cs.Mu.Lock()
 	if err := cs.beginActiveQueryLocked(); err != nil {
 		cs.Mu.Unlock()
@@ -1619,7 +1631,6 @@ func (cs *ClientSession) executeProgramCore(
 	}
 	defer cs.endActiveQuery()
 	cs.lastUsedAt = time.Now()
-	activeDB := cs.Database
 	ctx = runtime.WithTableResolver(ctx, func(raw string) string {
 		return ResolveTableInActiveDB(activeDB, raw)
 	})
