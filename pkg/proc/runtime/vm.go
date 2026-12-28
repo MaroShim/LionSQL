@@ -2131,6 +2131,28 @@ func replaceVariableBoundaries(s, target, replacement string) string {
 	return sb.String()
 }
 
+func (f *VMFrame) hasTransientTableRef(qInfo *planner.QueryInfo) bool {
+	if len(f.transientTables) == 0 || qInfo == nil {
+		return false
+	}
+	if _, ok := f.transientTables[strings.ToLower(cleanSymbol(qInfo.TableName))]; ok {
+		return true
+	}
+	for _, j := range qInfo.Joins {
+		if j != nil {
+			if _, ok := f.transientTables[strings.ToLower(cleanSymbol(j.Table))]; ok {
+				return true
+			}
+		}
+	}
+	if qInfo.Join != nil {
+		if _, ok := f.transientTables[strings.ToLower(cleanSymbol(qInfo.Join.Table))]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 func (f *VMFrame) tryExecViaQueryExecutor(sql string) ([]map[string]any, []string, [][]any, error) {
 	if f.executor == nil {
 		return nil, nil, nil, fmt.Errorf("executor not initialized")
@@ -2139,7 +2161,11 @@ func (f *VMFrame) tryExecViaQueryExecutor(sql string) ([]map[string]any, []strin
 	if qe == nil {
 		return nil, nil, nil, fmt.Errorf("query executor not configured")
 	}
-	rows, cols, err := qe(f.ctx, sql, f.tx, f.getStorageVarsMap())
+	qeCtx := f.ctx
+	if len(f.transientTables) > 0 {
+		qeCtx = WithTransientTables(qeCtx, f.transientTables)
+	}
+	rows, cols, err := qe(qeCtx, sql, f.tx, f.getStorageVarsMap())
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -2209,6 +2235,10 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 	getTable := f.getTableGetter()
 	if getTable == nil {
 		return nil, nil, nil, fmt.Errorf("no table getter configured for relational queries")
+	}
+
+	if f.hasTransientTableRef(qInfo) {
+		return f.tryExecViaQueryExecutor(sql)
 	}
 
 	leftTable := cleanSymbol(qInfo.TableName)
