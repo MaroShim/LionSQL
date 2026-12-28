@@ -85,6 +85,7 @@ type AuthService struct {
 	tokenDuration     time.Duration
 	dataDir           string
 	dataFile          string
+	corruptLoadErr    error
 	defaultAdminEmail string
 	users             map[string]*Superuser // keyed by normalized email
 	usersByID         map[string]*Superuser
@@ -136,6 +137,7 @@ func NewAuthService(cfg Config) *AuthService {
 	// 1. Try restoring existing credentials from auth.json ([RULE:AtomicSaves])
 	restored, loadErr := svc.loadLocked()
 	if loadErr != nil {
+		svc.corruptLoadErr = loadErr
 		log.Printf("[auth] CRITICAL: failed to load existing auth store (%v); preserving file on disk without overwrite", loadErr)
 	}
 

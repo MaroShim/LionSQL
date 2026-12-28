@@ -57,6 +57,9 @@ func (s *AuthService) saveLocked() error {
 	if s.dataFile == "" {
 		return nil
 	}
+	if s.corruptLoadErr != nil {
+		return fmt.Errorf("auth store degraded due to previous load error; refusing to overwrite %s: %w", s.dataFile, s.corruptLoadErr)
+	}
 
 	snap := authSnapshot{
 		Version:           1,

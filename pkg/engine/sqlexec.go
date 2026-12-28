@@ -2796,7 +2796,7 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 		if err := s.checkDDLAllowed(cs); err != nil {
 			return nil, err
 		}
-		return s.execCreateStatistics(trimmed, start)
+		return s.execCreateStatistics(trimmed, start, cs)
 	}
 
 	// 4. DDL: DROP TABLE
@@ -3204,7 +3204,7 @@ func (s *Coordinator) dispatchDDL(trimmed string, start time.Time, cs *ClientSes
 		if err := s.checkDDLAllowed(cs); err != nil {
 			return nil, true, err
 		}
-		res, err := s.execDropStatistics(trimmed, start)
+		res, err := s.execDropStatistics(trimmed, start, cs)
 		return res, true, err
 	}
 	if sqlutil.HasAnyPrefixKeyword(trimmed, "TRUNCATE TABLE", "TRUNCATE") {

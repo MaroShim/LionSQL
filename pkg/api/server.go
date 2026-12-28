@@ -897,7 +897,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/webhooks/{id}/test", s.wrapSuperuser(s.handleTestWebhook))
 
 	// Row-Level Security (RLS) Rules Management API
-	s.mux.HandleFunc("GET /api/tables/{name}/rules", s.wrapAuth(s.handleGetTableRules, false, ""))
+	s.mux.HandleFunc("GET /api/tables/{name}/rules", s.wrapTableAuth(s.handleGetTableRules, false))
 	s.mux.HandleFunc("PUT /api/tables/{name}/rules", s.wrapSuperuser(s.handleSetTableRules))
 	s.mux.HandleFunc("DELETE /api/tables/{name}/rules", s.wrapSuperuser(s.handleDeleteTableRules))
 

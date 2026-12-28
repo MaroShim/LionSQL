@@ -516,6 +516,56 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 				result.ViewsRestored++
 			}
 		}
+
+		seqsPath := filepath.Join(tmpDir, "catalog", "sequences.json")
+		if data, err := os.ReadFile(seqsPath); err == nil {
+			var seqs []*catalog.SequenceDef
+			if err := json.Unmarshal(data, &seqs); err != nil {
+				return nil, fmt.Errorf("corrupt sequences catalog in backup: %w", err)
+			}
+			for _, seq := range seqs {
+				if seq == nil {
+					continue
+				}
+				if err := cat.RegisterSequence(seq); err != nil {
+					return nil, fmt.Errorf("failed to restore sequence %s: %w", seq.Name, err)
+				}
+			}
+		}
+
+		synsPath := filepath.Join(tmpDir, "catalog", "synonyms.json")
+		if data, err := os.ReadFile(synsPath); err == nil {
+			var syns []*catalog.SynonymDef
+			if err := json.Unmarshal(data, &syns); err != nil {
+				return nil, fmt.Errorf("corrupt synonyms catalog in backup: %w", err)
+			}
+			for _, syn := range syns {
+				if syn == nil {
+					continue
+				}
+				_ = cat.DropSynonym(syn.Name)
+				if err := cat.CreateSynonym(syn); err != nil {
+					return nil, fmt.Errorf("failed to restore synonym %s: %w", syn.Name, err)
+				}
+			}
+		}
+
+		statsPath := filepath.Join(tmpDir, "catalog", "statistics.json")
+		if data, err := os.ReadFile(statsPath); err == nil {
+			var stats []*catalog.StatisticDef
+			if err := json.Unmarshal(data, &stats); err != nil {
+				return nil, fmt.Errorf("corrupt statistics catalog in backup: %w", err)
+			}
+			for _, st := range stats {
+				if st == nil {
+					continue
+				}
+				_ = cat.DropStatistics(st.TableName, st.Name)
+				if err := cat.CreateStatistics(st); err != nil {
+					return nil, fmt.Errorf("failed to restore statistics %s: %w", st.Name, err)
+				}
+			}
+		}
 	}
 
 	result.Duration = time.Since(startTime)

@@ -1838,6 +1838,12 @@ func (tx *Transaction) Get(tableName string, pk storage.Value) (storage.Record, 
 		return nil, storage.ErrTxClosed
 	}
 
+	td, err := tx.getTableLocked(tableName)
+	if err != nil {
+		return nil, err
+	}
+	tableName = td.SnapshotSchema().Name
+
 	pkKey := pk.String()
 	clone := !tx.opts.ReadOnly
 	rec, ver, err := tx.getRecordAndVerUnderLock(tableName, pkKey, clone)
@@ -1876,6 +1882,12 @@ func (tx *Transaction) GetRow(tableName string, pk storage.Value) (storage.Row, 
 	if tx.closed {
 		return storage.Row{}, storage.ErrTxClosed
 	}
+
+	td, err := tx.getTableLocked(tableName)
+	if err != nil {
+		return storage.Row{}, err
+	}
+	tableName = td.SnapshotSchema().Name
 
 	pkKey := pk.String()
 	clone := !tx.opts.ReadOnly
@@ -2275,6 +2287,9 @@ func (tx *Transaction) IndexScan(tableName string, indexName string, low, high *
 				continue
 			}
 			seen[pk] = true
+			if !storage.MatchPartialIndexRow(snapSchema, &idxData.Schema, locRow) {
+				continue
+			}
 			idxVal := extractIndexKeyFromRowWithSchema(snapSchema, locRow, &idxData.Schema)
 			if (low == nil || idxVal.Compare(*low) >= 0) && (high == nil || idxVal.Compare(*high) <= 0) {
 				items = append(items, indexScanItem{pk: pk, idxKey: idxVal})
@@ -2391,6 +2406,9 @@ func (tx *Transaction) IndexScanDesc(tableName string, indexName string, low, hi
 				continue
 			}
 			seen[pk] = true
+			if !storage.MatchPartialIndexRow(snapSchema, &idxData.Schema, locRow) {
+				continue
+			}
 			idxVal := extractIndexKeyFromRowWithSchema(snapSchema, locRow, &idxData.Schema)
 			if (low == nil || idxVal.Compare(*low) >= 0) && (high == nil || idxVal.Compare(*high) <= 0) {
 				items = append(items, indexScanItem{pk: pk, idxKey: idxVal})
@@ -2483,6 +2501,9 @@ func (tx *Transaction) IndexOnlyScan(tableName string, indexName string, low, hi
 			}
 
 			if locRow, inLocal := tx.getLocal(tableName, pk); inLocal {
+				if !storage.MatchPartialIndexRow(snapSchema, &idxData.Schema, locRow) {
+					continue
+				}
 				idxVal := extractIndexKeyFromRowWithSchema(snapSchema, locRow, &idxData.Schema)
 				if (low == nil || idxVal.Compare(*low) >= 0) && (high == nil || idxVal.Compare(*high) <= 0) {
 					pks = append(pks, pk)
@@ -2506,6 +2527,9 @@ func (tx *Transaction) IndexOnlyScan(tableName string, indexName string, low, hi
 		if localRows, ok := tx.local[tableName]; ok {
 			for pk, locRow := range localRows {
 				if seen[pk] || tx.isLocallyDeleted(tableName, pk) {
+					continue
+				}
+				if !storage.MatchPartialIndexRow(snapSchema, &idxData.Schema, locRow) {
 					continue
 				}
 				idxVal := extractIndexKeyFromRowWithSchema(snapSchema, locRow, &idxData.Schema)
@@ -3451,6 +3475,7 @@ func (tx *Transaction) commitTableVariablesLocked() error {
 			sIdx = hashShard(ch.key)
 		}
 		sh := &td.shards[sIdx]
+		td.mu.RLock()
 		sh.mu.Lock()
 		oldEntry, hadOld := sh.entries[ch.key]
 		var oldRow storage.Row
@@ -3522,6 +3547,7 @@ func (tx *Transaction) commitTableVariablesLocked() error {
 			}
 		}
 		sh.mu.Unlock()
+		td.mu.RUnlock()
 	}
 
 	// Purge processed table variable changes from tx.changes so that

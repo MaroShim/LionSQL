@@ -3066,7 +3066,7 @@ func (s *Coordinator) execShowDatabases(start time.Time) (*QueryResult, error) {
 	}, nil
 }
 
-func (s *Coordinator) execCreateStatistics(query string, start time.Time) (*QueryResult, error) {
+func (s *Coordinator) execCreateStatistics(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	cleaned := strings.TrimRight(strings.TrimSpace(query), ";")
 	stmt, err := proc.NewParser(proc.NewLexer(cleaned)).ParseCreateStatistics()
 	if err != nil {
@@ -3074,7 +3074,7 @@ func (s *Coordinator) execCreateStatistics(query string, start time.Time) (*Quer
 	}
 
 	statName := stmt.Name
-	tableName := stmt.Table
+	tableName := s.resolveStorageTableName(cs, stmt.Table)
 	cols := stmt.Columns
 
 	if len(cols) < 2 {
@@ -3119,7 +3119,7 @@ func (s *Coordinator) execCreateStatistics(query string, start time.Time) (*Quer
 	}, nil
 }
 
-func (s *Coordinator) execDropStatistics(query string, start time.Time) (*QueryResult, error) {
+func (s *Coordinator) execDropStatistics(query string, start time.Time, cs *ClientSession) (*QueryResult, error) {
 	cleaned := strings.TrimRight(strings.TrimSpace(query), ";")
 	stmt, err := proc.NewParser(proc.NewLexer(cleaned)).ParseDropStatistics()
 	if err != nil {
@@ -3127,7 +3127,7 @@ func (s *Coordinator) execDropStatistics(query string, start time.Time) (*QueryR
 	}
 
 	if s.catalog != nil {
-		if err := s.catalog.DropStatistics(stmt.Table, stmt.Name); err != nil {
+		if err := s.catalog.DropStatistics(s.resolveStorageTableName(cs, stmt.Table), stmt.Name); err != nil {
 			return nil, err
 		}
 	}

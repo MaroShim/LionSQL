@@ -167,11 +167,21 @@ func CreateBackup(w io.Writer, eng storage.Engine, cat *catalog.Catalog) (*Manif
 	var funcs []*catalog.Function
 	var trigs []*catalog.Trigger
 	var views []*catalog.View
+	var seqs []*catalog.SequenceDef
+	var syns []*catalog.SynonymDef
+	var stats []*catalog.StatisticDef
 	if cat != nil {
 		procs = cat.ListProcedures()
 		funcs = cat.ListFunctions()
 		trigs = cat.ListTriggers()
 		views = cat.ListViews()
+		seqs = cat.ListSequences()
+		syns = cat.ListSynonyms()
+		for _, tbl := range tables {
+			if tbl != nil {
+				stats = append(stats, cat.ListStatistics(tbl.Name)...)
+			}
+		}
 	}
 	manifest.ProceduresCount = len(procs)
 	manifest.FunctionsCount = len(funcs)
@@ -238,10 +248,33 @@ func CreateBackup(w io.Writer, eng storage.Engine, cat *catalog.Catalog) (*Manif
 	if err := writeTarBytes("catalog/triggers.json", trigsBytes); err != nil {
 		return nil, fmt.Errorf("failed to write triggers to archive: %w", err)
 	}
-	if viewsBytes, err := json.MarshalIndent(views, "", "  "); err == nil {
-		if err := writeTarBytes("catalog/views.json", viewsBytes); err != nil {
-			return nil, fmt.Errorf("failed to write views to archive: %w", err)
-		}
+	viewsBytes, err := json.MarshalIndent(views, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal views: %w", err)
+	}
+	if err := writeTarBytes("catalog/views.json", viewsBytes); err != nil {
+		return nil, fmt.Errorf("failed to write views to archive: %w", err)
+	}
+	seqsBytes, err := json.MarshalIndent(seqs, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal sequences: %w", err)
+	}
+	if err := writeTarBytes("catalog/sequences.json", seqsBytes); err != nil {
+		return nil, fmt.Errorf("failed to write sequences to archive: %w", err)
+	}
+	synsBytes, err := json.MarshalIndent(syns, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal synonyms: %w", err)
+	}
+	if err := writeTarBytes("catalog/synonyms.json", synsBytes); err != nil {
+		return nil, fmt.Errorf("failed to write synonyms to archive: %w", err)
+	}
+	statsBytes, err := json.MarshalIndent(stats, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal statistics: %w", err)
+	}
+	if err := writeTarBytes("catalog/statistics.json", statsBytes); err != nil {
+		return nil, fmt.Errorf("failed to write statistics to archive: %w", err)
 	}
 
 	// Write table data files

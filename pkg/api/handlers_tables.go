@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"lionsql/pkg/auth"
 	"lionsql/pkg/storage"
 )
 
@@ -78,9 +79,20 @@ func (s *Server) handleListTables(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	dtos := make([]TableSchemaDTO, len(tables))
-	for i, t := range tables {
-		dtos[i] = toTableDTO(t)
+	var restrictedKey *auth.APIKey
+	if s.enableAuth && s.auth != nil {
+		if apiKey, _ := extractRequestCredentials(r); apiKey != "" {
+			if keyObj, kErr := s.auth.ValidateAPIKey(apiKey); kErr == nil && keyObj != nil && len(keyObj.AllowedTables) > 0 {
+				restrictedKey = keyObj
+			}
+		}
+	}
+	dtos := make([]TableSchemaDTO, 0, len(tables))
+	for _, t := range tables {
+		if restrictedKey != nil && restrictedKey.CheckTableAccess(t.Name, false) != nil {
+			continue
+		}
+		dtos = append(dtos, toTableDTO(t))
 	}
 	writeJSON(w, http.StatusOK, dtos)
 }

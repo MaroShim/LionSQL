@@ -134,6 +134,9 @@ func (td *TableData) rebuildIndexLocked(idx *IndexData) error {
 	newIdx.Schema.Disabled = false
 	var insertErr error
 	scanErr := td.forEachRowLocked(func(pk string, row storage.Row) bool {
+		if !storage.MatchPartialIndexRow(&td.Schema, &idx.Schema, row) {
+			return true
+		}
 		keyVal := extractIndexKeyFromRowWithSchema(&td.Schema, row, &idx.Schema)
 		incVals := extractIncludeValuesFromRow(&td.Schema, row, idx.Schema.IncludeCols)
 		if err := newIdx.Insert(keyVal, pk, incVals); err != nil {
