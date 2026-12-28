@@ -1089,11 +1089,17 @@ func runServer(args []string) error {
 		}
 
 		if httpServer != nil {
-			if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				if strings.Contains(err.Error(), "address already in use") {
-					fmt.Printf("\n[LionSQL] Error: HTTP service port conflict (%s): %v\n\n", cfg.Network.HTTPAddr, err)
+			var serveErr error
+			if cfg.Network.TLS.IsEnabled() {
+				serveErr = httpServer.ListenAndServeTLS(cfg.Network.TLS.CertFile, cfg.Network.TLS.KeyFile)
+			} else {
+				serveErr = httpServer.ListenAndServe()
+			}
+			if serveErr != nil && serveErr != http.ErrServerClosed {
+				if strings.Contains(serveErr.Error(), "address already in use") {
+					fmt.Printf("\n[LionSQL] Error: HTTP service port conflict (%s): %v\n\n", cfg.Network.HTTPAddr, serveErr)
 				} else {
-					log.Printf("[LionSQL] HTTP server runtime error: %v", err)
+					log.Printf("[LionSQL] HTTP server runtime error: %v", serveErr)
 				}
 				serverExitCode.Store(1)
 				select {

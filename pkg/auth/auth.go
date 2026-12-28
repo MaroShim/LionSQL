@@ -253,7 +253,7 @@ func (s *AuthService) EnsureDefaultSuperuser(email, password string) (*Superuser
 				return nil, err
 			}
 		}
-		return u, nil
+		return cloneSuperuser(u), nil
 	}
 	u := &Superuser{
 		ID:           "admin",
@@ -271,7 +271,47 @@ func (s *AuthService) EnsureDefaultSuperuser(email, password string) (*Superuser
 		delete(s.usersByID, u.ID)
 		return nil, err
 	}
-	return u, nil
+	return cloneSuperuser(u), nil
+}
+
+func cloneSuperuser(u *Superuser) *Superuser {
+	if u == nil {
+		return nil
+	}
+	cpy := *u
+	return &cpy
+}
+
+func cloneAPIKey(k *APIKey) *APIKey {
+	if k == nil {
+		return nil
+	}
+	cpy := *k
+	if k.AllowedTables != nil {
+		cpy.AllowedTables = make([]string, len(k.AllowedTables))
+		copy(cpy.AllowedTables, k.AllowedTables)
+	}
+	return &cpy
+}
+
+func cloneLogin(l *Login) *Login {
+	if l == nil {
+		return nil
+	}
+	cpy := *l
+	return &cpy
+}
+
+func cloneUser(u *User) *User {
+	if u == nil {
+		return nil
+	}
+	cpy := *u
+	if u.Roles != nil {
+		cpy.Roles = make([]string, len(u.Roles))
+		copy(cpy.Roles, u.Roles)
+	}
+	return &cpy
 }
 
 // Authenticate checks email/password and returns the superuser plus a newly signed JWT.
@@ -474,7 +514,9 @@ func (s *AuthService) CreateAPIKey(name string, role APIKeyRole, allowedTables [
 		return nil, err
 	}
 
-	return keyObj, nil
+	resp := cloneAPIKey(keyObj)
+	keyObj.Key = ""
+	return resp, nil
 }
 
 // ValidateAPIKey checks plaintext API key and returns the APIKey entity.
@@ -490,7 +532,7 @@ func (s *AuthService) ValidateAPIKey(plaintextKey string) (*APIKey, error) {
 	if !exists {
 		return nil, ErrInvalidAPIKey
 	}
-	return keyObj, nil
+	return cloneAPIKey(keyObj), nil
 }
 
 // RevokeAPIKey deletes an API key by its ID.
@@ -520,11 +562,16 @@ func (s *AuthService) ListAPIKeys() []*APIKey {
 
 	res := make([]*APIKey, 0, len(s.apiKeysByID))
 	for _, k := range s.apiKeysByID {
+		var allowed []string
+		if k.AllowedTables != nil {
+			allowed = make([]string, len(k.AllowedTables))
+			copy(allowed, k.AllowedTables)
+		}
 		res = append(res, &APIKey{
 			ID:            k.ID,
 			Name:          k.Name,
 			Role:          k.Role,
-			AllowedTables: k.AllowedTables,
+			AllowedTables: allowed,
 			CreatedAt:     k.CreatedAt,
 		})
 	}

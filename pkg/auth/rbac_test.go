@@ -283,12 +283,10 @@ func TestRBAC_Regression_P0_07_MultipleRolesDenyPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateLogin failed: %v", err)
 	}
-	u, err := svc.CreateUser("charlie", "charlie")
+	_, err = svc.CreateUser("charlie", "charlie", "analyst", "restricted_finance")
 	if err != nil {
 		t.Fatalf("CreateUser failed: %v", err)
 	}
-	// Crucial: "analyst" comes first in slice, "restricted_finance" comes second
-	u.Roles = []string{"analyst", "restricted_finance"}
 
 	// 2. Grant SELECT to analyst
 	if err := svc.GrantTable("analyst", "salaries", auth.PrivSelect); err != nil {
@@ -310,8 +308,13 @@ func TestRBAC_Regression_P0_07_MultipleRolesDenyPrecedence(t *testing.T) {
 	}
 
 	// 5. Check inverse order: restricted_finance first, analyst second -> must also be DENIED
-	u.Roles = []string{"restricted_finance", "analyst"}
-	allowed, err = svc.HasTablePermission("charlie", "salaries", auth.PrivSelect)
+	if _, err := svc.CreateLogin("dave", "Secret1234!"); err != nil {
+		t.Fatalf("CreateLogin dave failed: %v", err)
+	}
+	if _, err := svc.CreateUser("dave", "dave", "restricted_finance", "analyst"); err != nil {
+		t.Fatalf("CreateUser dave failed: %v", err)
+	}
+	allowed, err = svc.HasTablePermission("dave", "salaries", auth.PrivSelect)
 	if err != nil {
 		t.Fatalf("unexpected error checking permission: %v", err)
 	}

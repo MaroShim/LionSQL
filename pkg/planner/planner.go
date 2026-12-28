@@ -796,20 +796,7 @@ func SplitProjections(s string) []string {
 func parseFromAndJoins(fromClause string) (string, string, []*JoinInfo, error) {
 	fromClause = strings.TrimSpace(fromClause)
 	for strings.HasPrefix(fromClause, "(") && strings.HasSuffix(fromClause, ")") {
-		depth := 0
-		allEnclosed := true
-		for i := 0; i < len(fromClause)-1; i++ {
-			if fromClause[i] == '(' {
-				depth++
-			} else if fromClause[i] == ')' {
-				depth--
-				if depth == 0 {
-					allEnclosed = false
-					break
-				}
-			}
-		}
-		if allEnclosed {
+		if sqlutil.FindMatchingParen(fromClause, 0) == len(fromClause)-1 {
 			fromClause = strings.TrimSpace(fromClause[1 : len(fromClause)-1])
 		} else {
 			break

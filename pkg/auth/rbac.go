@@ -108,7 +108,7 @@ func (s *AuthService) CreateLogin(name, password string) (*Login, error) {
 		delete(s.logins, norm)
 		return nil, err
 	}
-	return l, nil
+	return cloneLogin(l), nil
 }
 
 // IsBuiltinAdminLogin checks whether a login name represents a built-in administrator (sa, postgres, admin).
@@ -314,7 +314,7 @@ func (s *AuthService) CreateUser(name, loginName string, roles ...string) (*User
 		delete(s.dbUsers, normUser)
 		return nil, err
 	}
-	return u, nil
+	return cloneUser(u), nil
 }
 
 // ResolveUserForLogin returns the database user mapped to loginName, or loginName if none.

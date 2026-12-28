@@ -228,10 +228,19 @@ func (f *VMFrame) handleCatch(err error, pc *int) error {
 	if err == nil {
 		return nil
 	}
+	// Never swallow cooperative cancellation, deadline timeouts, or fatal (severity >= 20) errors.
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
 	errNum := 50000
 	var procErr *proc.ProcError
-	if errors.As(err, &procErr) && procErr.Number != 0 {
-		errNum = int(procErr.Number)
+	if errors.As(err, &procErr) {
+		if procErr.Severity >= 20 {
+			return err
+		}
+		if procErr.Number != 0 {
+			errNum = int(procErr.Number)
+		}
 	} else {
 		msgLower := strings.ToLower(err.Error())
 		switch {
@@ -2819,6 +2828,8 @@ vmLoop:
 			continue vmLoop
 		}
 		if res != nil {
+			f.tx = res.ActiveTx
+			f.tranCount = res.TranCount
 			if len(res.Logs) > 0 {
 				f.logs = append(f.logs, res.Logs...)
 			}

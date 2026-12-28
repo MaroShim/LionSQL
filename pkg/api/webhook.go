@@ -165,6 +165,24 @@ func (d *WebhookDispatcher) Close() error {
 	return nil
 }
 
+func cloneWebhook(wh *Webhook) *Webhook {
+	if wh == nil {
+		return nil
+	}
+	cpy := *wh
+	if wh.Events != nil {
+		cpy.Events = make([]string, len(wh.Events))
+		copy(cpy.Events, wh.Events)
+	}
+	if wh.Headers != nil {
+		cpy.Headers = make(map[string]string, len(wh.Headers))
+		for k, v := range wh.Headers {
+			cpy.Headers[k] = v
+		}
+	}
+	return &cpy
+}
+
 // Register adds a new webhook destination.
 func (d *WebhookDispatcher) Register(wh *Webhook) error {
 	if wh == nil {
@@ -196,7 +214,7 @@ func (d *WebhookDispatcher) Register(wh *Webhook) error {
 	wh.CreatedAt = now
 	wh.UpdatedAt = now
 
-	d.webhooks[wh.ID] = wh
+	d.webhooks[wh.ID] = cloneWebhook(wh)
 	return nil
 }
 
@@ -217,7 +235,9 @@ func (d *WebhookDispatcher) Update(id string, updated *Webhook) error {
 		existing.Table = updated.Table
 	}
 	if len(updated.Events) > 0 {
-		existing.Events = updated.Events
+		ev := make([]string, len(updated.Events))
+		copy(ev, updated.Events)
+		existing.Events = ev
 	}
 	if updated.URL != "" {
 		if !strings.HasPrefix(updated.URL, "http://") && !strings.HasPrefix(updated.URL, "https://") {
@@ -229,7 +249,11 @@ func (d *WebhookDispatcher) Update(id string, updated *Webhook) error {
 		existing.Secret = updated.Secret
 	}
 	if updated.Headers != nil {
-		existing.Headers = updated.Headers
+		hdr := make(map[string]string, len(updated.Headers))
+		for k, v := range updated.Headers {
+			hdr[k] = v
+		}
+		existing.Headers = hdr
 	}
 	existing.Enabled = updated.Enabled
 	existing.UpdatedAt = time.Now().UnixMilli()
@@ -258,8 +282,7 @@ func (d *WebhookDispatcher) Get(id string) (*Webhook, bool) {
 	if !ok {
 		return nil, false
 	}
-	cpy := *wh
-	return &cpy, true
+	return cloneWebhook(wh), true
 }
 
 // List returns all registered webhooks.
@@ -269,8 +292,7 @@ func (d *WebhookDispatcher) List() []*Webhook {
 
 	res := make([]*Webhook, 0, len(d.webhooks))
 	for _, wh := range d.webhooks {
-		cpy := *wh
-		res = append(res, &cpy)
+		res = append(res, cloneWebhook(wh))
 	}
 	return res
 }
@@ -354,8 +376,7 @@ func (d *WebhookDispatcher) matchWebhooks(table, action string) []*Webhook {
 			}
 		}
 		if eventMatched {
-			cpy := *wh
-			matched = append(matched, &cpy)
+			matched = append(matched, cloneWebhook(wh))
 		}
 	}
 	return matched

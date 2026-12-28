@@ -119,13 +119,14 @@ func (c *PlanCache) GetOrCompile(script string) (*proc.Program, error) {
 func (c *PlanCache) GetOrCompileWithTokens(script string, tokens []proc.Token) (*proc.Program, error) {
 	key := script
 
-	c.mu.RLock()
+	c.mu.Lock()
 	if elem, exists := c.programs[key]; exists {
+		c.lruList.MoveToFront(elem)
 		prog := elem.Value.(*planCacheEntry).program
-		c.mu.RUnlock()
+		c.mu.Unlock()
 		return prog, nil
 	}
-	c.mu.RUnlock()
+	c.mu.Unlock()
 
 	var prog *proc.Program
 	var err error
@@ -154,6 +155,12 @@ func (c *PlanCache) GetOrCompileWithTokens(script string, tokens []proc.Token) (
 			c.lruList.Remove(back)
 			oldEntry := back.Value.(*planCacheEntry)
 			delete(c.programs, oldEntry.hash)
+			if oldEntry.program != nil && oldEntry.program.Name != "" {
+				nKey := strings.ToLower(cleanSymbol(oldEntry.program.Name))
+				if c.byName[nKey] == oldEntry.program {
+					delete(c.byName, nKey)
+				}
+			}
 		}
 	}
 
@@ -173,14 +180,35 @@ func (c *PlanCache) GetOrCompileWithTokens(script string, tokens []proc.Token) (
 func (c *PlanCache) PutByName(name string, prog *proc.Program) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.byName[strings.ToLower(cleanSymbol(name))] = prog
+	key := strings.ToLower(cleanSymbol(name))
+	if c.capacity > 0 {
+		if _, exists := c.byName[key]; !exists && len(c.byName) >= c.capacity {
+			for k := range c.byName {
+				delete(c.byName, k)
+				break
+			}
+		}
+	}
+	c.byName[key] = prog
 }
 
-// Invalidate removes a compiled bytecode program by procedure or function name.
+// Invalidate removes a compiled bytecode program by procedure or function name
+// from both the name index and the script-keyed LRU cache.
 func (c *PlanCache) Invalidate(name string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.byName, strings.ToLower(cleanSymbol(name)))
+	key := strings.ToLower(cleanSymbol(name))
+	oldProg := c.byName[key]
+	delete(c.byName, key)
+	for elem := c.lruList.Front(); elem != nil; {
+		next := elem.Next()
+		entry := elem.Value.(*planCacheEntry)
+		if entry.program == oldProg || (entry.program != nil && strings.EqualFold(cleanSymbol(entry.program.Name), key)) {
+			c.lruList.Remove(elem)
+			delete(c.programs, entry.hash)
+		}
+		elem = next
+	}
 }
 
 // GetByName retrieves a compiled bytecode program by procedure or function name.
@@ -4690,8 +4718,12 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 				if err != nil {
 					return storage.NullValue(storage.TypeUnknown), err
 				}
-				if res != nil && len(res.Logs) > 0 {
-					f.logs = append(f.logs, res.Logs...)
+				if res != nil {
+					f.tx = res.ActiveTx
+					f.tranCount = res.TranCount
+					if len(res.Logs) > 0 {
+						f.logs = append(f.logs, res.Logs...)
+					}
 				}
 			}
 		}
