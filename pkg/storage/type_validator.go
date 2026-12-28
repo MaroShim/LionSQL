@@ -87,17 +87,18 @@ func ValidateAndNormalizeValue(col *Column, val Value, tableName string) (Value,
 			return val, ClassErrorf(ErrInvalidDataType, "invalid input syntax for type integer: %q (table %q, column %q)", val.String(), tableName, col.Name)
 		}
 
-		if raw == "TINYINT" {
+		switch raw {
+		case "TINYINT":
 			if i < 0 || i > 255 {
 				return val, ClassErrorf(ErrArithmeticOverflow, "arithmetic overflow converting %d to data type tinyint: value out of range [0, 255] (table %q, column %q)",
 					i, tableName, col.Name)
 			}
-		} else if raw == "SMALLINT" || raw == "INT2" {
+		case "SMALLINT", "INT2":
 			if i < -32768 || i > 32767 {
 				return val, ClassErrorf(ErrArithmeticOverflow, "arithmetic overflow converting %d to data type smallint: value out of range [-32768, 32767] (table %q, column %q)",
 					i, tableName, col.Name)
 			}
-		} else if raw == "INT" || raw == "INT4" {
+		case "INT", "INT4":
 			if i < -2147483648 || i > 2147483647 {
 				return val, ClassErrorf(ErrArithmeticOverflow, "arithmetic overflow converting %d to data type int: value out of range [-2147483648, 2147483647] (table %q, column %q)",
 					i, tableName, col.Name)

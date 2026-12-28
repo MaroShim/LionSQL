@@ -86,7 +86,7 @@ func TestRealVsFloatIndexKeyEncoding(t *testing.T) {
 	if len(kR1) != 8 || len(kR2) != 8 || len(kR3) != 8 {
 		t.Fatalf("expected 8 hex characters for TypeReal, got len=%d, %d, %d", len(kR1), len(kR2), len(kR3))
 	}
-	if !(kR1 < kR2 && kR2 < kR3) {
+	if kR1 >= kR2 || kR2 >= kR3 {
 		t.Fatalf("expected monotonic order for TypeReal: %s < %s < %s failed", kR1, kR2, kR3)
 	}
 
@@ -102,7 +102,7 @@ func TestRealVsFloatIndexKeyEncoding(t *testing.T) {
 	if len(kF1) != 16 || len(kF2) != 16 || len(kF3) != 16 {
 		t.Fatalf("expected 16 hex characters for TypeFloat, got len=%d, %d, %d", len(kF1), len(kF2), len(kF3))
 	}
-	if !(kF1 < kF2 && kF2 < kF3) {
+	if kF1 >= kF2 || kF2 >= kF3 {
 		t.Fatalf("expected monotonic order for TypeFloat: %s < %s < %s failed", kF1, kF2, kF3)
 	}
 }

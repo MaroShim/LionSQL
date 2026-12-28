@@ -134,7 +134,8 @@ func ScanJSONTopLevelKey(doc string, key string, unquote bool) (string, bool) {
 		}
 
 		valStart := i
-		if doc[i] == '"' {
+		switch doc[i] {
+		case '"':
 			i++
 			valStrStart := i
 			hasValEscapes := false
@@ -162,7 +163,7 @@ func ScanJSONTopLevelKey(doc string, key string, unquote bool) (string, bool) {
 				}
 				return doc[valStart:i], true
 			}
-		} else if doc[i] == '{' || doc[i] == '[' {
+		case '{', '[':
 			openChar := doc[i]
 			closeChar := byte('}')
 			if openChar == '[' {
@@ -183,11 +184,12 @@ func ScanJSONTopLevelKey(doc string, key string, unquote bool) (string, bool) {
 						inStr = false
 					}
 				} else {
-					if ch == '"' {
+					switch ch {
+					case '"':
 						inStr = true
-					} else if ch == openChar {
+					case openChar:
 						depth++
-					} else if ch == closeChar {
+					case closeChar:
 						depth--
 					}
 				}
@@ -199,7 +201,7 @@ func ScanJSONTopLevelKey(doc string, key string, unquote bool) (string, bool) {
 			if keyMatches {
 				return doc[valStart:i], true
 			}
-		} else {
+		default:
 			// Scalar (number, bool, null)
 			for i < n && doc[i] != ',' && doc[i] != '}' && !isWhitespace(doc[i]) {
 				i++
@@ -553,9 +555,7 @@ func parseSimpleTopLevelPath(path string) (string, bool) {
 		p = strings.TrimSpace(p[7:])
 	}
 	p = strings.Trim(p, "'\"`")
-	if strings.HasPrefix(p, "$") {
-		p = p[1:]
-	}
+	p = strings.TrimPrefix(p, "$")
 	p = strings.TrimPrefix(p, ".")
 	if p == "" || strings.ContainsAny(p, ".[]") {
 		return "", false
@@ -608,7 +608,7 @@ func JSONValueByPathStrict(doc string, path string) (any, bool, error) {
 	case map[string]any, []any:
 		// JSON_VALUE only returns scalars
 		if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(path)), "STRICT") {
-			return nil, false, fmt.Errorf("Msg 13608, Level 16, State 1: Property cannot be found on the specified JSON path: non-scalar target")
+			return nil, false, fmt.Errorf("Msg 13608, Level 16, State 1: Property cannot be found on the specified JSON path: non-scalar target") //nolint:staticcheck // SQL Server canonical Msg format
 		}
 		return nil, false, nil
 	case string:
@@ -660,7 +660,7 @@ func JSONQueryByPathStrict(doc string, path string) (string, bool, error) {
 		return string(b), true, nil
 	default:
 		if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(path)), "STRICT") {
-			return "", false, fmt.Errorf("Msg 13608, Level 16, State 1: Property cannot be found on the specified JSON path: scalar target")
+			return "", false, fmt.Errorf("Msg 13608, Level 16, State 1: Property cannot be found on the specified JSON path: scalar target") //nolint:staticcheck // SQL Server canonical Msg format
 		}
 		// JSON_QUERY only returns objects and arrays
 		return "", false, nil
@@ -695,9 +695,7 @@ func navigatePathWithMode(doc string, path string) (any, bool, error) {
 		p = strings.TrimSpace(p[7:])
 	}
 
-	if strings.HasPrefix(p, "$") {
-		p = p[1:]
-	}
+	p = strings.TrimPrefix(p, "$")
 	p = strings.TrimPrefix(p, ".")
 
 	if p == "" {
@@ -713,14 +711,14 @@ func navigatePathWithMode(doc string, path string) (any, bool, error) {
 			idx, err := strconv.Atoi(idxStr)
 			if err != nil {
 				if isStrict {
-					return nil, false, fmt.Errorf("Msg 13608, Level 16, State 1: Property cannot be found on the specified JSON path: invalid array index %q", seg)
+					return nil, false, fmt.Errorf("Msg 13608, Level 16, State 1: Property cannot be found on the specified JSON path: invalid array index %q", seg) //nolint:staticcheck // SQL Server canonical Msg format
 				}
 				return nil, false, nil
 			}
 			slice, ok := curr.([]any)
 			if !ok || idx < 0 || idx >= len(slice) {
 				if isStrict {
-					return nil, false, fmt.Errorf("Msg 13608, Level 16, State 1: Property cannot be found on the specified JSON path: index %d out of bounds", idx)
+					return nil, false, fmt.Errorf("Msg 13608, Level 16, State 1: Property cannot be found on the specified JSON path: index %d out of bounds", idx) //nolint:staticcheck // SQL Server canonical Msg format
 				}
 				return nil, false, nil
 			}
@@ -729,14 +727,14 @@ func navigatePathWithMode(doc string, path string) (any, bool, error) {
 			m, ok := curr.(map[string]any)
 			if !ok {
 				if isStrict {
-					return nil, false, fmt.Errorf("Msg 13608, Level 16, State 1: Property %q cannot be found on the specified JSON path.", seg)
+					return nil, false, fmt.Errorf("Msg 13608, Level 16, State 1: Property %q cannot be found on the specified JSON path.", seg) //nolint:staticcheck // SQL Server canonical Msg format
 				}
 				return nil, false, nil
 			}
 			val, exists := m[seg]
 			if !exists {
 				if isStrict {
-					return nil, false, fmt.Errorf("Msg 13608, Level 16, State 1: Property %q cannot be found on the specified JSON path.", seg)
+					return nil, false, fmt.Errorf("Msg 13608, Level 16, State 1: Property %q cannot be found on the specified JSON path.", seg) //nolint:staticcheck // SQL Server canonical Msg format
 				}
 				return nil, false, nil
 			}

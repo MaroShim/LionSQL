@@ -41,7 +41,11 @@ func TestLookupAndResolveBoundVarValue(t *testing.T) {
 	}
 
 	if v, ok := lookupBoundVar("@ID", vars); !ok || v.(int64) != 7 {
-		t.Fatalf("case-insensitive @id lookup failed: %v, %v", v, ok)
+		t.Fatalf("case-insensitive @ID lookup failed: %v, %v", v, ok)
+	}
+	varsUpper := map[string]any{"@ID": int64(9)}
+	if v, ok := lookupBoundVar("@id", varsUpper); !ok || v.(int64) != 9 {
+		t.Fatalf("case-insensitive uppercase key @ID lookup failed: %v, %v", v, ok)
 	}
 	if v, ok := lookupBoundVar("@name", vars); !ok || v.(string) != "alice" {
 		t.Fatalf("bare name lookup failed: %v, %v", v, ok)

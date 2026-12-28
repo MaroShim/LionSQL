@@ -763,16 +763,14 @@ func lookupBoundVar(name string, vars map[string]any) (any, bool) {
 	if v, ok := vars[name]; ok {
 		return v, true
 	}
-	lower := strings.ToLower(name)
-	if v, ok := vars[lower]; ok {
-		return v, true
-	}
 	bare := strings.TrimPrefix(name, "@")
 	if v, ok := vars[bare]; ok {
 		return v, true
 	}
-	if v, ok := vars[strings.ToLower(bare)]; ok {
-		return v, true
+	for k, v := range vars {
+		if strings.EqualFold(k, name) || strings.EqualFold(k, bare) {
+			return v, true
+		}
 	}
 	return nil, false
 }

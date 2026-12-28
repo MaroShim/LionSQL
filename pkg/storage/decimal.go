@@ -175,9 +175,10 @@ func ParseDecimal(s string) (Decimal, error) {
 		s = fStr
 	}
 
-	if s[0] == '+' {
+	switch s[0] {
+	case '+':
 		s = s[1:]
-	} else if s[0] == '-' {
+	case '-':
 		negative = !negative
 		s = s[1:]
 	}

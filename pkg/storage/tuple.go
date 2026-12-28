@@ -253,11 +253,12 @@ func EncodeRowToBuffer(schema *TableSchema, row Row, buf []byte) ([]byte, error)
 		case TypeReal:
 			f := val.FVal
 			if val.Type != TypeFloat && val.Type != TypeReal {
-				if val.Type == TypeDecimal {
+				switch val.Type {
+				case TypeDecimal:
 					f = val.DVal.Float64()
-				} else if val.Type == TypeInt {
+				case TypeInt:
 					f = float64(val.IVal)
-				} else if val.Type == TypeVarChar {
+				case TypeVarChar:
 					if pf, err := strconv.ParseFloat(val.SVal, 64); err == nil {
 						f = pf
 					}
@@ -270,11 +271,12 @@ func EncodeRowToBuffer(schema *TableSchema, row Row, buf []byte) ([]byte, error)
 		case TypeFloat:
 			f := val.FVal
 			if val.Type != TypeFloat && val.Type != TypeReal {
-				if val.Type == TypeDecimal {
+				switch val.Type {
+				case TypeDecimal:
 					f = val.DVal.Float64()
-				} else if val.Type == TypeInt {
+				case TypeInt:
 					f = float64(val.IVal)
-				} else if val.Type == TypeVarChar {
+				case TypeVarChar:
 					if pf, err := strconv.ParseFloat(val.SVal, 64); err == nil {
 						f = pf
 					}
