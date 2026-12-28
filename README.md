@@ -677,8 +677,11 @@ LionSQL strictly adheres to a **3-Stage Verification Pipeline** for every change
   - 2PC distributed transactions and multi-master sharding (1-writer multi-reader WAL replication only).
   - `READ UNCOMMITTED` dirty reads and 2PL shared read locks (non-blocking Read Committed / Snapshot Isolation only).
   - Bidirectional scrollable cursors (`FETCH PRIOR`/`FIRST`/`LAST`/`ABSOLUTE`/`RELATIVE`; `FORWARD_ONLY` only).
-- **Post-1.0 Roadmap**:
-  - Extended locale/collation packs (`notes/COLLATION_AND_LOCALE_PLAN.md`), cross-database `FOREIGN KEY` constraints, TVPs (`CREATE TYPE ... AS TABLE`), multi-statement TVFs, `AT TIME ZONE`, and `PARSE`/`TRY_PARSE`.
+- **Post-1.0 Roadmap (`v1.1+`)**:
+  - **SQL & Schema**: Extended locale/collation packs (`notes/COLLATION_AND_LOCALE_PLAN.md`), cross-database `FOREIGN KEY` constraints, TVPs (`CREATE TYPE ... AS TABLE`), multi-statement TVFs, `AT TIME ZONE`, and `PARSE`/`TRY_PARSE`.
+  - **Security & Auth**: PGWire `SCRAM-SHA-256` authentication (v1.0 uses Argon2id-backed credential hashing with automatic legacy `salt:sha256` upgrade; enable TLS on exposed listeners), Webhook outbound SSRF blocking with `AllowPrivateNetworks` opt-in (`pkg/api/webhook.go`), admin file-path base-directory confinement (`validateAdminFilePath`, `pkg/api/handlers_admin.go`), URL query-string token scoping, and stricter handling of unauthenticated TDS `default:` packets.
+  - **Catalog & Isolation**: Migrating `pkg/catalog` global prefix keys to DB/schema-scoped maps (`pkg/catalog/catalog.go`, `synonym.go`), and blocking direct SQL access to internal `__db_*` physical table names.
+  - **Defensive Edge Cases**: `EncodeIndexKeyPart` normalization for embedded `\x00` / empty strings / `TypeDate` / `TypeUUID`, `proc.PlanCache` `PutByName` capacity cap, and minor `parseCTEs` / ANTLR `GetText()` / `sqlutil` edge cases.
 - **Intentional SQL Server Builtin Differences (`146/158`, `92.41%` exact string match; 0 calculation bugs)**:
   - `ROUND(...)`: values match identically; trailing zeros are trimmed (PG-style `123.46`, `3`) rather than preserving SQL Server input `NUMERIC` scale (`123.4600`, `3.0`). Use `CAST(ROUND(...) AS DECIMAL(p, s))` when fixed display scale is required.
   - `DATALENGTH(N'...')`: returns UTF-8 byte length (`6` for `N'한글'`) rather than UTF-16LE (`4`).

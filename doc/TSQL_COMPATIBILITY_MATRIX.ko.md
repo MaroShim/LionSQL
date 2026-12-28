@@ -226,10 +226,22 @@ LionSQL은 T-SQL의 **핵심 제어 흐름(TRY/CATCH, WHILE, IF, GOTO, RETURN, s
   - 2PC 분산 트랜잭션 및 멀티 마스터 샤딩 (1-Writer Multi-Reader WAL 복제만 지원)
   - `READ UNCOMMITTED` 더티 리드 및 전통적 2PL 공유 읽기 락 (Non-Blocking Read Committed / Snapshot Isolation)
   - 양방향 스크롤 커서 (`FETCH PRIOR`, `FIRST`, `LAST`, `ABSOLUTE`, `RELATIVE`)
-- **Post-1.0 로드맵 이관**:
-  - 다국어 Collation / Locale 정렬 규칙 확장 ([`COLLATION_AND_LOCALE_PLAN.ko.md`](../notes/COLLATION_AND_LOCALE_PLAN.ko.md))
-  - Cross-DB `FOREIGN KEY` (`ARCH-LOGICAL-NAMESPACE-1` Stage 3)
-  - 사용자 정의 테이블 타입 / TVP (`TSQL-TVP-TYPE-1`), 멀티-스테이트먼트 TVF (`TSQL-MULTI-TVF-1`), `AT TIME ZONE`, `PARSE`/`TRY_PARSE`
+- **Post-1.0 로드맵 이관 (`v1.1+`)**:
+  - **SQL 및 스키마**:
+    - 다국어 Collation / Locale 정렬 규칙 확장 ([`COLLATION_AND_LOCALE_PLAN.ko.md`](../notes/COLLATION_AND_LOCALE_PLAN.ko.md))
+    - Cross-DB `FOREIGN KEY` (`ARCH-LOGICAL-NAMESPACE-1` Stage 3)
+    - 사용자 정의 테이블 타입 / TVP (`TSQL-TVP-TYPE-1`), 멀티-스테이트먼트 TVF (`TSQL-MULTI-TVF-1`), `AT TIME ZONE`, `PARSE`/`TRY_PARSE`
+  - **보안 및 인증 (v1.0 운영 시 TLS 및 신뢰 네트워크 권장)**:
+    - PGWire `SCRAM-SHA-256` 인증 (`pkg/wire/server.go`, v1.0은 Argon2id 해시 저장 및 기존 `salt:sha256` 로그인 시 자동 업그레이드 지원)
+    - Webhook 아웃바운드 SSRF 차단 및 `AllowPrivateNetworks` 옵트인 설정 (`pkg/api/webhook.go`)
+    - 관리자 파일 API 기준 디렉토리 제한 (`validateAdminFilePath`, `pkg/api/handlers_admin.go`)
+    - 전 엔드포인트 URL 쿼리 스트링 토큰 허용 범위 축소 및 TDS 미인증 `default:` 패킷 응답 제한
+  - **카탈로그 및 논리 격리**:
+    - `pkg/catalog` 글로벌 prefix 구조의 DB/스키마 스코프 맵 이관 (`pkg/catalog/catalog.go`, `pkg/catalog/synonym.go`)
+    - `__db_*` 내부 물리 테이블명 직접 쿼리로 인한 논리 DB 격리 우회 차단
+  - **방어적 엣지 케이스**:
+    - `EncodeIndexKeyPart`의 `\x00` 포함 문자열, 빈 `SVal`, `TypeDate`/`TypeUUID` 대소문자 정규화
+    - `proc.PlanCache` `PutByName` 용량 상한, `parseCTEs`, ANTLR `GetText()`, `sqlutil` 소수 세부 케이스
 
 ### 11.2 라이브 SQL Server 내장 함수 패리티 및 의도적 차이 (`146/158`, `92.41%`)
 로컬 SQL Server 오라클(`127.0.0.1:11434`, `test/e2e/mssql_function_parity_test.go`) 검증에서 확인된 12건의 차이는 모두 계산/로직 버그가 아니며 다음과 같이 고정됩니다:

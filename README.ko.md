@@ -675,8 +675,11 @@ LionSQL은 모든 코드 변경, 리팩토링, 기능 추가 시 엄격한 **3�
   - 2PC 분산 트랜잭션 및 멀티 마스터 샤딩 (1-Writer Multi-Reader WAL 복제만 지원)
   - `READ UNCOMMITTED` 더티 리드 및 전통적 2PL 공유 읽기 락 (Non-Blocking Read Committed / Snapshot Isolation)
   - 양방향 스크롤 커서 (`FETCH PRIOR`/`FIRST`/`LAST`/`ABSOLUTE`/`RELATIVE`, `FORWARD_ONLY`만 지원)
-- **Post-1.0 로드맵 이관**:
-  - 다국어 Collation / Locale 확장 (`notes/COLLATION_AND_LOCALE_PLAN.ko.md`), Cross-DB `FOREIGN KEY`, TVP(`CREATE TYPE ... AS TABLE`), 멀티-스테이트먼트 TVF, `AT TIME ZONE`, `PARSE`/`TRY_PARSE`
+- **Post-1.0 로드맵 이관 (`v1.1+`)**:
+  - **SQL 및 스키마**: 다국어 Collation / Locale 확장 (`notes/COLLATION_AND_LOCALE_PLAN.ko.md`), Cross-DB `FOREIGN KEY`, TVP(`CREATE TYPE ... AS TABLE`), 멀티-스테이트먼트 TVF, `AT TIME ZONE`, `PARSE`/`TRY_PARSE`
+  - **보안 및 인증**: PGWire `SCRAM-SHA-256` 인증 (v1.0은 Argon2id 해시 및 기존 `salt:sha256` 로그인 시 자동 업그레이드 지원, 외부 노출 시 TLS 사용 권장), Webhook 아웃바운드 SSRF 차단 및 `AllowPrivateNetworks` 설정 (`pkg/api/webhook.go`), 관리자 파일 경로 기준 디렉토리 제한 (`validateAdminFilePath`, `pkg/api/handlers_admin.go`), URL 쿼리 토큰 허용 범위 축소, TDS 미인증 `default:` 패킷 응답 제한
+  - **카탈로그 및 격리**: `pkg/catalog` 글로벌 prefix 키의 DB/스키마 스코프 맵 이관 (`pkg/catalog/catalog.go`, `synonym.go`), 내부 물리 테이블명(`__db_*`) 직접 쿼리 차단
+  - **방어적 엣지 케이스**: `EncodeIndexKeyPart`의 `\x00`/빈 문자열/`TypeDate`/`TypeUUID` 정규화, `proc.PlanCache` `PutByName` 상한, `parseCTEs`/ANTLR `GetText()`/`sqlutil` 세부 엣지 케이스
 - **의도적 SQL Server 내장 함수 차이 (`146/158`, `92.41%`, 계산 버그 0건)**:
   - `ROUND(...)`: 수학적 값은 동일하며 SQL Server의 입력 `NUMERIC` scale 패딩(`123.4600`, `3.0`) 대신 PG 방식의 후행 `0` 제거 형식(`123.46`, `3`)을 반환합니다. 고정 자릿수가 필요하면 `CAST(ROUND(...) AS DECIMAL(p, s))`를 명시합니다.
   - `DATALENGTH(N'...')`: UTF-16LE(`4`) 대신 내부 UTF-8 바이트 길이(`N'한글'` -> `6`)를 반환합니다.
