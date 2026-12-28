@@ -1317,30 +1317,6 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 		}
 	}
 
-	// Commit local unique index updates after all validations pass
-	if len(schema.Indexes) > 0 {
-		if tableUnique := tx.localUnique[tableName]; tableUnique != nil {
-			for k, v := range tableUnique {
-				if v == pkKey {
-					delete(tableUnique, k)
-				}
-			}
-		}
-		if len(pendingUpdateUnique) > 0 {
-			if tx.localUnique == nil {
-				tx.localUnique = make(map[string]map[string]string)
-			}
-			tableUnique, ok := tx.localUnique[tableName]
-			if !ok {
-				tableUnique = make(map[string]string)
-				tx.localUnique[tableName] = tableUnique
-			}
-			for _, idxKey := range pendingUpdateUnique {
-				tableUnique[idxKey] = pkKey
-			}
-		}
-	}
-
 	// If this table is referenced by child tables, check if any referenced columns changed
 	childRefs := tx.engine.GetChildFKRefs(tableName)
 	var preCascadeState *savepointState
@@ -1405,8 +1381,35 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 		}
 	}
 	if newPkKey != pkKey {
+		if _, existsLocal := tx.getLocal(tableName, newPkKey); existsLocal && !tx.isLocallyDeleted(tableName, newPkKey) {
+			return storage.ErrKeyExists
+		}
 		if err := tx.tryAcquireWriteLockLocked(td, newPkKey); err != nil {
 			return err
+		}
+	}
+
+	// Commit local unique index updates only after all validations, snapshots, and lock checks pass.
+	if len(schema.Indexes) > 0 {
+		if tableUnique := tx.localUnique[tableName]; tableUnique != nil {
+			for k, v := range tableUnique {
+				if v == pkKey {
+					delete(tableUnique, k)
+				}
+			}
+		}
+		if len(pendingUpdateUnique) > 0 {
+			if tx.localUnique == nil {
+				tx.localUnique = make(map[string]map[string]string)
+			}
+			tableUnique, ok := tx.localUnique[tableName]
+			if !ok {
+				tableUnique = make(map[string]string)
+				tx.localUnique[tableName] = tableUnique
+			}
+			for _, idxKey := range pendingUpdateUnique {
+				tableUnique[idxKey] = newPkKey
+			}
 		}
 	}
 
@@ -2732,11 +2735,11 @@ func (tx *Transaction) verifyOCCAndConstraintsLocked() error {
 							if seenUniqueKeys == nil {
 								seenUniqueKeys = make(map[string]map[string]string)
 							}
-							mapID := td.Schema.Name + ":" + idxData.Schema.Name
+							mapID := td.Schema.Name + ":" + strings.ToLower(idxData.Schema.Name)
 							if seenUniqueKeys[mapID] == nil {
 								seenUniqueKeys[mapID] = make(map[string]string)
 							}
-							encodedKey := keyVal.String()
+							encodedKey := normalizeUniqueKeyValue(keyVal)
 							if otherPK, collides := seenUniqueKeys[mapID][encodedKey]; collides && otherPK != ch.key {
 								return fmt.Errorf("%w: duplicate key %q in unique index %q", storage.ErrUniqueViolation, keyVal.String(), idxData.Schema.Name)
 							}

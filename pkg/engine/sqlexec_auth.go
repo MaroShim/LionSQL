@@ -474,7 +474,7 @@ func (s *Coordinator) execGrant(query string, start time.Time, cs *ClientSession
 	}
 
 	privStr := strings.TrimSpace(rawPriv)
-	tableName := cleanIdentifier(rawTable)
+	tableName := s.resolveStorageTableName(cs, rawTable)
 	userName := cleanIdentifier(rawUser)
 
 	priv, err := auth.ParsePrivilege(privStr)
@@ -517,7 +517,7 @@ func (s *Coordinator) execRevoke(query string, start time.Time, cs *ClientSessio
 	}
 
 	privStr := strings.TrimSpace(rawPriv)
-	tableName := cleanIdentifier(rawTable)
+	tableName := s.resolveStorageTableName(cs, rawTable)
 	userName := cleanIdentifier(rawUser)
 
 	priv, err := auth.ParsePrivilege(privStr)
@@ -549,7 +549,7 @@ func (s *Coordinator) execDeny(query string, start time.Time, cs *ClientSession)
 	}
 
 	privStr := strings.TrimSpace(rawPriv)
-	tableName := cleanIdentifier(rawTable)
+	tableName := s.resolveStorageTableName(cs, rawTable)
 	userName := cleanIdentifier(rawUser)
 
 	priv, err := auth.ParsePrivilege(privStr)

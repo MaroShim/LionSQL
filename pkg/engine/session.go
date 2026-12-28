@@ -1737,16 +1737,20 @@ func (cs *ClientSession) executeProgramCore(
 			return nil, false, err
 		}
 		var runErr error
+		completed := false
+		defer func() {
+			if !completed || runErr != nil {
+				pool.ReleaseSession(sess)
+			} else {
+				pool.ReleaseCleanSession(sess)
+			}
+		}()
 		if env != nil {
 			res, runErr = exec.RunContextWithEnv(ctx, prog, stmtLabel, env, wrapSessionForTTL(cs, sess), txOpts)
 		} else {
 			res, runErr = exec.RunContextWithOptions(ctx, prog, stmtLabel, paramMap, wrapSessionForTTL(cs, sess), txOpts)
 		}
-		if runErr != nil {
-			pool.ReleaseSession(sess)
-		} else {
-			pool.ReleaseCleanSession(sess)
-		}
+		completed = true
 		cs.Mu.Lock()
 		syncIdentity(res)
 		cs.Mu.Unlock()

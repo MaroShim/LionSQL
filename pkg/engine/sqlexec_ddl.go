@@ -2702,7 +2702,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 						}
 					}
 					if hasRef {
-						_ = s.engine.AlterTable(otherTbl.Name, func(otherSch *storage.TableSchema) error {
+						if err := s.alterTable(cs, otherTbl.Name, func(otherSch *storage.TableSchema) error {
 							kept := make([]storage.ForeignKeySchema, 0, len(otherSch.ForeignKeys))
 							for _, fk := range otherSch.ForeignKeys {
 								dropFK := false
@@ -2720,7 +2720,9 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 							}
 							otherSch.ForeignKeys = kept
 							return nil
-						})
+						}); err != nil {
+							return nil, err
+						}
 					}
 				}
 			}

@@ -1398,7 +1398,7 @@ func EncodeIndexKeyPart(v Value) string {
 	case TypeFloat:
 		return encodeFloat64Bits(v.FVal)
 	case TypeDecimal:
-		return encodeFloat64Bits(v.Decimal().Float64())
+		return encodeDecimalOrderKey(v.Decimal())
 	case TypeDateTime:
 		return v.TVal.UTC().Format("2006-01-02T15:04:05.000000000Z")
 	case TypeDate, TypeTime:
@@ -1408,6 +1408,37 @@ func EncodeIndexKeyPart(v Value) string {
 	default:
 		return v.String()
 	}
+}
+
+func encodeDecimalOrderKey(d Decimal) string {
+	unscaled := d.UnscaledValue()
+	if unscaled == nil || unscaled.Sign() == 0 {
+		return "1"
+	}
+	neg := unscaled.Sign() < 0
+	digits := unscaled.String()
+	if neg {
+		digits = digits[1:]
+	}
+	scale := int64(d.Scale())
+	exp := int64(len(digits)) - 1 - scale
+	digits = strings.TrimRight(digits, "0")
+	if digits == "" {
+		return "1"
+	}
+	const expBias = int64(500000)
+	if !neg {
+		return fmt.Sprintf("2%06d%s", expBias+exp, digits)
+	}
+	// Sentinel ':' (ASCII 58) is strictly greater than '0'..'9' (48..57), so
+	// trailing implicit zeros in negative decimals sort strictly after smaller
+	// negative values (e.g. -1.501 < -1.5).
+	comp := make([]byte, len(digits)+1)
+	for i := 0; i < len(digits); i++ {
+		comp[i] = '9' - (digits[i] - '0')
+	}
+	comp[len(digits)] = ':'
+	return fmt.Sprintf("0%06d%s", expBias-exp, string(comp))
 }
 
 func encodeFloat64Bits(f float64) string {

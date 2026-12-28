@@ -4363,6 +4363,27 @@ func (tx *WTTx) checkRefLockConflictLocked(tableName string, pkKey string) error
 	return nil
 }
 
+func (e *Engine) hasChildFKRefs(tableName string) bool {
+	if e == nil {
+		return false
+	}
+	tablesPtr := e.tablesMapSnap.Load()
+	if tablesPtr == nil {
+		return false
+	}
+	for _, otherTd := range *tablesPtr {
+		if otherTd == nil || len(otherTd.ForeignKeys) == 0 {
+			continue
+		}
+		for _, fk := range otherTd.ForeignKeys {
+			if strings.EqualFold(fk.ParentTable, tableName) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (tx *WTTx) checkRefLockOnParentUpdateLocked(tbl *storage.TableSchema, pk storage.Value, existing, incoming storage.Record) error {
 	if tx.sess == nil || tx.sess.engine == nil || tbl == nil {
 		return nil
@@ -5550,8 +5571,8 @@ func (tx *WTTx) UpdateRow(tableName string, pk storage.Value, row storage.Row) e
 		}()
 	}
 
-	// Fast-path for tables without secondary indexes and without foreign keys
-	if len(tbl.Indexes) == 0 && len(tbl.ForeignKeys) == 0 {
+	// Fast-path for tables without secondary indexes, outgoing FKs, or incoming child FK references
+	if len(tbl.Indexes) == 0 && len(tbl.ForeignKeys) == 0 && !tx.sess.engine.hasChildFKRefs(tbl.Name) {
 		if err := tx.sess.engine.checkTainted(); err != nil {
 			return err
 		}

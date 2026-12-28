@@ -581,6 +581,11 @@ func isParamMarker(s string) bool {
 		return true
 	}
 	if len(s) > 1 && s[0] == '@' {
+		for i := 1; i < len(s); i++ {
+			if !isSQLWordChar(s[i]) {
+				return false
+			}
+		}
 		return true
 	}
 	return false

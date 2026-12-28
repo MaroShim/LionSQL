@@ -1029,9 +1029,14 @@ func (c *Coordinator) CloseSession(id string) {
 		}
 
 		// 2. Snapshot table variable & temp table names to drop outside lock ([RULE:LockHierarchy])
-		toDropLocal := cs.drainStorageTablesToDropLocked()
+		var toDropLocal []string
+		if !inFlight {
+			toDropLocal = cs.drainStorageTablesToDropLocked()
+		}
 
-		cs.closed = true
+		if !isDefault {
+			cs.closed = true
+		}
 		storageSess := cs.Session
 
 		if !isDefault {
@@ -1152,7 +1157,7 @@ func (c *Coordinator) ResetSessionWithOptions(id string, opts SessionResetOption
 		cs.Vars["timezone"] = "UTC"
 		cs.VarLengths = nil
 		cs.VarTypes = nil
-		cs.Database = "master"
+		cs.SetDatabase("master")
 		if cs.TxMgr != nil {
 			cs.TxMgr.SetXactAbort(false)
 			cs.TxMgr.SetReadOnly(false)
@@ -1184,7 +1189,9 @@ func (c *Coordinator) ResetSessionWithOptions(id string, opts SessionResetOption
 
 	// Step 3: Rollback transaction outside lock strictly via TxMgr (SSOT)
 	if txMgrToRollback != nil {
+		txMgrToRollback.Lock()
 		_ = txMgrToRollback.Rollback(context.Background())
+		txMgrToRollback.Unlock()
 		c.detachClientStorageSession(cs)
 	}
 
