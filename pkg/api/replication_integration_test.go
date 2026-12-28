@@ -155,3 +155,110 @@ func TestReplication_ServerIntegration(t *testing.T) {
 		t.Fatalf("Promoted node failed to query inserted row: %v", err)
 	}
 }
+
+func TestReplication_DisconnectReconnect_LSNCatchUp(t *testing.T) {
+	// 1. Primary setup
+	primaryEng := memengine.New()
+	if err := primaryEng.Open(""); err != nil {
+		t.Fatalf("Failed to open primary engine: %v", err)
+	}
+	defer primaryEng.Close()
+	primaryCat := catalog.New(primaryEng)
+	primarySrv := NewServer(primaryCat, primaryEng)
+
+	primaryRep, err := replication.NewManager(replication.Config{
+		NodeID:     "primary-lsn-node",
+		Role:       replication.RolePrimary,
+		HistoryCap: 1000,
+		Engine:     primaryEng,
+	})
+	if err != nil {
+		t.Fatalf("Failed to create primary replication manager: %v", err)
+	}
+	defer primaryRep.Close()
+	primarySrv.SetReplicationManager(primaryRep)
+	if err := primaryRep.Start(context.Background()); err != nil {
+		t.Fatalf("Failed to start primary replication: %v", err)
+	}
+
+	primaryHTTP := httptest.NewServer(primarySrv.Handler())
+	defer primaryHTTP.Close()
+
+	// 2. Replica setup & initial sync (rows 1..3)
+	replicaEng := memengine.New()
+	if err := replicaEng.Open(""); err != nil {
+		t.Fatalf("Failed to open replica engine: %v", err)
+	}
+	defer replicaEng.Close()
+	replicaCat := catalog.New(replicaEng)
+	replicaSrv := NewServer(replicaCat, replicaEng)
+
+	startReplica := func() *replication.Manager {
+		rm, rErr := replication.NewManager(replication.Config{
+			NodeID:     "replica-lsn-node",
+			Role:       replication.RoleReplica,
+			PrimaryURL: primaryHTTP.URL,
+			HistoryCap: 1000,
+			Engine:     replicaEng,
+		})
+		if rErr != nil {
+			t.Fatalf("Failed to create replica manager: %v", rErr)
+		}
+		replicaSrv.SetReplicationManager(rm)
+		if rErr := rm.Start(context.Background()); rErr != nil {
+			t.Fatalf("Failed to start replica manager: %v", rErr)
+		}
+		return rm
+	}
+
+	replicaRep := startReplica()
+
+	waitForCount := func(want int64) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			res, qErr := replicaSrv.ExecuteSQL("SELECT COUNT(*) AS cnt FROM rep_resync")
+			if qErr == nil && len(res.Rows) > 0 {
+				if cnt, ok := res.Rows[0]["cnt"].(int64); ok && cnt == want {
+					return
+				}
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		t.Fatalf("Replica did not catch up to %d rows within deadline", want)
+	}
+
+	if _, err := primarySrv.ExecuteSQL("CREATE TABLE rep_resync (id INT PRIMARY KEY, name VARCHAR(50))"); err != nil {
+		t.Fatalf("Primary CREATE TABLE failed: %v", err)
+	}
+	for i := 1; i <= 3; i++ {
+		if _, err := primarySrv.ExecuteSQL(fmt.Sprintf("INSERT INTO rep_resync (id, name) VALUES (%d, 'row_%d')", i, i)); err != nil {
+			t.Fatalf("Primary INSERT %d failed: %v", i, err)
+		}
+	}
+	waitForCount(3)
+
+	// 3. Simulate replica disconnect while Primary continues accepting writes (rows 4..8)
+	replicaRep.Close()
+
+	for i := 4; i <= 8; i++ {
+		if _, err := primarySrv.ExecuteSQL(fmt.Sprintf("INSERT INTO rep_resync (id, name) VALUES (%d, 'row_%d')", i, i)); err != nil {
+			t.Fatalf("Primary INSERT during disconnect %d failed: %v", i, err)
+		}
+	}
+
+	// 4. Reconnect replica (fresh Server instance on same replicaEng) and verify LSN catch-up with zero missing/duplicate rows
+	replicaSrv = NewServer(replicaCat, replicaEng)
+	replicaRep2 := startReplica()
+	defer replicaRep2.Close()
+
+	waitForCount(8)
+
+	res, err := replicaSrv.ExecuteSQL("SELECT id, name FROM rep_resync WHERE id IN (1, 4, 8) ORDER BY id")
+	if err != nil || len(res.Rows) != 3 {
+		t.Fatalf("Replica verification query failed: res=%+v err=%v", res, err)
+	}
+	if res.Rows[0]["name"] != "row_1" || res.Rows[1]["name"] != "row_4" || res.Rows[2]["name"] != "row_8" {
+		t.Fatalf("Replica catch-up row mismatch: %+v", res.Rows)
+	}
+}
