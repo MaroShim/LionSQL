@@ -772,12 +772,18 @@ func (s *Coordinator) executePointLookupWithTx(
 				continue
 			}
 			expr, alias, hasAs := sqlutil.SplitAsAlias(projTrim)
-			var colTarget, aliasTarget string
+			rawExpr := projTrim
 			if hasAs {
-				colTarget = cleanIdentifier(expr)
+				rawExpr = expr
+			}
+			colTarget := cleanIdentifier(rawExpr)
+			if _, leaf, ok := proc.ParseQualifiedIdent(rawExpr); ok && leaf != "" {
+				colTarget = leaf
+			}
+			var aliasTarget string
+			if hasAs {
 				aliasTarget = cleanIdentifier(alias)
 			} else {
-				colTarget = cleanIdentifier(projTrim)
 				aliasTarget = colTarget
 			}
 			colDef, idx, ok := schema.FindColumn(colTarget)

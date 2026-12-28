@@ -285,3 +285,45 @@ func TestIsReadOnlyAutocommitSelect_AllocBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestPointLookup_QualifiedQuotedProjections(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	sessID := "test-typeorm-qual"
+	if _, err := coord.ExecuteSessionSQL(sessID, `CREATE TABLE "typeorm_smoke_items" ("id" INT PRIMARY KEY, "label" TEXT, "qty" INT)`); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, `INSERT INTO "typeorm_smoke_items" ("id", "label", "qty") VALUES (1, 'widget', 7)`); err != nil {
+		t.Fatalf("insert row: %v", err)
+	}
+
+	// TypeORM-style qualified quoted projections with aliases
+	qAliased := `SELECT "TypeormSmokeItem"."id" AS "TypeormSmokeItem_id", "TypeormSmokeItem"."label" AS "TypeormSmokeItem_label", "TypeormSmokeItem"."qty" AS "TypeormSmokeItem_qty" FROM "typeorm_smoke_items" "TypeormSmokeItem" WHERE "TypeormSmokeItem"."id" = 1`
+	res, err := coord.ExecuteSessionSQL(sessID, qAliased)
+	if err != nil {
+		t.Fatalf("aliased qualified lookup failed: %v", err)
+	}
+	if len(res.Columns) != 3 || res.Columns[0] != "TypeormSmokeItem_id" || res.Columns[1] != "TypeormSmokeItem_label" || res.Columns[2] != "TypeormSmokeItem_qty" {
+		t.Fatalf("unexpected columns: %v", res.Columns)
+	}
+	if len(res.Rows) != 1 || res.Rows[0]["TypeormSmokeItem_label"] != "widget" {
+		t.Fatalf("unexpected rows: %v", res.Rows)
+	}
+
+	// Qualified projections without AS aliases should return bare column names
+	qBare := `SELECT "TypeormSmokeItem"."id", "TypeormSmokeItem"."label" FROM "typeorm_smoke_items" "TypeormSmokeItem" WHERE "TypeormSmokeItem"."id" = 1`
+	res2, err := coord.ExecuteSessionSQL(sessID, qBare)
+	if err != nil {
+		t.Fatalf("unaliased qualified lookup failed: %v", err)
+	}
+	if len(res2.Columns) != 2 || res2.Columns[0] != "id" || res2.Columns[1] != "label" {
+		t.Fatalf("unexpected bare columns: %v", res2.Columns)
+	}
+	if len(res2.Rows) != 1 || res2.Rows[0]["label"] != "widget" {
+		t.Fatalf("unexpected bare rows: %v", res2.Rows)
+	}
+}
