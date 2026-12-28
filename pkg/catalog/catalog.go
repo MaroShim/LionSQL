@@ -559,7 +559,8 @@ func (c *Catalog) DropTrigger(name string) error {
 func (c *Catalog) SetTableStats(tableName string, stats *planner.TableStats) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.tableStats[tableName] = stats
+	key := strings.ToLower(tableName)
+	c.tableStats[key] = stats
 	if c.persistenceDir != "" {
 		if err := c.persistTableStatsLocked(); err != nil {
 			log.Printf("[catalog] failed to persist table stats for %q: %v", tableName, err)
@@ -569,8 +570,9 @@ func (c *Catalog) SetTableStats(tableName string, stats *planner.TableStats) {
 
 // GetTableStats retrieves CBO statistics for a table, falling back to dynamic live count if unanalyzed.
 func (c *Catalog) GetTableStats(tableName string) (*planner.TableStats, bool) {
+	key := strings.ToLower(tableName)
 	c.mu.RLock()
-	stats, found := c.tableStats[tableName]
+	stats, found := c.tableStats[key]
 	c.mu.RUnlock()
 	if found && stats != nil {
 		return stats, true
@@ -787,30 +789,51 @@ func (c *Catalog) loadObjectsFileLocked(targetPath string) error {
 	}
 
 	for _, p := range objs.Procedures {
+		if p == nil {
+			continue
+		}
 		key := strings.ToLower(cleanCatalogIdent(p.Name))
 		c.procedures[key] = p
 	}
 	for _, f := range objs.Functions {
+		if f == nil {
+			continue
+		}
 		key := strings.ToLower(cleanCatalogIdent(f.Name))
 		c.functions[key] = f
 	}
 	for _, t := range objs.Triggers {
+		if t == nil {
+			continue
+		}
 		key := strings.ToLower(cleanCatalogIdent(t.Name))
 		c.triggers[key] = t
 	}
 	for _, v := range objs.Views {
+		if v == nil {
+			continue
+		}
 		key := strings.ToLower(cleanCatalogIdent(v.Name))
 		c.views[key] = v
 	}
 	for _, s := range objs.Sequences {
+		if s == nil {
+			continue
+		}
 		key := strings.ToLower(s.Name)
 		c.sequences[key] = s
 	}
 	for _, syn := range objs.Synonyms {
+		if syn == nil {
+			continue
+		}
 		key := normalizeSynonymKey(syn.Name)
 		c.synonyms[key] = syn
 	}
 	for _, s := range objs.Statistics {
+		if s == nil {
+			continue
+		}
 		key := strings.ToLower(cleanCatalogIdent(s.TableName) + "." + cleanCatalogIdent(s.Name))
 		c.statistics[key] = s
 	}
@@ -1069,7 +1092,7 @@ func (c *Catalog) DropStatistics(tableName, statName string) error {
 		}
 	}
 
-	if ts, ok := c.tableStats[cleanTbl]; ok && ts != nil {
+	if ts, ok := c.tableStats[strings.ToLower(cleanTbl)]; ok && ts != nil {
 		prevMulti := ts.MultiColumns
 		var remaining []*planner.MultiColumnStats
 		for _, ms := range ts.MultiColumns {
@@ -1081,6 +1104,9 @@ func (c *Catalog) DropStatistics(tableName, statName string) error {
 		if c.persistenceDir != "" {
 			if err := c.persistTableStatsLocked(); err != nil {
 				ts.MultiColumns = prevMulti
+				if deletedKey != "" && deletedStat != nil {
+					c.statistics[deletedKey] = deletedStat
+				}
 				return err
 			}
 		}

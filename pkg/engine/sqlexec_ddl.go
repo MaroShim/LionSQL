@@ -661,6 +661,12 @@ func (s *Coordinator) execDropTable(query string, start time.Time, cs *ClientSes
 
 func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt, cs *ClientSession) (string, error) {
 	if stmt.Cascade {
+		if _, gErr := s.getTable(cs, tableName); gErr != nil {
+			if stmt.IfExists || s.TolerantDDL() {
+				return fmt.Sprintf("Table %q does not exist (skipped)", tableName), nil
+			}
+			return "", fmt.Errorf("table %q not found: %w", tableName, gErr)
+		}
 		if tables, err := s.engine.ListTables(); err == nil {
 			for _, otherTbl := range tables {
 				if strings.EqualFold(otherTbl.Name, tableName) {
@@ -676,8 +682,8 @@ func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt
 				if !hasFK {
 					continue
 				}
-				_ = s.alterTable(cs, otherTbl.Name, func(sch *storage.TableSchema) error {
-					filtered := sch.ForeignKeys[:0]
+				if err := s.alterTable(cs, otherTbl.Name, func(sch *storage.TableSchema) error {
+					filtered := make([]storage.ForeignKeySchema, 0, len(sch.ForeignKeys))
 					for _, fk := range sch.ForeignKeys {
 						if !strings.EqualFold(fk.ParentTable, tableName) {
 							filtered = append(filtered, fk)
@@ -685,7 +691,9 @@ func (s *Coordinator) dropSingleTable(tableName string, stmt *proc.DropTableStmt
 					}
 					sch.ForeignKeys = filtered
 					return nil
-				})
+				}); err != nil {
+					return "", err
+				}
 			}
 		}
 	}
@@ -2814,6 +2822,10 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 				// Snapshot bounded rows (< MaxDropColumnReencodeRows) so ROLLBACK restores dropped column values
 				if cur, cerr := activeTx.Scan(tableName); cerr == nil {
 					for cur.Next() {
+						if len(origRows) >= storage.MaxDropColumnReencodeRows {
+							_ = cur.Close()
+							return nil, fmt.Errorf("%w (table %q exceeded %d rows during rollback snapshot)", storage.ErrDropColumnTooManyRows, tableName, storage.MaxDropColumnReencodeRows)
+						}
 						if rec, rerr := cur.Record(); rerr == nil && rec != nil {
 							cp := make(storage.Record, len(rec))
 							for k, v := range rec {
