@@ -442,7 +442,7 @@ func (s *Server) handleApplyPerfWizardIndex(w http.ResponseWriter, r *http.Reque
 			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid database identifier"))
 			return
 		}
-		sessID := "api_perfwiz_" + dbName
+		sessID := fmt.Sprintf("api_perfwiz_%s_%d", dbName, time.Now().UnixNano())
 		_, _ = s.coordinator.GetOrCreateSession(sessID)
 		defer s.coordinator.CloseSession(sessID)
 		if _, err := s.coordinator.ExecuteSessionSQL(sessID, "USE "+dbName+";"); err != nil {

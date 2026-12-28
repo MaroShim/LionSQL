@@ -2169,8 +2169,7 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 		}
 	}
 
-	trimmedUpper := strings.ToUpper(strings.TrimSpace(sql))
-	isCTE := strings.HasPrefix(trimmedUpper, "WITH ")
+	isCTE := sqlutil.HasPrefixKeyword(sql, "WITH")
 	setQuery, isSetOp := planner.FindTopLevelSetOps(sql)
 	hasSetOps := isSetOp && setQuery != nil && len(setQuery.Segments) >= 2
 

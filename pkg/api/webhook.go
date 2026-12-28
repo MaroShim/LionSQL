@@ -32,7 +32,8 @@ type Webhook struct {
 	Table     string            `json:"table"`             // Specific table name or "*" for all tables
 	Events    []string          `json:"events"`            // "create", "update", "delete", "import", "create_table", "drop_table", or "*"
 	URL       string            `json:"url"`               // Target HTTP/HTTPS URL
-	Secret    string            `json:"secret,omitempty"`  // Secret key for HMAC-SHA256 signature
+	Secret    string            `json:"-"`                 // Secret key for HMAC-SHA256 signature (never serialized in responses)
+	HasSecret bool              `json:"has_secret"`        // True when an HMAC signing secret is configured
 	Headers   map[string]string `json:"headers,omitempty"` // Custom HTTP request headers
 	Enabled   bool              `json:"enabled"`           // Active toggle
 	CreatedAt int64             `json:"created_at"`
@@ -170,6 +171,7 @@ func cloneWebhook(wh *Webhook) *Webhook {
 		return nil
 	}
 	cpy := *wh
+	cpy.HasSecret = wh.Secret != ""
 	if wh.Events != nil {
 		cpy.Events = make([]string, len(wh.Events))
 		copy(cpy.Events, wh.Events)
@@ -211,6 +213,7 @@ func (d *WebhookDispatcher) Register(wh *Webhook) error {
 		wh.Events = []string{"*"}
 	}
 	now := time.Now().UnixMilli()
+	wh.HasSecret = wh.Secret != ""
 	wh.CreatedAt = now
 	wh.UpdatedAt = now
 
@@ -247,6 +250,7 @@ func (d *WebhookDispatcher) Update(id string, updated *Webhook) error {
 	}
 	if updated.Secret != "" {
 		existing.Secret = updated.Secret
+		existing.HasSecret = true
 	}
 	if updated.Headers != nil {
 		hdr := make(map[string]string, len(updated.Headers))
@@ -534,6 +538,7 @@ func (d *WebhookDispatcher) TestPing(id string) (*WebhookDelivery, error) {
 		return nil, fmt.Errorf("webhook with id %q not found", id)
 	}
 	cpy := *wh
+	cpy.HasSecret = wh.Secret != ""
 	d.mu.RUnlock()
 
 	testPayload := map[string]any{

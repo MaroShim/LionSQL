@@ -217,20 +217,26 @@ func CreateBackup(w io.Writer, eng storage.Engine, cat *catalog.Catalog) (*Manif
 	}
 
 	// Write catalog objects
-	if procsBytes, err := json.MarshalIndent(procs, "", "  "); err == nil {
-		if err := writeTarBytes("catalog/procedures.json", procsBytes); err != nil {
-			return nil, fmt.Errorf("failed to write procedures to archive: %w", err)
-		}
+	procsBytes, err := json.MarshalIndent(procs, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal procedures: %w", err)
 	}
-	if funcsBytes, err := json.MarshalIndent(funcs, "", "  "); err == nil {
-		if err := writeTarBytes("catalog/functions.json", funcsBytes); err != nil {
-			return nil, fmt.Errorf("failed to write functions to archive: %w", err)
-		}
+	if err := writeTarBytes("catalog/procedures.json", procsBytes); err != nil {
+		return nil, fmt.Errorf("failed to write procedures to archive: %w", err)
 	}
-	if trigsBytes, err := json.MarshalIndent(trigs, "", "  "); err == nil {
-		if err := writeTarBytes("catalog/triggers.json", trigsBytes); err != nil {
-			return nil, fmt.Errorf("failed to write triggers to archive: %w", err)
-		}
+	funcsBytes, err := json.MarshalIndent(funcs, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal functions: %w", err)
+	}
+	if err := writeTarBytes("catalog/functions.json", funcsBytes); err != nil {
+		return nil, fmt.Errorf("failed to write functions to archive: %w", err)
+	}
+	trigsBytes, err := json.MarshalIndent(trigs, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal triggers: %w", err)
+	}
+	if err := writeTarBytes("catalog/triggers.json", trigsBytes); err != nil {
+		return nil, fmt.Errorf("failed to write triggers to archive: %w", err)
 	}
 	if viewsBytes, err := json.MarshalIndent(views, "", "  "); err == nil {
 		if err := writeTarBytes("catalog/views.json", viewsBytes); err != nil {

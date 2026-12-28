@@ -1216,6 +1216,7 @@ func (s *Coordinator) execDropIndex(query string, start time.Time, cs *ClientSes
 				Expression:  idx.Expression,
 				ExprColumn:  idx.ExprColumn,
 				ExprPath:    idx.ExprPath,
+				WhereClause: idx.WhereClause,
 			}
 		}
 	}

@@ -320,10 +320,26 @@ func (a *WALArchiver) updateManifestLocked(newSeg ArchivedSegment) error {
 	}
 
 	tmpManifest := filepath.Join(a.archiveDir, fmt.Sprintf(".manifest_%d.tmp", time.Now().UnixNano()))
-	if err := os.WriteFile(tmpManifest, outBytes, 0644); err != nil {
+	tf, err := os.OpenFile(tmpManifest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return err
+	}
+	if _, err := tf.Write(outBytes); err != nil {
+		_ = tf.Close()
+		_ = os.Remove(tmpManifest)
+		return err
+	}
+	if err := tf.Sync(); err != nil {
+		_ = tf.Close()
+		_ = os.Remove(tmpManifest)
+		return err
+	}
+	if err := tf.Close(); err != nil {
+		_ = os.Remove(tmpManifest)
 		return err
 	}
 	if err := os.Rename(tmpManifest, manifestPath); err != nil {
+		_ = os.Remove(tmpManifest)
 		return err
 	}
 	return syncDir(a.archiveDir)

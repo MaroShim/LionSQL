@@ -19,17 +19,24 @@ func (s *Server) handleListWebhooks(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type webhookInput struct {
+	Webhook
+	Secret string `json:"secret,omitempty"`
+}
+
 func (s *Server) handleCreateWebhook(w http.ResponseWriter, r *http.Request) {
 	if s.webhooks == nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("webhook dispatcher not initialized"))
 		return
 	}
 
-	var wh Webhook
-	if err := json.NewDecoder(r.Body).Decode(&wh); err != nil {
+	var in webhookInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid json payload: %w", err))
 		return
 	}
+	wh := in.Webhook
+	wh.Secret = in.Secret
 
 	if err := s.webhooks.Register(&wh); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -62,11 +69,13 @@ func (s *Server) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	id := r.PathValue("id")
-	var wh Webhook
-	if err := json.NewDecoder(r.Body).Decode(&wh); err != nil {
+	var in webhookInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid json payload: %w", err))
 		return
 	}
+	wh := in.Webhook
+	wh.Secret = in.Secret
 
 	if err := s.webhooks.Update(id, &wh); err != nil {
 		writeError(w, http.StatusBadRequest, err)

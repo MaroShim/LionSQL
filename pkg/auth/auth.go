@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/crypto/argon2"
+
 	"lionsql/pkg/storage"
 )
 
@@ -187,21 +189,57 @@ func (s *AuthService) Providers() []AuthProvider {
 	return out
 }
 
-// HashPassword generates a salted SHA256 password hash: salt:hash.
+const (
+	argon2Time    uint32 = 1
+	argon2Memory  uint32 = 64 * 1024
+	argon2Threads uint8  = 4
+	argon2KeyLen  uint32 = 32
+	argon2Prefix         = "$argon2id$"
+)
+
+// IsLegacyPasswordHash reports whether storedHash uses the legacy salted SHA-256 format.
+func IsLegacyPasswordHash(storedHash string) bool {
+	return !strings.HasPrefix(storedHash, argon2Prefix)
+}
+
+// HashPassword generates an Argon2id password hash:
+// $argon2id$v=19$m=65536,t=1,p=4$<base64-salt>$<base64-key>.
 func HashPassword(password string) (string, error) {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	h := sha256.New()
-	h.Write(salt)
-	h.Write([]byte(password))
-	hash := h.Sum(nil)
-	return fmt.Sprintf("%s:%s", hex.EncodeToString(salt), hex.EncodeToString(hash)), nil
+	key := argon2.IDKey([]byte(password), salt, argon2Time, argon2Memory, argon2Threads, argon2KeyLen)
+	b64Salt := base64.RawStdEncoding.EncodeToString(salt)
+	b64Key := base64.RawStdEncoding.EncodeToString(key)
+	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, argon2Memory, argon2Time, argon2Threads, b64Salt, b64Key), nil
 }
 
-// VerifyPassword checks plaintext password against salted hash.
+// VerifyPassword checks plaintext password against an Argon2id hash or a legacy salted SHA-256 hash.
 func VerifyPassword(password, storedHash string) bool {
+	if strings.HasPrefix(storedHash, argon2Prefix) {
+		parts := strings.Split(storedHash, "$")
+		if len(parts) != 6 || parts[1] != "argon2id" {
+			return false
+		}
+		var mem, iter uint32
+		var threads uint8
+		if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &mem, &iter, &threads); err != nil || mem == 0 || iter == 0 || threads == 0 {
+			return false
+		}
+		salt, err := base64.RawStdEncoding.DecodeString(parts[4])
+		if err != nil || len(salt) == 0 {
+			return false
+		}
+		expectedKey, err := base64.RawStdEncoding.DecodeString(parts[5])
+		if err != nil || len(expectedKey) == 0 {
+			return false
+		}
+		actualKey := argon2.IDKey([]byte(password), salt, iter, mem, threads, uint32(len(expectedKey)))
+		return subtle.ConstantTimeCompare(expectedKey, actualKey) == 1
+	}
+
+	// Legacy salted SHA-256 verification (upgraded to Argon2id on successful login).
 	parts := strings.Split(storedHash, ":")
 	if len(parts) != 2 {
 		return false
@@ -331,6 +369,20 @@ func (s *AuthService) Authenticate(email, password string) (*Superuser, string, 
 		return nil, "", ErrInvalidCredentials
 	}
 
+	if IsLegacyPasswordHash(pwHash) {
+		if newHash, hErr := HashPassword(password); hErr == nil {
+			s.mu.Lock()
+			if cur, ok := s.users[normEmail]; ok && cur != nil && cur.PasswordHash == pwHash {
+				cur.PasswordHash = newHash
+				cur.UpdatedAt = time.Now().UTC()
+				if err := s.saveLocked(); err != nil {
+					log.Printf("[auth] WARN: failed to persist upgraded password hash for %q: %v", normEmail, err)
+				}
+			}
+			s.mu.Unlock()
+		}
+	}
+
 	token, err := s.GenerateToken(&uCopy)
 	if err != nil {
 		return nil, "", err
@@ -423,7 +475,7 @@ func (s *AuthService) ValidateToken(tokenStr string) (*Superuser, error) {
 		return nil, ErrUserNotFound
 	}
 
-	if tokenKey != claims.TokenKey {
+	if subtle.ConstantTimeCompare([]byte(tokenKey), []byte(claims.TokenKey)) != 1 {
 		return nil, ErrTokenRevoked
 	}
 

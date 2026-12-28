@@ -523,6 +523,10 @@ type wtLockShard struct {
 	mu            sync.RWMutex
 	activeWriters map[string]uint64              // lockKey (lower(table) + "\x00" + pk) -> txID
 	activeReaders map[string]map[uint64]struct{} // lockKey -> set of txIDs holding FK shared reference locks
+	lastDeleteSeq map[string]uint64              // lockKey -> parentDeleteSeq at commit of delete/parent-key-update
+	minPrunedSeq  uint64                         // conservative watermark when lastDeleteSeq is bounded/pruned
+	lastRefSeq    map[string]uint64              // lockKey -> childRefSeq at commit of FK child insert/update
+	minRefPruned  uint64                         // conservative watermark when lastRefSeq is bounded/pruned
 }
 
 func wtRowLockKey(tableName, pkKey string) string {
@@ -530,8 +534,9 @@ func wtRowLockKey(tableName, pkKey string) string {
 }
 
 type wtLockRef struct {
-	shardIdx int
-	key      string
+	shardIdx    int
+	key         string
+	isParentMut bool
 }
 
 func hashWTLockKey(key string) int {
@@ -568,7 +573,9 @@ type Engine struct {
 	dropCh          chan wtDropTask
 	tempEng         *memengine.Engine
 	nextLSN     atomic.Int64
-	nextTxID    atomic.Uint64
+	nextTxID        atomic.Uint64
+	parentDeleteSeq atomic.Uint64
+	childRefSeq     atomic.Uint64
 	lockShards  [numWTLockShards]wtLockShard
 	walHook     func(rec memengine.WALRecord)
 	hasHook     atomic.Bool
@@ -3957,6 +3964,15 @@ func (s *WTSession) BeginTx(opts storage.TxOptions) (storage.Transaction, error)
 		s.currentTx = nil
 	}
 
+	var startDeleteSeq uint64
+	var startRefSeq uint64
+	if s.engine != nil {
+		// Capture strictly BEFORE go_wt_session_begin so any parent delete or child ref
+		// committed after our SI snapshot begins has seq > start*Seq.
+		startDeleteSeq = s.engine.parentDeleteSeq.Load()
+		startRefSeq = s.engine.childRefSeq.Load()
+	}
+
 	ret := C.go_wt_session_begin(s.sess, nil)
 	if ret != 0 {
 		return nil, fmt.Errorf("begin_transaction failed with code %d", ret)
@@ -3995,6 +4011,8 @@ func (s *WTSession) BeginTx(opts storage.TxOptions) (storage.Transaction, error)
 		snapTables:        snapTables,
 		readCache:         storage.AcquireTxReadCache(),
 		lastSeenEpoch:     startEpoch,
+		startDeleteSeq:    startDeleteSeq,
+		startRefSeq:       startRefSeq,
 	}
 	s.currentTx = wttx
 	return wttx, nil
@@ -4004,6 +4022,8 @@ func (s *WTSession) BeginTx(opts storage.TxOptions) (storage.Transaction, error)
 type WTTx struct {
 	sess              *WTSession
 	txID              uint64
+	startDeleteSeq    uint64
+	startRefSeq       uint64
 	lockMu            sync.Mutex
 	acquiredLocks     []wtLockRef
 	acquiredRefLocks  []wtLockRef
@@ -4278,21 +4298,41 @@ func (tx *WTTx) tryAcquireWriteLockInternal(tableName string, pkKey string, isDe
 		return storage.ErrSerializationFailure
 	}
 	// Shared FK reference locks on parent rows only conflict with DELETE / PK-or-referenced-col mutation.
-	if isDelete && sh.activeReaders != nil {
-		if readers, hasReaders := sh.activeReaders[lockKey]; hasReaders {
-			for rTxID := range readers {
-				if rTxID != tx.txID {
-					return storage.ErrSerializationFailure
+	if isDelete {
+		if sh.activeReaders != nil {
+			if readers, hasReaders := sh.activeReaders[lockKey]; hasReaders {
+				for rTxID := range readers {
+					if rTxID != tx.txID {
+						return storage.ErrSerializationFailure
+					}
 				}
+			}
+		}
+		// Symmetric stale-snapshot guard: reject parent DELETE if a child FK insert/update
+		// referencing this parent committed after our SI snapshot began.
+		if sh.minRefPruned > tx.startRefSeq {
+			return storage.ErrSerializationFailure
+		}
+		if sh.lastRefSeq != nil {
+			if refSeq, ok := sh.lastRefSeq[lockKey]; ok && refSeq > tx.startRefSeq {
+				return storage.ErrSerializationFailure
 			}
 		}
 	}
 	if _, exists := sh.activeWriters[lockKey]; !exists {
 		sh.activeWriters[lockKey] = tx.txID
 		tx.acquiredLocks = append(tx.acquiredLocks, wtLockRef{
-			shardIdx: sIdx,
-			key:      lockKey,
+			shardIdx:    sIdx,
+			key:         lockKey,
+			isParentMut: isDelete,
 		})
+	} else if isDelete {
+		for i := range tx.acquiredLocks {
+			if tx.acquiredLocks[i].shardIdx == sIdx && tx.acquiredLocks[i].key == lockKey {
+				tx.acquiredLocks[i].isParentMut = true
+				break
+			}
+		}
 	}
 	return nil
 }
@@ -4316,6 +4356,15 @@ func (tx *WTTx) tryAcquireRefLockLocked(tableName string, pkKey string) error {
 
 	if sh.activeWriters != nil {
 		if owner, exists := sh.activeWriters[lockKey]; exists && owner != tx.txID {
+			return storage.ErrSerializationFailure
+		}
+	}
+	// Reject stale SI snapshots when this parent row was deleted or key-updated after BeginTx.
+	if sh.minPrunedSeq > tx.startDeleteSeq {
+		return storage.ErrSerializationFailure
+	}
+	if sh.lastDeleteSeq != nil {
+		if delSeq, ok := sh.lastDeleteSeq[lockKey]; ok && delSeq > tx.startDeleteSeq {
 			return storage.ErrSerializationFailure
 		}
 	}
@@ -4358,6 +4407,14 @@ func (tx *WTTx) checkRefLockConflictLocked(tableName string, pkKey string) error
 					return storage.ErrSerializationFailure
 				}
 			}
+		}
+	}
+	if sh.minRefPruned > tx.startRefSeq {
+		return storage.ErrSerializationFailure
+	}
+	if sh.lastRefSeq != nil {
+		if refSeq, ok := sh.lastRefSeq[lockKey]; ok && refSeq > tx.startRefSeq {
+			return storage.ErrSerializationFailure
 		}
 	}
 	return nil
@@ -4433,6 +4490,66 @@ func (tx *WTTx) checkRefLockOnParentUpdateLocked(tbl *storage.TableSchema, pk st
 		return tx.checkRefLockConflictLocked(tbl.Name, pk.String())
 	}
 	return nil
+}
+
+func (tx *WTTx) recordParentDeletesOnCommitLocked() {
+	tx.lockMu.Lock()
+	defer tx.lockMu.Unlock()
+	eng := tx.sess.engine
+	if eng == nil || (len(tx.acquiredLocks) == 0 && len(tx.acquiredRefLocks) == 0) {
+		return
+	}
+	const maxLastDeleteEntries = 4096
+	for _, ref := range tx.acquiredLocks {
+		if !ref.isParentMut || ref.shardIdx < 0 || ref.shardIdx >= numWTLockShards {
+			continue
+		}
+		seq := eng.parentDeleteSeq.Add(1)
+		sh := &eng.lockShards[ref.shardIdx]
+		sh.mu.Lock()
+		if sh.lastDeleteSeq == nil {
+			sh.lastDeleteSeq = make(map[string]uint64)
+		}
+		if len(sh.lastDeleteSeq) >= maxLastDeleteEntries {
+			var maxEvicted uint64
+			for k, v := range sh.lastDeleteSeq {
+				if v > maxEvicted {
+					maxEvicted = v
+				}
+				delete(sh.lastDeleteSeq, k)
+			}
+			if maxEvicted > sh.minPrunedSeq {
+				sh.minPrunedSeq = maxEvicted
+			}
+		}
+		sh.lastDeleteSeq[ref.key] = seq
+		sh.mu.Unlock()
+	}
+	for _, ref := range tx.acquiredRefLocks {
+		if ref.shardIdx < 0 || ref.shardIdx >= numWTLockShards {
+			continue
+		}
+		seq := eng.childRefSeq.Add(1)
+		sh := &eng.lockShards[ref.shardIdx]
+		sh.mu.Lock()
+		if sh.lastRefSeq == nil {
+			sh.lastRefSeq = make(map[string]uint64)
+		}
+		if len(sh.lastRefSeq) >= maxLastDeleteEntries {
+			var maxEvicted uint64
+			for k, v := range sh.lastRefSeq {
+				if v > maxEvicted {
+					maxEvicted = v
+				}
+				delete(sh.lastRefSeq, k)
+			}
+			if maxEvicted > sh.minRefPruned {
+				sh.minRefPruned = maxEvicted
+			}
+		}
+		sh.lastRefSeq[ref.key] = seq
+		sh.mu.Unlock()
+	}
 }
 
 func (tx *WTTx) releaseAcquiredLocksLocked() {
@@ -7537,6 +7654,7 @@ func (tx *WTTx) Commit() error {
 		tx.commitLSN = eng.nextLSN.Add(1)
 		tx.commitTimestamp = time.Now().UnixNano()
 	}
+	tx.recordParentDeletesOnCommitLocked()
 	return nil
 }
 

@@ -1187,11 +1187,9 @@ func (c *Coordinator) ResetSessionWithOptions(id string, opts SessionResetOption
 
 	cs.Mu.Unlock()
 
-	// Step 3: Rollback transaction outside lock strictly via TxMgr (SSOT)
+	// Step 3: Rollback transaction outside cs.Mu via TxMgr (caller may already hold TxMgr.Lock())
 	if txMgrToRollback != nil {
-		txMgrToRollback.Lock()
 		_ = txMgrToRollback.Rollback(context.Background())
-		txMgrToRollback.Unlock()
 		c.detachClientStorageSession(cs)
 	}
 

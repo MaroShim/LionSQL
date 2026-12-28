@@ -387,8 +387,11 @@ func restoreCore(r io.Reader, eng storage.Engine, cat *catalog.Catalog, opts Res
 		dataPath := filepath.Join(tmpDir, "data", fmt.Sprintf("%s.jsonl", schema.Name))
 		dataFile, err := os.Open(dataPath)
 		if err != nil {
-			// Table may have had 0 rows or no data file
-			continue
+			if errors.Is(err, os.ErrNotExist) {
+				// Table may have had 0 rows or no data file
+				continue
+			}
+			return nil, fmt.Errorf("failed to open data file for table %s: %w", schema.Name, err)
 		}
 
 		scanner := bufio.NewScanner(dataFile)
