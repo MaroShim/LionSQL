@@ -1579,9 +1579,10 @@ func (s *Coordinator) execCreateTrigger(query string, start time.Time, cs *Clien
 		return nil, storage.ClassErrorf(storage.ErrTriggerError, "compile trigger error: %w", err)
 	}
 
+	resolvedTable := s.resolveStorageTableName(cs, trgStmt.Table)
 	trgMeta := &catalog.Trigger{
 		Name:           trgStmt.Name,
-		Table:          trgStmt.Table,
+		Table:          resolvedTable,
 		Timing:         trgStmt.Timing,
 		Events:         trgStmt.Events,
 		Body:           query,
@@ -1615,7 +1616,7 @@ func (s *Coordinator) execCreateTrigger(query string, start time.Time, cs *Clien
 	}
 
 	for _, ev := range trgStmt.Events {
-		s.executor.RegisterTrigger(trgStmt.Name, trgStmt.Table, ev, prog)
+		s.executor.RegisterTrigger(trgStmt.Name, resolvedTable, ev, prog)
 	}
 
 	return &QueryResult{
