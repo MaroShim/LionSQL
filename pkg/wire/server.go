@@ -3293,7 +3293,11 @@ func isOverflowNumericSample(v any) bool {
 
 func isStandaloneVersionQuery(query string) bool {
 	trimmed := strings.TrimRight(strings.TrimSpace(query), ";")
-	if strings.EqualFold(trimmed, "SELECT VERSION()") || strings.EqualFold(trimmed, "SELECT @@VERSION") || strings.EqualFold(trimmed, "VALUES(VERSION())") {
+	if strings.EqualFold(trimmed, "SELECT VERSION()") ||
+		strings.EqualFold(trimmed, "SELECT PG_CATALOG.VERSION()") ||
+		strings.EqualFold(trimmed, "SELECT @@VERSION") ||
+		strings.EqualFold(trimmed, "VALUES(VERSION())") ||
+		strings.EqualFold(trimmed, "VALUES(PG_CATALOG.VERSION())") {
 		return true
 	}
 	if sqlutil.HasPrefixKeyword(trimmed, "SELECT") &&
@@ -3301,7 +3305,7 @@ func isStandaloneVersionQuery(query string) bool {
 		!sqlutil.ContainsKeyword(trimmed, "FROM", false) &&
 		!sqlutil.ContainsKeyword(trimmed, "WHERE", false) {
 		rem := strings.TrimSpace(trimmed[6:])
-		if strings.EqualFold(rem, "VERSION()") || strings.EqualFold(rem, "@@VERSION") {
+		if strings.EqualFold(rem, "VERSION()") || strings.EqualFold(rem, "PG_CATALOG.VERSION()") || strings.EqualFold(rem, "@@VERSION") {
 			return true
 		}
 	}

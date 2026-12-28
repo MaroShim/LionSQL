@@ -940,7 +940,7 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 			return "sa", "original_login"
 		}
 		return "postgres", "original_login"
-	case "VERSION()":
+	case "VERSION()", "PG_CATALOG.VERSION()":
 		return "PostgreSQL 15.0 (LionSQL OLTP & Stored Procedure Server)", "version"
 	case "DB_NAME()", "DB_NAME":
 		return currDB, "db_name"

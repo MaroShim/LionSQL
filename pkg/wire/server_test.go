@@ -209,6 +209,14 @@ func TestWire_HandshakeAndSelectVersion(t *testing.T) {
 	if !strings.Contains(string(rows[0]), "LionSQL") {
 		t.Errorf("Expected version to contain LionSQL, got: %s", string(rows[0]))
 	}
+
+	pgRows := sendPGQuery(t, clientConn, "SELECT pg_catalog.version();")
+	if len(pgRows) == 0 {
+		t.Fatalf("Expected at least one data row for SELECT pg_catalog.version()")
+	}
+	if !strings.Contains(string(pgRows[0]), "PostgreSQL") {
+		t.Errorf("Expected pg_catalog.version() to contain PostgreSQL, got: %s", string(pgRows[0]))
+	}
 }
 
 func TestWire_SelectTableRecords(t *testing.T) {
