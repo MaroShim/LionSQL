@@ -845,7 +845,10 @@
   </div>
   <aside id="main-sidebar">
     <div class="logo">
-      <span>LionSQL Web Studio</span>
+      <div style="display:flex; flex-direction:column; line-height:1.15;">
+        <span>LionSQL Web Studio</span>
+        <span id="studio-version" style="font-size:0.65rem; font-weight:500; color:var(--text-muted); margin-top:2px;"></span>
+      </div>
       <span id="realtime-badge" style="margin-left:auto; display:inline-flex; align-items:center; gap:5px; font-size:0.65rem; color:var(--success); background:var(--alert-success-bg); padding:2px 6px; border-radius:9999px; border:1px solid var(--alert-success-border);">
         <span style="width:5px; height:5px; border-radius:50%; background:var(--success);"></span> Live
       </span>
@@ -5903,6 +5906,10 @@ console.log('Rows:', queryResult.rows);`;
           if (data && data.engine) {
             const el = document.getElementById('engine-type');
             if (el) el.textContent = data.engine;
+          }
+          if (data && data.version) {
+            const verEl = document.getElementById('studio-version');
+            if (verEl) verEl.textContent = String(data.version).startsWith('v') ? data.version : 'v' + data.version;
           }
         }
       } catch (err) {
