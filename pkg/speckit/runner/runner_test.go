@@ -16,7 +16,7 @@ func TestRunner_ShortExecution(t *testing.T) {
 	defer os.RemoveAll(tempDir)
 
 	cfg := Config{
-		Duration:   300 * time.Millisecond,
+		Duration:   1 * time.Second,
 		Workers:    1,
 		MaxDepth:   2,
 		OracleType: "norec",
@@ -49,7 +49,7 @@ func TestRunner_ProtocolParityAndSeed(t *testing.T) {
 
 	const fixedSeed int64 = 424242
 	cfg := Config{
-		Duration:         300 * time.Millisecond,
+		Duration:         2 * time.Second,
 		Workers:          1,
 		MaxDepth:         2,
 		OracleType:       "protocol",
