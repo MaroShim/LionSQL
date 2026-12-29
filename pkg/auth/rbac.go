@@ -3,6 +3,7 @@ package auth
 import (
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -231,22 +232,39 @@ func (s *AuthService) AuthenticateLogin(name, password string) (*Login, error) {
 	if IsBuiltinAdminLogin(norm) {
 		if s.defaultAdminEmail != "" {
 			if admin, exists := s.users[s.defaultAdminEmail]; exists && admin.PasswordHash != "" {
-				if !VerifyPassword(password, admin.PasswordHash) {
+				adminEmail := s.defaultAdminEmail
+				adminHash := admin.PasswordHash
+				l, loginExists := s.logins[norm]
+				if loginExists && l != nil && l.IsDisabled {
 					s.mu.RUnlock()
 					return nil, ErrInvalidCredentials
 				}
-				l, exists := s.logins[norm]
-				if exists && l != nil && l.IsDisabled {
-					s.mu.RUnlock()
+				var lCopy Login
+				if loginExists && l != nil {
+					lCopy = *l
+				}
+				s.mu.RUnlock()
+
+				if !VerifyPassword(password, adminHash) {
 					return nil, ErrInvalidCredentials
 				}
-				if !exists {
-					s.mu.RUnlock()
+				if IsLegacyPasswordHash(adminHash) {
+					if newHash, hErr := HashPassword(password); hErr == nil {
+						s.mu.Lock()
+						if cur, ok := s.users[adminEmail]; ok && cur != nil && cur.PasswordHash == adminHash {
+							cur.PasswordHash = newHash
+							cur.UpdatedAt = time.Now().UTC()
+							if err := s.saveLocked(); err != nil {
+								log.Printf("[auth] WARN: failed to persist upgraded password hash for %q: %v", adminEmail, err)
+							}
+						}
+						s.mu.Unlock()
+					}
+				}
+				if !loginExists {
 					now := time.Now().UTC()
 					return &Login{Name: norm, IsDisabled: false, CreatedAt: now, UpdatedAt: now}, nil
 				}
-				lCopy := *l
-				s.mu.RUnlock()
 				return &lCopy, nil
 			}
 		}
@@ -268,12 +286,31 @@ func (s *AuthService) AuthenticateLogin(name, password string) (*Login, error) {
 	}
 
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	l, exists := s.logins[norm]
-	if !exists || l.IsDisabled || !VerifyPassword(password, l.PasswordHash) {
+	if !exists || l.IsDisabled {
+		s.mu.RUnlock()
 		return nil, ErrInvalidCredentials
 	}
+	pwHash := l.PasswordHash
 	lCopy := *l
+	s.mu.RUnlock()
+
+	if !VerifyPassword(password, pwHash) {
+		return nil, ErrInvalidCredentials
+	}
+	if IsLegacyPasswordHash(pwHash) {
+		if newHash, hErr := HashPassword(password); hErr == nil {
+			s.mu.Lock()
+			if cur, ok := s.logins[norm]; ok && cur != nil && cur.PasswordHash == pwHash {
+				cur.PasswordHash = newHash
+				cur.UpdatedAt = time.Now().UTC()
+				if err := s.saveLocked(); err != nil {
+					log.Printf("[auth] WARN: failed to persist upgraded login password hash for %q: %v", norm, err)
+				}
+			}
+			s.mu.Unlock()
+		}
+	}
 	return &lCopy, nil
 }
 
