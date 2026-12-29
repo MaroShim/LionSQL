@@ -9,22 +9,22 @@ import (
 	"lionsql/pkg/auth"
 )
 
-func TestHashPassword_Argon2idAndLegacyUpgrade(t *testing.T) {
+func TestHashPassword_PBKDF2AndLegacyUpgrade(t *testing.T) {
 	hash, err := auth.HashPassword("S3cur3!Pass")
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
-	if !strings.HasPrefix(hash, "$argon2id$") {
-		t.Fatalf("expected $argon2id$ prefix, got %q", hash)
+	if !strings.HasPrefix(hash, "$pbkdf2-sha256$i=4096$") {
+		t.Fatalf("expected $pbkdf2-sha256$i=4096$ prefix, got %q", hash)
 	}
 	if auth.IsLegacyPasswordHash(hash) {
-		t.Fatalf("expected Argon2id hash not to be classified as legacy")
+		t.Fatalf("expected PBKDF2 hash not to be classified as legacy")
 	}
 	if !auth.VerifyPassword("S3cur3!Pass", hash) {
-		t.Fatalf("expected Argon2id verification to succeed")
+		t.Fatalf("expected PBKDF2 verification to succeed")
 	}
 	if auth.VerifyPassword("wrong", hash) {
-		t.Fatalf("expected wrong password to fail Argon2id verification")
+		t.Fatalf("expected wrong password to fail PBKDF2 verification")
 	}
 
 	// Legacy salt:sha256 format must still verify and be flagged as legacy.

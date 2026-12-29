@@ -232,7 +232,7 @@ LionSQL은 T-SQL의 **핵심 제어 흐름(TRY/CATCH, WHILE, IF, GOTO, RETURN, s
     - Cross-DB `FOREIGN KEY` (`ARCH-LOGICAL-NAMESPACE-1` Stage 3)
     - 사용자 정의 테이블 타입 / TVP (`TSQL-TVP-TYPE-1`), 멀티-스테이트먼트 TVF (`TSQL-MULTI-TVF-1`), `AT TIME ZONE`, `PARSE`/`TRY_PARSE`
   - **보안 및 인증 (v1.0 운영 시 TLS 및 신뢰 네트워크 권장)**:
-    - PGWire `SCRAM-SHA-256` 인증 (`pkg/wire/server.go`, v1.0은 Argon2id 해시 저장 및 기존 `salt:sha256` 로그인 시 자동 업그레이드 지원)
+    - PGWire `SCRAM-SHA-256` 인증 (`pkg/wire/server.go`, v1.0은 PBKDF2-HMAC-SHA-256 4,096회 해시 저장 및 기존 `salt:sha256` 로그인 시 자동 업그레이드 지원)
     - Webhook 아웃바운드 SSRF 차단 및 `AllowPrivateNetworks` 옵트인 설정 (`pkg/api/webhook.go`)
     - 관리자 파일 API 기준 디렉토리 제한 (`validateAdminFilePath`, `pkg/api/handlers_admin.go`)
     - 전 엔드포인트 URL 쿼리 스트링 토큰 허용 범위 축소 및 TDS 미인증 `default:` 패킷 응답 제한

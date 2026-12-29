@@ -12,7 +12,7 @@ import (
 	"lionsql/pkg/auth"
 )
 
-func TestAuthenticate_UpgradesLegacySHA256ToArgon2idOnDisk(t *testing.T) {
+func TestAuthenticate_UpgradesLegacySHA256ToPBKDF2OnDisk(t *testing.T) {
 	dir := t.TempDir()
 	svc := auth.NewAuthService(auth.Config{DataDir: dir})
 	if _, err := svc.EnsureDefaultSuperuser("admin@local", "initial-pw"); err != nil {
@@ -52,13 +52,13 @@ func TestAuthenticate_UpgradesLegacySHA256ToArgon2idOnDisk(t *testing.T) {
 		t.Fatalf("expected legacy Authenticate to succeed, got tok=%q err=%v", tok, err)
 	}
 
-	// Persisted auth.json must now contain an $argon2id$ hash.
+	// Persisted auth.json must now contain a $pbkdf2-sha256$ hash.
 	afterRaw, err := os.ReadFile(authPath)
 	if err != nil {
 		t.Fatalf("re-read auth.json: %v", err)
 	}
-	if !strings.Contains(string(afterRaw), "$argon2id$") {
-		t.Fatalf("expected auth.json to be upgraded to $argon2id$, got: %s", string(afterRaw))
+	if !strings.Contains(string(afterRaw), "$pbkdf2-sha256$") {
+		t.Fatalf("expected auth.json to be upgraded to $pbkdf2-sha256$, got: %s", string(afterRaw))
 	}
 }
 

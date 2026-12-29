@@ -2,6 +2,7 @@ package auth
 
 import (
 	"crypto/hmac"
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -15,8 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/crypto/argon2"
 
 	"lionsql/pkg/storage"
 )
@@ -192,56 +191,60 @@ func (s *AuthService) Providers() []AuthProvider {
 }
 
 const (
-	argon2Time    uint32 = 1
-	argon2Memory  uint32 = 64 * 1024
-	argon2Threads uint8  = 4
-	argon2KeyLen  uint32 = 32
-	argon2Prefix         = "$argon2id$"
+	pbkdf2Iter    = 4096
+	pbkdf2MaxIter = 1000000
+	pbkdf2KeyLen  = 32
+	pbkdf2Prefix  = "$pbkdf2-sha256$"
 )
 
-// IsLegacyPasswordHash reports whether storedHash uses the legacy salted SHA-256 format.
+// IsLegacyPasswordHash reports whether storedHash uses a legacy format (e.g. salted SHA-256).
 func IsLegacyPasswordHash(storedHash string) bool {
-	return !strings.HasPrefix(storedHash, argon2Prefix)
+	return !strings.HasPrefix(storedHash, pbkdf2Prefix)
 }
 
-// HashPassword generates an Argon2id password hash:
-// $argon2id$v=19$m=65536,t=1,p=4$<base64-salt>$<base64-key>.
+// HashPassword generates a PBKDF2-HMAC-SHA-256 password hash:
+// $pbkdf2-sha256$i=4096$<base64-salt>$<base64-key>.
 func HashPassword(password string) (string, error) {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := argon2.IDKey([]byte(password), salt, argon2Time, argon2Memory, argon2Threads, argon2KeyLen)
+	key, err := pbkdf2.Key(sha256.New, password, salt, pbkdf2Iter, pbkdf2KeyLen)
+	if err != nil {
+		return "", err
+	}
 	b64Salt := base64.RawStdEncoding.EncodeToString(salt)
 	b64Key := base64.RawStdEncoding.EncodeToString(key)
-	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, argon2Memory, argon2Time, argon2Threads, b64Salt, b64Key), nil
+	return fmt.Sprintf("%si=%d$%s$%s", pbkdf2Prefix, pbkdf2Iter, b64Salt, b64Key), nil
 }
 
-// VerifyPassword checks plaintext password against an Argon2id hash or a legacy salted SHA-256 hash.
+// VerifyPassword checks plaintext password against a PBKDF2-HMAC-SHA-256 hash or a legacy salted SHA-256 hash.
 func VerifyPassword(password, storedHash string) bool {
-	if strings.HasPrefix(storedHash, argon2Prefix) {
+	if strings.HasPrefix(storedHash, pbkdf2Prefix) {
 		parts := strings.Split(storedHash, "$")
-		if len(parts) != 6 || parts[1] != "argon2id" {
+		if len(parts) != 5 || parts[1] != "pbkdf2-sha256" {
 			return false
 		}
-		var mem, iter uint32
-		var threads uint8
-		if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &mem, &iter, &threads); err != nil || mem == 0 || iter == 0 || threads == 0 {
+		var iter int
+		if _, err := fmt.Sscanf(parts[2], "i=%d", &iter); err != nil || iter <= 0 || iter > pbkdf2MaxIter {
 			return false
 		}
-		salt, err := base64.RawStdEncoding.DecodeString(parts[4])
+		salt, err := base64.RawStdEncoding.DecodeString(parts[3])
 		if err != nil || len(salt) == 0 {
 			return false
 		}
-		expectedKey, err := base64.RawStdEncoding.DecodeString(parts[5])
+		expectedKey, err := base64.RawStdEncoding.DecodeString(parts[4])
 		if err != nil || len(expectedKey) == 0 {
 			return false
 		}
-		actualKey := argon2.IDKey([]byte(password), salt, iter, mem, threads, uint32(len(expectedKey)))
+		actualKey, err := pbkdf2.Key(sha256.New, password, salt, iter, len(expectedKey))
+		if err != nil {
+			return false
+		}
 		return subtle.ConstantTimeCompare(expectedKey, actualKey) == 1
 	}
 
-	// Legacy salted SHA-256 verification (upgraded to Argon2id on successful login).
+	// Legacy salted SHA-256 verification (upgraded to PBKDF2-HMAC-SHA-256 on successful login).
 	parts := strings.Split(storedHash, ":")
 	if len(parts) != 2 {
 		return false
