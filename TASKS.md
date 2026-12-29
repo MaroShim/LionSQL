@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2026-12-26
+> - **Last Synced**: 2026-12-29
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -121,6 +121,7 @@
 | `DONE` | **`AUDIT-VOLCANO-WINDOW-FRAME-BOUNDS-1`** | `v1.0-GA` | --domain | P2 | 볼케이노 윈도우 함수 프레임 경계 및 음수 오프셋 패일세이프 감사 | [`--milestone`](--milestone) |  |
 | `DONE` | **`AUDIT-WIRE-PROTOCOL-DISCONNECT-AND-STREAMING-1`** | `v1.0-GA` | Wire | P1 | TDS/PG 와이어 프로토콜 비정상 단선 복원력 및 대용량 스트리밍 안정성 감사 | [`notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md`](notes/CORE_5_AREAS_DEEP_AUDIT_PLAN.ko.md) |  |
 | `DONE` | **`AUTH-CLI-HARDENING-1`** |  | Auth | P2 | AuthenticateLogin 락 외부 호출, RNG 체크, CLI 정리 및 -seed 빈 카탈로그 가드 (P1) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `PENDING` | **`AUTH-PGWIRE-SCRAM-SHA256-1`** | `v1.10.0` | Auth | P2 | PGWire SCRAM-SHA-256 인증 핸드셰이크 및 StoredKey/ServerKey 지원 | [`README.ko.md`](README.ko.md) |  |
 | `DONE` | **`BENCH-ALL-IN-ONE-1`** |  | Durability | P2 | 원클릭 벤치마크 및 종합 검증 스위트 (`scripts/run_all_benchmarks.sh`) 구축 |  | - [x] **Phase 1~4 (성능/와이어 실측)**: Bank... |
 | `DONE` | **`BENCH-TPCH-1`** |  | Ecosystem | P3 | Mini TPC-H Benchmark Suite & CBO 서브쿼리 Decorrelation 영구 대체 기각 (Replaced by PERF-SUBQUERY-MEMO-1, Spec-Out) | [`notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md`](notes/plans/COMPLEX_QUERY_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`BINDER-CONSOLIDATION-PHASE-1`** | `v0.95.0` | Architecture | P1 | 바인더 통합 1단계: 형상 및 차원 정합성 (INSERT 컬럼/값 불일치, 서브쿼리 단일 컬럼 제약) | [`notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md`](notes/plans/DEDICATED_BINDER_AND_SEMANTIC_GATEKEEPER_ARCHITECTURE_PLAN.ko.md) |  |
@@ -685,6 +686,7 @@
 | `DONE` | **`PERF-TDS-OPTIMIZATION-1`** | `1.0-GA` | Wire | P1 | TDS 성능 가속화: sp_executesql VDBE FastPath 직결, COLMETADATA 캐싱, 소켓 버퍼링 | [`notes/plans/TDS_PERFORMANCE_OPTIMIZATION_PLAN.ko.md`](notes/plans/TDS_PERFORMANCE_OPTIMIZATION_PLAN.ko.md) |  |
 | `DONE` | **`PERF-TDS-ZEROCOPY-FRAME-1`** | `v1.10.0` | Wire | P2 | TDS tdsStreamWriter 8바이트 헤더 예약 인플레이스 직렬화 및 슬라이딩 copy 제거 | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
 | `DONE` | **`PERF-TOP-N-SORT-FUSION-1`** | `v0.95.0` | Execution | P2 | Top-N Sort Fusion (ORDER BY ... LIMIT k 전체 정렬 생략 및 Bounded Min-Heap 인-플레이스 선별) | [`notes/plans/TOP_N_SORT_FUSION_PLAN.ko.md`](notes/plans/TOP_N_SORT_FUSION_PLAN.ko.md) |  |
+| `PENDING` | **`PERF-TPCC-RETRY-BACKOFF-1`** | `v1.10.0` | Performance | P2 | TPC-C 고경합 워크로드 충돌 재시도(Retry 25~29%) 백오프 및 스케줄링 최적화 | [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md) |  |
 | `DONE` | **`PERF-VDBE-EXTREME-OPT-1`** |  | Durability | P2 | T-SQL VDBE 바이트코드 VM 극강의 성능 쥐어짜기 5대 혁신 | [`notes/plans/VDBE_VM_EXTREME_OPTIMIZATION_PLAN.ko.md`](notes/plans/VDBE_VM_EXTREME_OPTIMIZATION_PLAN.ko.md) | - [x] **Phase 1 (`PERF-VDBE-SLOT-1`)*... |
 | `DONE` | **`PERF-VDBE-FRAME-SLIM-1`** | `v0.95.0` | Engine | P2 | VDBE 프레임/레지스터 슬림 초기화 및 포지셔널 파라미터 슬라이스 직결 | [`notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md`](notes/plans/MICRO_HOTPATH_ZERO_ALLOC_TUNING_PLAN.ko.md) |  |
 | `PENDING` | **`PERF-VDBE-HOTPATH-EXPANSION-1`** | `v1.99.0` | Execution | P1 | 단일 테이블 포인트 룩업 및 단일 행 DML 핫패스 VDBE 바이트코드 직결 (300ns & 0-Alloc) | [`notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md`](notes/VDBE_HOTPATH_EXPANSION_PLAN.ko.md) |  |
@@ -1754,6 +1756,13 @@
 ### [DONE] AuthenticateLogin 락 외부 호출, RNG 체크, CLI 정리 및 -seed 빈 카탈로그 가드 (P1) `AUTH-CLI-HARDENING-1`
 - **Domain**: Auth | **Priority**: P2 | **Updated**: 2026-12-18 03:49:13
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
+### [PENDING] PGWire SCRAM-SHA-256 인증 핸드셰이크 및 StoredKey/ServerKey 지원 `AUTH-PGWIRE-SCRAM-SHA256-1`
+- **Domain**: Auth | **Priority**: P2 | **Updated**: 2026-12-29 06:30:28
+- **Milestone**: `v1.10.0`
+- **Plan Doc**: [`README.ko.md`](README.ko.md)
 
 ---
 
@@ -6401,6 +6410,13 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 - **Domain**: Execution | **Priority**: P2 | **Updated**: 2026-11-25 00:41:08
 - **Milestone**: `v0.95.0`
 - **Plan Doc**: [`notes/plans/TOP_N_SORT_FUSION_PLAN.ko.md`](notes/plans/TOP_N_SORT_FUSION_PLAN.ko.md)
+
+---
+
+### [PENDING] TPC-C 고경합 워크로드 충돌 재시도(Retry 25~29%) 백오프 및 스케줄링 최적화 `PERF-TPCC-RETRY-BACKOFF-1`
+- **Domain**: Performance | **Priority**: P2 | **Updated**: 2026-12-29 06:30:28
+- **Milestone**: `v1.10.0`
+- **Plan Doc**: [`notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md`](notes/POST_1_0_CORE_AND_PERFORMANCE_PLAN.ko.md)
 
 ---
 
