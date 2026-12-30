@@ -370,6 +370,15 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 		return coord.resolveViewDef(rawTarget)
 	})
 
+	// Register global pg_get_serial_sequence handler
+	proc.RegisterGlobalSerialSeqHandler(func(sessID string, tblArg, colArg string) (string, bool) {
+		var cs *ClientSession
+		if sessID != "" {
+			cs, _ = coord.GetOrCreateSession(sessID)
+		}
+		return coord.resolveSerialSequence(cs, cleanIdentifier(sqlutil.UnquoteSQLString(strings.TrimSpace(tblArg))), cleanIdentifier(sqlutil.UnquoteSQLString(strings.TrimSpace(colArg))))
+	})
+
 	executor.SetQueryExecutor(func(ctx context.Context, sql string, stx storage.Transaction, vars map[string]storage.Value) ([]map[string]any, []string, error) {
 		callerUser := runtime.CallerUserFromContext(ctx)
 		if callerUser == "" {

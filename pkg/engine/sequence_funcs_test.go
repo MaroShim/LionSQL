@@ -366,3 +366,26 @@ func TestPostgresSequence_PgGetSerialSequenceAndNestedSetval(t *testing.T) {
 		t.Fatalf("expected setval 3, got %v", res.Rows)
 	}
 }
+
+func TestPGGetSerialSequence_InBuiltinExpr(t *testing.T) {
+	eng := memengine.New()
+	defer eng.Close()
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	defer coord.Close()
+
+	sessID := "test_pg_serial_seq_builtin"
+	if _, err := coord.ExecuteSessionSQL(sessID, "CREATE TABLE qe_mb (id SERIAL PRIMARY KEY, label VARCHAR(20));"); err != nil {
+		t.Fatalf("CREATE TABLE qe_mb failed: %v", err)
+	}
+	if _, err := coord.ExecuteSessionSQL(sessID, "INSERT INTO qe_mb (label) VALUES ('a'), ('b'), ('c');"); err != nil {
+		t.Fatalf("INSERT qe_mb failed: %v", err)
+	}
+	res, err := coord.ExecuteSessionSQL(sessID, "SELECT setval(pg_get_serial_sequence('qe_mb', 'id'), (SELECT COALESCE(MAX(id), 1) FROM qe_mb));")
+	if err != nil {
+		t.Fatalf("setval(pg_get_serial_sequence, subquery) failed: %v", err)
+	}
+	if len(res.Rows) == 0 {
+		t.Fatalf("expected 1 row from setval, got 0")
+	}
+}

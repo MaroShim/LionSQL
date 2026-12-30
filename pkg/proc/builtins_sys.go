@@ -29,6 +29,9 @@ type RegclassHandlerFunc func(sessID string, relName string) (string, bool)
 // ViewDefHandlerFunc defines the callback for evaluating pg_get_viewdef.
 type ViewDefHandlerFunc func(sessID string, viewNameOrOID string) (string, bool)
 
+// SerialSeqHandlerFunc defines the callback for evaluating pg_get_serial_sequence.
+type SerialSeqHandlerFunc func(sessID string, tableName string, colName string) (string, bool)
+
 var (
 	uuidv7Mu sync.Mutex
 	lastV7Ms int64
@@ -42,6 +45,9 @@ var (
 
 	globalViewDefMu      sync.RWMutex
 	globalViewDefHandler ViewDefHandlerFunc
+
+	globalSerialSeqMu      sync.RWMutex
+	globalSerialSeqHandler SerialSeqHandlerFunc
 )
 
 // RegisterGlobalSequenceHandler registers the engine's sequence handler callback.
@@ -83,6 +89,20 @@ func getGlobalViewDefHandler() ViewDefHandlerFunc {
 	globalViewDefMu.RLock()
 	fn := globalViewDefHandler
 	globalViewDefMu.RUnlock()
+	return fn
+}
+
+// RegisterGlobalSerialSeqHandler registers the engine's pg_get_serial_sequence callback.
+func RegisterGlobalSerialSeqHandler(fn SerialSeqHandlerFunc) {
+	globalSerialSeqMu.Lock()
+	globalSerialSeqHandler = fn
+	globalSerialSeqMu.Unlock()
+}
+
+func getGlobalSerialSeqHandler() SerialSeqHandlerFunc {
+	globalSerialSeqMu.RLock()
+	fn := globalSerialSeqHandler
+	globalSerialSeqMu.RUnlock()
 	return fn
 }
 
@@ -230,7 +250,7 @@ func isSysBuiltin(name string) bool {
 		"PG_TRY_ADVISORY_LOCK", "PG_TRY_ADVISORY_XACT_LOCK",
 		"PG_ADVISORY_UNLOCK", "PG_ADVISORY_UNLOCK_ALL",
 		"PG_ADVISORY_LOCK", "PG_ADVISORY_XACT_LOCK",
-		"PG_GET_VIEWDEF", "PG_TABLE_IS_VISIBLE", "PG_GET_USERBYID", "PG_GET_EXPR",
+		"PG_GET_VIEWDEF", "PG_GET_SERIAL_SEQUENCE", "PG_TABLE_IS_VISIBLE", "PG_GET_USERBYID", "PG_GET_EXPR",
 		"PG_DATABASE_SIZE", "PG_TABLE_SIZE", "PG_RELATION_SIZE", "PG_TOTAL_RELATION_SIZE":
 		return true
 	default:
@@ -303,6 +323,20 @@ func evalSysBuiltinWithErrAndSession(upper string, args []storage.Value, sessID 
 			return storage.NullValue(storage.TypeVarChar), nil
 		}
 		return storage.StringValue(def), nil
+
+	case "PG_GET_SERIAL_SEQUENCE":
+		if len(args) < 2 || args[0].IsNull || args[1].IsNull {
+			return storage.NullValue(storage.TypeVarChar), nil
+		}
+		fn := getGlobalSerialSeqHandler()
+		if fn == nil {
+			return storage.NullValue(storage.TypeVarChar), nil
+		}
+		seqName, ok := fn(sessID, valToString(args[0]), valToString(args[1]))
+		if !ok {
+			return storage.NullValue(storage.TypeVarChar), nil
+		}
+		return storage.StringValue(seqName), nil
 
 	case "HASHBYTES":
 		if len(args) >= 1 && !args[0].IsNull {

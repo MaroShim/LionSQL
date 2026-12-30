@@ -607,6 +607,57 @@ func (s *Coordinator) resolveSequenceNameArg(raw string, cs *ClientSession) (str
 	return sqlutil.NormalizeSequenceName(trimmed), nil
 }
 
+func (s *Coordinator) resolveSerialSequence(cs *ClientSession, tblArg, colArg string) (string, bool) {
+	if tblArg == "" || colArg == "" {
+		return "", false
+	}
+	tblSch, err := s.getTable(cs, tblArg)
+	if err != nil || tblSch == nil {
+		return "", false
+	}
+	col, _, ok := tblSch.FindColumn(colArg)
+	if !ok || col == nil {
+		return "", false
+	}
+	if sqlutil.HasPrefixKeyword(col.Default, "nextval") {
+		if startIdx := strings.Index(col.Default, "("); startIdx != -1 {
+			if endIdx := strings.LastIndex(col.Default, ")"); endIdx > startIdx+1 {
+				return sqlutil.NormalizeSequenceName(col.Default[startIdx+1 : endIdx]), true
+			}
+		}
+	}
+	seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(tblSch.Name), strings.ToLower(col.Name))
+	if s.catalog != nil {
+		if _, err := s.catalog.GetSequence(seqName); err == nil {
+			return seqName, true
+		}
+		isSerialOrIdent := col.Identity ||
+			strings.EqualFold(col.RawType, "SERIAL") ||
+			strings.EqualFold(col.RawType, "BIGSERIAL") ||
+			strings.EqualFold(col.RawType, "SMALLSERIAL")
+		if isSerialOrIdent {
+			seqDef := &catalog.SequenceDef{
+				Name:      seqName,
+				StartWith: 1,
+				Increment: 1,
+				MinValue:  1,
+				MaxValue:  math.MaxInt64,
+				Cycle:     false,
+				CreatedAt: time.Now(),
+				UpdatedAt: time.Now(),
+			}
+			_ = s.catalog.RegisterSequence(seqDef)
+			if seq, err := s.catalog.GetSequence(seqName); err == nil && seq != nil {
+				if lastID, ok := s.GetTableLastIdentity(tblSch.Name); ok && lastID > 0 {
+					_, _ = seq.SetVal(lastID, true)
+				}
+				return seqName, true
+			}
+		}
+	}
+	return "", false
+}
+
 func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, string) {
 	trimmed := strings.TrimSpace(expr)
 	upper := strings.ToUpper(trimmed)
@@ -711,52 +762,8 @@ func (s *Coordinator) evalScalarExprCore(expr string, cs *ClientSession) (any, s
 		}
 		tblArg := cleanIdentifier(sqlutil.UnquoteSQLString(strings.TrimSpace(args[0])))
 		colArg := cleanIdentifier(sqlutil.UnquoteSQLString(strings.TrimSpace(args[1])))
-		if tblArg == "" || colArg == "" {
-			return nil, "pg_get_serial_sequence"
-		}
-		tblSch, err := s.getTable(cs, tblArg)
-		if err != nil || tblSch == nil {
-			return nil, "pg_get_serial_sequence"
-		}
-		col, _, ok := tblSch.FindColumn(colArg)
-		if !ok || col == nil {
-			return nil, "pg_get_serial_sequence"
-		}
-		if sqlutil.HasPrefixKeyword(col.Default, "nextval") {
-			if startIdx := strings.Index(col.Default, "("); startIdx != -1 {
-				if endIdx := strings.LastIndex(col.Default, ")"); endIdx > startIdx+1 {
-					return sqlutil.NormalizeSequenceName(col.Default[startIdx+1 : endIdx]), "pg_get_serial_sequence"
-				}
-			}
-		}
-		seqName := fmt.Sprintf("%s_%s_seq", strings.ToLower(tblSch.Name), strings.ToLower(col.Name))
-		if s.catalog != nil {
-			if _, err := s.catalog.GetSequence(seqName); err == nil {
-				return seqName, "pg_get_serial_sequence"
-			}
-			isSerialOrIdent := col.Identity ||
-				strings.EqualFold(col.RawType, "SERIAL") ||
-				strings.EqualFold(col.RawType, "BIGSERIAL") ||
-				strings.EqualFold(col.RawType, "SMALLSERIAL")
-			if isSerialOrIdent {
-				seqDef := &catalog.SequenceDef{
-					Name:      seqName,
-					StartWith: 1,
-					Increment: 1,
-					MinValue:  1,
-					MaxValue:  math.MaxInt64,
-					Cycle:     false,
-					CreatedAt: time.Now(),
-					UpdatedAt: time.Now(),
-				}
-				_ = s.catalog.RegisterSequence(seqDef)
-				if seq, err := s.catalog.GetSequence(seqName); err == nil && seq != nil {
-					if lastID, ok := s.GetTableLastIdentity(tblSch.Name); ok && lastID > 0 {
-						_, _ = seq.SetVal(lastID, true)
-					}
-					return seqName, "pg_get_serial_sequence"
-				}
-			}
+		if seqName, ok := s.resolveSerialSequence(cs, tblArg, colArg); ok {
+			return seqName, "pg_get_serial_sequence"
 		}
 		return nil, "pg_get_serial_sequence"
 	}
