@@ -7,6 +7,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.99.2] - 2026-12-30
+
+### Security
+- replace legacy `salt:sha256` password hashing with Go stdlib `crypto/pbkdf2` (`PBKDF2-HMAC-SHA-256`, 4,096 iterations, `$pbkdf2-sha256$i=4096$<salt>$<key>`) with transparent auto-upgrade on login for both SQL users and built-in admin accounts (`sa`/`postgres`/`admin`) (1bf66ab5, c879eb5b)
+- verify login passwords outside `AuthService.mu.RLock()` to prevent lock contention during authentication (c879eb5b)
+
+### Fixed
+- resolve 9 critical adversarial review findings and Wave 2-4 high/medium defects across storage, transactions, SQL pipeline, engine, auth, webhook masking, TLS, API, and backup (83d2ef69, 6be70c35, 720638f4, 0d0223ee, b87e21ed, c7f2a541)
+- guard `Database`/`SkipRowMaps` under `stateMu`, validate point-lookup qualifiers, and strip table/alias qualifiers in point-lookup projections for TypeORM (21eac484, e00f68ce)
+- return PostgreSQL version string for `pg_catalog.version()` and infer `_text` OID for Prisma catalog `ANY($1)` parameters (d570675e, e958d9b8)
+- resolve logical database table names in `CREATE TRIGGER` and forward transient tables (`inserted`/`deleted`) from `execRelQuery` to `QueryExecutor` in triggers (ae9321cf, e74a5b4d)
+- fix pure `RENAME COLUMN` silently wiping values to `NULL` on WiredTiger by skipping re-encoding on name-only changes and copying `oldName -> newName` by ordinal when equal-length re-encoding runs (3417cb57)
+- fix composite index fallback seeking non-leading column (`Columns[1]`) instead of `Columns[0]` (3417cb57)
+- preserve `TypeInt` precision (`BIGINT`/`SMALLINT`/`TINYINT`) in `CastExpr.String()` to prevent silent int32 overflow to `NULL` (3417cb57)
+- preserve quoted reserved keyword column names (e.g., `"group"`) in `DeriveProjectionOutputAlias` (3417cb57)
+- register `pg_get_serial_sequence` as a `pkg/proc` system builtin for Metabase v64 migrations (26b48076)
+- display dynamic LionSQL version label (`#studio-version`) from `/api/health` in Web Studio header (4f9b5db8, dcec97c4)
+
+### Tests
+- add parallel 17-app Gate 7 integration verifier (`scripts/verify_apps_gate7.py`) covering Grafana, Metabase, Redmine, Gitea, Plane, Directus, GoCD, Woodpecker, Vaultwarden, Casdoor, n8n, Outline, Wiki.js, Umami, Vikunja, Docmost, and DuckDB (17/17 PASS in 153.4s) (4460afee)
+- add regression tests for Grafana/Redmine fixes, `pg_get_serial_sequence`, PBKDF2 legacy hash upgrade, trigger transient tables, replication reconnect LSN catch-up, and coverage across `proc`, `execution`, `runtime`, `storage`, and `planner` (edadd4d7, 63489110, 771df92a, 84543840, 6b1db67d)
+
+### Docs
+- document deferred `v1.1+` security, catalog isolation, and edge-case items in `README.md`, `README.ko.md`, and `doc/TSQL_COMPATIBILITY_MATRIX.ko.md` (ad30d964)
+- register `AUTH-PGWIRE-SCRAM-SHA256-1` and `PERF-TPCC-RETRY-BACKOFF-1` in `.sprint.db` and `TASKS.md` (f59f04de)
+
 ## [0.99.1] - 2026-12-27
 
 ### Fixed
