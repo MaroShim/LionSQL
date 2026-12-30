@@ -2623,7 +2623,7 @@ func (e *Engine) AlterTableInTx(tx storage.Transaction, tableName string, mutato
 			}
 		} else {
 			for i := 0; i < len(t.Columns) && i < len(trialSchema.Columns); i++ {
-				if !strings.EqualFold(trialSchema.Columns[i].Name, t.Columns[i].Name) || trialSchema.Columns[i].Type != t.Columns[i].Type {
+				if trialSchema.Columns[i].Type != t.Columns[i].Type {
 					needsReencode = true
 					break
 				}
@@ -2890,6 +2890,19 @@ func (e *Engine) reencodeTableRowsLocked(activeSess *C.WT_SESSION, activeWTSess 
 
 		if len(updates)+1 >= storage.MaxDropColumnReencodeRows {
 			return nil, nil, fmt.Errorf("%w (table %q reached %d rows)", storage.ErrDropColumnTooManyRows, oldSchema.Name, storage.MaxDropColumnReencodeRows)
+		}
+		if len(oldSchema.Columns) == len(newSchema.Columns) {
+			for i := range newSchema.Columns {
+				oldName := oldSchema.Columns[i].Name
+				newName := newSchema.Columns[i].Name
+				if !strings.EqualFold(oldName, newName) {
+					if v, ok := rec[oldName]; ok {
+						if _, exists := rec[newName]; !exists {
+							rec[newName] = v
+						}
+					}
+				}
+			}
 		}
 		for _, col := range newSchema.Columns {
 			if v, ok := rec[col.Name]; ok && !v.IsNull && v.Type != col.Type {

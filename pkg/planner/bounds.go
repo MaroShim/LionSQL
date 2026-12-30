@@ -994,11 +994,12 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 					return &lowVal, &highVal
 				}
 			}
-			for _, col := range targetIdx.Columns {
-				if low, high, found := extractColBounds(col); found {
+			if len(targetIdx.Columns) > 0 {
+				if low, high, found := extractColBounds(targetIdx.Columns[0]); found {
 					return low, high
 				}
 			}
+			return nil, nil
 		}
 	}
 
@@ -1008,8 +1009,8 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 			if schema.Indexes[i].Disabled || schema.Indexes[i].WhereClause != "" {
 				continue
 			}
-			for _, col := range schema.Indexes[i].Columns {
-				if low, high, found := extractColBounds(col); found {
+			if len(schema.Indexes[i].Columns) > 0 {
+				if low, high, found := extractColBounds(schema.Indexes[i].Columns[0]); found {
 					return low, high
 				}
 			}

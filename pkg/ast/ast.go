@@ -241,6 +241,15 @@ func (e *CastExpr) String() string {
 		case storage.TypeBinary:
 			typeStr = "BINARY"
 		}
+	} else if e.TargetType == storage.TypeInt {
+		switch e.Precision {
+		case 8:
+			typeStr = "BIGINT"
+		case 2:
+			typeStr = "SMALLINT"
+		case 1:
+			typeStr = "TINYINT"
+		}
 	}
 	if e.Precision > 0 {
 		if e.Scale > 0 {

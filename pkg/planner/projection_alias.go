@@ -20,6 +20,15 @@ func DeriveProjectionOutputAlias(p proc.Projection, index int) string {
 		if _, leaf, ok := proc.ParseQualifiedIdent(colRef.Name); ok && leaf != "" && leaf != "*" {
 			return leaf
 		}
+		// Quoted reserved-keyword identifiers (e.g. "group", "order") are unquoted
+		// by the parser into ColumnRefExpr.Name, causing ParseQualifiedIdent to
+		// lex them as keyword tokens rather than TokenIdent.
+		parts := sqlutil.SplitTopLevel(colRef.Name, '.')
+		if len(parts) > 0 {
+			if leaf := sqlutil.CleanIdentifier(parts[len(parts)-1]); leaf != "" && leaf != "*" {
+				return leaf
+			}
+		}
 	}
 	return fmt.Sprintf("col%d", index)
 }
