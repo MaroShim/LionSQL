@@ -172,6 +172,45 @@ func (s *Coordinator) hydratePersistedFunctions() {
 	}
 }
 
+// hydratePersistedTriggers compiles and registers catalog triggers into the runtime executor
+// so triggers continue firing after server restart or backup restore.
+func (s *Coordinator) hydratePersistedTriggers() {
+	if s == nil || s.catalog == nil || s.executor == nil {
+		return
+	}
+	for _, trg := range s.catalog.ListTriggers() {
+		if trg == nil || strings.TrimSpace(trg.Body) == "" {
+			continue
+		}
+		trgStmt, err := proc.ParseTrigger(trg.Body)
+		if err != nil || trgStmt == nil {
+			continue
+		}
+		if strings.EqualFold(trgStmt.Timing, "AFTER") {
+			if blk, ok := trgStmt.Body.(*proc.BlockStmt); ok && len(blk.Statements) == 0 {
+				if fnName := extractExecuteFunctionName(trg.Body); fnName != "" {
+					if fnMeta, fnErr := s.catalog.GetFunction(fnName); fnErr == nil && fnMeta != nil {
+						if translated := buildPGAfterTriggerBody(fnMeta.Body); translated != "" {
+							synth := fmt.Sprintf("CREATE TRIGGER %s ON %s AFTER %s AS %s",
+								trgStmt.Name, trgStmt.Table, strings.Join(trgStmt.Events, ", "), translated)
+							if parsed, pErr := proc.ParseTrigger(synth); pErr == nil && parsed != nil {
+								trgStmt.Body = parsed.Body
+							}
+						}
+					}
+				}
+			}
+		}
+		prog, err := proc.CompileTrigger(trgStmt)
+		if err != nil || prog == nil {
+			continue
+		}
+		for _, ev := range trgStmt.Events {
+			s.executor.RegisterTrigger(trgStmt.Name, trg.Table, ev, prog)
+		}
+	}
+}
+
 func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coordinator {
 	if cfg.DefaultWorkMem <= 0 {
 		cfg.DefaultWorkMem = execution.DefaultWorkMem
@@ -238,6 +277,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 	coord.maxConnections.Store(int64(maxConns))
 	coord.hydrateLogicalDatabases()
 	coord.hydratePersistedFunctions()
+	coord.hydratePersistedTriggers()
 	maxSpinRetries := DefaultMaxConflictSpinRetries
 	if cfg.MaxConflictSpinRetries < 0 {
 		maxSpinRetries = 0
