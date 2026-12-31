@@ -257,6 +257,21 @@ Prioritizes vertical single-node hardware saturation (20,000+ TPS) over distribu
    - Any new prepared fast-path or DML optimization must automatically apply to both PGWire and TDS through `engine.PreparedPlan`, and must be guarded by `TestPreparedPlan_ProtocolTierParity` (`pkg/engine`) and `TestWire_PreparedPlanParity` (`test/e2e`).
    - Performance (`perf`) changes affecting query execution must be benchmarked across both PGWire and TDS to prevent one-sided protocol regressions.
 
+### Invariant 20: Zero Heuristic Type Guessing & Guarded `float64 -> int64` Narrowing (`[RULE:ExplicitError]`, `[RULE:DefensiveIndexing]`)
+1. **Prohibition of Value-Based Type Inference (`math.Trunc` Type Guessing)**:
+   - Production execution, folding, and wire layers must **NOT** infer or overwrite an expression's SQL data type from its runtime numeric value (e.g. treating a `FLOAT`/`REAL` value `1.0` or `1e+20` as `BIGINT` solely because `v == math.Trunc(v)`).
+   - When values cross untyped Go boundaries (`any`), preserve and propagate explicit type hints (e.g. `anyToLiteralExprWithType` / `inferBinaryFoldHint` in `pkg/proc/fold.go`) rather than reconstructing types from scalar values.
+2. **Mandatory Bounds Check on Every `float64 -> int64` Conversion**:
+   - Any `float64` (or `float32`) to `int64` narrowing conversion in production code must be strictly guarded with:
+     ```go
+     v == math.Trunc(v) && v >= float64(math.MinInt64) && v < float64(math.MaxInt64)
+     ```
+     (or `>= float64(math.MinInt64) && < float64(math.MaxInt64)` when intentionally truncating, e.g. `colType == 'I'`).
+   - Using unguarded `int64(v)` silently clamps out-of-range floats (`1e+20`, `NaN`, `±Inf`) to `math.MaxInt64`/`math.MinInt64` across platforms and CPU architectures, causing silent value corruption.
+   - Note: `math.MaxInt64` (`2^63 - 1`) rounds up to `2^63` in IEEE 754 `float64`, so the upper bound comparison must be strict (`<`), never `<=`.
+3. **Migration Policy for Legacy `math.Trunc` Sites**:
+   - All existing `math.Trunc` sites must carry the `[float64(math.MinInt64), float64(math.MaxInt64))` guard immediately; new code must never introduce new value-based `float64 -> int64` type guessing.
+
 ---
 
 ## 3. Explicit Spec-Out Decisions (Engine Simplicity & KISS)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -2166,7 +2167,7 @@ func extractIntKey(val any) (int64, bool) {
 	case uint:
 		return int64(v), true
 	case float64:
-		if v == float64(int64(v)) {
+		if v == math.Trunc(v) && v >= float64(math.MinInt64) && v < float64(math.MaxInt64) {
 			return int64(v), true
 		}
 		return 0, false
@@ -2177,7 +2178,7 @@ func extractIntKey(val any) (int64, bool) {
 		if v.Type == storage.TypeInt {
 			return v.IVal, true
 		}
-		if v.Type == storage.TypeFloat && v.FVal == float64(int64(v.FVal)) {
+		if v.Type == storage.TypeFloat && v.FVal == math.Trunc(v.FVal) && v.FVal >= float64(math.MinInt64) && v.FVal < float64(math.MaxInt64) {
 			return int64(v.FVal), true
 		}
 		return 0, false

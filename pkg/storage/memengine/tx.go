@@ -931,7 +931,7 @@ func (tx *Transaction) insertLocked(tableName string, record storage.Record) err
 					val = storage.RealValue(float32(val.FVal))
 				}
 				record[col.Name] = val
-			} else if col.Type == storage.TypeInt && (val.Type == storage.TypeFloat || val.Type == storage.TypeReal) && val.FVal == float64(int64(val.FVal)) {
+			} else if col.Type == storage.TypeInt && (val.Type == storage.TypeFloat || val.Type == storage.TypeReal) && val.FVal == math.Trunc(val.FVal) && val.FVal >= float64(math.MinInt64) && val.FVal < float64(math.MaxInt64) {
 				val = storage.IntValue(int64(val.FVal))
 				record[col.Name] = val
 			} else if col.Type == storage.TypeDecimal && (val.Type == storage.TypeInt || val.Type == storage.TypeFloat || val.Type == storage.TypeReal || val.Type == storage.TypeVarChar) {
@@ -1112,7 +1112,7 @@ func (tx *Transaction) UpdateRow(tableName string, pk storage.Value, row storage
 					} else {
 						rowClone.Values[i] = storage.RealValue(float32(rowClone.Values[i].FVal))
 					}
-				} else if col.Type == storage.TypeInt && (rowClone.Values[i].Type == storage.TypeFloat || rowClone.Values[i].Type == storage.TypeReal) && rowClone.Values[i].FVal == float64(int64(rowClone.Values[i].FVal)) {
+				} else if col.Type == storage.TypeInt && (rowClone.Values[i].Type == storage.TypeFloat || rowClone.Values[i].Type == storage.TypeReal) && rowClone.Values[i].FVal == math.Trunc(rowClone.Values[i].FVal) && rowClone.Values[i].FVal >= float64(math.MinInt64) && rowClone.Values[i].FVal < float64(math.MaxInt64) {
 					rowClone.Values[i] = storage.IntValue(int64(rowClone.Values[i].FVal))
 				}
 			}
@@ -1213,7 +1213,7 @@ func (tx *Transaction) updateLocked(tableName string, pk storage.Value, record s
 					val = storage.RealValue(float32(val.FVal))
 				}
 				updated[col.Name] = val
-			} else if col.Type == storage.TypeInt && (val.Type == storage.TypeFloat || val.Type == storage.TypeReal) && val.FVal == float64(int64(val.FVal)) {
+			} else if col.Type == storage.TypeInt && (val.Type == storage.TypeFloat || val.Type == storage.TypeReal) && val.FVal == math.Trunc(val.FVal) && val.FVal >= float64(math.MinInt64) && val.FVal < float64(math.MaxInt64) {
 				val = storage.IntValue(int64(val.FVal))
 				updated[col.Name] = val
 			} else if col.Type == storage.TypeDecimal && (val.Type == storage.TypeInt || val.Type == storage.TypeFloat || val.Type == storage.TypeReal || val.Type == storage.TypeVarChar) {

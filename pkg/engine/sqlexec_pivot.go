@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -412,7 +413,7 @@ func (s *Coordinator) execPivotSelect(query string, start time.Time, cs *ClientS
 						}
 					}
 					if hasVal {
-						if sum == float64(int64(sum)) {
+						if sum == math.Trunc(sum) && sum >= float64(math.MinInt64) && sum < float64(math.MaxInt64) {
 							aggResult = int64(sum)
 						} else {
 							aggResult = sum
@@ -681,19 +682,19 @@ func (s *Coordinator) evalPivotExpr(row map[string]any, expr string) any {
 				switch op {
 				case "+":
 					res := f1 + f2
-					if res == float64(int64(res)) {
+					if res == math.Trunc(res) && res >= float64(math.MinInt64) && res < float64(math.MaxInt64) {
 						return int64(res)
 					}
 					return res
 				case "-":
 					res := f1 - f2
-					if res == float64(int64(res)) {
+					if res == math.Trunc(res) && res >= float64(math.MinInt64) && res < float64(math.MaxInt64) {
 						return int64(res)
 					}
 					return res
 				case "*":
 					res := f1 * f2
-					if res == float64(int64(res)) {
+					if res == math.Trunc(res) && res >= float64(math.MinInt64) && res < float64(math.MaxInt64) {
 						return int64(res)
 					}
 					return res

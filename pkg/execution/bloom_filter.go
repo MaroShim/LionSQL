@@ -1,6 +1,7 @@
 package execution
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -142,8 +143,8 @@ func (bf *FastBloomFilter) MayContainStorageValue(v storage.Value) bool {
 		if v.FVal == 0 {
 			return bf.MayContainInt(0) || bf.MayContainString("0")
 		}
-		if i := int64(v.FVal); float64(i) == v.FVal {
-			return bf.MayContainInt(i)
+		if v.FVal == math.Trunc(v.FVal) && v.FVal >= float64(math.MinInt64) && v.FVal < float64(math.MaxInt64) {
+			return bf.MayContainInt(int64(v.FVal))
 		}
 		return false
 	}

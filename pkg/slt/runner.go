@@ -286,7 +286,10 @@ func FormatCell(val any, colType byte) string {
 			return fmt.Sprintf("%.3f", v)
 		}
 		if colType == 'I' || colType == 'i' {
-			return strconv.FormatInt(int64(v), 10)
+			if v >= float64(math.MinInt64) && v < float64(math.MaxInt64) {
+				return strconv.FormatInt(int64(v), 10)
+			}
+			return fmt.Sprintf("%.0f", v)
 		}
 		if v == math.Trunc(v) {
 			return fmt.Sprintf("%.0f", v)
@@ -301,7 +304,10 @@ func FormatCell(val any, colType byte) string {
 			return fmt.Sprintf("%.3f", f)
 		}
 		if colType == 'I' || colType == 'i' {
-			return strconv.FormatInt(int64(f), 10)
+			if f >= float64(math.MinInt64) && f < float64(math.MaxInt64) {
+				return strconv.FormatInt(int64(f), 10)
+			}
+			return fmt.Sprintf("%.0f", f)
 		}
 		if f == math.Trunc(f) {
 			return fmt.Sprintf("%.0f", f)
@@ -316,7 +322,13 @@ func FormatCell(val any, colType byte) string {
 				return strconv.FormatInt(iv, 10)
 			}
 			if fv, err := strconv.ParseFloat(v, 64); err == nil {
-				return strconv.FormatInt(int64(fv), 10)
+				if math.IsNaN(fv) || math.IsInf(fv, 0) {
+					return "NULL"
+				}
+				if fv >= float64(math.MinInt64) && fv < float64(math.MaxInt64) {
+					return strconv.FormatInt(int64(fv), 10)
+				}
+				return fmt.Sprintf("%.0f", fv)
 			}
 			return "0"
 		}

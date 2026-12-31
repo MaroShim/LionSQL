@@ -5366,7 +5366,7 @@ func toStorageValue(v any) storage.Value {
 	case int:
 		return storage.IntValue(int64(val))
 	case float64:
-		if val == math.Trunc(val) {
+		if val == math.Trunc(val) && val >= float64(math.MinInt64) && val < float64(math.MaxInt64) {
 			return storage.Value{Type: storage.TypeInt, IVal: int64(val), FVal: val}
 		}
 		return storage.FloatValue(val)

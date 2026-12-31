@@ -2035,7 +2035,7 @@ vmLoop:
 									stVal = storage.FloatValue(fVal)
 								}
 							}
-						} else if col.Type == storage.TypeInt && stVal.Type == storage.TypeFloat && stVal.FVal == float64(int64(stVal.FVal)) {
+						} else if col.Type == storage.TypeInt && stVal.Type == storage.TypeFloat && stVal.FVal == math.Trunc(stVal.FVal) && stVal.FVal >= float64(math.MinInt64) && stVal.FVal < float64(math.MaxInt64) {
 							stVal = storage.IntValue(int64(stVal.FVal))
 						} else if col.Type == storage.TypeDecimal && (stVal.Type == storage.TypeInt || stVal.Type == storage.TypeFloat || stVal.Type == storage.TypeVarChar) {
 							stVal = storage.DecimalValue(stVal.String())

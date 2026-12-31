@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -358,7 +359,7 @@ func ExtractJSONText(doc string, keyOrIndex any) (string, bool) {
 	case string:
 		return v, true
 	case float64:
-		if v == float64(int64(v)) {
+		if v == math.Trunc(v) && v >= float64(math.MinInt64) && v < float64(math.MaxInt64) {
 			return strconv.FormatInt(int64(v), 10), true
 		}
 		return strconv.FormatFloat(v, 'f', -1, 64), true
@@ -614,7 +615,7 @@ func JSONValueByPathStrict(doc string, path string) (any, bool, error) {
 	case string:
 		return v, true, nil
 	case float64:
-		if v == float64(int64(v)) {
+		if v == math.Trunc(v) && v >= float64(math.MinInt64) && v < float64(math.MaxInt64) {
 			return int64(v), true, nil
 		}
 		return v, true, nil
@@ -812,7 +813,7 @@ func ExtractJSONIndexKey(docStr string, path string) Value {
 	case int:
 		return IntValue(int64(v))
 	case float64:
-		if v == float64(int64(v)) {
+		if v == math.Trunc(v) && v >= float64(math.MinInt64) && v < float64(math.MaxInt64) {
 			return IntValue(int64(v))
 		}
 		return FloatValue(v)

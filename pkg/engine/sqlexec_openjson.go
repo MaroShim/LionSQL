@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -529,7 +530,7 @@ func formatOpenJsonDefaultValue(val any) (any, int) {
 	case string:
 		return v, 1
 	case float64:
-		if v == float64(int64(v)) {
+		if v == math.Trunc(v) && v >= float64(math.MinInt64) && v < float64(math.MaxInt64) {
 			return fmt.Sprintf("%d", int64(v)), 2
 		}
 		return fmt.Sprintf("%v", v), 2

@@ -394,7 +394,7 @@ func EvalRowExpr(expr Expr, row map[string]any, execSubquery SubqueryExecutor) (
 				}
 			}
 			if n, ok := toFloat(val); ok {
-				if n == math.Trunc(n) {
+				if n == math.Trunc(n) && n >= float64(math.MinInt64) && n < float64(math.MaxInt64) {
 					return int64(n), nil
 				}
 				return n, nil

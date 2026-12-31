@@ -103,7 +103,7 @@ func (s *SubqueryHashSet) matches(normKey any) bool {
 			return true
 		}
 	case float64:
-		if v == math.Trunc(v) {
+		if v == math.Trunc(v) && v >= float64(math.MinInt64) && v < float64(math.MaxInt64) {
 			if _, found := s.Values[int64(v)]; found {
 				return true
 			}

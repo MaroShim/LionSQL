@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -973,7 +974,7 @@ func parseFieldVal(raw string, col storage.Column) (storage.Value, error) {
 		if i, err := strconv.ParseInt(raw, 10, 64); err == nil {
 			return storage.IntValue(i), nil
 		}
-		if f, err := strconv.ParseFloat(raw, 64); err == nil && f == float64(int64(f)) {
+		if f, err := strconv.ParseFloat(raw, 64); err == nil && f == math.Trunc(f) && f >= float64(math.MinInt64) && f < float64(math.MaxInt64) {
 			return storage.IntValue(int64(f)), nil
 		}
 		return storage.NullValue(storage.TypeInt), fmt.Errorf("invalid input syntax for type integer: %q", raw)
