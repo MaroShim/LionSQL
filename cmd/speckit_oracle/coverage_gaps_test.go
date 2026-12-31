@@ -78,6 +78,9 @@ func TestGenDMLScenario_CoversNewVariants(t *testing.T) {
 		"Tx_NestedSavepoint",
 		"Tx_Savepoint_DDL",
 		"DML_Insert_Select",
+		"DML_Update_PK",
+		"DML_Update_From",
+		"DML_Delete_Using",
 	} {
 		if !seen[want] {
 			t.Fatalf("missing new DML/Tx scenario %q", want)

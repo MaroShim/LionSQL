@@ -350,7 +350,8 @@ func buildPGAfterTriggerBody(fnSQL string) string {
 }
 
 // rewritePGTriggerInsertValues rewrites `INSERT INTO tbl [(cols)] VALUES (exprs...)`
-// containing `NEW.<col>` references into `INSERT INTO tbl [(cols)] SELECT <exprs with col> FROM inserted`.
+// containing `NEW.<col>` or `OLD.<col>` references into
+// `INSERT INTO tbl [(cols)] SELECT <exprs with col> FROM inserted|deleted`.
 func rewritePGTriggerInsertValues(stmt string) (string, bool) {
 	valsIdx := sqlutil.FindTopLevelKeyword(stmt, "VALUES")
 	if valsIdx == -1 {
@@ -373,26 +374,36 @@ func rewritePGTriggerInsertValues(stmt string) (string, bool) {
 
 	parts := sqlutil.SplitTopLevel(inner, ',')
 	hasNew := false
+	hasOld := false
 	rewritten := make([]string, 0, len(parts))
 	for _, p := range parts {
 		expr := strings.TrimSpace(p)
-		rw, found := stripPGNewQualifier(expr)
-		if found {
+		rw, fn := stripPGQualifier(expr, "NEW.")
+		if fn {
 			hasNew = true
+		}
+		rw, fo := stripPGQualifier(rw, "OLD.")
+		if fo {
+			hasOld = true
 		}
 		rewritten = append(rewritten, rw)
 	}
-	if !hasNew {
+	if !hasNew && !hasOld {
 		return "", false
 	}
-	return prefix + " SELECT " + strings.Join(rewritten, ", ") + " FROM inserted", true
+	src := "inserted"
+	if hasOld && !hasNew {
+		src = "deleted"
+	}
+	return prefix + " SELECT " + strings.Join(rewritten, ", ") + " FROM " + src, true
 }
 
-func stripPGNewQualifier(expr string) (string, bool) {
+func stripPGQualifier(expr, qual string) (string, bool) {
 	var b strings.Builder
 	b.Grow(len(expr))
 	found := false
 	inSingle := false
+	qlen := len(qual)
 	i := 0
 	for i < len(expr) {
 		ch := expr[i]
@@ -415,11 +426,11 @@ func stripPGNewQualifier(expr string) (string, bool) {
 			i++
 			continue
 		}
-		if i+4 <= len(expr) && strings.EqualFold(expr[i:i+4], "NEW.") {
+		if i+qlen <= len(expr) && strings.EqualFold(expr[i:i+qlen], qual) {
 			prevOK := i == 0 || !isIdentChar(expr[i-1])
 			if prevOK {
 				found = true
-				i += 4
+				i += qlen
 				continue
 			}
 		}

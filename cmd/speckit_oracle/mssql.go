@@ -97,6 +97,10 @@ func normMSVal(v any) string {
 	if strictTypes.Load() {
 		return normMSValStrict(v)
 	}
+	return normMSValBase(v)
+}
+
+func normMSValBase(v any) string {
 	if v == nil {
 		return sqlNullSentinel
 	}

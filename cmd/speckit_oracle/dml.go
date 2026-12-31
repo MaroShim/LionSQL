@@ -77,7 +77,7 @@ func genDMLScenario(
 	targetA := int64(rng.Intn(15) + 1)
 	targetB := int64(rng.Intn(15) + 1)
 
-	switch rng.Intn(14) {
+	switch rng.Intn(17) {
 	case 0:
 		return dmlScenario{
 			Kind:    "DML_Insert",
@@ -264,7 +264,7 @@ func genDMLScenario(
 			},
 			SnapSQL: snapSQL,
 		}
-	default:
+	case 13:
 		// INSERT ... SELECT cloning an existing row under a fresh PK.
 		*nextID++
 		newPK := *nextID
@@ -284,6 +284,45 @@ func genDMLScenario(
 				fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM %s WHERE %s = %d;",
 					tbl.Name, strings.Join(colList, ", "), strings.Join(selList, ", "), tbl.Name, pk.Name, targetA),
 			},
+			SnapSQL: snapSQL,
+		}
+	case 14:
+		// Primary key column mutation (moves row key in primary & secondary indexes).
+		*nextID++
+		newPK := *nextID
+		return dmlScenario{
+			Kind:    "DML_Update_PK",
+			Stmts:   []string{fmt.Sprintf("UPDATE %s SET %s = %d WHERE %s = %d;", tbl.Name, pk.Name, newPK, pk.Name, targetA)},
+			SnapSQL: snapSQL,
+		}
+	case 15:
+		// Join-based UPDATE ... FROM modifying a single matching row via derived table.
+		col := pickNonPKCol()
+		val := sampleVal(col.Type, rng, col.Nullable)
+		if isPG {
+			return dmlScenario{
+				Kind:    "DML_Update_From",
+				Stmts:   []string{fmt.Sprintf("UPDATE %s SET %s = %s FROM (SELECT %d AS k) s WHERE %s.%s = s.k;", tbl.Name, col.Name, val, targetA, tbl.Name, pk.Name)},
+				SnapSQL: snapSQL,
+			}
+		}
+		return dmlScenario{
+			Kind:    "DML_Update_From",
+			Stmts:   []string{fmt.Sprintf("UPDATE t SET %s = %s FROM %s t INNER JOIN (SELECT %d AS k) s ON t.%s = s.k;", col.Name, val, tbl.Name, targetA, pk.Name)},
+			SnapSQL: snapSQL,
+		}
+	default:
+		// Join-based DELETE ... USING (PG) / DELETE ... FROM (MSSQL).
+		if isPG {
+			return dmlScenario{
+				Kind:    "DML_Delete_Using",
+				Stmts:   []string{fmt.Sprintf("DELETE FROM %s USING (SELECT %d AS k) s WHERE %s.%s = s.k;", tbl.Name, targetA, tbl.Name, pk.Name)},
+				SnapSQL: snapSQL,
+			}
+		}
+		return dmlScenario{
+			Kind:    "DML_Delete_From",
+			Stmts:   []string{fmt.Sprintf("DELETE t FROM %s t INNER JOIN (SELECT %d AS k) s ON t.%s = s.k;", tbl.Name, targetA, pk.Name)},
 			SnapSQL: snapSQL,
 		}
 	}

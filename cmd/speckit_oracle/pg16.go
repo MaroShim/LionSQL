@@ -64,6 +64,10 @@ func normPGVal(v any) string {
 	if strictTypes.Load() {
 		return normPGValStrict(v)
 	}
+	return normPGValBase(v)
+}
+
+func normPGValBase(v any) string {
 	if v == nil {
 		return sqlNullSentinel
 	}

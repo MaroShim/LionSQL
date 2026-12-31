@@ -57,7 +57,7 @@ func genProgrammabilityScenario(rng *rand.Rand, wid int, isPG bool) dmlScenario 
 	if isPG {
 		tbl := fmt.Sprintf("sp_prog_%d", wid)
 		fn := fmt.Sprintf("fn_prog_inc_%d", wid)
-		if rng.Intn(2) == 0 {
+		if rng.Intn(3) == 0 {
 			return dmlScenario{
 				Kind: "Prog_Function",
 				Stmts: []string{
@@ -65,6 +65,22 @@ func genProgrammabilityScenario(rng *rand.Rand, wid int, isPG bool) dmlScenario 
 					fmt.Sprintf("CREATE OR REPLACE FUNCTION %s(x INT) RETURNS INT AS $$ BEGIN RETURN x + 10; END; $$ LANGUAGE plpgsql;", fn),
 				},
 				SnapSQL: fmt.Sprintf("SELECT %s(1), %s(42);", fn, fn),
+			}
+		}
+		if rng.Intn(2) == 0 {
+			return dmlScenario{
+				Kind: "Prog_Trigger_AfterDeleteOld",
+				Stmts: []string{
+					fmt.Sprintf("DROP TABLE IF EXISTS %s_del;", tbl),
+					fmt.Sprintf("DROP TABLE IF EXISTS %s;", tbl),
+					fmt.Sprintf("CREATE TABLE %s (id INT PRIMARY KEY, v INT);", tbl),
+					fmt.Sprintf("CREATE TABLE %s_del (aid INT PRIMARY KEY, old_v INT);", tbl),
+					fmt.Sprintf("CREATE OR REPLACE FUNCTION %s_df() RETURNS TRIGGER AS $$ BEGIN INSERT INTO %s_del VALUES (OLD.id, OLD.v); RETURN OLD; END; $$ LANGUAGE plpgsql;", tbl, tbl),
+					fmt.Sprintf("CREATE TRIGGER %s_dtr AFTER DELETE ON %s FOR EACH ROW EXECUTE FUNCTION %s_df();", tbl, tbl, tbl),
+					fmt.Sprintf("INSERT INTO %s VALUES (1, 100), (2, 200);", tbl),
+					fmt.Sprintf("DELETE FROM %s WHERE id = 1;", tbl),
+				},
+				SnapSQL: fmt.Sprintf("SELECT aid, old_v FROM %s_del ORDER BY aid ASC;", tbl),
 			}
 		}
 		return dmlScenario{
@@ -214,7 +230,7 @@ func normPGValStrict(v any) string {
 	case time.Time:
 		return "ts:" + x.UTC().Format("2006-01-02T15:04:05.000000Z")
 	default:
-		return normPGVal(v)
+		return normPGValBase(v)
 	}
 }
 
@@ -242,7 +258,7 @@ func normMSValStrict(v any) string {
 	case time.Time:
 		return "ts:" + x.UTC().Format("2006-01-02T15:04:05.000000Z")
 	default:
-		return normMSVal(v)
+		return normMSValBase(v)
 	}
 }
 

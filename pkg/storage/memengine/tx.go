@@ -1073,6 +1073,10 @@ func (tx *Transaction) UpdateRow(tableName string, pk storage.Value, row storage
 	// Fast-path for tables without secondary indexes, foreign keys, child FK refs, or partitioning
 	if len(schema.Indexes) == 0 && len(schema.ForeignKeys) == 0 && len(tx.engine.GetChildFKRefs(schema.Name)) == 0 && !schema.IsPartitioned() {
 		pkKey := pk.String()
+		// Primary-key mutations must move the row between keys via updateLocked (delete + insert).
+		if newPkVal, ok := schema.ResolveRecordPK(schema.RowToRecord(row)); ok && !newPkVal.IsNull && newPkVal.String() != pkKey {
+			return tx.updateLocked(tableName, pk, schema.RowToRecord(row), 0)
+		}
 		if err := tx.tryAcquireWriteLockLocked(td, pkKey); err != nil {
 			return err
 		}
