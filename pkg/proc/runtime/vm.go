@@ -3040,11 +3040,10 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 		}
 		rows = subFrame.rows
 		cols = subFrame.columns
-		logs := subFrame.logs
-		f.executor.releaseFrame(subFrame)
-		if len(logs) > 0 {
-			f.logs = append(f.logs, logs...)
+		if len(subFrame.logs) > 0 {
+			f.logs = append(f.logs, subFrame.logs...)
 		}
+		f.executor.releaseFrame(subFrame)
 	}
 
 	if len(rows) == 0 {
@@ -4650,12 +4649,10 @@ func (f *VMFrame) callUDF(fnName string, argRegs []int32) (storage.Value, error)
 	if subFrame.lastIdentity > 0 {
 		f.lastIdentity = subFrame.lastIdentity
 	}
-	logs := subFrame.logs
-	f.executor.releaseFrame(subFrame)
-
-	if len(logs) > 0 {
-		f.logs = append(f.logs, logs...)
+	if len(subFrame.logs) > 0 {
+		f.logs = append(f.logs, subFrame.logs...)
 	}
+	f.executor.releaseFrame(subFrame)
 	if err != nil {
 		return storage.NullValue(storage.TypeUnknown), err
 	}
@@ -4875,7 +4872,9 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 			}
 		}
 	}
-	logs := subFrame.logs
+	if len(subFrame.logs) > 0 {
+		f.logs = append(f.logs, subFrame.logs...)
+	}
 	if len(subFrame.rows) > 0 {
 		f.rows = append(f.rows, subFrame.rows...)
 		f.columns = subFrame.columns
@@ -4885,10 +4884,6 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 		f.values = append(f.values, subFrame.values...)
 	}
 	f.executor.releaseFrame(subFrame)
-
-	if len(logs) > 0 {
-		f.logs = append(f.logs, logs...)
-	}
 	if retVal == nil {
 		return storage.IntValue(0), err
 	}

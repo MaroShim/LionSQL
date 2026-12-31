@@ -257,6 +257,8 @@ func (e *CastExpr) String() string {
 		} else if e.TargetType != storage.TypeInt && e.TargetType != storage.TypeFloat && e.TargetType != storage.TypeReal {
 			typeStr = fmt.Sprintf("%s(%d)", typeStr, e.Precision)
 		}
+	} else if e.Precision == -1 && (e.TargetType == storage.TypeVarChar || e.TargetType == storage.TypeBinary) {
+		typeStr = fmt.Sprintf("%s(MAX)", typeStr)
 	}
 	if e.Style > 0 {
 		fn := "CONVERT"

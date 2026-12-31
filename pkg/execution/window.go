@@ -1535,7 +1535,11 @@ func (s *sumAccumulator) value() any {
 	}
 	if s.hasDec {
 		if s.hasFloat {
-			return s.decSum.Float64() + s.floatSum
+			base := s.decSum.Float64() + s.floatSum
+			if s.hasInt {
+				base += float64(s.intSum)
+			}
+			return base
 		}
 		if s.hasInt {
 			combined := s.decSum.Add(storage.NewDecimalFromInt(s.intSum, 0))

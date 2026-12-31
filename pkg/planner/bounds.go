@@ -381,6 +381,13 @@ func ParseWhereConditions(where string) (map[string]string, map[string]*IndexRan
 				if !isCol {
 					continue
 				}
+				if ref, isRef := rightExpr.(*proc.ColumnRefExpr); isRef {
+					if !strings.Contains(part, `"`+ref.Name+`"`) {
+						continue
+					}
+				} else if hasColRef(rightExpr) {
+					continue
+				}
 				col := CleanIdentifier(colRaw)
 				val := cleanVal(extractExprRawVal(rightExpr))
 				switch op {
@@ -963,31 +970,32 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 		if targetIdx != nil {
 			if len(targetIdx.Columns) > 1 {
 				var prefixCols []string
+				resolvedEq := make(map[string]string, len(eqColVals))
 				for _, col := range targetIdx.Columns {
-					if _, ok := eqColVals[strings.ToLower(col)]; ok {
-						prefixCols = append(prefixCols, col)
-					} else {
+					lc := strings.ToLower(col)
+					valStr, ok := eqColVals[lc]
+					if !ok || isParamPlaceholder(valStr) {
 						break
 					}
+					if strings.HasPrefix(valStr, "@") {
+						if vars == nil {
+							break
+						}
+						raw, found := lookupBoundVar(valStr, vars)
+						if !found || raw == nil {
+							break
+						}
+						if sv, isSV := raw.(storage.Value); isSV {
+							resolvedEq[lc] = sv.String()
+						} else {
+							resolvedEq[lc] = fmt.Sprintf("%v", raw)
+						}
+					} else {
+						resolvedEq[lc] = valStr
+					}
+					prefixCols = append(prefixCols, col)
 				}
 				if len(prefixCols) > 0 {
-					resolvedEq := eqColVals
-					if vars != nil {
-						resolvedEq = make(map[string]string, len(eqColVals))
-						for k, valStr := range eqColVals {
-							if strings.HasPrefix(valStr, "@") {
-								if raw, ok := lookupBoundVar(valStr, vars); ok && raw != nil {
-									if sv, isSV := raw.(storage.Value); isSV {
-										resolvedEq[k] = sv.String()
-									} else {
-										resolvedEq[k] = fmt.Sprintf("%v", raw)
-									}
-									continue
-								}
-							}
-							resolvedEq[k] = valStr
-						}
-					}
 					prefixKey := BuildCompositePrefixKey(prefixCols, resolvedEq, schema)
 					lowVal := storage.StringValue(prefixKey)
 					highVal := storage.StringValue(prefixKey + "\x00\xff\xff\xff\xff")
@@ -1037,18 +1045,6 @@ func ParseIndexCondWithVars(cond string, schema *storage.TableSchema, vars map[s
 	for _, colName := range rangeColNames {
 		if low, high, found := extractColBounds(colName); found {
 			return low, high
-		}
-	}
-
-	// 3. Simple fallback for "col = val" if regex or parser missed it
-	if len(eqColVals) == 0 && len(rangeCols) == 0 {
-		if eqIdx := sqlutil.FindTopLevelChar(cond, '='); eqIdx > 0 {
-			prev := cond[eqIdx-1]
-			if prev != '>' && prev != '<' && prev != '!' {
-				valStr := sqlutil.UnquoteSQLString(cond[eqIdx+1:])
-				v := storage.StringValue(valStr)
-				return &v, &v
-			}
 		}
 	}
 
