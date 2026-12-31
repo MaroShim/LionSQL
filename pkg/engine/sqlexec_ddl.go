@@ -119,7 +119,14 @@ func (s *Coordinator) recordDDLDropAddedColumn(cs *ClientSession, tableName, col
 	if txCtx := s.getTxContext(cs); txCtx != nil {
 		txCtx.AddRollbackAction(func() error {
 			cur, gErr := s.engine.GetTable(tableName)
-			if gErr != nil || cur == nil {
+			if gErr != nil {
+				s.InvalidatePKBypassCache()
+				if errors.Is(gErr, storage.ErrTableNotFound) {
+					return nil
+				}
+				return gErr
+			}
+			if cur == nil {
 				s.InvalidatePKBypassCache()
 				return nil
 			}
@@ -143,7 +150,14 @@ func (s *Coordinator) recordDDLRestoreDroppedColumn(cs *ClientSession, tableName
 			backup := *colBackup
 			txCtx.AddRollbackAction(func() error {
 				cur, gErr := s.engine.GetTable(tableName)
-				if gErr != nil || cur == nil {
+				if gErr != nil {
+					s.InvalidatePKBypassCache()
+					if errors.Is(gErr, storage.ErrTableNotFound) {
+						return nil
+					}
+					return gErr
+				}
+				if cur == nil {
 					s.InvalidatePKBypassCache()
 					return nil
 				}
@@ -247,7 +261,14 @@ func (s *Coordinator) recordDDLRenameColumn(cs *ClientSession, tableName, oldNam
 		txCtx.AddRollbackAction(func() error {
 			if tableName != "" && oldName != "" && newName != "" {
 				cur, gErr := s.engine.GetTable(tableName)
-				if gErr != nil || cur == nil {
+				if gErr != nil {
+					s.InvalidatePKBypassCache()
+					if errors.Is(gErr, storage.ErrTableNotFound) {
+						return nil
+					}
+					return gErr
+				}
+				if cur == nil {
 					s.InvalidatePKBypassCache()
 					return nil
 				}
