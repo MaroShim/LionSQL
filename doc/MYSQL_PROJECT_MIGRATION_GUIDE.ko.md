@@ -1,7 +1,9 @@
 # MySQL / MariaDB 프로젝트 ➔ LionSQL 마이그레이션 가이드 (`doc/MYSQL_PROJECT_MIGRATION_GUIDE.ko.md`)
 
-> - **문서 버전**: v0.1 (초안)
+> - **문서 버전**: v0.99.2
 > - **최초 작성일**: 2026-12-01
+> - **최종 갱신일**: 2026-12-31
+> - **English Version**: [`MYSQL_PROJECT_MIGRATION_GUIDE.md`](MYSQL_PROJECT_MIGRATION_GUIDE.md)
 > - **대상 환경**: MySQL 5.7 / 8.0, MariaDB 10.x ~ 11.x ➔ LionSQL (WiredTiger MVCC / In-Memory OCC)
 > - **관련 문서**:
 >   - MySQL 호환성 평가 및 경계: [`DUCKDB_AND_MYSQL_COMPATIBILITY_EVALUATION.ko.md`](DUCKDB_AND_MYSQL_COMPATIBILITY_EVALUATION.ko.md)

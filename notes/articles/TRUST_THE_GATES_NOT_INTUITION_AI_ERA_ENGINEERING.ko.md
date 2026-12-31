@@ -1,6 +1,8 @@
 # 사람도 AI도 믿지 않는다: 기계적 방어망(Gate)이 지탱하는 AI 시대의 초고신뢰 데이터베이스 엔지니어링 (`notes/articles/TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.ko.md`)
 
 > - **작성일**: 2026-11-28
+> - **최종 갱신일**: 2026-12-31 (`v0.99.2` — Gate 7 17개 앱 검증 체계 추가 반영)
+> - **English Version**: [`TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.md`](TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.md)
 > - **주제**: 생성형 AI 시대의 소프트웨어 복잡도 폭증과 기계적 방어망(Automated Verification Gates)의 필연성
 > - **핵심 화두**: "사람의 직관도, AI의 지능도 믿지 않는다. 오직 냉혹한 기계적 방어망만을 신뢰한다."
 > - **사례 엔진**: LionSQL Autonomous Embedded OLTP Database Kernel

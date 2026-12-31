@@ -1,6 +1,8 @@
 # LionSQL 듀얼 AI 적대적 감사 프로토콜 (Dual-AI Adversarial Audit Protocol)
 
 > - **최초 작성일**: 2026-11-10
+> - **최종 갱신일**: 2026-12-31 (`v0.99.2`)
+> - **English Version**: [`RELEASE_AUDIT_PROTOCOL.md`](RELEASE_AUDIT_PROTOCOL.md)
 > - **적용 대상**: 모든 정식 및 마이너/패치 릴리즈 (`vX.Y.Z`) 배포 전 필수 관문
 > - **핵심 원칙**: [RULE:RadicalKISS], [RULE:PipelineVerification], [RULE:ExplicitError], [RULE:ZeroOrphan]
 

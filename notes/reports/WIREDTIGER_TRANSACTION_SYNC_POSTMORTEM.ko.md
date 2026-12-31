@@ -1,6 +1,8 @@
 # WiredTiger `transaction_sync` 옵션 심층 분석, 성능 회귀 원인 및 4계층 영구 봉인 포스트모텀
 
 > - **최초 작성일**: 2026-11-08
+> - **최종 갱신일**: 2026-12-31 (`v0.99.2`)
+> - **English Version**: [`WIREDTIGER_TRANSACTION_SYNC_POSTMORTEM.md`](WIREDTIGER_TRANSACTION_SYNC_POSTMORTEM.md)
 > - **문서 분류**: 스토리지 엔진 포스트모텀 및 아키텍처 보고서 (`notes/*_POSTMORTEM.ko.md`)
 > - **관련 과제**: `WT-LOCKDOWN-1`, `PERF-REGRESSION-RECOVERY-1`
 > - **핵심 불변식**: `GEMINI.md` [Invariant 10], `notes/ENGINEERING_CONTEXT.ko.md` [불변식 ㉓]

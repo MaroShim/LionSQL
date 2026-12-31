@@ -1,8 +1,9 @@
 # LionSQL 21대 기각 결정(Negative Knowledge) 전용 카탈로그 (`doc/SPEC_OUT_DECISIONS.ko.md`)
 
 > - **최초 작성일**: 2026-11-06
-> - **최종 갱신일**: 2026-11-12
-> - **문서 목적**: LionSQL 아키텍처에서 의도적으로 배제(Spec-Out)된 21대 기술 항목의 이론적 배경과 영구 기각 사유(Negative Knowledge)를 집대성하여, 협업 엔지니어 및 AI 에이전트의 불필요한 헛바퀴 개발(Wheel Reinvention)과 아키텍처 퇴행을 원천 방지합니다.
+> - **최종 갱신일**: 2026-12-31 (`v0.99.2`)
+> - **English Version**: [`SPEC_OUT_DECISIONS.md`](SPEC_OUT_DECISIONS.md)
+> - **문서 목적**: LionSQL 아키텍처에서 의도적으로 배제(Spec-Out)된 26대 기술 항목의 이론적 배경과 영구 기각 사유(Negative Knowledge)를 집대성하여, 협업 엔지니어 및 AI 에이전트의 불필요한 헛바퀴 개발(Wheel Reinvention)과 아키텍처 퇴행을 원천 방지합니다.
 
 ---
 
@@ -161,7 +162,7 @@ LionSQL은 `[RULE:RadicalKISS]` 원칙에 입각하여 다음 21개 항목을 �
   1. 동시 실행 중인 수천 개 클라이언트 세션의 연결 다중화와 트랜잭션 격리가 완전히 파괴됩니다.
   2. 고빈도 쿼리 경로에서 수 초 단위의 심각한 지연시간 스파이크가 발생합니다.
   3. 데이터베이스 간 교차 조인 및 3-Part 네이밍(`SalesDB.dbo.Orders`)이 물리적으로 불가능합니다.
-- **표준 대체안 (What We Do)**: `v1.1.0`에서 **접두사 기반 논리적 데이터베이스 네임스페이스(`__db_<dbname>_*`)**(`ARCH-LOGICAL-NAMESPACE-1`)를 구현하여 재기동 없이 서브 마이크로초 교차 조인을 지원합니다.
+- **표준 대체안 (What We Do)**: **접두사 기반 논리적 데이터베이스 네임스페이스(`__db_<dbname>_*`)**(`ARCH-LOGICAL-NAMESPACE-1`, Stage 1~2 구현 완료)를 통해 재기동 없이 서브 마이크로초 교차 조인을 지원합니다.
 
 ---
 
@@ -171,7 +172,7 @@ LionSQL은 `[RULE:RadicalKISS]` 원칙에 입각하여 다음 21개 항목을 �
   1. 운영 중인 프로덕션 데이터베이스에서 중간 컬럼을 삭제하는 것은 가용성을 위협하는 안티패턴입니다.
   2. 런타임에 물리 행을 재작성하면 전역 테이블 락과 지연시간 폭증이 발생합니다.
   3. 가상 톰스톤 마스킹이나 인디렉션 맵은 엔진 복잡도를 극도로 증가시키고 0.5ns 고정 오프셋 디코딩 핫패스를 영구적으로 퇴행시킵니다.
-- **표준 대체안 (What We Do)**: Instant Tail-Only DDL을 표준으로 채택하고, 비말단 중간 컬럼 DROP은 Fail-Closed 원칙에 따라 명시적 에러(`ErrDropColumnNotTail`)로 거부하며, 표준적인 **Copy-and-Switch** 절차(`CREATE TABLE new AS SELECT ...` 후 원자적 이름 변경)를 안내합니다.
+- **표준 대체안 (What We Do)**: Row-Threshold `DROP COLUMN` 정책(`Invariant 13`)을 채택하여 빈 테이블과 소규모 테이블(`< 10,000`행)은 인라인 재인코딩으로 모든 위치 삭제를 허용하고, `10,000`행 이상 테이블은 Fail-Closed 원칙에 따라 명시적 에러(`ErrDropColumnTooManyRows`)로 거부하며 **Copy-and-Switch** 절차(`CREATE TABLE new AS SELECT ...` 후 원자적 이름 변경)를 안내합니다.
 
 ---
 

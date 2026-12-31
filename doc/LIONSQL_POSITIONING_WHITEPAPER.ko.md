@@ -2,6 +2,8 @@
 
 > **문서 상태**: 공식 아키텍처 및 제품 전략 백서 (Official Whitepaper & Strategy)  
 > **발행 일자**: 2026-11-13  
+> **최종 갱신일**: 2026-12-31 (`v0.99.2`)  
+> **English Version**: [`LIONSQL_POSITIONING_WHITEPAPER.md`](LIONSQL_POSITIONING_WHITEPAPER.md)  
 > **대상 독자**: 솔루션 아키텍트, 엔지니어링 리드, 데이터베이스 관리자(DBA), CTO  
 > **핵심 테제**: "PostgreSQL의 범용 생태계/드라이버 지원"과 "Microsoft SQL Server의 강력한 T-SQL 비즈니스 로직 생산성"을 단일 정적 바이너리로 융합하여 탈(脫) MSSQL 마이그레이션과 클라우드 네이티브 OLTP의 스위트 스폿(Sweet Spot)을 장악한다.
 

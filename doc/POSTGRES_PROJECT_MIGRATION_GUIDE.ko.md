@@ -1,7 +1,9 @@
 # PostgreSQL 프로젝트 ➔ LionSQL 마이그레이션 가이드 (`doc/POSTGRES_PROJECT_MIGRATION_GUIDE.ko.md`)
 
-> - **문서 버전**: v0.1 (초안)
+> - **문서 버전**: v0.99.2
 > - **최초 작성일**: 2026-12-01
+> - **최종 갱신일**: 2026-12-31
+> - **English Version**: [`POSTGRES_PROJECT_MIGRATION_GUIDE.md`](POSTGRES_PROJECT_MIGRATION_GUIDE.md)
 > - **대상 환경**: PostgreSQL 12 ~ 17 ➔ LionSQL (WiredTiger MVCC / In-Memory OCC)
 > - **관련 문서**:
 >   - 데이터 대량 적재: [`DATA_IMPORT_AND_MIGRATION.ko.md`](DATA_IMPORT_AND_MIGRATION.ko.md)
@@ -78,7 +80,7 @@ postgres://admin:AdminPass@127.0.0.1:5433/postgres?sslmode=disable
    - `SERIAL` / `NEXT VALUE FOR` 시퀀스 기본값 ➔ `IDENTITY(1, 1)` 또는 명시적 `CREATE SEQUENCE` 정리
    - `TABLESPACE`, `WITH (fillfactor=...)`, `USING gin` / `USING gist` 등 PG 전용 인덱스 옵션 제거 (표준 B-Tree 인덱스 사용)
    - **물리적 한도 준수** (`LIMITATIONS.ko.md`): 테이블당 최대 **1,024 컬럼**, 인라인 고정 크기 **8,060 Bytes**, 단일 행 **16 MB**, 인덱스 키 **1,700 Bytes**.
-   - **중간 컬럼 `DROP COLUMN` 제약**: 운영 중인 비어 있지 않은 테이블에서 중간 컬럼 삭제는 차단되므로, 레거시 마이그레이션 스크립트에 포함된 중간 `DROP COLUMN`은 스키마 통합 후 반영하거나 **Copy-and-Switch** 패턴을 사용합니다.
+   - **대용량 테이블 `DROP COLUMN` 제약 (`Invariant 13`)**: 비어 있는 테이블과 소규모 테이블(`< 10,000`행)은 모든 위치의 컬럼 삭제가 허용되지만, `10,000`행 이상 테이블은 장시간 락/메모리 급증 방지를 위해 `DROP COLUMN`이 거부되므로 **Copy-and-Switch** 패턴을 사용합니다.
 
 ---
 
@@ -89,6 +91,7 @@ postgres://admin:AdminPass@127.0.0.1:5433/postgres?sslmode=disable
 - `INSERT ... ON CONFLICT (...) DO UPDATE SET ...` / `DO NOTHING`
 - `INSERT/UPDATE/DELETE ... RETURNING ...` 및 **Writable CTE** (`WITH moved AS (DELETE ... RETURNING *) INSERT INTO ... SELECT * FROM moved`)
 - `COALESCE`, `IFNULL`, `NULLIF`, `CURRENT_DATE`, `CURRENT_TIME`, `MOD(n, m)`
+- `ILIKE`, `DISTINCT ON (...)`, `FILTER (WHERE ...)`, `LATERAL` 조인 (PGWire v3 네이티브 지원)
 - `LIMIT n OFFSET m` 페이지네이션
 
 ### 4.2. 반드시 전환이 필요한 항목
@@ -97,10 +100,8 @@ postgres://admin:AdminPass@127.0.0.1:5433/postgres?sslmode=disable
    - **해결책 A**: T-SQL `CREATE PROCEDURE ...`로 재작성 (`BEGIN TRY ... END TRY BEGIN CATCH ... END CATCH`, `@var` 파라미터)
    - **해결책 B**: 비즈니스 로직 및 트리거 부수 효과를 애플리케이션 계층의 단일 ACID 트랜잭션(`BEGIN ... COMMIT`)으로 이관 (권장)
 2. **PostgreSQL 전용 연산자/문법**:
-   - `ILIKE` ➔ `LOWER(col) LIKE LOWER(...)` 또는 대소문자 무시 패턴으로 치환 검토
-   - `DISTINCT ON (...)` ➔ `ROW_NUMBER() OVER (PARTITION BY ... ORDER BY ...) = 1` 서브쿼리/CTE로 치환
    - `FULL OUTER JOIN` ➔ `LEFT JOIN ... UNION ... RIGHT JOIN`으로 치환
-   - `JSONB` 연산자 (`@>`, `?`, `?|`) ➔ `JSON_VALUE`, `JSON_QUERY`, `OPENJSON` 등으로 대체 검증
+   - `JSONB` 연산자 (`@>`, `?`, `?|`) ➔ 주요 연산자는 지원되나 복합 표현식은 `JSON_VALUE`, `JSON_QUERY`, `OPENJSON` 등과 병행 검증 권장
 
 ---
 

@@ -1,4 +1,6 @@
 # WiredTiger Windows MSVC 동적 DLL 빌드 및 Go Cgo 링킹 아키텍처 가이드
+> **최종 갱신일**: 2026-12-31 (`v0.99.2`)
+> **English Version**: [`WIREDTIGER_WINDOWS_MSVC_DLL_CGO_GUIDE.md`](WIREDTIGER_WINDOWS_MSVC_DLL_CGO_GUIDE.md)
 > **부제**: 12단계의 시행착오를 통해 정립한 MSVC-MinGW 하이브리드 빌드 및 Self-Extracting 런타임 로더 노하우
 >
 > **핵심 철학 (Architectural Axiom)**:

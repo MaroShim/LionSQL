@@ -1,7 +1,8 @@
 # 데이터베이스 엔진 업계 SQLLogicTest (SLT) 실전 적용 기준 및 권장 범위
 
-> - **최종 갱신일**: 2026-11-01
-> - **최초 작성일**: 2026-11-01  
+> - **최초 작성일**: 2026-11-01
+> - **최종 갱신일**: 2026-12-31 (`v0.99.2` — 현재 `90/90` 파일, `380,184` 쿼리 100% 통과)
+> - **English Version**: [`SQLLOGICTEST_INDUSTRY_PRACTICES_AND_SCOPE.md`](SQLLOGICTEST_INDUSTRY_PRACTICES_AND_SCOPE.md)
 > - **문서 상태**: 참조 표준 및 아키텍처 가이드 (Reference Standard)  
 > - **적용 대상**: DuckDB, CockroachDB, TiDB, Materialize, Apache DataFusion 및 LionSQL 엔진  
 

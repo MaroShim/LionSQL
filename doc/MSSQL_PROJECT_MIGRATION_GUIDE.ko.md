@@ -1,7 +1,9 @@
 # Microsoft SQL Server 프로젝트 ➔ LionSQL 마이그레이션 가이드 (`doc/MSSQL_PROJECT_MIGRATION_GUIDE.ko.md`)
 
-> - **문서 버전**: v0.1 (초안)
+> - **문서 버전**: v0.99.2
 > - **최초 작성일**: 2026-12-01
+> - **최종 갱신일**: 2026-12-31
+> - **English Version**: [`MSSQL_PROJECT_MIGRATION_GUIDE.md`](MSSQL_PROJECT_MIGRATION_GUIDE.md)
 > - **대상 환경**: Microsoft SQL Server 2016 ~ 2022 ➔ LionSQL (WiredTiger MVCC / In-Memory OCC)
 > - **관련 문서**:
 >   - T-SQL 실무 체크리스트: [`MSSQL_MIGRATION_CHECKLIST.ko.md`](MSSQL_MIGRATION_CHECKLIST.ko.md)
@@ -59,7 +61,7 @@ LionSQL은 **Microsoft SQL Server TDS 7.x/8.0 프로토콜 (`:1433`)** 과 **T-S
   - `CLUSTERED` / `NONCLUSTERED` 키워드, `PAD_INDEX`, `FILLFACTOR`, `ON [PRIMARY]` 등 스토리지 물리 힌트는 파싱 호환성 점검 후 단순화하는 것이 안전합니다.
 - **물리적 한도 (`Invariant 13`)**:
   - SQL Server와 동일한 **테이블당 최대 1,024 컬럼**, **인라인 고정 행 최대 8,060 Bytes**, **단일 레코드 최대 16 MB** 규칙을 따릅니다.
-  - 운영 중 중간 컬럼 `ALTER TABLE ... DROP COLUMN`은 Fail-Closed로 차단되므로, 스키마 리팩토링 시 꼬리 컬럼만 삭제하거나 **Copy-and-Switch** 방식을 사용합니다.
+  - `10,000`행 이상 테이블에서의 `ALTER TABLE ... DROP COLUMN`은 Fail-Closed로 차단되므로, 대용량 스키마 리팩토링 시 **Copy-and-Switch** 방식을 사용합니다 (`< 10,000`행 테이블은 인라인 재인코딩으로 모든 위치 삭제 허용).
 
 ---
 

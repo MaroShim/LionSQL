@@ -1,6 +1,7 @@
 # PostgreSQL 16 vs LionSQL 실측 성능 비교표 (`doc/PG16_BENCHMARK_COMPARISON.ko.md`)
 
-> - **측정 일시**: 2026-12-09
+> - **측정 일시**: 2026-12-09 (2026-12-31 `v0.99.2` 라이브 차등 퍼징 결과 부기)
+> - **English Version**: [`PG16_BENCHMARK_COMPARISON.md`](PG16_BENCHMARK_COMPARISON.md)
 > - **대상 빌드**: LionSQL `main` (`0d443372`+) vs PostgreSQL `16.16` (Homebrew)
 > - **측정 환경**: Apple Silicon (`darwin/arm64`, 8 cores), 로컬 루프백 TCP (`127.0.0.1`), Go `pgx/v5/pgxpool` (MaxConns=32, Prepared/Extended Query)
 > - **캐시 및 데이터셋**:

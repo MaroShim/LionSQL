@@ -1,7 +1,8 @@
 # LionSQL T-SQL 호환성 전수 매트릭스 (`TSQL_COMPATIBILITY_MATRIX.ko.md`)
 
 > - **최초 작성일**: 2026-11-10
-> - **최종 갱신일**: 2026-11-15
+> - **최종 갱신일**: 2026-12-31 (`v0.99.2`)
+> - **English Version**: [`TSQL_COMPATIBILITY_MATRIX.md`](TSQL_COMPATIBILITY_MATRIX.md)
 > - **상태**: 활성 참조 및 1.0 엔진 기준 전수 동기화 완료 (`COMPAT-TSQL-MATRIX-1` `DONE`)
 > - **기준 버전**: Microsoft SQL Server 2019 / 2022 호환성 기준
 > - **참조 소스**: `pkg/proc/parser/antlr/TSqlParser.g4`, `pkg/proc/lexer.go`, `pkg/proc/builtins_*.go`, `pkg/proc/compiler.go`, `pkg/engine/sqlexec_*.go`, `TASKS.md`

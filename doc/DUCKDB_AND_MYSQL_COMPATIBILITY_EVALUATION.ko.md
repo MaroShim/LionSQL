@@ -1,7 +1,8 @@
 # LionSQL 아키텍처 결정 기록: DuckDB 및 MySQL 호환성 한계와 기각 사유
 
 > - **최초 작성일**: 2026-11-04
-> - **최종 갱신일**: 2026-11-04
+> - **최종 갱신일**: 2026-12-31 (`v0.99.2`)
+> - **English Version**: [`DUCKDB_AND_MYSQL_COMPATIBILITY_EVALUATION.md`](DUCKDB_AND_MYSQL_COMPATIBILITY_EVALUATION.md)
 
 ## — LionSQL is NOT DuckDB: 엔터프라이즈 OLTP의 엄격함과 기각된 편의 기능 (`doc/DUCKDB_AND_MYSQL_COMPATIBILITY_EVALUATION.ko.md`)
 
