@@ -783,9 +783,22 @@ func (e *Executor) FireRecordTriggers(ctx context.Context, tx storage.Transactio
 	f := e.newFrame(&proc.Program{}, tx)
 	f.session = sess
 	f.ctx = ctx
+	f.currentDatabase = extractLogicalDBFromTableName(tableName)
 	err := f.fireTriggers(tableName, event, insMaps, delMaps)
 	e.releaseFrame(f)
 	return err
+}
+
+func extractLogicalDBFromTableName(tableName string) string {
+	const prefix = "__db_"
+	if len(tableName) <= len(prefix) || !strings.HasPrefix(strings.ToLower(tableName), prefix) {
+		return ""
+	}
+	rest := tableName[len(prefix):]
+	if idx := strings.IndexByte(rest, '_'); idx > 0 {
+		return rest[:idx]
+	}
+	return ""
 }
 
 // VMFrame maintains the execution context for a bytecode invocation.
@@ -1127,6 +1140,12 @@ func (f *VMFrame) resolveTableUncached(name string) string {
 	if resolver := TableResolverFromContext(f.ctx); resolver != nil {
 		if resolved := resolver(raw); resolved != "" && f.hasTable(resolved) {
 			return resolved
+		}
+	}
+	if f.currentDatabase != "" && !strings.HasPrefix(lower, "__db_") && !strings.HasPrefix(lower, "#") && !strings.HasPrefix(lower, "@") {
+		cand := "__db_" + strings.ToLower(f.currentDatabase) + "_dbo_" + strings.ToLower(proc.CleanSchemaPrefix(raw))
+		if f.hasTable(cand) {
+			return cand
 		}
 	}
 	cleaned := proc.CleanSchemaPrefix(raw)
@@ -2510,6 +2529,7 @@ func (f *VMFrame) fireTriggers(tableName, event string, inserted, deleted []map[
 		subFrame.arithAbortOff = f.arithAbortOff
 		subFrame.session = f.session
 		subFrame.ctx = f.ctx
+		subFrame.currentDatabase = f.currentDatabase
 		subFrame.tranCount = f.tranCount
 		subFrame.txFailed = f.txFailed
 		subFrame.lastIdentity = f.lastIdentity // pass ambient session @@IDENTITY
@@ -3024,6 +3044,7 @@ func (f *VMFrame) execInsertExec(data *proc.DMLData) (int64, error) {
 		subFrame.arithAbortOff = f.arithAbortOff
 		subFrame.session = f.session
 		subFrame.ctx = f.ctx
+		subFrame.currentDatabase = f.currentDatabase
 		subFrame.tranCount = f.tranCount
 		subFrame.txFailed = f.txFailed
 		if childTransients := f.transientTablesForChild(); childTransients != nil {
