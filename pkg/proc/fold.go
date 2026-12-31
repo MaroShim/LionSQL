@@ -35,7 +35,11 @@ func FoldConstants(expr Expr) Expr {
 		if isConstantExpr(e.Expr) {
 			val, err := EvalRowExpr(e, nil, nil)
 			if err == nil {
-				return anyToLiteralExpr(val)
+				var hint storage.DataType
+				if e.Op != TokenNot {
+					hint = exprLiteralType(e.Expr)
+				}
+				return anyToLiteralExprWithType(val, hint)
 			}
 		}
 		// Double negation elimination: NOT (NOT x) -> x
@@ -83,7 +87,7 @@ func FoldConstants(expr Expr) Expr {
 		if isConstantExpr(e.Left) && isConstantExpr(e.Right) {
 			val, err := EvalRowExpr(e, nil, nil)
 			if err == nil {
-				return anyToLiteralExpr(val)
+				return anyToLiteralExprWithType(val, inferBinaryFoldHint(e.Op, e.Left, e.Right))
 			}
 		}
 		return e
@@ -280,7 +284,36 @@ func literalToAny(val storage.Value) any {
 	}
 }
 
+func exprLiteralType(expr Expr) storage.DataType {
+	if lit, ok := expr.(*LiteralExpr); ok && !lit.Val.IsNull {
+		return lit.Val.Type
+	}
+	return storage.TypeUnknown
+}
+
+func inferBinaryFoldHint(op TokenType, left, right Expr) storage.DataType {
+	switch op {
+	case TokenPlus, TokenMinus, TokenAsterisk, TokenSlash, TokenDiv, TokenPercent:
+		lt := exprLiteralType(left)
+		rt := exprLiteralType(right)
+		if lt == storage.TypeFloat || rt == storage.TypeFloat {
+			return storage.TypeFloat
+		}
+		if lt == storage.TypeReal && rt == storage.TypeReal {
+			return storage.TypeReal
+		}
+		if lt != storage.TypeUnknown && lt == rt {
+			return lt
+		}
+	}
+	return storage.TypeUnknown
+}
+
 func anyToLiteralExpr(v any) *LiteralExpr {
+	return anyToLiteralExprWithType(v, storage.TypeUnknown)
+}
+
+func anyToLiteralExprWithType(v any, hint storage.DataType) *LiteralExpr {
 	if v == nil {
 		return &LiteralExpr{Val: storage.NullValue(storage.TypeUnknown)}
 	}
@@ -290,10 +323,22 @@ func anyToLiteralExpr(v any) *LiteralExpr {
 	case bool:
 		return &LiteralExpr{Val: storage.BoolValue(val)}
 	case int64:
+		if hint == storage.TypeFloat {
+			return &LiteralExpr{Val: storage.FloatValue(float64(val))}
+		}
+		if hint == storage.TypeReal {
+			return &LiteralExpr{Val: storage.RealValue(float32(val))}
+		}
 		return &LiteralExpr{Val: storage.IntValue(val)}
 	case int:
 		return &LiteralExpr{Val: storage.IntValue(int64(val))}
 	case float64:
+		if hint == storage.TypeFloat {
+			return &LiteralExpr{Val: storage.FloatValue(val)}
+		}
+		if hint == storage.TypeReal {
+			return &LiteralExpr{Val: storage.RealValue(float32(val))}
+		}
 		if val == math.Trunc(val) && val >= float64(math.MinInt64) && val < float64(math.MaxInt64) {
 			return &LiteralExpr{Val: storage.IntValue(int64(val))}
 		}
@@ -303,8 +348,19 @@ func anyToLiteralExpr(v any) *LiteralExpr {
 	case storage.Decimal:
 		return &LiteralExpr{Val: storage.DecimalValueFromDecimal(val)}
 	case string:
+		switch hint {
+		case storage.TypeJSON:
+			return &LiteralExpr{Val: storage.JSONValue(val)}
+		case storage.TypeBinary:
+			return &LiteralExpr{Val: storage.BinaryValue([]byte(val))}
+		}
 		return &LiteralExpr{Val: storage.StringValue(val)}
 	case time.Time:
+		if hint == storage.TypeDate {
+			dv := storage.DateTimeValue(val)
+			dv.Type = storage.TypeDate
+			return &LiteralExpr{Val: dv}
+		}
 		return &LiteralExpr{Val: storage.DateTimeValue(val)}
 	default:
 		return &LiteralExpr{Val: storage.StringValue(fmt.Sprintf("%v", val))}
