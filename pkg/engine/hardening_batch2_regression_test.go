@@ -181,3 +181,46 @@ func TestHardening_RenameTableAndReuseName_SavepointRollback_WT(t *testing.T) {
 		t.Fatalf("expected reuse_old to not exist after savepoint rollback")
 	}
 }
+
+// Nested savepoints (sp1 -> sp2 -> ROLLBACK TO sp2 -> ROLLBACK TO sp1 -> COMMIT) with mixed ADD/RENAME/DROP/INSERT
+func TestHardening_NestedSavepointDDLRollback_WT(t *testing.T) {
+	coord, cleanup := openWTTestCoord(t)
+	defer cleanup()
+
+	sess := "sess_nested_sp_ddl"
+	for _, q := range []string{
+		`CREATE TABLE nsp_t (id INT PRIMARY KEY, a VARCHAR(20) NOT NULL, b INT)`,
+		`INSERT INTO nsp_t VALUES (1, 'base', 10)`,
+		`BEGIN`,
+		`INSERT INTO nsp_t VALUES (2, 'in_tx', 20)`,
+		`SAVEPOINT sp1`,
+		`ALTER TABLE nsp_t ADD COLUMN c VARCHAR(20)`,
+		`UPDATE nsp_t SET c = 'sp1_val' WHERE id = 2`,
+		`SAVEPOINT sp2`,
+		`ALTER TABLE nsp_t RENAME COLUMN a TO a_sp2`,
+		`ALTER TABLE nsp_t DROP COLUMN b`,
+		`INSERT INTO nsp_t (id, a_sp2, c) VALUES (3, 'sp2_row', 'x')`,
+		`ROLLBACK TO SAVEPOINT sp2`,
+		`INSERT INTO nsp_t VALUES (4, 'after_sp2_rb', 40, 'kept_sp1')`,
+		`ROLLBACK TO SAVEPOINT sp1`,
+		`COMMIT`,
+	} {
+		if _, err := coord.ExecuteSessionSQL(sess, q); err != nil {
+			t.Fatalf("stmt %q failed: %v", q, err)
+		}
+	}
+
+	res, err := coord.ExecuteSessionSQL(sess, `SELECT id, a, b FROM nsp_t ORDER BY id ASC`)
+	if err != nil {
+		t.Fatalf("SELECT after nested savepoint rollback failed: %v", err)
+	}
+	if len(res.Rows) != 2 {
+		t.Fatalf("expected 2 rows after nested savepoint rollback, got %d: %v", len(res.Rows), res.Rows)
+	}
+	if res.Rows[0]["a"] != "base" || fmt.Sprint(res.Rows[0]["b"]) != "10" {
+		t.Fatalf("row 1 mismatch: %v", res.Rows[0])
+	}
+	if res.Rows[1]["a"] != "in_tx" || fmt.Sprint(res.Rows[1]["b"]) != "20" {
+		t.Fatalf("row 2 mismatch: %v", res.Rows[1])
+	}
+}
