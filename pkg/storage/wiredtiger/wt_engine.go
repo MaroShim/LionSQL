@@ -5758,6 +5758,10 @@ func (tx *WTTx) UpdateRow(tableName string, pk storage.Value, row storage.Row) e
 			return err
 		}
 		pkStr := pk.String()
+		// Primary-key mutations must move the row between keys via updateLocked (delete + insert).
+		if newPK, ok := tbl.ResolveRecordPK(tbl.RowToRecord(row)); ok && !newPK.IsNull && newPK.String() != pkStr {
+			return tx.updateLocked(tableName, tbl, pk, tbl.RowToRecord(row))
+		}
 		if err := tx.tryAcquireWriteLockLocked(tbl.Name, pkStr); err != nil {
 			return err
 		}
@@ -5901,6 +5905,19 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 	existing, normErr = storage.ValidateAndNormalizeRecord(tbl, existing)
 	if normErr != nil {
 		return normErr
+	}
+	if newPK, ok := tbl.ResolveRecordPK(existing); ok && !newPK.IsNull && newPK.String() != pk.String() {
+		origRec, _ := decodeRecord(tbl, oldData)
+		if err := tx.deleteLocked(tableName, pk); err != nil {
+			return err
+		}
+		if err := tx.insertLocked(tableName, tbl, existing); err != nil {
+			if origRec != nil {
+				_ = tx.insertLocked(tableName, tbl, origRec)
+			}
+			return err
+		}
+		return nil
 	}
 
 	if err := tx.checkForeignKeyLocked(tbl, existing); err != nil {

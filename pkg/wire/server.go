@@ -4070,6 +4070,9 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	if strings.HasSuffix(upperRaw, "::BIGINT") || strings.HasSuffix(upperRaw, "::INT8") {
 		return 20
 	}
+	if strings.HasSuffix(upperRaw, "::SMALLINT") || strings.HasSuffix(upperRaw, "::INT2") {
+		return 21
+	}
 	if strings.HasSuffix(upperRaw, "::INT") || strings.HasSuffix(upperRaw, "::INT4") || strings.HasSuffix(upperRaw, "::INTEGER") {
 		return 23
 	}
@@ -4094,6 +4097,7 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	}
 
 	if sqlutil.HasPrefixKeyword(upperLookup, "COUNT") || strings.HasPrefix(upperRaw, "COUNT(") ||
+		strings.HasPrefix(upperRaw, "DENSE_RANK(") || strings.HasPrefix(upperRaw, "RANK(") || strings.HasPrefix(upperRaw, "ROW_NUMBER(") ||
 		strings.HasPrefix(upperRaw, "NEXTVAL(") || strings.HasPrefix(upperRaw, "CURRVAL(") ||
 		strings.HasPrefix(upperRaw, "LASTVAL(") || strings.HasPrefix(upperRaw, "SETVAL(") {
 		return 20
