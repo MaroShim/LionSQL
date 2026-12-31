@@ -214,6 +214,10 @@ func (s *Coordinator) recordDDLRestoreTableSchema(cs *ClientSession, tableName s
 			origSnap = &cp
 		}
 		txCtx.AddRollbackAction(func() error {
+			if origSnap == nil {
+				s.InvalidatePKBypassCache()
+				return nil
+			}
 			err := s.restoreTableSchemaOnRollback(cs, tableName, origSnap)
 			if err == nil && len(origRows) > 0 {
 				if sess, serr := s.engine.NewSession(); serr == nil {
@@ -223,12 +227,19 @@ func (s *Coordinator) recordDDLRestoreTableSchema(cs *ClientSession, tableName s
 							if pkCol, perr := sch.PrimaryKeyColumn(); perr == nil && pkCol != nil {
 								for _, rec := range origRows {
 									if pkVal, ok := rec[pkCol.Name]; ok {
-										_ = rtx.Update(tableName, pkVal, rec)
+										if uerr := rtx.Update(tableName, pkVal, rec); uerr != nil {
+											_ = rtx.Rollback()
+											s.InvalidatePKBypassCache()
+											return uerr
+										}
 									}
 								}
 							}
 						}
-						_ = rtx.Commit()
+						if cerr := rtx.Commit(); cerr != nil {
+							s.InvalidatePKBypassCache()
+							return cerr
+						}
 					}
 				}
 			}
@@ -277,6 +288,18 @@ func (s *Coordinator) recordDDLRenameColumn(cs *ClientSession, tableName, oldNam
 					if strings.EqualFold(snap.Columns[idx].Name, newName) {
 						snap.Columns[idx].Name = oldName
 						break
+					}
+				}
+				for i := range snap.Indexes {
+					for j := range snap.Indexes[i].Columns {
+						if strings.EqualFold(snap.Indexes[i].Columns[j], newName) {
+							snap.Indexes[i].Columns[j] = oldName
+						}
+					}
+					for j := range snap.Indexes[i].IncludeCols {
+						if strings.EqualFold(snap.Indexes[i].IncludeCols[j], newName) {
+							snap.Indexes[i].IncludeCols[j] = oldName
+						}
 					}
 				}
 				err := s.restoreTableSchemaOnRollback(cs, tableName, &snap)
@@ -1191,7 +1214,7 @@ func (s *Coordinator) execCreateIndex(query string, start time.Time, cs *ClientS
 			ExprPath:    stmt.ExprPath,
 		}
 		if err := s.createIndex(cs, idxSchema); err != nil {
-			if stmt.IfNotExists || (s.TolerantDDL() && errors.Is(err, storage.ErrObjectAlreadyExists)) {
+			if (stmt.IfNotExists || s.TolerantDDL()) && (errors.Is(err, storage.ErrIndexExists) || errors.Is(err, storage.ErrObjectAlreadyExists)) {
 				return &QueryResult{
 					Success:    true,
 					Command:    "CREATE INDEX",
@@ -1247,7 +1270,7 @@ func (s *Coordinator) execDropIndex(query string, start time.Time, cs *ClientSes
 			}
 		}
 		if tableName == "" {
-			if ifExists || s.TolerantDDL() {
+			if (ifExists || s.TolerantDDL()) && (errors.Is(err, storage.ErrIndexNotFound) || errors.Is(err, storage.ErrTableNotFound)) {
 				return &QueryResult{
 					Success:    true,
 					Command:    "DROP INDEX",
@@ -1277,7 +1300,7 @@ func (s *Coordinator) execDropIndex(query string, start time.Time, cs *ClientSes
 	}
 
 	if err := s.dropIndex(cs, tableName, indexName); err != nil {
-		if ifExists || s.TolerantDDL() {
+		if (ifExists || s.TolerantDDL()) && (errors.Is(err, storage.ErrIndexNotFound) || errors.Is(err, storage.ErrTableNotFound)) {
 			return &QueryResult{
 				Success:    true,
 				Command:    "DROP INDEX",
@@ -1845,7 +1868,7 @@ func (s *Coordinator) execCreateView(query string, start time.Time, cs *ClientSe
 		}
 	} else {
 		if err := s.catalog.CreateView(view); err != nil {
-			if ifNotExists {
+			if ifNotExists && errors.Is(err, catalog.ErrViewExists) {
 				return &QueryResult{
 					Success:      true,
 					Command:      cmdName,
@@ -1879,7 +1902,7 @@ func (s *Coordinator) execDropView(query string, start time.Time, cs *ClientSess
 	viewName := cleanIdentifier(s.resolveStorageTableName(cs, stmt.Name))
 	oldV, _ := s.catalog.GetView(viewName)
 	if err := s.catalog.DropView(viewName); err != nil {
-		if stmt.IfExists {
+		if stmt.IfExists && errors.Is(err, catalog.ErrViewNotFound) {
 			return &QueryResult{
 				Success:      true,
 				Command:      "DROP VIEW",
