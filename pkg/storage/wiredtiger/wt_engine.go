@@ -5743,6 +5743,14 @@ func (tx *WTTx) UpdateRow(tableName string, pk storage.Value, row storage.Row) e
 	if err := tx.markTableWrittenLocked(tbl); err != nil {
 		return err
 	}
+	// Primary-key mutations must move the row between keys via updateLocked (delete + insert).
+	// Perform this check BEFORE acquiring tx.sess.mu to preserve lock hierarchy (e.mu -> sess.mu).
+	if len(tbl.Indexes) == 0 && len(tbl.ForeignKeys) == 0 && !tx.sess.engine.hasChildFKRefs(tbl.Name) {
+		pkStr := pk.String()
+		if newPK, ok := tbl.ResolveRecordPK(tbl.RowToRecord(row)); ok && !newPK.IsNull && newPK.String() != pkStr {
+			return tx.updateLocked(tableName, tbl, pk, tbl.RowToRecord(row))
+		}
+	}
 	if tx.sess != nil {
 		tx.sess.mu.Lock()
 		tx.sessMuHeld = true
@@ -5758,10 +5766,6 @@ func (tx *WTTx) UpdateRow(tableName string, pk storage.Value, row storage.Row) e
 			return err
 		}
 		pkStr := pk.String()
-		// Primary-key mutations must move the row between keys via updateLocked (delete + insert).
-		if newPK, ok := tbl.ResolveRecordPK(tbl.RowToRecord(row)); ok && !newPK.IsNull && newPK.String() != pkStr {
-			return tx.updateLocked(tableName, tbl, pk, tbl.RowToRecord(row))
-		}
 		if err := tx.tryAcquireWriteLockLocked(tbl.Name, pkStr); err != nil {
 			return err
 		}
@@ -5925,15 +5929,17 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 			return err
 		}
 		var childRefs []fkengine.ChildReference
-		tx.sess.engine.mu.RLock()
-		for childName, td := range tx.sess.engine.tables {
-			for _, fk := range td.ForeignKeys {
-				if strings.EqualFold(fk.ParentTable, tbl.Name) {
-					childRefs = append(childRefs, fkengine.ChildReference{ChildTable: childName, FK: fk})
+		if tx.sess.engine.hasChildFKRefs(tbl.Name) {
+			tx.sess.engine.mu.RLock()
+			for childName, td := range tx.sess.engine.tables {
+				for _, fk := range td.ForeignKeys {
+					if strings.EqualFold(fk.ParentTable, tbl.Name) {
+						childRefs = append(childRefs, fkengine.ChildReference{ChildTable: childName, FK: fk})
+					}
 				}
 			}
+			tx.sess.engine.mu.RUnlock()
 		}
-		tx.sess.engine.mu.RUnlock()
 		if len(childRefs) > 0 && origRec != nil {
 			adapter := &wtFkAdapter{tx: tx}
 			fke := fkengine.New(adapter)
