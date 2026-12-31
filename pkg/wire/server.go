@@ -3245,8 +3245,11 @@ func (s *Server) resolveColumnOIDsWithTypesForSession(sessID, query string, colN
 		}
 		if oid == 0 && i < len(colTypes) && colTypes[i] != storage.TypeUnknown {
 			oid = typeToPgOID(colTypes[i])
-			if (oid == 25 || oid == 1043) && len(rawProjExprs) == len(colNames) && i < len(rawProjExprs) {
-				if exprOID := inferExprPgOID(rawProjExprs[i], cleanCol, nil, tables, 0); exprOID == 114 || exprOID == 3802 {
+			if len(rawProjExprs) == len(colNames) && i < len(rawProjExprs) {
+				exprOID := inferExprPgOID(rawProjExprs[i], cleanCol, nil, tables, 0)
+				if (oid == 25 || oid == 1043) && (exprOID == 114 || exprOID == 3802) {
+					oid = exprOID
+				} else if oid == 23 && (exprOID == 20 || exprOID == 21) {
 					oid = exprOID
 				}
 			}
@@ -4073,6 +4076,17 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 	if strings.HasSuffix(upperRaw, "::SMALLINT") || strings.HasSuffix(upperRaw, "::INT2") {
 		return 21
 	}
+	if inner, ok := unwrapBalancedCall(trimmed, upperRaw, "CAST("); ok {
+		if asIdx := sqlutil.FindTopLevelKeyword(inner, "AS"); asIdx > 0 {
+			target := strings.ToUpper(strings.TrimSpace(inner[asIdx+2:]))
+			if target == "SMALLINT" || target == "INT2" {
+				return 21
+			}
+			if target == "BIGINT" || target == "INT8" {
+				return 20
+			}
+		}
+	}
 	if strings.HasSuffix(upperRaw, "::INT") || strings.HasSuffix(upperRaw, "::INT4") || strings.HasSuffix(upperRaw, "::INTEGER") {
 		return 23
 	}
@@ -4211,6 +4225,14 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 					if isDateExpr(bin.Left) || isDateExpr(bin.Right) {
 						return 1082
 					}
+					lOID := inferExprPgOID(bin.Left.String(), cleanColumnIdentifier(bin.Left.String()), tbl, extraTables, depth+1)
+					rOID := inferExprPgOID(bin.Right.String(), cleanColumnIdentifier(bin.Right.String()), tbl, extraTables, depth+1)
+					if (lOID == 20 || lOID == 23 || lOID == 21) && (rOID == 20 || rOID == 23 || rOID == 21) {
+						if lOID == 20 || rOID == 20 {
+							return 20
+						}
+						return 23
+					}
 				case proc.TokenMinus:
 					lDate := isDateExpr(bin.Left)
 					rDate := isDateExpr(bin.Right)
@@ -4219,6 +4241,23 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 					}
 					if lDate {
 						return 1082
+					}
+					lOID := inferExprPgOID(bin.Left.String(), cleanColumnIdentifier(bin.Left.String()), tbl, extraTables, depth+1)
+					rOID := inferExprPgOID(bin.Right.String(), cleanColumnIdentifier(bin.Right.String()), tbl, extraTables, depth+1)
+					if (lOID == 20 || lOID == 23 || lOID == 21) && (rOID == 20 || rOID == 23 || rOID == 21) {
+						if lOID == 20 || rOID == 20 {
+							return 20
+						}
+						return 23
+					}
+				case proc.TokenAsterisk, proc.TokenSlash, proc.TokenPercent:
+					lOID := inferExprPgOID(bin.Left.String(), cleanColumnIdentifier(bin.Left.String()), tbl, extraTables, depth+1)
+					rOID := inferExprPgOID(bin.Right.String(), cleanColumnIdentifier(bin.Right.String()), tbl, extraTables, depth+1)
+					if (lOID == 20 || lOID == 23 || lOID == 21) && (rOID == 20 || rOID == 23 || rOID == 21) {
+						if lOID == 20 || rOID == 20 {
+							return 20
+						}
+						return 23
 					}
 				}
 			}
