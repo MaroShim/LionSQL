@@ -547,16 +547,17 @@ func isIdentChar(ch byte) bool {
 	return IsIdentChar(ch)
 }
 
-// isTSQLCursorBatch reports whether query is a self-contained T-SQL cursor batch
-// (starting with DECLARE and containing CURSOR, OPEN, and FETCH) that must be
-// compiled and executed as a single VM frame rather than split on semicolons.
+// isTSQLCursorBatch reports whether query is a self-contained procedural T-SQL cursor batch
+// (starting with DECLARE and containing CURSOR, OPEN, FETCH, and WHILE/BEGIN loop control)
+// that must be compiled and executed as a single VM frame rather than split on semicolons.
 func isTSQLCursorBatch(query string) bool {
 	if !sqlutil.HasPrefixKeyword(query, "DECLARE") {
 		return false
 	}
 	return sqlutil.ContainsKeyword(query, "CURSOR", true) &&
 		sqlutil.ContainsKeyword(query, "OPEN", true) &&
-		sqlutil.ContainsKeyword(query, "FETCH", true)
+		sqlutil.ContainsKeyword(query, "FETCH", true) &&
+		(sqlutil.ContainsKeyword(query, "WHILE", true) || sqlutil.ContainsKeyword(query, "BEGIN", true))
 }
 
 func splitStatements(query string) []string {

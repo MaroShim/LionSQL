@@ -1878,14 +1878,18 @@ vmLoop:
 			}
 		}
 
-		if err := f.tx.Insert(targetTable, rec); err != nil {
+		insertTable := targetTable
+		if tableSchema != nil && tableSchema.Name != "" {
+			insertTable = tableSchema.Name
+		}
+		if err := f.tx.Insert(insertTable, rec); err != nil {
 			if errors.Is(err, storage.ErrKeyExists) || errors.Is(err, storage.ErrUniqueViolation) {
-				if catchErr := f.handleCatch(fmt.Errorf("duplicate key value violates unique constraint on %q: %w", targetTable, err), &pc); catchErr != nil {
+				if catchErr := f.handleCatch(fmt.Errorf("duplicate key value violates unique constraint on %q: %w", insertTable, err), &pc); catchErr != nil {
 					return nil, catchErr
 				}
 				continue vmLoop
 			}
-			if catchErr := f.handleCatch(fmt.Errorf("insert error on %s: %w", targetTable, err), &pc); catchErr != nil {
+			if catchErr := f.handleCatch(fmt.Errorf("insert error on %s: %w", insertTable, err), &pc); catchErr != nil {
 				return nil, catchErr
 			}
 			continue vmLoop
@@ -1900,15 +1904,15 @@ vmLoop:
 			}
 		}
 		if hasTriggers {
-			if err := f.fireTriggers(targetTable, "INSERT", []map[string]any{rowMap}, nil); err != nil {
+			if err := f.fireTriggers(insertTable, "INSERT", []map[string]any{rowMap}, nil); err != nil {
 				ts := tableSchema
 				if ts == nil {
-					ts, _ = f.getTableSchema(targetTable)
+					ts, _ = f.getTableSchema(insertTable)
 				}
 				if ts != nil && f.tx != nil {
 					if pkCol, pkErr := ts.PrimaryKeyColumn(); pkErr == nil && pkCol != nil {
 						if pkVal, ok := rec.Get(pkCol.Name); ok {
-							_ = f.tx.Delete(targetTable, pkVal)
+							_ = f.tx.Delete(insertTable, pkVal)
 						}
 					}
 				}

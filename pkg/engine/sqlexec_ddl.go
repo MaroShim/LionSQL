@@ -1312,7 +1312,7 @@ func (s *Coordinator) execDropIndex(query string, start time.Time, cs *ClientSes
 			}
 		}
 		if tableName == "" {
-			if (ifExists || s.TolerantDDL()) && (errors.Is(err, storage.ErrIndexNotFound) || errors.Is(err, storage.ErrTableNotFound)) {
+			if ifExists || s.TolerantDDL() {
 				return &QueryResult{
 					Success:    true,
 					Command:    "DROP INDEX",

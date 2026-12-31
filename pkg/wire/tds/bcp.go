@@ -595,7 +595,7 @@ func readBCPColumnValue(r *bytes.Reader, col storage.Column) (storage.Value, err
 
 func decodeTDSStringForCol(rawType string, b []byte) string {
 	upper := strings.ToUpper(strings.TrimSpace(rawType))
-	if strings.HasPrefix(upper, "NVARCHAR") || strings.HasPrefix(upper, "NCHAR") || strings.HasPrefix(upper, "NTEXT") {
+	if sqlutil.HasAnyPrefixKeyword(upper, "NVARCHAR", "NCHAR", "NTEXT") {
 		return DecodeUTF16LE(b)
 	}
 	return decodeTDSString(b)
