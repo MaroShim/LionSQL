@@ -61,6 +61,9 @@ func execPGNonQuery(ctx context.Context, conn *pgxpool.Conn, sql string) string 
 }
 
 func normPGVal(v any) string {
+	if strictTypes.Load() {
+		return normPGValStrict(v)
+	}
 	if v == nil {
 		return sqlNullSentinel
 	}
@@ -192,6 +195,12 @@ func setupPGMultiTable(ctx context.Context, conn *pgxpool.Conn, rng *rand.Rand, 
 	for _, tbl := range []grammar.TableSchema{p, s} {
 		if err := initPGTable(ctx, conn, rng, tbl, collateC, 25); err != nil {
 			return multi, err
+		}
+		rngIdx := rand.New(rand.NewSource(int64(wid)*4099 + int64(len(tbl.Name))))
+		for _, idxDDL := range buildDQLIndexDDLs(rngIdx, tbl) {
+			if msg := execPGNonQuery(ctx, conn, idxDDL); msg != "" {
+				return multi, fmt.Errorf("create index %s: %s", idxDDL, msg)
+			}
 		}
 	}
 	return multi, nil
@@ -438,12 +447,66 @@ func runPG16(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 					}
 					continue
 				}
+				if iter > 0 && iter%60 == 0 {
+					scen := genRandomizedDDLScenario(rng, wid, true)
+					ok := true
+					for _, stmt := range scen.Stmts {
+						pgErr := execPGNonQuery(ctx, pgConn, stmt)
+						lionErr := execPGNonQuery(ctx, lionConn, stmt)
+						if !recordDDLStepResult(stats, scen.Kind, stmt, pgErr, lionErr) {
+							ok = false
+							break
+						}
+					}
+					if ok && scen.SnapSQL != "" {
+						pgSnap := execPGConn(ctx, pgConn, scen.SnapSQL, false)
+						lionSnap := execPGConn(ctx, lionConn, scen.SnapSQL, false)
+						stats.record(scen.Kind, scen.SnapSQL, pgSnap, lionSnap)
+					}
+					continue
+				}
+				if iter > 0 && iter%80 == 0 {
+					scen := genProgrammabilityScenario(rng, wid, true)
+					ok := true
+					for _, stmt := range scen.Stmts {
+						pgErr := execPGNonQuery(ctx, pgConn, stmt)
+						lionErr := execPGNonQuery(ctx, lionConn, stmt)
+						if !recordDDLStepResult(stats, scen.Kind, stmt, pgErr, lionErr) {
+							ok = false
+							break
+						}
+					}
+					if ok && scen.SnapSQL != "" {
+						pgSnap := execPGConn(ctx, pgConn, scen.SnapSQL, false)
+						lionSnap := execPGConn(ctx, lionConn, scen.SnapSQL, false)
+						stats.record(scen.Kind, scen.SnapSQL, pgSnap, lionSnap)
+					}
+					continue
+				}
+				if iter > 0 && iter%90 == 0 {
+					scen := genNamespaceScenario(wid, true)
+					ok := true
+					for _, stmt := range scen.Stmts {
+						pgErr := execPGNonQuery(ctx, pgConn, stmt)
+						lionErr := execPGNonQuery(ctx, lionConn, stmt)
+						if !recordDDLStepResult(stats, scen.Kind, stmt, pgErr, lionErr) {
+							ok = false
+							break
+						}
+					}
+					if ok && scen.SnapSQL != "" {
+						pgSnap := execPGConn(ctx, pgConn, scen.SnapSQL, false)
+						lionSnap := execPGConn(ctx, lionConn, scen.SnapSQL, false)
+						stats.record(scen.Kind, scen.SnapSQL, pgSnap, lionSnap)
+					}
+					continue
+				}
 				if iter > 0 && iter%20 == 0 {
 					scen := genDMLScenario(rng, mutTbl, &nextMutID, true, samplePGVal)
 					for _, stmt := range scen.Stmts {
 						pgErr := execPGNonQuery(ctx, pgConn, stmt)
 						lionErr := execPGNonQuery(ctx, lionConn, stmt)
-						if pgErr != "" || lionErr != "" {
+						if !recordDDLStepResult(stats, scen.Kind, stmt, pgErr, lionErr) {
 							_ = execPGNonQuery(ctx, pgConn, "ROLLBACK;")
 							_ = execPGNonQuery(ctx, lionConn, "ROLLBACK;")
 							break

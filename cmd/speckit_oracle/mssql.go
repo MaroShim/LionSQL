@@ -94,6 +94,9 @@ func normDecimalStr(s string) (string, bool) {
 }
 
 func normMSVal(v any) string {
+	if strictTypes.Load() {
+		return normMSValStrict(v)
+	}
 	if v == nil {
 		return sqlNullSentinel
 	}
@@ -158,6 +161,12 @@ func setupMSSQLMultiTable(ctx context.Context, conn *sql.Conn, rng *rand.Rand, w
 	for _, tbl := range []grammar.TableSchema{multi.Primary, multi.Secondary} {
 		if err := initMSSQLTable(ctx, conn, rng, tbl, 25); err != nil {
 			return multi, err
+		}
+		rngIdx := rand.New(rand.NewSource(int64(wid)*4099 + int64(len(tbl.Name))))
+		for _, idxDDL := range buildDQLIndexDDLs(rngIdx, tbl) {
+			if msg := execMSNonQuery(ctx, conn, idxDDL); msg != "" {
+				return multi, fmt.Errorf("create index %s: %s", idxDDL, msg)
+			}
 		}
 	}
 	return multi, nil
@@ -463,12 +472,66 @@ func runMSSQL(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 					}
 					continue
 				}
+				if iter > 0 && iter%60 == 0 {
+					scen := genRandomizedDDLScenario(rng, wid, false)
+					ok := true
+					for _, stmt := range scen.Stmts {
+						msErr := execMSNonQuery(ctx, msConn, stmt)
+						lionErr := execMSNonQuery(ctx, lionConn, stmt)
+						if !recordDDLStepResult(stats, scen.Kind, stmt, msErr, lionErr) {
+							ok = false
+							break
+						}
+					}
+					if ok && scen.SnapSQL != "" {
+						msSnap := execMSConn(ctx, msConn, scen.SnapSQL, false)
+						lionSnap := execMSConn(ctx, lionConn, scen.SnapSQL, false)
+						stats.record(scen.Kind, scen.SnapSQL, msSnap, lionSnap)
+					}
+					continue
+				}
+				if iter > 0 && iter%80 == 0 {
+					scen := genProgrammabilityScenario(rng, wid, false)
+					ok := true
+					for _, stmt := range scen.Stmts {
+						msErr := execMSNonQuery(ctx, msConn, stmt)
+						lionErr := execMSNonQuery(ctx, lionConn, stmt)
+						if !recordDDLStepResult(stats, scen.Kind, stmt, msErr, lionErr) {
+							ok = false
+							break
+						}
+					}
+					if ok && scen.SnapSQL != "" {
+						msSnap := execMSConn(ctx, msConn, scen.SnapSQL, false)
+						lionSnap := execMSConn(ctx, lionConn, scen.SnapSQL, false)
+						stats.record(scen.Kind, scen.SnapSQL, msSnap, lionSnap)
+					}
+					continue
+				}
+				if iter > 0 && iter%90 == 0 {
+					scen := genNamespaceScenario(wid, false)
+					ok := true
+					for _, stmt := range scen.Stmts {
+						msErr := execMSNonQuery(ctx, msConn, stmt)
+						lionErr := execMSNonQuery(ctx, lionConn, stmt)
+						if !recordDDLStepResult(stats, scen.Kind, stmt, msErr, lionErr) {
+							ok = false
+							break
+						}
+					}
+					if ok && scen.SnapSQL != "" {
+						msSnap := execMSConn(ctx, msConn, scen.SnapSQL, false)
+						lionSnap := execMSConn(ctx, lionConn, scen.SnapSQL, false)
+						stats.record(scen.Kind, scen.SnapSQL, msSnap, lionSnap)
+					}
+					continue
+				}
 				if iter > 0 && iter%20 == 0 {
 					scen := genDMLScenario(rng, mutTbl, &nextMutID, false, sampleMSVal)
 					for _, stmt := range scen.Stmts {
 						msErr := execMSNonQuery(ctx, msConn, stmt)
 						lionErr := execMSNonQuery(ctx, lionConn, stmt)
-						if msErr != "" || lionErr != "" {
+						if !recordDDLStepResult(stats, scen.Kind, stmt, msErr, lionErr) {
 							_ = execMSNonQuery(ctx, msConn, "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;")
 							_ = execMSNonQuery(ctx, lionConn, "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;")
 							break

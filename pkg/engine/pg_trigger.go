@@ -35,6 +35,7 @@ func extractExecuteFunctionName(triggerBody string) string {
 	}
 }
 
+
 // extractPGTriggerBody extracts the dollar-quoted or string literal body from CREATE FUNCTION ... AS $$ ... $$.
 func extractPGTriggerBody(fnSQL string) string {
 	l := proc.NewLexer(fnSQL)
@@ -51,6 +52,7 @@ func extractPGTriggerBody(fnSQL string) string {
 		}
 	}
 }
+
 
 // extractPGNewAssignments parses top-level `NEW.<col> := <expr>;` statements from a PL/pgSQL trigger body.
 func extractPGNewAssignments(fnSQL string) []pgNewAssignment {
@@ -310,3 +312,120 @@ func (s *Coordinator) applyBeforePGTriggers(tableName, event string, schema *sto
 		}
 	}
 }
+
+// buildPGAfterTriggerBody translates a PostgreSQL AFTER trigger function body
+// (e.g. `BEGIN INSERT INTO audit VALUES (NEW.id, NEW.v); RETURN NEW; END;`)
+// into an equivalent T-SQL block operating over the `inserted` transient table.
+// Uses deterministic lexical tokenization with zero regular expressions.
+func buildPGAfterTriggerBody(fnSQL string) string {
+	body := extractPGTriggerBody(fnSQL)
+	if strings.TrimSpace(body) == "" {
+		return ""
+	}
+	if excIdx := sqlutil.FindTopLevelKeyword(body, "EXCEPTION"); excIdx != -1 {
+		body = body[:excIdx]
+	}
+
+	var out []string
+	for _, raw := range sqlutil.SplitTopLevel(body, ';') {
+		stmt := strings.TrimSpace(raw)
+		for sqlutil.HasPrefixKeyword(stmt, "BEGIN") {
+			stmt = strings.TrimSpace(stmt[len("BEGIN"):])
+		}
+		if stmt == "" || sqlutil.HasPrefixKeyword(stmt, "RETURN") || sqlutil.HasPrefixKeyword(stmt, "END") {
+			continue
+		}
+		if sqlutil.HasPrefixKeyword(stmt, "INSERT") {
+			if rewritten, ok := rewritePGTriggerInsertValues(stmt); ok {
+				out = append(out, rewritten+";")
+				continue
+			}
+		}
+		out = append(out, stmt+";")
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return "BEGIN " + strings.Join(out, " ") + " END"
+}
+
+// rewritePGTriggerInsertValues rewrites `INSERT INTO tbl [(cols)] VALUES (exprs...)`
+// containing `NEW.<col>` references into `INSERT INTO tbl [(cols)] SELECT <exprs with col> FROM inserted`.
+func rewritePGTriggerInsertValues(stmt string) (string, bool) {
+	valsIdx := sqlutil.FindTopLevelKeyword(stmt, "VALUES")
+	if valsIdx == -1 {
+		return "", false
+	}
+	prefix := strings.TrimSpace(stmt[:valsIdx])
+	afterVals := strings.TrimSpace(stmt[valsIdx+len("VALUES"):])
+	if !strings.HasPrefix(afterVals, "(") {
+		return "", false
+	}
+	closeIdx := sqlutil.FindMatchingParen(afterVals, 0)
+	if closeIdx == -1 {
+		return "", false
+	}
+	inner := afterVals[1:closeIdx]
+	tail := strings.TrimSpace(afterVals[closeIdx+1:])
+	if tail != "" {
+		return "", false
+	}
+
+	parts := sqlutil.SplitTopLevel(inner, ',')
+	hasNew := false
+	rewritten := make([]string, 0, len(parts))
+	for _, p := range parts {
+		expr := strings.TrimSpace(p)
+		rw, found := stripPGNewQualifier(expr)
+		if found {
+			hasNew = true
+		}
+		rewritten = append(rewritten, rw)
+	}
+	if !hasNew {
+		return "", false
+	}
+	return prefix + " SELECT " + strings.Join(rewritten, ", ") + " FROM inserted", true
+}
+
+func stripPGNewQualifier(expr string) (string, bool) {
+	var b strings.Builder
+	b.Grow(len(expr))
+	found := false
+	inSingle := false
+	i := 0
+	for i < len(expr) {
+		ch := expr[i]
+		if inSingle {
+			b.WriteByte(ch)
+			if ch == '\'' {
+				if i+1 < len(expr) && expr[i+1] == '\'' {
+					b.WriteByte('\'')
+					i += 2
+					continue
+				}
+				inSingle = false
+			}
+			i++
+			continue
+		}
+		if ch == '\'' {
+			inSingle = true
+			b.WriteByte(ch)
+			i++
+			continue
+		}
+		if i+4 <= len(expr) && strings.EqualFold(expr[i:i+4], "NEW.") {
+			prevOK := i == 0 || !isIdentChar(expr[i-1])
+			if prevOK {
+				found = true
+				i += 4
+				continue
+			}
+		}
+		b.WriteByte(ch)
+		i++
+	}
+	return b.String(), found
+}
+

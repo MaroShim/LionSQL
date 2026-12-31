@@ -231,6 +231,156 @@ func genDDLTransactionalRollbackScenario(wid int, isPG bool) dmlScenario {
 	}
 }
 
+// buildDQLIndexDDLs generates 1-2 deterministic secondary index DDL statements
+// for main DQL tables so planner index-selection paths are exercised during fuzzing.
+func isIndexableOracleCol(c grammar.ColumnDef) bool {
+	if c.IsPK {
+		return false
+	}
+	u := strings.ToUpper(string(c.Type))
+	if strings.Contains(u, "MAX") || u == "TEXT" || u == "NTEXT" || u == "IMAGE" || u == "JSON" || u == "JSONB" {
+		return false
+	}
+	return true
+}
+
+func buildDQLIndexDDLs(rng *rand.Rand, tbl grammar.TableSchema) []string {
+	var nonPK []grammar.ColumnDef
+	for _, c := range tbl.Columns {
+		if isIndexableOracleCol(c) {
+			nonPK = append(nonPK, c)
+		}
+	}
+	if len(nonPK) == 0 {
+		return nil
+	}
+	c1 := nonPK[rng.Intn(len(nonPK))]
+	ddls := []string{
+		fmt.Sprintf("CREATE INDEX idx_%s_s1 ON %s (%s);", tbl.Name, tbl.Name, c1.Name),
+	}
+	if len(nonPK) >= 2 && rng.Intn(2) == 0 {
+		c2 := nonPK[(rng.Intn(len(nonPK)-1)+1)%len(nonPK)]
+		if c2.Name != c1.Name {
+			ddls = append(ddls, fmt.Sprintf("CREATE INDEX idx_%s_s2 ON %s (%s, %s);", tbl.Name, tbl.Name, c1.Name, c2.Name))
+		}
+	}
+	return ddls
+}
+
+// genRandomizedDDLScenario generates varied schema-evolution operations beyond
+// the fixed DDL_SchemaEvo script: RENAME TABLE, ALTER COLUMN, DROP/UNIQUE INDEX,
+// ADD/DROP CONSTRAINT, and TRUNCATE with IDENTITY/SERIAL.
+func genRandomizedDDLScenario(rng *rand.Rand, wid int, isPG bool) dmlScenario {
+	prefix := fmt.Sprintf("sp_rddl_%d", wid)
+	if !isPG {
+		prefix = fmt.Sprintf("sp_ms_rddl_%d", wid)
+	}
+	switch rng.Intn(5) {
+	case 0:
+		t1 := prefix + "_rt1"
+		t2 := prefix + "_rt2"
+		renameStmt := fmt.Sprintf("ALTER TABLE %s RENAME TO %s;", t1, t2)
+		if !isPG {
+			renameStmt = fmt.Sprintf("EXEC sp_rename '%s', '%s';", t1, t2)
+		}
+		return dmlScenario{
+			Kind: "DDL_RenameTable",
+			Stmts: []string{
+				fmt.Sprintf("DROP TABLE IF EXISTS %s;", t2),
+				fmt.Sprintf("DROP TABLE IF EXISTS %s;", t1),
+				fmt.Sprintf("CREATE TABLE %s (id INT PRIMARY KEY, name VARCHAR(40));", t1),
+				fmt.Sprintf("INSERT INTO %s VALUES (1, 'a'), (2, 'b');", t1),
+				renameStmt,
+				fmt.Sprintf("UPDATE %s SET name = 'b2' WHERE id = 2;", t2),
+			},
+			SnapSQL: fmt.Sprintf("SELECT id, name FROM %s ORDER BY id ASC;", t2),
+		}
+	case 1:
+		tbl := prefix + "_ac"
+		widenStmt := fmt.Sprintf("ALTER TABLE %s ALTER COLUMN val TYPE BIGINT;", tbl)
+		setNotNull := fmt.Sprintf("ALTER TABLE %s ALTER COLUMN val SET NOT NULL;", tbl)
+		dropNotNull := fmt.Sprintf("ALTER TABLE %s ALTER COLUMN val DROP NOT NULL;", tbl)
+		setDefault := fmt.Sprintf("ALTER TABLE %s ALTER COLUMN val SET DEFAULT 7;", tbl)
+		dropDefault := fmt.Sprintf("ALTER TABLE %s ALTER COLUMN val DROP DEFAULT;", tbl)
+		if !isPG {
+			widenStmt = fmt.Sprintf("ALTER TABLE %s ALTER COLUMN val BIGINT;", tbl)
+			setNotNull = fmt.Sprintf("ALTER TABLE %s ALTER COLUMN val BIGINT NOT NULL;", tbl)
+			dropNotNull = fmt.Sprintf("ALTER TABLE %s ALTER COLUMN val BIGINT NULL;", tbl)
+			setDefault = fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT df_%s_val DEFAULT 7 FOR val;", tbl, prefix)
+			dropDefault = fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT df_%s_val;", tbl, prefix)
+		}
+		return dmlScenario{
+			Kind: "DDL_AlterColumn",
+			Stmts: []string{
+				fmt.Sprintf("DROP TABLE IF EXISTS %s;", tbl),
+				fmt.Sprintf("CREATE TABLE %s (id INT PRIMARY KEY, val INT);", tbl),
+				fmt.Sprintf("INSERT INTO %s VALUES (1, 100), (2, 200);", tbl),
+				widenStmt,
+				setNotNull,
+				setDefault,
+				fmt.Sprintf("INSERT INTO %s (id) VALUES (3);", tbl),
+				dropDefault,
+				dropNotNull,
+				fmt.Sprintf("INSERT INTO %s (id, val) VALUES (4, NULL);", tbl),
+			},
+			SnapSQL: fmt.Sprintf("SELECT id, val FROM %s ORDER BY id ASC;", tbl),
+		}
+	case 2:
+		tbl := prefix + "_idx"
+		idxName := fmt.Sprintf("idx_%s_k", prefix)
+		dropIdx := fmt.Sprintf("DROP INDEX %s;", idxName)
+		if !isPG {
+			dropIdx = fmt.Sprintf("DROP INDEX %s ON %s;", idxName, tbl)
+		}
+		uniqueIdx := fmt.Sprintf("CREATE UNIQUE INDEX idx_%s_u ON %s (code);", prefix, tbl)
+		return dmlScenario{
+			Kind: "DDL_DropCreateIndex",
+			Stmts: []string{
+				fmt.Sprintf("DROP TABLE IF EXISTS %s;", tbl),
+				fmt.Sprintf("CREATE TABLE %s (id INT PRIMARY KEY, code VARCHAR(20));", tbl),
+				fmt.Sprintf("INSERT INTO %s VALUES (1, 'x'), (2, 'y'), (3, NULL);", tbl),
+				fmt.Sprintf("CREATE INDEX %s ON %s (code);", idxName, tbl),
+				dropIdx,
+				uniqueIdx,
+				fmt.Sprintf("INSERT INTO %s VALUES (4, 'z');", tbl),
+			},
+			SnapSQL: fmt.Sprintf("SELECT id, code FROM %s ORDER BY id ASC;", tbl),
+		}
+	case 3:
+		tbl := prefix + "_cst"
+		cname := fmt.Sprintf("chk_%s_pos", prefix)
+		return dmlScenario{
+			Kind: "DDL_AddDropConstraint",
+			Stmts: []string{
+				fmt.Sprintf("DROP TABLE IF EXISTS %s;", tbl),
+				fmt.Sprintf("CREATE TABLE %s (id INT PRIMARY KEY, amt INT);", tbl),
+				fmt.Sprintf("INSERT INTO %s VALUES (1, 10), (2, 20);", tbl),
+				fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s CHECK (amt > 0);", tbl, cname),
+				fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT %s;", tbl, cname),
+				fmt.Sprintf("INSERT INTO %s VALUES (3, -5);", tbl),
+			},
+			SnapSQL: fmt.Sprintf("SELECT id, amt FROM %s ORDER BY id ASC;", tbl),
+		}
+	default:
+		tbl := prefix + "_tr"
+		colDef := "id SERIAL PRIMARY KEY, tag VARCHAR(20)"
+		if !isPG {
+			colDef = "id INT IDENTITY(1,1) PRIMARY KEY, tag VARCHAR(20)"
+		}
+		return dmlScenario{
+			Kind: "DDL_TruncateIdentity",
+			Stmts: []string{
+				fmt.Sprintf("DROP TABLE IF EXISTS %s;", tbl),
+				fmt.Sprintf("CREATE TABLE %s (%s);", tbl, colDef),
+				fmt.Sprintf("INSERT INTO %s (tag) VALUES ('a'), ('b');", tbl),
+				fmt.Sprintf("TRUNCATE TABLE %s;", tbl),
+				fmt.Sprintf("INSERT INTO %s (tag) VALUES ('c');", tbl),
+			},
+			SnapSQL: fmt.Sprintf("SELECT id, tag FROM %s ORDER BY id ASC;", tbl),
+		}
+	}
+}
+
 func genPGDialectBucket(rng *rand.Rand, multi grammar.MultiTableSchema) (kind, sqlText string, sortRows bool) {
 	tbl := multi.Primary
 	pk := tbl.PKColumn()

@@ -547,6 +547,18 @@ func isIdentChar(ch byte) bool {
 	return IsIdentChar(ch)
 }
 
+// isTSQLCursorBatch reports whether query is a self-contained T-SQL cursor batch
+// (starting with DECLARE and containing CURSOR, OPEN, and FETCH) that must be
+// compiled and executed as a single VM frame rather than split on semicolons.
+func isTSQLCursorBatch(query string) bool {
+	if !sqlutil.HasPrefixKeyword(query, "DECLARE") {
+		return false
+	}
+	return sqlutil.ContainsKeyword(query, "CURSOR", true) &&
+		sqlutil.ContainsKeyword(query, "OPEN", true) &&
+		sqlutil.ContainsKeyword(query, "FETCH", true)
+}
+
 func splitStatements(query string) []string {
 	return SplitStatements(query)
 }
@@ -939,7 +951,13 @@ func (s *Coordinator) ExecuteSessionSQLContext(ctx context.Context, sessionID st
 		cs.SetCancel(cancel)
 	}
 
-	stmts := splitStatements(query)
+	var stmts []string
+	trimmedQuery := strings.TrimSpace(query)
+	if isTSQLCursorBatch(trimmedQuery) {
+		stmts = []string{trimmedQuery}
+	} else {
+		stmts = splitStatements(query)
+	}
 	var lastRes *QueryResult
 	var execErr error
 
@@ -2403,6 +2421,9 @@ func (s *Coordinator) execSingleStatement(cs *ClientSession, query string) (*Que
 	}
 
 	// 0.075 Server-Side SQL Cursors: DECLARE <name> CURSOR FOR <query>
+	if isTSQLCursorBatch(trimmed) {
+		return s.execAnonymousBlock(trimmed, start, cs)
+	}
 	if isDeclareCursorQuery(trimmed) {
 		if sqlutil.ContainsKeyword(trimmed, "OPEN", true) || sqlutil.ContainsKeyword(trimmed, "FETCH", true) || sqlutil.ContainsKeyword(trimmed, "CLOSE", true) {
 			return s.execAnonymousBlock(trimmed, start, cs)

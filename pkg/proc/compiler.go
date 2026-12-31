@@ -177,12 +177,23 @@ func CompileAnonymousBlock(sql string) (*Program, error) {
 	defer ReleaseLexer(l)
 	p := AcquireParser(l)
 	defer ReleaseParser(p)
-	stmt, err := p.ParseStatement()
-	if err != nil {
-		return nil, DiagnoseParseFailure(sql, err)
-	}
-	if err := c.compileStatement(stmt); err != nil {
-		return nil, err
+	for !p.curTokenIs(TokenEOF) {
+		if p.curTokenIs(TokenSemicolon) {
+			p.nextToken()
+			continue
+		}
+		stmt, err := p.ParseStatement()
+		if err != nil {
+			return nil, DiagnoseParseFailure(sql, err)
+		}
+		if stmt != nil {
+			if err := c.compileStatement(stmt); err != nil {
+				return nil, err
+			}
+		}
+		if p.curTokenIs(TokenSemicolon) {
+			p.nextToken()
+		}
 	}
 	if err := c.resolveGotos(); err != nil {
 		return nil, err

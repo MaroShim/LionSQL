@@ -77,7 +77,7 @@ func genDMLScenario(
 	targetA := int64(rng.Intn(15) + 1)
 	targetB := int64(rng.Intn(15) + 1)
 
-	switch rng.Intn(10) {
+	switch rng.Intn(14) {
 	case 0:
 		return dmlScenario{
 			Kind:    "DML_Insert",
@@ -180,7 +180,7 @@ func genDMLScenario(
 			ReturnSQL: fmt.Sprintf("UPDATE %s SET %s = %s OUTPUT INSERTED.%s, INSERTED.%s WHERE %s = %d;", tbl.Name, col.Name, val, pk.Name, col.Name, pk.Name, targetA),
 			SnapSQL:   snapSQL,
 		}
-	default:
+	case 9:
 		if isPG {
 			return dmlScenario{
 				Kind:      "DML_Delete_Returning",
@@ -192,6 +192,99 @@ func genDMLScenario(
 			Kind:      "DML_Delete_Output",
 			ReturnSQL: fmt.Sprintf("DELETE FROM %s OUTPUT DELETED.%s WHERE %s = %d;", tbl.Name, pk.Name, pk.Name, targetA),
 			SnapSQL:   snapSQL,
+		}
+	case 10:
+		// Multi-row UPDATE with range predicate.
+		col := pickNonPKCol()
+		val := sampleVal(col.Type, rng, col.Nullable)
+		lo := int64(rng.Intn(6) + 1)
+		hi := lo + int64(rng.Intn(5)+2)
+		return dmlScenario{
+			Kind:    "DML_MultiRow_Update",
+			Stmts:   []string{fmt.Sprintf("UPDATE %s SET %s = %s WHERE %s >= %d AND %s <= %d;", tbl.Name, col.Name, val, pk.Name, lo, pk.Name, hi)},
+			SnapSQL: snapSQL,
+		}
+	case 11:
+		// Nested savepoints with partial rollback to outer savepoint.
+		if isPG {
+			return dmlScenario{
+				Kind: "Tx_NestedSavepoint",
+				Stmts: []string{
+					"BEGIN;",
+					buildUpdate(targetA),
+					"SAVEPOINT sp1;",
+					buildUpdate(targetB),
+					"SAVEPOINT sp2;",
+					buildInsert(),
+					"ROLLBACK TO SAVEPOINT sp1;",
+					"COMMIT;",
+				},
+				SnapSQL: snapSQL,
+			}
+		}
+		return dmlScenario{
+			Kind: "Tx_NestedSavepoint",
+			Stmts: []string{
+				"BEGIN TRANSACTION;",
+				buildUpdate(targetA),
+				"SAVE TRANSACTION sp1;",
+				buildUpdate(targetB),
+				"SAVE TRANSACTION sp2;",
+				buildInsert(),
+				"ROLLBACK TRANSACTION sp1;",
+				"COMMIT;",
+			},
+			SnapSQL: snapSQL,
+		}
+	case 12:
+		// Savepoint combined with DDL (column add + rollback to savepoint).
+		if isPG {
+			return dmlScenario{
+				Kind: "Tx_Savepoint_DDL",
+				Stmts: []string{
+					"BEGIN;",
+					buildUpdate(targetA),
+					"SAVEPOINT sp_ddl;",
+					fmt.Sprintf("ALTER TABLE %s ADD COLUMN sp_tmp_col INT;", tbl.Name),
+					"ROLLBACK TO SAVEPOINT sp_ddl;",
+					"COMMIT;",
+				},
+				SnapSQL: snapSQL,
+			}
+		}
+		return dmlScenario{
+			Kind: "Tx_Savepoint_DDL",
+			Stmts: []string{
+				"BEGIN TRANSACTION;",
+				buildUpdate(targetA),
+				"SAVE TRANSACTION sp_ddl;",
+				fmt.Sprintf("ALTER TABLE %s ADD sp_tmp_col INT;", tbl.Name),
+				"ROLLBACK TRANSACTION sp_ddl;",
+				"COMMIT;",
+			},
+			SnapSQL: snapSQL,
+		}
+	default:
+		// INSERT ... SELECT cloning an existing row under a fresh PK.
+		*nextID++
+		newPK := *nextID
+		colList := make([]string, 0, len(tbl.Columns))
+		selList := make([]string, 0, len(tbl.Columns))
+		for _, c := range tbl.Columns {
+			colList = append(colList, c.Name)
+			if c.IsPK {
+				selList = append(selList, fmt.Sprintf("%d", newPK))
+			} else {
+				selList = append(selList, c.Name)
+			}
+		}
+		return dmlScenario{
+			Kind: "DML_Insert_Select",
+			Stmts: []string{
+				fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM %s WHERE %s = %d;",
+					tbl.Name, strings.Join(colList, ", "), strings.Join(selList, ", "), tbl.Name, pk.Name, targetA),
+			},
+			SnapSQL: snapSQL,
 		}
 	}
 }
@@ -220,7 +313,7 @@ func genParamQueryScenario(rng *rand.Rand, tbl grammar.TableSchema, isPG bool) (
 		targetCol = pk
 	}
 
-	switch rng.Intn(3) {
+	switch rng.Intn(4) {
 	case 0:
 		lo := int64(rng.Intn(8) + 1)
 		hi := lo + int64(rng.Intn(8)+1)
@@ -241,9 +334,17 @@ func genParamQueryScenario(rng *rand.Rand, tbl grammar.TableSchema, isPG bool) (
 		query = fmt.Sprintf("SELECT %s, %s FROM %s WHERE %s = %s ORDER BY %s ASC;",
 			pk.Name, targetCol.Name, tbl.Name, targetCol.Name, ph(1), pk.Name)
 		return "Param_Eq", query, []any{arg}, false
-	default:
+	case 2:
 		thresh := int64(rng.Intn(10))
 		query = fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s > %s;", tbl.Name, pk.Name, ph(1))
 		return "Param_Count", query, []any{thresh}, false
+	default:
+		// Boundary integer/null/empty-string probe to catch wire truncation & OID issues.
+		if isPG {
+			return "Param_Boundary", fmt.Sprintf("SELECT %s, %s FROM %s WHERE %s > %s OR %s IS NULL ORDER BY %s ASC;",
+				pk.Name, targetCol.Name, tbl.Name, pk.Name, ph(1), pk.Name, pk.Name), []any{int64(2147483647)}, false
+		}
+		return "Param_Boundary", fmt.Sprintf("SELECT %s, %s FROM %s WHERE %s > %s OR %s IS NULL ORDER BY %s ASC;",
+			pk.Name, targetCol.Name, tbl.Name, pk.Name, ph(1), pk.Name, pk.Name), []any{int64(2147483647)}, false
 	}
 }

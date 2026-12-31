@@ -28,14 +28,17 @@ type gateConfig struct {
 	target     string
 	dur        time.Duration
 	workers    int
-	seed       int64
-	minPass    float64
-	maxErrPct  float64
-	pgDSN      string
+	seed        int64
+	minPass     float64
+	maxErrPct   float64
+	strictTypes bool
+	pgDSN       string
 	lionPGDSN  string
 	msDSN      string
 	lionMSDSN  string
 }
+
+var strictTypes atomic.Bool
 
 type queryRes struct {
 	rows []string
@@ -329,6 +332,7 @@ func main() {
 	flag.Int64Var(&cfg.seed, "seed", -1, "PRNG seed (-1 = deterministic release gate seed, 0 = random)")
 	flag.Float64Var(&cfg.minPass, "min-pass", 98.0, "Minimum required pass rate percentage")
 	flag.Float64Var(&cfg.maxErrPct, "max-err-pct", 0.5, "Maximum allowed error-mismatch percentage (<0 disables)")
+	flag.BoolVar(&cfg.strictTypes, "strict-types", false, "Compare wire integer widths, exact NUMERIC precision, and microsecond timestamps")
 	flag.StringVar(&cfg.pgDSN, "pg-dsn", "postgres://maro@127.0.0.1:5432/postgres?sslmode=disable", "PostgreSQL 16 oracle DSN")
 	flag.StringVar(&cfg.lionPGDSN, "lion-pg-dsn", "postgres://postgres@127.0.0.1:15433/postgres?sslmode=disable", "LionSQL PGWire DSN")
 	flag.StringVar(&cfg.msDSN, "ms-dsn", "sqlserver://sa:YourStrong!Passw0rd@127.0.0.1:11434?database=master&encrypt=disable", "SQL Server oracle DSN")
@@ -336,6 +340,7 @@ func main() {
 	flag.Parse()
 
 	cfg.seed = resolveSeed(cfg.target, cfg.seed)
+	strictTypes.Store(cfg.strictTypes)
 	ctx := context.Background()
 
 	var stats *diffStats

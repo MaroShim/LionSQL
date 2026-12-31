@@ -327,7 +327,8 @@ func (p *Parser) ParseFunction() (*CreateFunctionStmt, error) {
 	if !p.curTokenIs(TokenIdent) && !p.curTokenIs(TokenTrigger) && !p.curTokenIs(TokenTable) {
 		return nil, fmt.Errorf("expected return data type after RETURNS, got %s", p.curToken.Literal)
 	}
-	retType := parseDataType(p.curToken.Literal)
+	rawRetType := p.curToken.Literal
+	retType := parseDataType(rawRetType)
 	p.nextToken()
 
 	// Skip optional (length/precision, scale) e.g. VARCHAR(50), DECIMAL(15, 2)
@@ -369,12 +370,21 @@ checkAs:
 	var body Statement
 	if p.curTokenIs(TokenString) {
 		// PostgreSQL dollar-quoted or string literal body: AS $$ ... $$ LANGUAGE plpgsql;
+		bodyStr := p.curToken.Literal
 		p.nextToken() // eat string
 		// skip optional LANGUAGE and trailing semicolons
 		for p.curTokenIs(TokenIdent) || p.curTokenIs(TokenSemicolon) {
 			p.nextToken()
 		}
-		body = &BlockStmt{Statements: []Statement{}}
+		if !strings.EqualFold(rawRetType, "TRIGGER") {
+			sub := NewParser(NewLexer(bodyStr))
+			if parsed, err := sub.parseStatement(); err == nil && parsed != nil {
+				body = parsed
+			}
+		}
+		if body == nil {
+			body = &BlockStmt{Statements: []Statement{}}
+		}
 	} else if p.curTokenIs(TokenLParen) {
 		// Single paren-enclosed statement e.g. CREATE PROCEDURE p AS (SELECT ...)
 		p.nextToken() // eat '('
