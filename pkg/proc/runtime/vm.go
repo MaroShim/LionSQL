@@ -795,6 +795,12 @@ func extractLogicalDBFromTableName(tableName string) string {
 		return ""
 	}
 	rest := tableName[len(prefix):]
+	lowerRest := strings.ToLower(rest)
+	for _, marker := range []string{"_dbo_", "_public_"} {
+		if idx := strings.Index(lowerRest, marker); idx > 0 {
+			return rest[:idx]
+		}
+	}
 	if idx := strings.IndexByte(rest, '_'); idx > 0 {
 		return rest[:idx]
 	}
@@ -2262,7 +2268,10 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 		return f.tryExecViaQueryExecutor(sql)
 	}
 
-	leftTable := cleanSymbol(qInfo.TableName)
+	leftTable := f.resolveTable(cleanSymbol(qInfo.TableName))
+	if qInfo.TableName != leftTable {
+		qInfo.TableName = leftTable
+	}
 	leftSchema, err := getTable(leftTable)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("table %q not found: %w", leftTable, err)
@@ -2294,7 +2303,14 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 	}
 
 	for _, j := range joins {
-		rightTable := cleanSymbol(j.Table)
+		rawRight := cleanSymbol(j.Table)
+		rightTable := f.resolveTable(rawRight)
+		if j.Table != rightTable {
+			if j.Alias == "" {
+				j.Alias = rawRight
+			}
+			j.Table = rightTable
+		}
 		rSchema, err := getTable(rightTable)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("joined table %q not found: %w", rightTable, err)
