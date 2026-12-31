@@ -5907,8 +5907,15 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 		return normErr
 	}
 	if newPK, ok := tbl.ResolveRecordPK(existing); ok && !newPK.IsNull && newPK.String() != pk.String() {
+		// Fail fast if target PK already exists before modifying oldPK or children.
+		if _, gerr := tx.getRawBytesLocked(tableName, newPK); gerr == nil {
+			return storage.ErrKeyExists
+		}
 		origRec, _ := decodeRecord(tbl, oldData)
-		if err := tx.deleteLocked(tableName, pk); err != nil {
+		// Single unified path for PK move: delete oldPK without firing ON DELETE CASCADE
+		// (so UNIQUE secondary indexes on unchanged columns do not self-collide),
+		// insert newPK, then propagate ON UPDATE CASCADE / RESTRICT to any child FKs.
+		if err := tx.deleteWithOptionsLocked(tableName, pk, 0, true); err != nil {
 			return err
 		}
 		if err := tx.insertLocked(tableName, tbl, existing); err != nil {
@@ -5916,6 +5923,25 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 				_ = tx.insertLocked(tableName, tbl, origRec)
 			}
 			return err
+		}
+		var childRefs []fkengine.ChildReference
+		tx.sess.engine.mu.RLock()
+		for childName, td := range tx.sess.engine.tables {
+			for _, fk := range td.ForeignKeys {
+				if strings.EqualFold(fk.ParentTable, tbl.Name) {
+					childRefs = append(childRefs, fkengine.ChildReference{ChildTable: childName, FK: fk})
+				}
+			}
+		}
+		tx.sess.engine.mu.RUnlock()
+		if len(childRefs) > 0 && origRec != nil {
+			adapter := &wtFkAdapter{tx: tx}
+			fke := fkengine.New(adapter)
+			if err := fke.HandleParentUpdate(tbl.Name, origRec, existing, childRefs, 0); err != nil {
+				_ = tx.deleteWithOptionsLocked(tableName, newPK, 0, true)
+				_ = tx.insertLocked(tableName, tbl, origRec)
+				return err
+			}
 		}
 		return nil
 	}
@@ -6131,14 +6157,20 @@ func (tx *WTTx) deleteLocked(tableName string, pk storage.Value) error {
 }
 
 func (tx *WTTx) deleteWithDepthLocked(tableName string, pk storage.Value, depth int) error {
+	return tx.deleteWithOptionsLocked(tableName, pk, depth, false)
+}
+
+func (tx *WTTx) deleteWithOptionsLocked(tableName string, pk storage.Value, depth int, skipFK bool) error {
 	if err := tx.sess.engine.checkTainted(); err != nil {
 		return err
 	}
 	if err := tx.tryAcquireDeleteLockLocked(tableName, pk.String()); err != nil {
 		return err
 	}
-	if err := tx.checkReferencingFKsOnDeleteWithDepthLocked(tableName, pk, depth); err != nil {
-		return err
+	if !skipFK {
+		if err := tx.checkReferencingFKsOnDeleteWithDepthLocked(tableName, pk, depth); err != nil {
+			return err
+		}
 	}
 
 	tbl, err := tx.getTableLocked(tableName)
