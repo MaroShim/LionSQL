@@ -4059,6 +4059,7 @@ type WTTx struct {
 	tempSpPreCreated  map[string]bool
 	walOps            []memengine.WALOp
 	spWALIndices      map[string]int
+	spWrittenTables   map[string]map[string]uint64
 	tableCache        map[string]*storage.TableSchema
 	writtenTables     map[string]uint64
 	lastSeenEpoch     uint64
@@ -7582,6 +7583,7 @@ func (tx *WTTx) Commit() error {
 	walOps := tx.walOps
 	tx.walOps = nil
 	tx.spWALIndices = nil
+	tx.spWrittenTables = nil
 	tx.clearUndoLogLocked()
 	tx.savepoints = nil
 	tx.spNames = nil
@@ -7699,6 +7701,7 @@ func (tx *WTTx) Rollback() error {
 	tx.walOps = nil
 	tx.pendingPartitions = nil
 	tx.spWALIndices = nil
+	tx.spWrittenTables = nil
 	tx.clearUndoLogLocked()
 	tx.savepoints = nil
 	tx.spNames = nil
@@ -7773,6 +7776,9 @@ func (tx *WTTx) Savepoint(name string) error {
 	if tx.spRefLocks == nil {
 		tx.spRefLocks = make(map[string]int)
 	}
+	if tx.spWrittenTables == nil {
+		tx.spWrittenTables = make(map[string]map[string]uint64)
+	}
 
 	for i, n := range tx.spNames {
 		if n == normName {
@@ -7785,6 +7791,15 @@ func (tx *WTTx) Savepoint(name string) error {
 	tx.spWALIndices[normName] = len(tx.walOps)
 	tx.spLocks[normName] = len(tx.acquiredLocks)
 	tx.spRefLocks[normName] = len(tx.acquiredRefLocks)
+	if len(tx.writtenTables) > 0 {
+		snap := make(map[string]uint64, len(tx.writtenTables))
+		for k, v := range tx.writtenTables {
+			snap[k] = v
+		}
+		tx.spWrittenTables[normName] = snap
+	} else {
+		tx.spWrittenTables[normName] = nil
+	}
 	return nil
 }
 
@@ -7897,6 +7912,17 @@ func (tx *WTTx) RollbackTo(name string) error {
 	if hasWAL && targetWAL >= 0 && targetWAL <= len(tx.walOps) {
 		tx.walOps = tx.walOps[:targetWAL]
 	}
+	if snap, ok := tx.spWrittenTables[normName]; ok {
+		if snap == nil {
+			tx.writtenTables = nil
+		} else {
+			restored := make(map[string]uint64, len(snap))
+			for k, v := range snap {
+				restored[k] = v
+			}
+			tx.writtenTables = restored
+		}
+	}
 
 	savedLocks, hasLocks := tx.spLocks[normName]
 	savedRefLocks := tx.spRefLocks[normName]
@@ -7918,6 +7944,7 @@ func (tx *WTTx) RollbackTo(name string) error {
 			delete(tx.spWALIndices, tx.spNames[i])
 			delete(tx.spLocks, tx.spNames[i])
 			delete(tx.spRefLocks, tx.spNames[i])
+			delete(tx.spWrittenTables, tx.spNames[i])
 			delete(tx.tempSpPreCreated, tx.spNames[i])
 		}
 		tx.spNames = tx.spNames[:idx+1]
@@ -7962,6 +7989,7 @@ func (tx *WTTx) ReleaseSavepoint(name string) error {
 			delete(tx.spWALIndices, tx.spNames[i])
 			delete(tx.spLocks, tx.spNames[i])
 			delete(tx.spRefLocks, tx.spNames[i])
+			delete(tx.spWrittenTables, tx.spNames[i])
 			delete(tx.tempSpPreCreated, tx.spNames[i])
 		}
 		tx.spNames = tx.spNames[:idx]

@@ -118,15 +118,19 @@ func (s *Coordinator) recordDDLRestoreDroppedIndex(cs *ClientSession, tableName 
 func (s *Coordinator) recordDDLDropAddedColumn(cs *ClientSession, tableName, colName string) {
 	if txCtx := s.getTxContext(cs); txCtx != nil {
 		txCtx.AddRollbackAction(func() error {
-			err := s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
-				for idx, col := range sch.Columns {
-					if strings.EqualFold(col.Name, colName) {
-						sch.Columns = append(sch.Columns[:idx], sch.Columns[idx+1:]...)
-						break
-					}
-				}
+			cur, gErr := s.engine.GetTable(tableName)
+			if gErr != nil || cur == nil {
+				s.InvalidatePKBypassCache()
 				return nil
-			})
+			}
+			snap := cur.Clone()
+			for idx, col := range snap.Columns {
+				if strings.EqualFold(col.Name, colName) {
+					snap.Columns = append(snap.Columns[:idx], snap.Columns[idx+1:]...)
+					break
+				}
+			}
+			err := s.restoreTableSchemaOnRollback(cs, tableName, &snap)
 			s.InvalidatePKBypassCache()
 			return err
 		})
@@ -136,10 +140,27 @@ func (s *Coordinator) recordDDLDropAddedColumn(cs *ClientSession, tableName, col
 func (s *Coordinator) recordDDLRestoreDroppedColumn(cs *ClientSession, tableName string, colBackup *storage.Column) {
 	if txCtx := s.getTxContext(cs); txCtx != nil {
 		if colBackup != nil {
+			backup := *colBackup
 			txCtx.AddRollbackAction(func() error {
-				_ = s.engine.AddColumn(tableName, colBackup)
+				cur, gErr := s.engine.GetTable(tableName)
+				if gErr != nil || cur == nil {
+					s.InvalidatePKBypassCache()
+					return nil
+				}
+				snap := cur.Clone()
+				found := false
+				for _, col := range snap.Columns {
+					if strings.EqualFold(col.Name, backup.Name) {
+						found = true
+						break
+					}
+				}
+				if !found {
+					snap.Columns = append(snap.Columns, backup)
+				}
+				err := s.restoreTableSchemaOnRollback(cs, tableName, &snap)
 				s.InvalidatePKBypassCache()
-				return nil
+				return err
 			})
 		}
 	}
@@ -225,16 +246,21 @@ func (s *Coordinator) recordDDLRenameColumn(cs *ClientSession, tableName, oldNam
 	if txCtx := s.getTxContext(cs); txCtx != nil {
 		txCtx.AddRollbackAction(func() error {
 			if tableName != "" && oldName != "" && newName != "" {
-				_ = s.engine.AlterTable(tableName, func(sch *storage.TableSchema) error {
-					for idx := range sch.Columns {
-						if strings.EqualFold(sch.Columns[idx].Name, newName) {
-							sch.Columns[idx].Name = oldName
-							break
-						}
-					}
+				cur, gErr := s.engine.GetTable(tableName)
+				if gErr != nil || cur == nil {
+					s.InvalidatePKBypassCache()
 					return nil
-				})
+				}
+				snap := cur.Clone()
+				for idx := range snap.Columns {
+					if strings.EqualFold(snap.Columns[idx].Name, newName) {
+						snap.Columns[idx].Name = oldName
+						break
+					}
+				}
+				err := s.restoreTableSchemaOnRollback(cs, tableName, &snap)
 				s.InvalidatePKBypassCache()
+				return err
 			}
 			return nil
 		})

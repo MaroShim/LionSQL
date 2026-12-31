@@ -133,4 +133,25 @@ func TestPGWire_BigIntMultiRow_Row1Int32_Row2Int64_NoWrap(t *testing.T) {
 	if len(uGot) != 2 || uGot[0] != 1 || uGot[1] != 3000000000 {
 		t.Fatalf("UNION got %v, want [1 3000000000]", uGot)
 	}
+
+	// Also test NULL in row 1 followed by 3000000000 in row 2.
+	nRows, err := conn.Query(ctx, `SELECT NULL::bigint AS v UNION ALL SELECT 3000000000 AS v;`)
+	if err != nil {
+		t.Fatalf("NULL UNION Query failed: %v", err)
+	}
+	defer nRows.Close()
+	var nGot []*int64
+	for nRows.Next() {
+		var x *int64
+		if err := nRows.Scan(&x); err != nil {
+			t.Fatalf("NULL UNION Scan failed: %v", err)
+		}
+		nGot = append(nGot, x)
+	}
+	if err := nRows.Err(); err != nil {
+		t.Fatalf("NULL UNION rows.Err: %v", err)
+	}
+	if len(nGot) != 2 || nGot[0] != nil || nGot[1] == nil || *nGot[1] != 3000000000 {
+		t.Fatalf("NULL UNION got %v, want [nil 3000000000]", nGot)
+	}
 }
