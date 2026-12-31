@@ -152,6 +152,26 @@ func (c *Coordinator) MaxConflictSpinRetries() int {
 }
 
 // NewCoordinator creates a new SQL Coordinator instance.
+// hydratePersistedFunctions compiles and registers catalog functions into the runtime executor
+// so user-defined functions remain callable after server restart or backup restore.
+func (s *Coordinator) hydratePersistedFunctions() {
+	if s == nil || s.catalog == nil || s.executor == nil {
+		return
+	}
+	for _, fn := range s.catalog.ListFunctions() {
+		if fn == nil || strings.TrimSpace(fn.Body) == "" {
+			continue
+		}
+		fnStmt, err := proc.ParseFunction(fn.Body)
+		if err != nil || fnStmt == nil {
+			continue
+		}
+		if prog, err := proc.CompileFunction(fnStmt); err == nil && prog != nil {
+			s.executor.RegisterUDF(fnStmt.Name, prog)
+		}
+	}
+}
+
 func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coordinator {
 	if cfg.DefaultWorkMem <= 0 {
 		cfg.DefaultWorkMem = execution.DefaultWorkMem
@@ -217,6 +237,7 @@ func NewCoordinator(cat *catalog.Catalog, eng storage.Engine, cfg Config) *Coord
 	}
 	coord.maxConnections.Store(int64(maxConns))
 	coord.hydrateLogicalDatabases()
+	coord.hydratePersistedFunctions()
 	maxSpinRetries := DefaultMaxConflictSpinRetries
 	if cfg.MaxConflictSpinRetries < 0 {
 		maxSpinRetries = 0
