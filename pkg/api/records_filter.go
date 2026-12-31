@@ -315,6 +315,12 @@ func (l *filterLexer) nextToken() filterToken {
 		}
 		l.pos++
 	}
+	if l.pos == start {
+		// Consume lone delimiter/operator chars ('!', '&', '|') so the lexer always makes progress.
+		ch := l.input[l.pos]
+		l.pos++
+		return filterToken{typ: tokOp, val: string(ch)}
+	}
 	word := string(l.input[start:l.pos])
 	upper := strings.ToUpper(word)
 
