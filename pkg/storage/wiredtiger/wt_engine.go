@@ -1616,6 +1616,16 @@ func (e *Engine) CreateTableInTx(tx storage.Transaction, schema *storage.TableSc
 		return e.tempEng.CreateTable(schema)
 	}
 
+	var evictName, evictPhys string
+	defer func() {
+		if evictName != "" {
+			e.evictAllCursors(evictName)
+			if evictPhys != "" && evictPhys != evictName {
+				e.evictAllCursors(evictPhys)
+			}
+		}
+	}()
+
 	e.schemaEpochLock.Lock()
 	defer e.schemaEpochLock.Unlock()
 	e.mu.Lock()
@@ -2324,10 +2334,14 @@ func (e *Engine) AddColumn(tableName string, col *storage.Column) error {
 // when tx itself executes an in-transaction DDL statement on tableName.
 func syncWTTxGeneration(tx storage.Transaction, tableName string, newGen uint64) {
 	wtTx, ok := tx.(*WTTx)
-	if !ok || wtTx == nil || wtTx.closed {
+	if !ok || wtTx == nil {
 		return
 	}
 	wtTx.mu.Lock()
+	defer wtTx.mu.Unlock()
+	if wtTx.closed {
+		return
+	}
 	if wtTx.writtenTables != nil {
 		if _, exists := wtTx.writtenTables[tableName]; exists {
 			wtTx.writtenTables[tableName] = newGen
@@ -2336,24 +2350,26 @@ func syncWTTxGeneration(tx storage.Transaction, tableName string, newGen uint64)
 	if wtTx.tableCache != nil {
 		delete(wtTx.tableCache, tableName)
 	}
-	wtTx.mu.Unlock()
 }
 
 // clearWTTxTableTracking removes stale schema generation and cached table metadata from tx
 // when tx itself creates, drops, or renames tableName in-transaction.
 func clearWTTxTableTracking(tx storage.Transaction, tableName string) {
 	wtTx, ok := tx.(*WTTx)
-	if !ok || wtTx == nil || wtTx.closed {
+	if !ok || wtTx == nil {
 		return
 	}
 	wtTx.mu.Lock()
+	defer wtTx.mu.Unlock()
+	if wtTx.closed {
+		return
+	}
 	if wtTx.writtenTables != nil {
 		sqlutil.MapDeleteFold(wtTx.writtenTables, tableName)
 	}
 	if wtTx.tableCache != nil {
 		sqlutil.MapDeleteFold(wtTx.tableCache, tableName)
 	}
-	wtTx.mu.Unlock()
 }
 
 // AddColumnInTx appends col to tableName and, when tx is an active *WTTx, refreshes
@@ -2363,6 +2379,16 @@ func (e *Engine) AddColumnInTx(tx storage.Transaction, tableName string, col *st
 	if storage.IsTemporaryTable(tableName) {
 		return e.tempEng.AddColumn(tableName, col)
 	}
+
+	var evictName, evictPhys string
+	defer func() {
+		if evictName != "" {
+			e.evictAllCursors(evictName)
+			if evictPhys != "" && evictPhys != evictName {
+				e.evictAllCursors(evictPhys)
+			}
+		}
+	}()
 
 	e.schemaEpochLock.Lock()
 	defer e.schemaEpochLock.Unlock()
@@ -2398,14 +2424,10 @@ func (e *Engine) AddColumnInTx(tx storage.Transaction, tableName string, col *st
 	}
 
 	// [PERF-WT-INSTANT-ADD-COL-1 / AUDIT-FULL-012 / Invariant 13]
-	// Instant O(1) ADD COLUMN:
-	// Do not rewrite existing records on disk. Existing binary tuples retain their original
-	// column byte layouts, and the decoder automatically pads missing trailing columns with
-	// schema defaults or NULLs on-the-fly. Evict cached cursors to prevent stale schema reads.
-	e.evictAllCursors(tbl.Name)
-	if tbl.PhysicalName != "" && tbl.PhysicalName != tbl.Name {
-		e.evictAllCursors(tbl.PhysicalName)
-	}
+	// Instant O(1) ADD COLUMN: evict cached cursors after releasing e.mu / schemaEpochLock
+	// to preserve strict lock hierarchy (avoid AB-BA deadlock with WTTx).
+	evictName = tbl.Name
+	evictPhys = tbl.PhysicalName
 
 	tbl.Columns = append(tbl.Columns, *col)
 	tbl.Generation++
@@ -2440,6 +2462,16 @@ func (e *Engine) RenameTableInTx(tx storage.Transaction, oldName, newName string
 	if oldTemp != newTemp {
 		return fmt.Errorf("cannot rename across temporary and permanent table namespaces (%q -> %q)", oldName, newName)
 	}
+
+	var evictName, evictPhys string
+	defer func() {
+		if evictName != "" {
+			e.evictAllCursors(evictName)
+			if evictPhys != "" && evictPhys != evictName {
+				e.evictAllCursors(evictPhys)
+			}
+		}
+	}()
 
 	e.schemaEpochLock.Lock()
 	defer e.schemaEpochLock.Unlock()
@@ -2492,11 +2524,9 @@ func (e *Engine) RenameTableInTx(tx storage.Transaction, oldName, newName string
 		tbl.PhysicalName = tbl.Name
 	}
 
-	// Evict any active cached cursors under the old and physical name
-	e.evictAllCursors(targetOld)
-	if tbl.PhysicalName != "" && tbl.PhysicalName != targetOld {
-		e.evictAllCursors(tbl.PhysicalName)
-	}
+	// Evict any active cached cursors after releasing e.mu / schemaEpochLock
+	evictName = targetOld
+	evictPhys = tbl.PhysicalName
 
 	for k := range e.tables {
 		if strings.EqualFold(k, targetOld) {
@@ -3503,6 +3533,16 @@ func (e *Engine) CreateIndexInTx(tx storage.Transaction, index *storage.IndexSch
 		return e.tempEng.CreateIndex(index)
 	}
 
+	var evictName, evictPhys string
+	defer func() {
+		if evictName != "" {
+			e.evictAllCursors(evictName)
+			if evictPhys != "" && evictPhys != evictName {
+				e.evictAllCursors(evictPhys)
+			}
+		}
+	}()
+
 	e.schemaEpochLock.Lock()
 	defer e.schemaEpochLock.Unlock()
 	e.mu.Lock()
@@ -3596,6 +3636,16 @@ func (e *Engine) DropIndexInTx(tx storage.Transaction, tableName, indexName stri
 	if storage.IsTemporaryTable(tableName) {
 		return e.tempEng.DropIndex(tableName, indexName)
 	}
+
+	var evictName, evictPhys string
+	defer func() {
+		if evictName != "" {
+			e.evictAllCursors(evictName)
+			if evictPhys != "" && evictPhys != evictName {
+				e.evictAllCursors(evictPhys)
+			}
+		}
+	}()
 
 	e.schemaEpochLock.Lock()
 	defer e.schemaEpochLock.Unlock()
@@ -7904,9 +7954,6 @@ func (tx *WTTx) RollbackTo(name string) error {
 		tx.undoLog[i] = nil
 	}
 	tx.undoLog = tx.undoLog[:targetLen]
-	if len(rbErrs) > 0 {
-		return errors.Join(rbErrs...)
-	}
 
 	targetWAL, hasWAL := tx.spWALIndices[normName]
 	if hasWAL && targetWAL >= 0 && targetWAL <= len(tx.walOps) {
@@ -7954,6 +8001,9 @@ func (tx *WTTx) RollbackTo(name string) error {
 		tx.readCache.Clear()
 	}
 
+	if len(rbErrs) > 0 {
+		return errors.Join(rbErrs...)
+	}
 	return nil
 }
 
