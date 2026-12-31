@@ -107,3 +107,26 @@ func TestFuzzBatch9_3_BeforeUpdateTrigger_WithPKUpdateAndFKCascade(t *testing.T)
 		}
 	})
 }
+
+// 4. Rolling back ALTER TABLE r_src RENAME TO r_dst must rebind the trigger back to r_src.
+func TestFuzzBatch9_4_RenameTableWithTrigger_Rollback(t *testing.T) {
+	openBothForBatch2(t, func(t *testing.T, name string, coord *Coordinator) {
+		sess := "b9_ren_rb"
+		for _, q := range []string{
+			"CREATE TABLE rb_src (id INT PRIMARY KEY, v INT);",
+			"CREATE TABLE rb_log (lid INT PRIMARY KEY, val INT);",
+			"CREATE OR REPLACE FUNCTION rb_tf() RETURNS TRIGGER AS $$ BEGIN INSERT INTO rb_log VALUES (NEW.id, NEW.v); RETURN NEW; END; $$ LANGUAGE plpgsql;",
+			"CREATE TRIGGER rb_tr AFTER INSERT ON rb_src FOR EACH ROW EXECUTE FUNCTION rb_tf();",
+			"BEGIN;",
+			"ALTER TABLE rb_src RENAME TO rb_dst;",
+			"ROLLBACK;",
+			"INSERT INTO rb_src VALUES (1, 42);",
+		} {
+			execFuzzMust(t, coord, sess, q)
+		}
+		rLog := execFuzzMust(t, coord, sess, "SELECT lid, val FROM rb_log ORDER BY lid ASC;")
+		if len(rLog.Rows) != 1 || rLog.Rows[0]["lid"] != int64(1) || rLog.Rows[0]["val"] != int64(42) {
+			t.Fatalf("%s: trigger not rebound to rb_src after RENAME ROLLBACK: %+v", name, rLog.Rows)
+		}
+	})
+}

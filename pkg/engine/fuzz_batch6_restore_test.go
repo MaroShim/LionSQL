@@ -75,7 +75,11 @@ func TestFuzzBatch6_2_DropTriggerAndFunction_NoResurrectOnReopen(t *testing.T) {
 	if err := wt.Open(dir); err != nil {
 		t.Fatalf("open WT: %v", err)
 	}
-	coord := NewCoordinator(catalog.New(wt), wt, Config{})
+	cat := catalog.New(wt)
+	if err := cat.SetPersistenceDir(dir); err != nil {
+		t.Fatalf("SetPersistenceDir: %v", err)
+	}
+	coord := NewCoordinator(cat, wt, Config{})
 	sess := "b6_drop"
 
 	for _, q := range []string{
@@ -99,7 +103,11 @@ func TestFuzzBatch6_2_DropTriggerAndFunction_NoResurrectOnReopen(t *testing.T) {
 		t.Fatalf("reopen WT: %v", err)
 	}
 	defer wt2.Close()
-	coord2 := NewCoordinator(catalog.New(wt2), wt2, Config{})
+	cat2 := catalog.New(wt2)
+	if err := cat2.SetPersistenceDir(dir); err != nil {
+		t.Fatalf("reopen SetPersistenceDir: %v", err)
+	}
+	coord2 := NewCoordinator(cat2, wt2, Config{})
 	defer coord2.Close()
 
 	// Dropped trigger must NOT fire on new insert.

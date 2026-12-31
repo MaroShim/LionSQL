@@ -298,6 +298,7 @@ func (s *Coordinator) recordDDLRenameTable(cs *ClientSession, oldName, newName s
 		txCtx.AddRollbackAction(func() error {
 			if newName != "" && oldName != "" {
 				_ = s.engine.RenameTable(newName, oldName)
+				s.rebindTriggersOnRename(newName, oldName)
 				if s.auth != nil {
 					_ = s.auth.RenameTable(newName, oldName)
 				}
