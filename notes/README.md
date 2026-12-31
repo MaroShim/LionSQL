@@ -1,7 +1,7 @@
 # LionSQL Engineering Notes & Context Handover (`notes/`)
 
 > - **Created**: 2026-10-03
-> - **Last Updated**: 2026-11-06
+> - **Last Updated**: 2026-12-31
 > [한국어 문서 (Korean Version)](README.ko.md)
 
 This directory serves as a persistent knowledge base (Shared Brain & Handover Notes) designed to help new AI agents or collaborating engineers quickly synchronize on **underlying architectural context, rejected alternatives (Negative Knowledge), production pitfalls, and user engineering philosophies** that cannot be fully captured from source code or official end-user documentation (`doc/`) alone when switching across machines or sessions.
@@ -17,6 +17,8 @@ Foundational engineering principles, architectural invariants, code landmines, a
   * **Explicit Spec-Out Decisions**: Theoretical and architectural rationales behind 14 rejected features to preserve extreme KISS/YAGNI.
 * **[`TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.ko.md`](articles/TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.ko.md)** (Korean)
   * **Trust Neither Humans Nor AI: How Mechanical Gates Uphold Ultra-Reliable Systems in the AI Era**: A technical essay on why rapid code generation by humans and LLMs demands cold, uncompromising automated verification gates (15-session adversarial fuzzing, bit-for-bit parity testing, and 6-stage release gates) to eradicate subtle heuristic drift and preserve absolute engine integrity.
+* **[`LIONSQL_2026_YEAR_IN_REVIEW.md`](LIONSQL_2026_YEAR_IN_REVIEW.md)** ([Korean](LIONSQL_2026_YEAR_IN_REVIEW.ko.md))
+  * **LionSQL 2026 Year in Review**: 107-day retrospective from the initial commit (`2026-09-15`) through `2026-12-31` (`2,484` commits, `43` release tags), detailing invisible architectural overhauls (zero-regex parsing, unified `tx` boundary, `Validator`, `USE <dbname>` to Model B namespace, and Gate 1-7 verification), key engineering lessons, and the 2027 roadmap.
 * **[`PITFALLS_AND_TRICKS.md`](PITFALLS_AND_TRICKS.md)**
   * **Codebase Landmines & Fragile Spots**: SPI decoupling against circular imports, sandbox network isolation, atomic file I/O, and Decimal JSON safety.
 * **[`TAXONOMY.ko.md`](TAXONOMY.ko.md)** (Korean)

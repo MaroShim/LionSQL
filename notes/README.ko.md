@@ -1,7 +1,7 @@
 # LionSQL Engineering Notes & Context Handover (`notes/`)
 
 > - **최초 작성일**: 2026-10-03
-> - **최종 갱신일**: 2026-11-06
+> - **최종 갱신일**: 2026-12-31
 > [English Version](README.md)
 
 이 디렉토리는 다른 개발 환경(다른 머신, 새 세션)으로 이동했을 때, 새로운 AI 에이전트나 동료 엔지니어가 **코드와 공식 문서(`doc/`)만으로는 파악하기 힘든 개발 이면의 맥락, 기각된 대안(Negative Knowledge), 실전 주의사항(Pitfalls), 사용자의 엔지니어링 철학**을 즉시 동기화받을 수 있도록 정리한 영속적 지식 베이스(Shared Brain & Handover Notes)입니다.
@@ -17,6 +17,8 @@
   * **명시적 Spec-Out 철학**: 불필요한 레이어를 제거하고 YAGNI/KISS를 수호하기 위해 기각된 14대 기능과 그 이론적 배경.
 * **[`TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.ko.md`](articles/TRUST_THE_GATES_NOT_INTUITION_AI_ERA_ENGINEERING.ko.md)** (한국어)
   * **사람도 AI도 믿지 않는다: 기계적 방어망(Gate)이 지탱하는 AI 시대의 초고신뢰 엔지니어링**: 생성형 AI 시대의 코드 생산성 폭증과 이에 수반되는 미세 정합성 균열(Heuristic Drift)을 방어하기 위해, 인간의 직관이나 AI의 지능 대신 15회차 극한 스펙 퍼징(33만 쿼리), 비트 단위 패리티 검증, 6대 릴리즈 게이트 등 냉혹한 기계적 방어망을 통해서만 무결성을 달성하는 엔지니어링 철학 백서.
+* **[`LIONSQL_2026_YEAR_IN_REVIEW.ko.md`](LIONSQL_2026_YEAR_IN_REVIEW.ko.md)** ([English](LIONSQL_2026_YEAR_IN_REVIEW.md))
+  * **LionSQL 2026 Year in Review**: 최초 커밋(`2026-09-15`)부터 `2026-12-31`까지 107일간의 발전사(`2,484` 커밋, `43`개 릴리즈 태그), 외부에서 잘 보이지 않는 핵심 구조 개편(정규식 제거, 통합 `tx` 경계, `Validator`, `USE <dbname>`과 Model B 네임스페이스, Gate 1-7 검증 체계), 주요 교훈 및 2027년 로드맵.
 * **[`PITFALLS_AND_TRICKS.md`](PITFALLS_AND_TRICKS.md)**
   * **코드베이스 내 암초 지도(Landmines & Fragile Spots)**: 순환 참조 방지 SPI 패턴, 샌드박스 소켓 격리, 원자적 파일 I/O 및 Decimal JSON 무결성.
 * **[`TAXONOMY.ko.md`](TAXONOMY.ko.md)** (한국어)
