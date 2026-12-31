@@ -2462,6 +2462,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 						curSampleRow = cur.Rows[0]
 					}
 					curOIDs := s.resolveColumnOIDsForSession(sessID, queryForOIDs, cur.Columns, curSampleRow)
+			widenInt4OIDsForRows(curOIDs, cur.Columns, cur.Rows, cur.Values)
 					curCols := make([]ColumnMeta, len(cur.Columns))
 					for i, c := range cur.Columns {
 						fmtCode := int16(0)
@@ -2577,6 +2578,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 				curSampleRow = cur.Rows[0]
 			}
 			curOIDs := s.resolveColumnOIDsForSession(sessID, queryForOIDs, cur.Columns, curSampleRow)
+			widenInt4OIDsForRows(curOIDs, cur.Columns, cur.Rows, cur.Values)
 			curCols := make([]ColumnMeta, len(cur.Columns))
 			for i, c := range cur.Columns {
 				fmtCode := int16(0)
@@ -2626,6 +2628,7 @@ func (s *Server) writeExecutionResult(conn net.Conn, res *runtime.ExecutionResul
 				sampleVals = res.Values[0]
 			}
 			colOIDs = s.resolveColumnOIDsWithVals(query, res.Columns, sampleRow, sampleVals)
+			widenInt4OIDsForRows(colOIDs, res.Columns, res.Rows, res.Values)
 		}
 
 		bw := getBufioWriter(conn)

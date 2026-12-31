@@ -224,3 +224,66 @@ func TestHardening_NestedSavepointDDLRollback_WT(t *testing.T) {
 		t.Fatalf("row 2 mismatch: %v", res.Rows[1])
 	}
 }
+
+// One more check: Savepoint DDL rollback (ADD/RENAME/DROP + CREATE INDEX) followed by full WT reopen
+func TestHardening_SavepointDDLAndIndexRollback_Reopen_WT(t *testing.T) {
+	dir := t.TempDir()
+	eng := wiredtiger.New()
+	if err := eng.Open(dir); err != nil {
+		t.Fatalf("open WT: %v", err)
+	}
+	cat := catalog.New(eng)
+	coord := NewCoordinator(cat, eng, DefaultConfig())
+	sess := "sess_sp_reopen"
+	for _, q := range []string{
+		`CREATE TABLE sp_reopen_t (id INT PRIMARY KEY, name VARCHAR(30) NOT NULL, k INT)`,
+		`CREATE INDEX idx_sp_reopen_k ON sp_reopen_t (k)`,
+		`INSERT INTO sp_reopen_t VALUES (1, 'keep', 100)`,
+		`BEGIN`,
+		`INSERT INTO sp_reopen_t VALUES (2, 'in_tx', 200)`,
+		`SAVEPOINT sp1`,
+		`ALTER TABLE sp_reopen_t ADD COLUMN extra VARCHAR(20)`,
+		`ALTER TABLE sp_reopen_t RENAME COLUMN name TO full_name`,
+		`DROP INDEX idx_sp_reopen_k ON sp_reopen_t`,
+		`CREATE INDEX idx_sp_reopen_new ON sp_reopen_t (full_name)`,
+		`UPDATE sp_reopen_t SET k = 999 WHERE id = 2`,
+		`ROLLBACK TO SAVEPOINT sp1`,
+		`COMMIT`,
+	} {
+		if _, err := coord.ExecuteSessionSQL(sess, q); err != nil {
+			coord.Close()
+			_ = eng.Close()
+			t.Fatalf("stmt %q failed: %v", q, err)
+		}
+	}
+	coord.Close()
+	if err := eng.Close(); err != nil {
+		t.Fatalf("close WT: %v", err)
+	}
+
+	eng2 := wiredtiger.New()
+	if err := eng2.Open(dir); err != nil {
+		t.Fatalf("reopen WT: %v", err)
+	}
+	defer eng2.Close()
+	cat2 := catalog.New(eng2)
+	coord2 := NewCoordinator(cat2, eng2, DefaultConfig())
+	defer coord2.Close()
+
+	res, err := coord2.ExecuteSQL(`SELECT id, name, k FROM sp_reopen_t WHERE k >= 100 ORDER BY id ASC`)
+	if err != nil {
+		t.Fatalf("SELECT after reopen failed: %v", err)
+	}
+	if len(res.Rows) != 2 {
+		t.Fatalf("expected 2 rows after reopen, got %d: %v", len(res.Rows), res.Rows)
+	}
+	if res.Rows[0]["name"] != "keep" || fmt.Sprint(res.Rows[0]["k"]) != "100" {
+		t.Fatalf("row 1 mismatch after reopen: %v", res.Rows[0])
+	}
+	if res.Rows[1]["name"] != "in_tx" || fmt.Sprint(res.Rows[1]["k"]) != "200" {
+		t.Fatalf("row 2 mismatch after reopen: %v", res.Rows[1])
+	}
+	if _, err := coord2.ExecuteSQL(`SELECT extra FROM sp_reopen_t`); err == nil {
+		t.Fatalf("expected rolled-back column 'extra' to not exist after reopen")
+	}
+}
