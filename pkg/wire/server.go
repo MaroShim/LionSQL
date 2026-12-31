@@ -3139,6 +3139,57 @@ func (s *Server) resolveColumnOIDsWithTypes(query string, colNames []string, col
 	return s.resolveColumnOIDsWithTypesForSession("", query, colNames, colTypes, sampleRow, sampleVals)
 }
 
+// extractInnerAliasExprs resolves alias->rawExpr mappings from a derived subquery
+// `FROM (SELECT ... AS alias) sub` or a single view's SELECT body so outer queries
+// preserve exact PG OIDs (such as int2 21 and int8 20) across projections and views.
+func (s *Server) extractInnerAliasExprs(fromRest string) map[string]string {
+	rest := strings.TrimSpace(fromRest)
+	if rest == "" {
+		return nil
+	}
+	var innerSQL string
+	if strings.HasPrefix(rest, "(") {
+		closeIdx := sqlutil.FindMatchingParen(rest, 0)
+		if closeIdx <= 1 {
+			return nil
+		}
+		innerSQL = strings.TrimSpace(rest[1:closeIdx])
+	} else {
+		// Single table/view name before any JOIN/WHERE/GROUP/ORDER/LIMIT/semicolon
+		tok := proc.NewLexer(rest).NextToken()
+		if tok.Type != proc.TokenIdent || tok.Literal == "" {
+			return nil
+		}
+		if s.catalog != nil {
+			if v, err := s.catalog.GetView(cleanColumnIdentifier(tok.Literal)); err == nil && v != nil {
+				innerSQL = strings.TrimSpace(v.Query)
+			}
+		}
+	}
+	if !sqlutil.HasPrefixKeyword(innerSQL, "SELECT") {
+		return nil
+	}
+	fIdx := sqlutil.FindTopLevelKeyword(innerSQL, "FROM")
+	if fIdx == -1 {
+		fIdx = len(innerSQL)
+	}
+	if fIdx <= 6 {
+		return nil
+	}
+	sPart := strings.TrimSpace(innerSQL[6:fIdx])
+	if sqlutil.HasPrefixKeyword(sPart, "DISTINCT") {
+		sPart = strings.TrimSpace(sPart[8:])
+	}
+	out := make(map[string]string)
+	for _, rc := range sqlutil.SplitTopLevel(sPart, ',') {
+		rc = strings.TrimSpace(rc)
+		if e, alias, hasAs := sqlutil.SplitAsAlias(rc); hasAs {
+			out[strings.ToLower(cleanColumnIdentifier(alias))] = strings.TrimSpace(e)
+		}
+	}
+	return out
+}
+
 func (s *Server) getTableForSessionOrEngine(sessID, rawTbl string) (*storage.TableSchema, error) {
 	if s.coordinator != nil && sessID != "" {
 		if t, err := s.coordinator.GetTableForSession(sessID, rawTbl); err == nil && t != nil {
@@ -3192,7 +3243,14 @@ func (s *Server) resolveColumnOIDsWithTypesForSession(sessID, query string, colN
 	}
 
 	var rawProjExprs []string
-	if trimmedQ := strings.TrimSpace(query); sqlutil.HasPrefixKeyword(trimmedQ, "SELECT") {
+	var innerAliasExprs map[string]string
+	trimmedQ := strings.TrimSpace(query)
+	if sqlutil.HasPrefixKeyword(trimmedQ, "WITH") {
+		if _, mainQ := planner.ParseCTEs(trimmedQ); strings.TrimSpace(mainQ) != "" {
+			trimmedQ = strings.TrimSpace(mainQ)
+		}
+	}
+	if sqlutil.HasPrefixKeyword(trimmedQ, "SELECT") {
 		fIdx := sqlutil.FindTopLevelKeyword(trimmedQ, "FROM")
 		if fIdx == -1 {
 			fIdx = len(trimmedQ)
@@ -3209,6 +3267,9 @@ func (s *Server) resolveColumnOIDsWithTypesForSession(sessID, query string, colN
 				}
 				rawProjExprs = append(rawProjExprs, rc)
 			}
+		}
+		if fIdx < len(trimmedQ) {
+			innerAliasExprs = s.extractInnerAliasExprs(trimmedQ[fIdx+4:])
 		}
 	}
 
@@ -3251,6 +3312,18 @@ func (s *Server) resolveColumnOIDsWithTypesForSession(sessID, query string, colN
 					oid = exprOID
 				} else if oid == 23 && (exprOID == 20 || exprOID == 21) {
 					oid = exprOID
+				}
+			}
+			if oid == 23 && len(innerAliasExprs) > 0 {
+				key := strings.ToLower(cleanCol)
+				innerExpr, ok := innerAliasExprs[key]
+				if !ok {
+					innerExpr, ok = innerAliasExprs[strings.ToLower(bareCol)]
+				}
+				if ok {
+					if exprOID := inferExprPgOID(innerExpr, cleanCol, nil, tables, 0); exprOID == 20 || exprOID == 21 {
+						oid = exprOID
+					}
 				}
 			}
 		}
