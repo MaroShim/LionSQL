@@ -525,7 +525,7 @@ func readBCPColumnValue(r *bytes.Reader, col storage.Column) (storage.Value, err
 					plpBuf.Write(chunk)
 				}
 				data := plpBuf.Bytes()
-				return storage.StringValue(decodeTDSString(data)), nil
+				return storage.StringValue(decodeTDSStringForCol(col.RawType, data)), nil
 			}
 			return storage.NullValue(storage.TypeVarChar), nil
 		}
@@ -536,7 +536,7 @@ func readBCPColumnValue(r *bytes.Reader, col storage.Column) (storage.Value, err
 		if _, err := io.ReadFull(r, buf); err != nil {
 			return storage.Value{}, err
 		}
-		return storage.StringValue(decodeTDSString(buf)), nil
+		return storage.StringValue(decodeTDSStringForCol(col.RawType, buf)), nil
 
 	case storage.TypeDateTime:
 		actualLen, err := r.ReadByte()
@@ -591,6 +591,14 @@ func readBCPColumnValue(r *bytes.Reader, col storage.Column) (storage.Value, err
 		}
 		return storage.StringValue(string(buf)), nil
 	}
+}
+
+func decodeTDSStringForCol(rawType string, b []byte) string {
+	upper := strings.ToUpper(strings.TrimSpace(rawType))
+	if strings.HasPrefix(upper, "NVARCHAR") || strings.HasPrefix(upper, "NCHAR") || strings.HasPrefix(upper, "NTEXT") {
+		return DecodeUTF16LE(b)
+	}
+	return decodeTDSString(b)
 }
 
 func decodeTDSString(b []byte) string {

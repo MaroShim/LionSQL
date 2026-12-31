@@ -145,9 +145,17 @@ func encodePgBinaryNumeric(val any) []byte {
 	case int64:
 		dec = storage.NewDecimalFromInt(v, 0)
 	case float64:
-		dec = storage.NewDecimalFromFloat(v, 2)
+		parsed, err := storage.ParseDecimal(strconv.FormatFloat(v, 'f', -1, 64))
+		if err != nil {
+			return encodeZeroNumeric(0)
+		}
+		dec = parsed
 	case float32:
-		dec = storage.NewDecimalFromFloat(float64(v), 2)
+		parsed, err := storage.ParseDecimal(strconv.FormatFloat(float64(v), 'f', -1, 32))
+		if err != nil {
+			return encodeZeroNumeric(0)
+		}
+		dec = parsed
 	case string:
 		parsed, err := storage.ParseDecimal(v)
 		if err != nil {

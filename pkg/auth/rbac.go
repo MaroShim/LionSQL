@@ -454,7 +454,7 @@ func (s *AuthService) isValidSubjectLocked(subj string) bool {
 // GrantTable grants a privilege on a table to a database user or assigned role.
 func (s *AuthService) GrantTable(user, table string, priv Privilege) error {
 	normUser := strings.ToLower(strings.TrimSpace(user))
-	normTable := strings.ToLower(strings.TrimSpace(table))
+	normTable := normalizeAPIKeyTable(table)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -486,7 +486,7 @@ func (s *AuthService) GrantTable(user, table string, priv Privilege) error {
 // RevokeTable revokes a privilege on a table from a database user or role.
 func (s *AuthService) RevokeTable(user, table string, priv Privilege) error {
 	normUser := strings.ToLower(strings.TrimSpace(user))
-	normTable := strings.ToLower(strings.TrimSpace(table))
+	normTable := normalizeAPIKeyTable(table)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -507,8 +507,10 @@ func (s *AuthService) RevokeTable(user, table string, priv Privilege) error {
 			delete(s.grants[normUser], normTable)
 		} else {
 			delete(s.grants[normUser][normTable], priv)
-			// Also remove PrivAll if individual privilege revoked
-			delete(s.grants[normUser][normTable], PrivAll)
+			// Only remove PrivAll when it is an ALLOW grant; never wipe an explicit DENY ALL.
+			if s.grants[normUser][normTable][PrivAll] == GrantAllow {
+				delete(s.grants[normUser][normTable], PrivAll)
+			}
 		}
 	}
 	if err := s.saveLocked(); err != nil {
@@ -526,7 +528,7 @@ func (s *AuthService) RevokeTable(user, table string, priv Privilege) error {
 // DenyTable explicitly denies a privilege on a table to a database user or assigned role.
 func (s *AuthService) DenyTable(user, table string, priv Privilege) error {
 	normUser := strings.ToLower(strings.TrimSpace(user))
-	normTable := strings.ToLower(strings.TrimSpace(table))
+	normTable := normalizeAPIKeyTable(table)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -557,8 +559,8 @@ func (s *AuthService) DenyTable(user, table string, priv Privilege) error {
 
 // RenameTable transfers all grants and denies on oldTable to newTable.
 func (s *AuthService) RenameTable(oldTable, newTable string) error {
-	normOld := strings.ToLower(strings.TrimSpace(oldTable))
-	normNew := strings.ToLower(strings.TrimSpace(newTable))
+	normOld := normalizeAPIKeyTable(oldTable)
+	normNew := normalizeAPIKeyTable(newTable)
 	if normOld == normNew || normOld == "" || normNew == "" {
 		return nil
 	}
@@ -592,7 +594,7 @@ func (s *AuthService) RenameTable(oldTable, newTable string) error {
 // Explicit DENY takes precedence over any GRANT.
 func (s *AuthService) HasTablePermission(user, table string, priv Privilege) (bool, error) {
 	normUser := strings.ToLower(strings.TrimSpace(user))
-	normTable := strings.ToLower(strings.TrimSpace(table))
+	normTable := normalizeAPIKeyTable(table)
 
 	// Administrator bypass
 	if normUser == "sa" || normUser == "admin" || normUser == "dbo" || normUser == "postgres" {

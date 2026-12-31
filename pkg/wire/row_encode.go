@@ -334,7 +334,29 @@ func appendStorageValueBinary(dst []byte, v storage.Value, oid int32) ([]byte, b
 	}
 }
 
+func checkBinaryIntOverflow(n int64, oid int32) (int64, bool) {
+	switch oid {
+	case 21: // INT2
+		if n < -32768 || n > 32767 {
+			return 0, false
+		}
+		return n, true
+	case 23, 26: // INT4, OID
+		if n < -2147483648 || n > 2147483647 {
+			return 0, false
+		}
+		return n, true
+	case 20: // INT8
+		return n, true
+	default:
+		return 0, false
+	}
+}
+
 func appendBinaryInt(dst []byte, n int64, oid int32) ([]byte, bool, bool) {
+	if _, ok := checkBinaryIntOverflow(n, oid); !ok {
+		return dst, false, false
+	}
 	switch oid {
 	case 21: // INT2
 		return binary.BigEndian.AppendUint16(dst, uint16(int16(n))), true, false

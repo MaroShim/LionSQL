@@ -2238,7 +2238,7 @@ func (s *Server) respondRPCQueryResult(conn net.Conn, res *engine.QueryResult, s
 				return
 			}
 
-			WriteDoneDirect(buf, TokenDoneInProc, DoneMore|DoneCount, 0xC1, uint64(len(cur.Rows)))
+			WriteDoneDirect(buf, TokenDoneInProc, DoneMore|DoneCount, 0xC1, uint64(tdsResultRowCount(cur.Rows, cur.Values)))
 		} else if cur.Next != nil {
 			curCmdCode := uint16(0)
 			switch strings.ToUpper(cur.Command) {
