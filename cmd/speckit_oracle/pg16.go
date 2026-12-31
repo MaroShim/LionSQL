@@ -397,16 +397,45 @@ func runPG16(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 			for iter := 0; time.Now().Before(deadline); iter++ {
 				if iter > 0 && iter%50 == 0 {
 					scen := genDDLSchemaEvolutionScenario(wid, true)
+					ok := true
 					for _, stmt := range scen.Stmts {
 						pgErr := execPGNonQuery(ctx, pgConn, stmt)
 						lionErr := execPGNonQuery(ctx, lionConn, stmt)
 						if !recordDDLStepResult(stats, scen.Kind, stmt, pgErr, lionErr) {
+							ok = false
 							break
+						}
+					}
+					if ok && scen.ReturnSQL != "" {
+						pgRet := execPGConn(ctx, pgConn, scen.ReturnSQL, false)
+						lionRet := execPGConn(ctx, lionConn, scen.ReturnSQL, false)
+						stats.record(scen.Kind+"_NonLeadingIdx", scen.ReturnSQL, pgRet, lionRet)
+					}
+					if ok {
+						for _, chk := range scen.ExtraChecks {
+							pgChk := execPGConn(ctx, pgConn, chk.SQL, false)
+							lionChk := execPGConn(ctx, lionConn, chk.SQL, false)
+							stats.record(scen.Kind+"_"+chk.Name, chk.SQL, pgChk, lionChk)
 						}
 					}
 					pgSnap := execPGConn(ctx, pgConn, scen.SnapSQL, false)
 					lionSnap := execPGConn(ctx, lionConn, scen.SnapSQL, false)
 					stats.record(scen.Kind, strings.Join(scen.Stmts, " "), pgSnap, lionSnap)
+					if ok {
+						txScen := genDDLTransactionalRollbackScenario(wid, true)
+						for _, stmt := range txScen.Stmts {
+							pgErr := execPGNonQuery(ctx, pgConn, stmt)
+							lionErr := execPGNonQuery(ctx, lionConn, stmt)
+							if !recordDDLStepResult(stats, txScen.Kind, stmt, pgErr, lionErr) {
+								_ = execPGNonQuery(ctx, pgConn, "ROLLBACK;")
+								_ = execPGNonQuery(ctx, lionConn, "ROLLBACK;")
+								break
+							}
+						}
+						pgTxSnap := execPGConn(ctx, pgConn, txScen.SnapSQL, false)
+						lionTxSnap := execPGConn(ctx, lionConn, txScen.SnapSQL, false)
+						stats.record(txScen.Kind, strings.Join(txScen.Stmts, " "), pgTxSnap, lionTxSnap)
+					}
 					continue
 				}
 				if iter > 0 && iter%20 == 0 {

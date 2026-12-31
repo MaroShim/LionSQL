@@ -152,29 +152,82 @@ func execMSParams(ctx context.Context, conn *sql.Conn, sqlText string, args []an
 func genDDLSchemaEvolutionScenario(wid int, isPG bool) dmlScenario {
 	pTbl := fmt.Sprintf("sp_ddl_p_%d", wid)
 	cTbl := fmt.Sprintf("sp_ddl_c_%d", wid)
+	vCast := fmt.Sprintf("sp_ddl_vcast_%d", wid)
+	addTagStmt := fmt.Sprintf("ALTER TABLE %s ADD COLUMN tag VARCHAR(40);", cTbl)
+	addTmpStmt := fmt.Sprintf("ALTER TABLE %s ADD COLUMN tmp_drop INT;", cTbl)
+	addReqStmt := fmt.Sprintf("ALTER TABLE %s ADD COLUMN req_note VARCHAR(40) NOT NULL DEFAULT 'def';", cTbl)
+	renameTagStmt := fmt.Sprintf("ALTER TABLE %s RENAME COLUMN tag TO label;", cTbl)
+	renameIdxColStmt := fmt.Sprintf("ALTER TABLE %s RENAME COLUMN qty TO amount;", cTbl)
+	renameReqStmt := fmt.Sprintf("ALTER TABLE %s RENAME COLUMN req_note TO req_label;", cTbl)
+	castViewStmt := fmt.Sprintf("CREATE VIEW %s AS SELECT (CAST(3000000000 AS BIGINT) + 1) AS big_v, CAST(32767 AS SMALLINT) AS sm_v, CAST(123.4567 AS DECIMAL(18, 4)) AS dec_v, CAST('abcdefgh' AS VARCHAR(5)) AS vc_v;", vCast)
+	descLimitSQL := fmt.Sprintf("SELECT id, pid, amount, score FROM %s ORDER BY pid DESC, amount DESC, score DESC, id DESC LIMIT 2;", cTbl)
 	if !isPG {
 		pTbl = fmt.Sprintf("sp_ms_ddl_p_%d", wid)
 		cTbl = fmt.Sprintf("sp_ms_ddl_c_%d", wid)
+		vCast = fmt.Sprintf("sp_ms_ddl_vcast_%d", wid)
+		addTagStmt = fmt.Sprintf("ALTER TABLE %s ADD tag VARCHAR(40);", cTbl)
+		addTmpStmt = fmt.Sprintf("ALTER TABLE %s ADD tmp_drop INT;", cTbl)
+		addReqStmt = fmt.Sprintf("ALTER TABLE %s ADD req_note VARCHAR(40) NOT NULL DEFAULT 'def';", cTbl)
+		renameTagStmt = fmt.Sprintf("EXEC sp_rename '%s.tag', 'label', 'COLUMN';", cTbl)
+		renameIdxColStmt = fmt.Sprintf("EXEC sp_rename '%s.qty', 'amount', 'COLUMN';", cTbl)
+		renameReqStmt = fmt.Sprintf("EXEC sp_rename '%s.req_note', 'req_label', 'COLUMN';", cTbl)
+		castViewStmt = fmt.Sprintf("CREATE VIEW %s AS SELECT (CAST(3000000000 AS BIGINT) + 1) AS big_v, CAST(32767 AS SMALLINT) AS sm_v, CAST(255 AS TINYINT) AS ty_v, CAST(123.4567 AS DECIMAL(18, 4)) AS dec_v, CAST('abcdefgh' AS VARCHAR(5)) AS vc_v;", vCast)
+		descLimitSQL = fmt.Sprintf("SELECT TOP 2 id, pid, amount, score FROM %s ORDER BY pid DESC, amount DESC, score DESC, id DESC;", cTbl)
 	}
 	stmts := []string{
+		fmt.Sprintf("DROP VIEW IF EXISTS %s;", vCast),
 		fmt.Sprintf("DROP TABLE IF EXISTS %s;", cTbl),
 		fmt.Sprintf("DROP TABLE IF EXISTS %s;", pTbl),
 		fmt.Sprintf("CREATE TABLE %s (id INT PRIMARY KEY, code VARCHAR(20) UNIQUE);", pTbl),
-		fmt.Sprintf("CREATE TABLE %s (id INT PRIMARY KEY, pid INT NOT NULL, qty INT CHECK (qty >= 0), CONSTRAINT fk_%d FOREIGN KEY (pid) REFERENCES %s(id) ON DELETE CASCADE);", cTbl, wid, pTbl),
-		fmt.Sprintf("CREATE INDEX idx_%s_pid_qty ON %s (pid, qty);", cTbl, cTbl),
+		fmt.Sprintf("CREATE TABLE %s (id INT PRIMARY KEY, pid INT NOT NULL, qty INT CHECK (qty >= 0), score INT NOT NULL DEFAULT 0, CONSTRAINT fk_%d FOREIGN KEY (pid) REFERENCES %s(id) ON DELETE CASCADE);", cTbl, wid, pTbl),
+		fmt.Sprintf("CREATE INDEX idx_%s_abc ON %s (pid, qty, score);", cTbl, cTbl),
 		fmt.Sprintf("INSERT INTO %s VALUES (1, 'A'), (2, 'B');", pTbl),
-		fmt.Sprintf("INSERT INTO %s VALUES (10, 1, 5), (11, 1, 8), (12, 2, 3);", cTbl),
-		fmt.Sprintf("ALTER TABLE %s ADD COLUMN tag VARCHAR(40);", cTbl),
-		fmt.Sprintf("UPDATE %s SET tag = 'ok' WHERE pid = 1;", cTbl),
+		fmt.Sprintf("INSERT INTO %s VALUES (10, 1, 5, 10), (11, 1, 8, 20), (12, 2, 3, 30);", cTbl),
+		addTagStmt,
+		addTmpStmt,
+		addReqStmt,
+		fmt.Sprintf("UPDATE %s SET tag = 'ok', tmp_drop = id WHERE pid = 1;", cTbl),
+		renameTagStmt,
+		renameIdxColStmt,
+		renameReqStmt,
+		fmt.Sprintf("UPDATE %s SET label = 'renamed' WHERE id = 11;", cTbl),
+		fmt.Sprintf("INSERT INTO %s (id, pid, amount, score) VALUES (13, 1, 8, 15);", cTbl),
+		fmt.Sprintf("ALTER TABLE %s DROP COLUMN tmp_drop;", cTbl),
 		fmt.Sprintf("DELETE FROM %s WHERE id = 2;", pTbl),
-	}
-	if !isPG {
-		stmts[7] = fmt.Sprintf("ALTER TABLE %s ADD tag VARCHAR(40);", cTbl)
+		castViewStmt,
 	}
 	return dmlScenario{
-		Kind:    "DDL_SchemaEvo",
-		Stmts:   stmts,
-		SnapSQL: fmt.Sprintf("SELECT id, pid, qty, COALESCE(tag, '') FROM %s ORDER BY id ASC;", cTbl),
+		Kind:      "DDL_SchemaEvo",
+		Stmts:     stmts,
+		ReturnSQL: fmt.Sprintf("SELECT id, pid, amount, COALESCE(label, '') FROM %s WHERE pid IS NOT NULL AND amount = 8 ORDER BY id ASC;", cTbl),
+		SnapSQL:   fmt.Sprintf("SELECT id, pid, amount, score, COALESCE(label, ''), req_label FROM %s WHERE amount >= 0 ORDER BY id ASC;", cTbl),
+		ExtraChecks: []namedCheck{
+			{Name: "MiddleGapIdx", SQL: fmt.Sprintf("SELECT id, pid, amount, score FROM %s WHERE pid = 1 AND score >= 15 ORDER BY id ASC;", cTbl)},
+			{Name: "LeadingRangeIdx", SQL: fmt.Sprintf("SELECT id, pid, amount, score FROM %s WHERE pid > 0 AND amount = 8 ORDER BY id ASC;", cTbl)},
+			{Name: "NullLeadingIdx", SQL: fmt.Sprintf("SELECT id, pid, amount, score FROM %s WHERE pid IS NULL AND amount = 8 ORDER BY id ASC;", cTbl)},
+			{Name: "DescLimitIdx", SQL: descLimitSQL},
+			{Name: "CastView", SQL: fmt.Sprintf("SELECT * FROM %s;", vCast)},
+		},
+	}
+}
+
+func genDDLTransactionalRollbackScenario(wid int, isPG bool) dmlScenario {
+	cTbl := fmt.Sprintf("sp_ddl_c_%d", wid)
+	beginStmt := "BEGIN;"
+	addColStmt := fmt.Sprintf("ALTER TABLE %s ADD COLUMN tx_col VARCHAR(20);", cTbl)
+	renameStmt := fmt.Sprintf("ALTER TABLE %s RENAME COLUMN label TO label_tmp;", cTbl)
+	rollbackStmt := "ROLLBACK;"
+	if !isPG {
+		cTbl = fmt.Sprintf("sp_ms_ddl_c_%d", wid)
+		beginStmt = "BEGIN TRANSACTION;"
+		addColStmt = fmt.Sprintf("ALTER TABLE %s ADD tx_col VARCHAR(20);", cTbl)
+		renameStmt = fmt.Sprintf("EXEC sp_rename '%s.label', 'label_tmp', 'COLUMN';", cTbl)
+		rollbackStmt = "ROLLBACK TRANSACTION;"
+	}
+	return dmlScenario{
+		Kind:    "DDL_TxRollback",
+		Stmts:   []string{beginStmt, addColStmt, renameStmt, rollbackStmt},
+		SnapSQL: fmt.Sprintf("SELECT id, pid, amount, COALESCE(label, '') FROM %s ORDER BY id ASC;", cTbl),
 	}
 }
 
@@ -192,7 +245,7 @@ func genPGDialectBucket(rng *rand.Rand, multi grammar.MultiTableSchema) (kind, s
 		}
 	}
 
-	switch rng.Intn(6) {
+	switch rng.Intn(8) {
 	case 0:
 		if hasStr {
 			return "PG_DistinctOn", fmt.Sprintf("SELECT DISTINCT ON (%s) %s, %s FROM %s WHERE %s IS NOT NULL ORDER BY %s ASC, %s DESC;",
@@ -218,6 +271,10 @@ func genPGDialectBucket(rng *rand.Rand, multi grammar.MultiTableSchema) (kind, s
 			pk.Name, tbl.Name, pk.Name, pk.Name), false
 	case 4:
 		return "PG_JSONB", "SELECT ('{\"k\": 42, \"arr\": [1, 2]}'::jsonb ->> 'k') AS kval, ('{\"a\": {\"b\": 1}}'::jsonb @> '{\"a\": {\"b\": 1}}'::jsonb) AS has_sub;", false
+	case 5:
+		return "PG_BigIntCast", "SELECT sub.big_v, sub.big_pg, sub.sm_v, sub.dec_v, sub.vc_v FROM (SELECT (CAST(3000000000 AS BIGINT) + 1) AS big_v, (3000000000::bigint) AS big_pg, CAST(32767 AS SMALLINT) AS sm_v, CAST(123.4567 AS DECIMAL(18, 4)) AS dec_v, CAST('abcdefgh' AS VARCHAR(5)) AS vc_v) sub;", false
+	case 6:
+		return "PG_ReservedAlias", "SELECT sub.\"group\", sub.\"order\" FROM (SELECT 1 AS \"group\", 2 AS \"order\") sub;", false
 	default:
 		return "PG_Lateral", fmt.Sprintf("SELECT t.%s, lat.v FROM %s t CROSS JOIN LATERAL (SELECT t.%s * 2 AS v) lat ORDER BY t.%s ASC;",
 			pk.Name, tbl.Name, pk.Name, pk.Name), false
@@ -236,7 +293,7 @@ func genMSSQLDialectBucket(rng *rand.Rand, multi grammar.MultiTableSchema) (kind
 		}
 	}
 
-	switch rng.Intn(6) {
+	switch rng.Intn(8) {
 	case 0:
 		return "MS_TopWithTies", fmt.Sprintf("SELECT TOP 3 WITH TIES %s, %s FROM %s ORDER BY %s ASC, %s ASC;",
 			pk.Name, orderCol.Name, tbl.Name, orderCol.Name, pk.Name), false
@@ -252,6 +309,10 @@ func genMSSQLDialectBucket(rng *rand.Rand, multi grammar.MultiTableSchema) (kind
 	case 4:
 		return "MS_Convert", fmt.Sprintf("SELECT %s, CONVERT(VARCHAR(32), %s) AS s FROM %s ORDER BY %s ASC;",
 			pk.Name, pk.Name, tbl.Name, pk.Name), false
+	case 5:
+		return "MS_BigIntCast", "SELECT sub.big_v, sub.big_ms, sub.sm_v, sub.ty_v, sub.dec_v, sub.vc_v FROM (SELECT (CAST(3000000000 AS BIGINT) + 1) AS big_v, CAST(3000000000 AS BIGINT) AS big_ms, CAST(32767 AS SMALLINT) AS sm_v, CAST(255 AS TINYINT) AS ty_v, CAST(123.4567 AS DECIMAL(18, 4)) AS dec_v, CAST('abcdefgh' AS VARCHAR(5)) AS vc_v) sub;", false
+	case 6:
+		return "MS_ReservedAlias", "SELECT sub.[group], sub.[order] FROM (SELECT 1 AS [group], 2 AS [order]) sub;", false
 	default:
 		return "MS_TryCatch", "BEGIN TRY SELECT 1 / 0 AS v; END TRY BEGIN CATCH SELECT ERROR_NUMBER() AS err_num; END CATCH;", false
 	}

@@ -1958,6 +1958,7 @@ func (s *Server) writeSchemaDescription(conn net.Conn, query string, paramTypes 
 					sampleRow = res.Rows[0]
 				}
 				colOIDs := s.resolveColumnOIDsWithTypesForSession(sessID, previewSQL, res.Columns, res.ColumnTypes, sampleRow, nil)
+				widenInt4OIDsForRows(colOIDs, res.Columns, res.Rows, res.Values)
 				cols := make([]ColumnMeta, len(res.Columns))
 				for i, c := range res.Columns {
 					var oid int32 = 25
@@ -2542,6 +2543,7 @@ func (s *Server) handleExecute(conn net.Conn, payload []byte, portals map[string
 		colOIDs = portal.Statement.ColumnOIDs
 	} else {
 		colOIDs = s.resolveColumnOIDsWithTypesForSession(sessID, queryForOIDs, res.Columns, res.ColumnTypes, sampleRow, sampleVals)
+		widenInt4OIDsForRows(colOIDs, res.Columns, batchRows, batchVals)
 		if portal.Statement != nil && len(colOIDs) > 0 {
 			portal.Statement.ColumnOIDs = colOIDs
 			portal.Statement.ColumnNames = res.Columns
@@ -2840,6 +2842,7 @@ func (s *Server) writeCombinedPointLookupResult(
 			sampleVals = res.Values[0]
 		}
 		colOIDs = s.resolveColumnOIDsWithTypes(query, res.Columns, res.ColumnTypes, sampleRow, sampleVals)
+		widenInt4OIDsForRows(colOIDs, res.Columns, res.Rows, res.Values)
 	}
 
 	if writeRowDesc && len(res.Columns) > 0 {
@@ -3083,6 +3086,40 @@ func resolveQualifiedColOID(rawExpr string, aliasMap map[string]*storage.TableSc
 	return 0, false
 }
 
+func widenInt4OIDsForRows(colOIDs []int32, colNames []string, rows []map[string]any, vals [][]any) {
+	if len(colOIDs) == 0 || len(colNames) == 0 {
+		return
+	}
+	for i := range colOIDs {
+		if colOIDs[i] != 23 {
+			continue
+		}
+		if len(vals) > 0 {
+			for r := range vals {
+				if i < len(vals[r]) && vals[r][i] != nil && inferPgOID(vals[r][i]) == 20 {
+					colOIDs[i] = 20
+					break
+				}
+			}
+			continue
+		}
+		if i < len(colNames) {
+			name := colNames[i]
+			clean := cleanColumnIdentifier(name)
+			for _, row := range rows {
+				v := getRowValue(row, name)
+				if v == nil {
+					v = getRowValue(row, clean)
+				}
+				if v != nil && inferPgOID(v) == 20 {
+					colOIDs[i] = 20
+					break
+				}
+			}
+		}
+	}
+}
+
 func (s *Server) resolveColumnOIDs(query string, colNames []string, sampleRow map[string]any) []int32 {
 	return s.resolveColumnOIDsWithTypesForSession("", query, colNames, nil, sampleRow, nil)
 }
@@ -3260,8 +3297,12 @@ func (s *Server) resolveColumnOIDsWithTypesForSession(sessID, query string, colN
 					sv = getRowValue(sampleRow, cleanCol)
 				}
 			}
-			if sv != nil && isOverflowNumericSample(sv) {
-				oid = 1700
+			if sv != nil {
+				if isOverflowNumericSample(sv) {
+					oid = 1700
+				} else if oid == 23 && inferPgOID(sv) == 20 {
+					oid = 20
+				}
 			}
 		}
 		oids[i] = oid
@@ -4128,7 +4169,10 @@ func inferExprPgOID(rawExpr, lookupName string, tbl *storage.TableSchema, extraT
 			return innerOID
 		}
 	}
-	if _, errInt := strconv.ParseInt(trimmed, 10, 64); errInt == nil {
+	if iv, errInt := strconv.ParseInt(trimmed, 10, 64); errInt == nil {
+		if iv < -2147483648 || iv > 2147483647 {
+			return 20
+		}
 		return 23
 	}
 	if strings.EqualFold(trimmed, "true") || strings.EqualFold(trimmed, "false") {

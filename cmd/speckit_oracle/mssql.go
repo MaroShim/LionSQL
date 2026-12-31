@@ -422,16 +422,45 @@ func runMSSQL(ctx context.Context, cfg gateConfig) (*diffStats, error) {
 			for iter := 0; time.Now().Before(deadline); iter++ {
 				if iter > 0 && iter%50 == 0 {
 					scen := genDDLSchemaEvolutionScenario(wid, false)
+					ok := true
 					for _, stmt := range scen.Stmts {
 						msErr := execMSNonQuery(ctx, msConn, stmt)
 						lionErr := execMSNonQuery(ctx, lionConn, stmt)
 						if !recordDDLStepResult(stats, scen.Kind, stmt, msErr, lionErr) {
+							ok = false
 							break
+						}
+					}
+					if ok && scen.ReturnSQL != "" {
+						msRet := execMSConn(ctx, msConn, scen.ReturnSQL, false)
+						lionRet := execMSConn(ctx, lionConn, scen.ReturnSQL, false)
+						stats.record(scen.Kind+"_NonLeadingIdx", scen.ReturnSQL, msRet, lionRet)
+					}
+					if ok {
+						for _, chk := range scen.ExtraChecks {
+							msChk := execMSConn(ctx, msConn, chk.SQL, false)
+							lionChk := execMSConn(ctx, lionConn, chk.SQL, false)
+							stats.record(scen.Kind+"_"+chk.Name, chk.SQL, msChk, lionChk)
 						}
 					}
 					msSnap := execMSConn(ctx, msConn, scen.SnapSQL, false)
 					lionSnap := execMSConn(ctx, lionConn, scen.SnapSQL, false)
 					stats.record(scen.Kind, strings.Join(scen.Stmts, " "), msSnap, lionSnap)
+					if ok {
+						txScen := genDDLTransactionalRollbackScenario(wid, false)
+						for _, stmt := range txScen.Stmts {
+							msErr := execMSNonQuery(ctx, msConn, stmt)
+							lionErr := execMSNonQuery(ctx, lionConn, stmt)
+							if !recordDDLStepResult(stats, txScen.Kind, stmt, msErr, lionErr) {
+								_ = execMSNonQuery(ctx, msConn, "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;")
+								_ = execMSNonQuery(ctx, lionConn, "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;")
+								break
+							}
+						}
+						msTxSnap := execMSConn(ctx, msConn, txScen.SnapSQL, false)
+						lionTxSnap := execMSConn(ctx, lionConn, txScen.SnapSQL, false)
+						stats.record(txScen.Kind, strings.Join(txScen.Stmts, " "), msTxSnap, lionTxSnap)
+					}
 					continue
 				}
 				if iter > 0 && iter%20 == 0 {

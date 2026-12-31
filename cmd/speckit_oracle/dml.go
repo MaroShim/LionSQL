@@ -8,11 +8,17 @@ import (
 	"lionsql/pkg/speckit/grammar"
 )
 
+type namedCheck struct {
+	Name string
+	SQL  string
+}
+
 type dmlScenario struct {
-	Kind      string
-	Stmts     []string
-	ReturnSQL string
-	SnapSQL   string
+	Kind        string
+	Stmts       []string
+	ReturnSQL   string
+	SnapSQL     string
+	ExtraChecks []namedCheck
 }
 
 // genDMLScenario generates a deterministic DML or transaction+savepoint sequence
