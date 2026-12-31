@@ -294,7 +294,7 @@ func anyToLiteralExpr(v any) *LiteralExpr {
 	case int:
 		return &LiteralExpr{Val: storage.IntValue(int64(val))}
 	case float64:
-		if val == math.Trunc(val) {
+		if val == math.Trunc(val) && val >= float64(math.MinInt64) && val < float64(math.MaxInt64) {
 			return &LiteralExpr{Val: storage.IntValue(int64(val))}
 		}
 		return &LiteralExpr{Val: storage.FloatValue(val)}
