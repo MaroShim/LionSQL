@@ -228,7 +228,10 @@ func (s *Coordinator) resolveLogicalTable(cs *ClientSession, rawIdent string) (d
 	}
 
 	if targetDB == "" {
-		return "", "", tblPart, tblPart
+		if explicitDB != "" {
+			return "", "", tblPart, tblPart
+		}
+		return "", "", tblPart, rawIdent
 	}
 
 	normSchema := strings.ToLower(explicitSchema)
