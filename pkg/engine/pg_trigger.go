@@ -13,6 +13,26 @@ type pgNewAssignment struct {
 	expr proc.Expr
 }
 
+// extractTriggerOnTable returns the raw table identifier immediately following ON
+// in a CREATE TRIGGER DDL string so 3-tier names like `db.schema.table` keep their
+// database and schema qualifiers for logical namespace resolution.
+func extractTriggerOnTable(query string) string {
+	l := proc.NewLexer(query)
+	for {
+		tok := l.NextToken()
+		if tok.Type == proc.TokenEOF {
+			return ""
+		}
+		if tok.Type == proc.TokenOn {
+			tblTok := l.NextToken()
+			if tblTok.Type == proc.TokenIdent {
+				return strings.TrimSpace(tblTok.Literal)
+			}
+			return ""
+		}
+	}
+}
+
 // extractExecuteFunctionName extracts the target function name from a PostgreSQL
 // CREATE TRIGGER ... EXECUTE PROCEDURE/FUNCTION <name>() DDL string.
 func extractExecuteFunctionName(triggerBody string) string {

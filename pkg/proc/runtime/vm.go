@@ -1148,6 +1148,17 @@ func (f *VMFrame) resolveTableUncached(name string) string {
 			return resolved
 		}
 	}
+	if parts := strings.Split(raw, "."); len(parts) == 3 && !strings.HasPrefix(lower, "__db_") {
+		db := strings.ToLower(strings.Trim(parts[0], "[]\"`"))
+		sch := strings.ToLower(strings.Trim(parts[1], "[]\"`"))
+		tbl := strings.ToLower(strings.Trim(parts[2], "[]\"`"))
+		if db != "" && sch != "" && tbl != "" {
+			cand := "__db_" + db + "_" + sch + "_" + tbl
+			if f.hasTable(cand) {
+				return cand
+			}
+		}
+	}
 	if f.currentDatabase != "" && !strings.HasPrefix(lower, "__db_") && !strings.HasPrefix(lower, "#") && !strings.HasPrefix(lower, "@") {
 		cand := "__db_" + strings.ToLower(f.currentDatabase) + "_dbo_" + strings.ToLower(proc.CleanSchemaPrefix(raw))
 		if f.hasTable(cand) {

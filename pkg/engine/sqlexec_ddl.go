@@ -249,6 +249,47 @@ func (s *Coordinator) recordDDLRestoreTableSchema(cs *ClientSession, tableName s
 	}
 }
 
+// rebindTriggersOnRename updates catalog triggers and runtime executor registrations
+// when a table is renamed so triggers keep firing live and after restart.
+func (s *Coordinator) rebindTriggersOnRename(oldTable, newTable string) {
+	if s == nil || s.catalog == nil {
+		return
+	}
+	for _, trg := range s.catalog.GetTableTriggers(oldTable) {
+		if trg == nil {
+			continue
+		}
+		updated := *trg
+		updated.Table = newTable
+		_ = s.catalog.RegisterTrigger(&updated)
+		if s.executor != nil {
+			s.executor.UnregisterTrigger(updated.Name)
+			if trgStmt, err := proc.ParseTrigger(updated.Body); err == nil && trgStmt != nil {
+				if strings.EqualFold(trgStmt.Timing, "AFTER") {
+					if blk, ok := trgStmt.Body.(*proc.BlockStmt); ok && len(blk.Statements) == 0 {
+						if fnName := extractExecuteFunctionName(updated.Body); fnName != "" {
+							if fnMeta, fnErr := s.catalog.GetFunction(fnName); fnErr == nil && fnMeta != nil {
+								if translated := buildPGAfterTriggerBody(fnMeta.Body); translated != "" {
+									synth := fmt.Sprintf("CREATE TRIGGER %s ON %s AFTER %s AS %s",
+										trgStmt.Name, newTable, strings.Join(trgStmt.Events, ", "), translated)
+									if parsed, pErr := proc.ParseTrigger(synth); pErr == nil && parsed != nil {
+										trgStmt.Body = parsed.Body
+									}
+								}
+							}
+						}
+					}
+				}
+				if prog, err := proc.CompileTrigger(trgStmt); err == nil && prog != nil {
+					for _, ev := range trgStmt.Events {
+						s.executor.RegisterTrigger(updated.Name, newTable, ev, prog)
+					}
+				}
+			}
+		}
+	}
+}
+
 func (s *Coordinator) recordDDLRenameTable(cs *ClientSession, oldName, newName string) {
 	if s.auth != nil {
 		_ = s.auth.RenameTable(oldName, newName)
@@ -1675,7 +1716,11 @@ func (s *Coordinator) execCreateTrigger(query string, start time.Time, cs *Clien
 		return nil, storage.ClassErrorf(storage.ErrTriggerError, "compile trigger error: %w", err)
 	}
 
-	resolvedTable := s.resolveStorageTableName(cs, trgStmt.Table)
+	rawOnTable := extractTriggerOnTable(query)
+	if rawOnTable == "" {
+		rawOnTable = trgStmt.Table
+	}
+	resolvedTable := s.resolveStorageTableName(cs, rawOnTable)
 	trgMeta := &catalog.Trigger{
 		Name:           trgStmt.Name,
 		Table:          resolvedTable,
@@ -2650,6 +2695,7 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 			return nil, err
 		}
 		s.recordDDLRenameTable(cs, tableName, newName)
+		s.rebindTriggersOnRename(tableName, newName)
 		if newDisplay != "" && newDisplay != newName {
 			if err := s.alterTable(cs, newName, func(sch *storage.TableSchema) error {
 				sch.DisplayName = newDisplay
