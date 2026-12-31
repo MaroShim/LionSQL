@@ -537,8 +537,7 @@ func (d *WebhookDispatcher) TestPing(id string) (*WebhookDelivery, error) {
 		d.mu.RUnlock()
 		return nil, fmt.Errorf("webhook with id %q not found", id)
 	}
-	cpy := *wh
-	cpy.HasSecret = wh.Secret != ""
+	cpy := cloneWebhook(wh)
 	d.mu.RUnlock()
 
 	testPayload := map[string]any{
@@ -548,7 +547,7 @@ func (d *WebhookDispatcher) TestPing(id string) (*WebhookDelivery, error) {
 		"timestamp": time.Now().UnixMilli(),
 	}
 
-	del := d.deliverWithRetry(&cpy, testPayload, "test", cpy.Table)
+	del := d.deliverWithRetry(cpy, testPayload, "test", cpy.Table)
 	return del, nil
 }
 

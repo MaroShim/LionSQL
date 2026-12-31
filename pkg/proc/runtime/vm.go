@@ -1917,6 +1917,8 @@ func (f *VMFrame) resetForPool() {
 	f.lastErrorMsg = ""
 	f.lastErrorLine = 0
 	f.fetchStatus = -1
+	f.cursorRows = 0
+	f.lastOpenedCursor = ""
 	f.evalCtxDirty = true
 }
 
@@ -4637,7 +4639,12 @@ func (f *VMFrame) callUDF(fnName string, argRegs []int32) (storage.Value, error)
 
 	subFrame := f.executor.newFrame(udf.Program, f.tx)
 	subFrame.callDepth = f.callDepth + 1
+	subFrame.session = f.session
+	subFrame.ctx = f.ctx
 	subFrame.arithAbortOff = f.arithAbortOff
+	subFrame.isPostgres = f.isPostgres
+	subFrame.currentDatabase = f.currentDatabase
+	subFrame.identityInsertAll = f.identityInsertAll
 	subFrame.lastIdentity = f.lastIdentity
 	if childTransients := f.transientTablesForChild(); childTransients != nil {
 		for k, v := range childTransients {
@@ -4833,6 +4840,10 @@ func (f *VMFrame) callProc(procName string, argRegs []int32, argNames []string, 
 	subFrame.callDepth = f.callDepth + 1
 	subFrame.session = f.session
 	subFrame.ctx = f.ctx
+	subFrame.arithAbortOff = f.arithAbortOff
+	subFrame.isPostgres = f.isPostgres
+	subFrame.currentDatabase = f.currentDatabase
+	subFrame.identityInsertAll = f.identityInsertAll
 	subFrame.tranCount = f.tranCount
 	subFrame.txFailed = f.txFailed
 	if childTransients := f.transientTablesForChild(); childTransients != nil {

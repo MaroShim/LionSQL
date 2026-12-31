@@ -488,18 +488,11 @@ func extractParamIdxFromExpr(expr string, count int) int {
 
 func findAllParamIdxsInExpr(expr string, count int) []int {
 	var res []int
-	for i := 0; i < len(expr); i++ {
-		if expr[i] == '$' && i+1 < len(expr) && expr[i+1] >= '0' && expr[i+1] <= '9' {
-			j := i + 1
-			for j < len(expr) && expr[j] >= '0' && expr[j] <= '9' {
-				j++
-			}
-			if pIdx, err := strconv.Atoi(expr[i+1 : j]); err == nil && pIdx >= 1 && pIdx <= count {
-				res = append(res, pIdx)
-			}
-			i = j - 1
+	sqlutil.ScanPgParams(expr, func(ref sqlutil.PgParamToken) {
+		if ref.Index >= 1 && ref.Index <= count {
+			res = append(res, ref.Index)
 		}
-	}
+	})
 	return res
 }
 

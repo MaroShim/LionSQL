@@ -144,10 +144,17 @@ func (s *Coordinator) DropLogicalDatabase(rawName string, ifExists bool) error {
 				})
 			}
 			for _, t := range remaining {
+				s.DropTableIdentity(t.Name)
 				_ = s.engine.DropTable(t.Name)
+			}
+			for _, v := range s.catalog.ListViews() {
+				if strings.EqualFold(v.Database, dbName) {
+					_ = s.catalog.DropView(v.Name)
+				}
 			}
 		}
 	}
+	s.InvalidatePKBypassCache()
 	s.schemaVersion.Add(1)
 	return nil
 }

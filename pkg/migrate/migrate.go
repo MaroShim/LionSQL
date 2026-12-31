@@ -282,14 +282,15 @@ func Up(ctx context.Context, coord engine.SQLCoordinator, dir string, steps int)
 		stmts := cleanAndSplitSQL(string(content))
 		start := time.Now()
 
+		migSess := fmt.Sprintf("migration-%d", time.Now().UnixNano())
 		// Begin transaction for atomic migration step (Scope-134)
-		if _, err := coord.ExecuteSessionSQLContext(ctx, "migration", "BEGIN TRANSACTION;"); err != nil {
+		if _, err := coord.ExecuteSessionSQLContext(ctx, migSess, "BEGIN TRANSACTION;"); err != nil {
 			return appliedRecords, fmt.Errorf("migration %s begin transaction failed: %w", mf.Version, err)
 		}
 
 		var migrationErr error
 		for stmtIdx, stmt := range stmts {
-			res, err := coord.ExecuteSessionSQLContext(ctx, "migration", stmt)
+			res, err := coord.ExecuteSessionSQLContext(ctx, migSess, stmt)
 			if err != nil {
 				migrationErr = fmt.Errorf("migration %s statement %d failed: %w", mf.Version, stmtIdx+1, err)
 				break
@@ -301,7 +302,7 @@ func Up(ctx context.Context, coord engine.SQLCoordinator, dir string, steps int)
 		}
 
 		if migrationErr != nil {
-			_, _ = coord.ExecuteSessionSQLContext(ctx, "migration", "ROLLBACK TRANSACTION;")
+			_, _ = coord.ExecuteSessionSQLContext(ctx, migSess, "ROLLBACK TRANSACTION;")
 			return appliedRecords, migrationErr
 		}
 
@@ -314,12 +315,13 @@ func Up(ctx context.Context, coord engine.SQLCoordinator, dir string, steps int)
 			escapeSQL(mf.Version), escapeSQL(mf.Name), escapeSQL(appliedAt), durationMS,
 		)
 
-		if _, err := coord.ExecuteSessionSQLContext(ctx, "migration", recordSQL); err != nil {
-			_, _ = coord.ExecuteSessionSQLContext(ctx, "migration", "ROLLBACK TRANSACTION;")
+		if _, err := coord.ExecuteSessionSQLContext(ctx, migSess, recordSQL); err != nil {
+			_, _ = coord.ExecuteSessionSQLContext(ctx, migSess, "ROLLBACK TRANSACTION;")
 			return appliedRecords, fmt.Errorf("failed to record migration %s in _migrations table: %w", mf.Version, err)
 		}
 
-		if _, err := coord.ExecuteSessionSQLContext(ctx, "migration", "COMMIT TRANSACTION;"); err != nil {
+		if _, err := coord.ExecuteSessionSQLContext(ctx, migSess, "COMMIT TRANSACTION;"); err != nil {
+			_, _ = coord.ExecuteSessionSQLContext(ctx, migSess, "ROLLBACK TRANSACTION;")
 			return appliedRecords, fmt.Errorf("failed to commit migration %s transaction: %w", mf.Version, err)
 		}
 

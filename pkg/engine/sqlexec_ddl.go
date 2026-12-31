@@ -2631,13 +2631,15 @@ func (s *Coordinator) execSingleAlterAction(tableName string, act proc.AlterTabl
 		if err := s.renameTable(cs, tableName, newName); err != nil {
 			return nil, err
 		}
+		s.recordDDLRenameTable(cs, tableName, newName)
 		if newDisplay != "" && newDisplay != newName {
-			_ = s.alterTable(cs, newName, func(sch *storage.TableSchema) error {
+			if err := s.alterTable(cs, newName, func(sch *storage.TableSchema) error {
 				sch.DisplayName = newDisplay
 				return nil
-			})
+			}); err != nil {
+				return nil, err
+			}
 		}
-		s.recordDDLRenameTable(cs, tableName, newName)
 		s.InvalidatePKBypassCache()
 		return &QueryResult{
 			Success:    true,
