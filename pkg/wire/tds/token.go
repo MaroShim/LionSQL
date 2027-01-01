@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"math"
 	"math/big"
 	"strconv"
@@ -575,20 +576,7 @@ func writeTypeInfo(buf *bytes.Buffer, col ColumnInfo) {
 		buf.WriteByte(16)
 	case TypeDecimalN, TypeNumericN:
 		// [MS-TDS] 2.2.5.4: MaxLength (1B: 5/9/13/17), Precision (1B: 1..38), Scale (1B: 0..Precision)
-		maxLen := byte(col.Size)
-		if maxLen != 5 && maxLen != 9 && maxLen != 13 && maxLen != 17 {
-			maxLen = 17
-		}
-		prec := col.Precision
-		if prec < 1 || prec > 38 {
-			prec = 38
-		}
-		scale := col.Scale
-		if scale < 0 {
-			scale = 0
-		} else if scale > prec {
-			scale = prec
-		}
+		maxLen, prec, scale := normalizeTdsDecimalMeta(col)
 		buf.WriteByte(maxLen)
 		buf.WriteByte(byte(prec))
 		buf.WriteByte(byte(scale))
@@ -1286,6 +1274,26 @@ func encodeGUID(val any) []byte {
 }
 
 // decodeGUID decodes a 16-byte Windows GUID Mixed-Endian binary representation into canonical RFC 4122 UUID string.
+// normalizeTdsDecimalMeta returns canonical (maxLen, precision, scale) shared by
+// writeTypeInfo and writeTdsDecimalValue so metadata and payload never diverge.
+func normalizeTdsDecimalMeta(col ColumnInfo) (byte, int, int) {
+	maxLen := byte(col.Size)
+	if maxLen != 5 && maxLen != 9 && maxLen != 13 && maxLen != 17 {
+		maxLen = 17
+	}
+	prec := col.Precision
+	if prec < 1 || prec > 38 {
+		prec = 38
+	}
+	scale := col.Scale
+	if scale < 0 {
+		scale = 0
+	} else if scale > prec {
+		scale = prec
+	}
+	return maxLen, prec, scale
+}
+
 // writeTdsDecimalValue serializes a value as [MS-TDS] 2.2.5.4 DECIMALNTYPE/NUMERICNTYPE:
 // 1-byte length (17), 1-byte sign (0x00 negative, 0x01 non-negative), 16-byte little-endian magnitude.
 func writeTdsDecimalValue(buf *bytes.Buffer, col ColumnInfo, val any) {
@@ -1331,13 +1339,8 @@ func writeTdsDecimalValue(buf *bytes.Buffer, col ColumnInfo, val any) {
 		}
 	}
 
-	targetScale := int32(col.Scale)
-	if targetScale < 0 {
-		targetScale = 0
-	} else if targetScale > 38 {
-		targetScale = 38
-	}
-	rescaled := d.Rescale(targetScale)
+	_, _, normScale := normalizeTdsDecimalMeta(col)
+	rescaled := d.Rescale(int32(normScale))
 	unscaled := rescaled.UnscaledValue()
 	if unscaled == nil {
 		unscaled = big.NewInt(0)
@@ -1352,6 +1355,7 @@ func writeTdsDecimalValue(buf *bytes.Buffer, col ColumnInfo, val any) {
 	}
 	be := new(big.Int).Abs(unscaled).Bytes()
 	if len(be) > 16 {
+		log.Printf("[TDS-DECIMAL-ERROR] column %q decimal magnitude exceeds 128 bits (scale=%d)", col.Name, normScale)
 		buf.WriteByte(0)
 		return
 	}

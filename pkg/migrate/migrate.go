@@ -283,6 +283,7 @@ func Up(ctx context.Context, coord engine.SQLCoordinator, dir string, steps int)
 		start := time.Now()
 
 		migSess := fmt.Sprintf("migration-%d", time.Now().UnixNano())
+		defer coord.CloseSession(migSess)
 		// Begin transaction for atomic migration step (Scope-134)
 		if _, err := coord.ExecuteSessionSQLContext(ctx, migSess, "BEGIN TRANSACTION;"); err != nil {
 			return appliedRecords, fmt.Errorf("migration %s begin transaction failed: %w", mf.Version, err)

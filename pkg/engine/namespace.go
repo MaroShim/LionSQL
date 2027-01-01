@@ -228,7 +228,7 @@ func (s *Coordinator) resolveLogicalTable(cs *ClientSession, rawIdent string) (d
 	}
 
 	if targetDB == "" {
-		if explicitDB != "" {
+		if explicitDB != "" && isDefaultLogicalDB(explicitDB) {
 			return "", "", tblPart, tblPart
 		}
 		return "", "", tblPart, rawIdent

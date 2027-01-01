@@ -3667,20 +3667,22 @@ func formatColumnValue(val any, oid int32, isBinary bool) []byte {
 	}
 	switch oid {
 	case 23, 26: // INT4, OID fallback for non-standard numeric/string types
-		var n uint32
-		if i, err := strconv.ParseInt(fmt.Sprintf("%v", val), 10, 64); err == nil {
-			n = uint32(i)
+		i, err := strconv.ParseInt(fmt.Sprintf("%v", val), 10, 64)
+		if err != nil || i < math.MinInt32 || i > math.MaxInt32 {
+			log.Printf("[PGWIRE-ENCODE-ERROR] value %v overflows INT4/OID (%d)", val, oid)
+			return nil
 		}
 		b := make([]byte, 4)
-		binary.BigEndian.PutUint32(b, n)
+		binary.BigEndian.PutUint32(b, uint32(i))
 		return b
 	case 20: // INT8 fallback
-		var n int64
-		if i, err := strconv.ParseInt(fmt.Sprintf("%v", val), 10, 64); err == nil {
-			n = i
+		i, err := strconv.ParseInt(fmt.Sprintf("%v", val), 10, 64)
+		if err != nil {
+			log.Printf("[PGWIRE-ENCODE-ERROR] value %v invalid for INT8", val)
+			return nil
 		}
 		b := make([]byte, 8)
-		binary.BigEndian.PutUint64(b, uint64(n))
+		binary.BigEndian.PutUint64(b, uint64(i))
 		return b
 	case 21: // INT2 fallback
 		var n int16

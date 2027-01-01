@@ -801,9 +801,6 @@ func extractLogicalDBFromTableName(tableName string) string {
 			return rest[:idx]
 		}
 	}
-	if idx := strings.IndexByte(rest, '_'); idx > 0 {
-		return rest[:idx]
-	}
 	return ""
 }
 
@@ -2279,9 +2276,15 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 		return f.tryExecViaQueryExecutor(sql)
 	}
 
-	leftTable := f.resolveTable(cleanSymbol(qInfo.TableName))
+	rawLeft := cleanSymbol(qInfo.TableName)
+	leftTable := f.resolveTable(rawLeft)
+	tableRewritten := false
 	if qInfo.TableName != leftTable {
+		if qInfo.TableAlias == "" {
+			qInfo.TableAlias = rawLeft
+		}
 		qInfo.TableName = leftTable
+		tableRewritten = true
 	}
 	leftSchema, err := getTable(leftTable)
 	if err != nil {
@@ -2321,6 +2324,7 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 				j.Alias = rawRight
 			}
 			j.Table = rightTable
+			tableRewritten = true
 		}
 		rSchema, err := getTable(rightTable)
 		if err != nil {
@@ -2335,8 +2339,9 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 	}
 
 	var plan *planner.PlanNode
-	// If query has no variable where clause or variable was already bound, check CachedPlan
-	if queryData != nil && qInfo.WhereClause == "" {
+	// Do not share CachedPlan across logical databases or when table names were rewritten by resolveTable.
+	canCachePlan := queryData != nil && qInfo.WhereClause == "" && f.currentDatabase == "" && !tableRewritten
+	if canCachePlan {
 		if cachedPlan, ok := queryData.GetCachedPlan().(*planner.PlanNode); ok && cachedPlan != nil {
 			plan = cachedPlan.Clone()
 		}
@@ -2344,7 +2349,7 @@ func (f *VMFrame) execRelQuery(sql string, queryData *proc.RelQueryData) ([]map[
 
 	if plan == nil {
 		plan = p.BuildMultiJoinPlanWithStats(qInfo, leftSchema, nil, rightSchemas, nil)
-		if queryData != nil && qInfo.WhereClause == "" {
+		if canCachePlan {
 			queryData.SetCachedPlan(plan.Clone())
 		}
 	}

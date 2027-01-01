@@ -379,15 +379,20 @@ checkAs:
 		if !strings.EqualFold(rawRetType, "TRIGGER") {
 			sub := NewParser(NewLexer(bodyStr))
 			if parsed, err := sub.parseStatement(); err == nil && parsed != nil {
-				// Only adopt the parsed PL/pgSQL body when it compiles cleanly to T-SQL VDBE;
-				// otherwise keep the empty stub for unsupported PL/pgSQL helpers (e.g. docmost).
-				if _, cerr := CompileFunction(&CreateFunctionStmt{
-					Name:       funcName,
-					Params:     params,
-					ReturnType: retType,
-					Body:       parsed,
-				}); cerr == nil {
-					body = parsed
+				for sub.curTokenIs(TokenSemicolon) {
+					sub.nextToken()
+				}
+				// Only adopt the parsed PL/pgSQL body when the entire body parsed cleanly to EOF
+				// and compiles to T-SQL VDBE; otherwise keep the empty stub (e.g. docmost).
+				if sub.curTokenIs(TokenEOF) {
+					if _, cerr := CompileFunction(&CreateFunctionStmt{
+						Name:       funcName,
+						Params:     params,
+						ReturnType: retType,
+						Body:       parsed,
+					}); cerr == nil {
+						body = parsed
+					}
 				}
 			}
 		}

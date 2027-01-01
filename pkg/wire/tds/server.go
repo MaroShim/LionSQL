@@ -3601,6 +3601,10 @@ func (s *Server) lookupDecimalColumnMeta(query string, colIdx int, colName strin
 		return 0, 0, false
 	}
 
+	// Skip multi-table JOIN queries where picking the first FROM table could misbind aliases.
+	if sqlutil.ContainsKeyword(trimmed, "JOIN", true) {
+		return 0, 0, false
+	}
 	var tblName string
 	lex := proc.NewLexer(trimmed)
 	var prev proc.Token
@@ -3960,7 +3964,11 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 				if rawV == nil {
 					continue
 				}
-				switch v := unwrapTdsOutputValue(rawV).(type) {
+				u := unwrapTdsOutputValue(rawV)
+				if u == nil {
+					continue
+				}
+				switch v := u.(type) {
 				case storage.Decimal:
 					if int(v.Scale()) > scale {
 						scale = int(v.Scale())
@@ -3999,6 +4007,9 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 				if precision < 1 || precision > 38 {
 					precision = 38
 				}
+				if precision < scale {
+					precision = scale
+				}
 			}
 		}
 
@@ -4009,7 +4020,11 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 				if rawV == nil {
 					continue
 				}
-				switch v := unwrapTdsOutputValue(rawV).(type) {
+				u := unwrapTdsOutputValue(rawV)
+				if u == nil {
+					continue
+				}
+				switch v := u.(type) {
 				case int, int64, int32, int16, int8:
 					iv := toInt64(v)
 					if colType == TypeBitN {
@@ -4072,7 +4087,11 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 				if rawV == nil {
 					continue
 				}
-				switch v := unwrapTdsOutputValue(rawV).(type) {
+				u := unwrapTdsOutputValue(rawV)
+				if u == nil {
+					continue
+				}
+				switch v := u.(type) {
 				case string:
 					if len(v) > maxBytes {
 						colSize = -1

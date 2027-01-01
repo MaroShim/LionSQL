@@ -78,3 +78,37 @@ func TestTDS_DecimalColumnInference_AndMixedDemotion(t *testing.T) {
 		t.Fatalf("expected mixed column to demote to TypeNVarChar, got %+v", infos[1])
 	}
 }
+
+func TestTDS_DecimalBoxedNull_AndScaleClampParity(t *testing.T) {
+	srv := &Server{}
+	d1, _ := storage.ParseDecimal("12.34")
+	res := &engine.QueryResult{
+		Columns:     []string{"amt"},
+		ColumnTypes: []storage.DataType{storage.TypeDecimal},
+		Rows: []map[string]any{
+			{"amt": d1},
+			{"amt": storage.NullValue(storage.TypeDecimal)},
+		},
+	}
+	infos := srv.inferColumnInfosWithQuery(res, "SELECT amt FROM t;")
+	if infos[0].Type != TypeNumericN {
+		t.Fatalf("boxed NULL must not demote TypeNumericN to TypeNVarChar, got %+v", infos[0])
+	}
+
+	// Precision < Scale must clamp identically in writeTypeInfo and writeTdsDecimalValue
+	col := ColumnInfo{Name: "amt", Type: TypeNumericN, Size: 17, Precision: 5, Scale: 6}
+	var meta, row bytes.Buffer
+	writeTypeInfo(&meta, col)
+	if meta.Bytes()[2] != 5 || meta.Bytes()[3] != 5 {
+		t.Fatalf("expected clamped (prec=5, scale=5), got %v", meta.Bytes())
+	}
+	val, _ := storage.ParseDecimal("1.23456")
+	writeTdsDecimalValue(&row, col, val)
+	var be [16]byte
+	for i := 0; i < 16; i++ {
+		be[i] = row.Bytes()[2+15-i]
+	}
+	if got := new(big.Int).SetBytes(be[:]).String(); got != "123456" {
+		t.Fatalf("expected magnitude 123456 at clamped scale 5, got %s", got)
+	}
+}

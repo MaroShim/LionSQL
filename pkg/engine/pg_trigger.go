@@ -411,8 +411,12 @@ func rewritePGTriggerInsertValues(stmt string) (string, bool) {
 	if !hasNew && !hasOld {
 		return "", false
 	}
+	if hasNew && hasOld {
+		// Rewriting both OLD. and NEW. against a single inserted/deleted table would silently corrupt OLD values.
+		return "", false
+	}
 	src := "inserted"
-	if hasOld && !hasNew {
+	if hasOld {
 		src = "deleted"
 	}
 	return prefix + " SELECT " + strings.Join(rewritten, ", ") + " FROM " + src, true
@@ -423,10 +427,32 @@ func stripPGQualifier(expr, qual string) (string, bool) {
 	b.Grow(len(expr))
 	found := false
 	inSingle := false
+	inDouble := false
+	inLineComment := false
+	inBlockComment := false
 	qlen := len(qual)
 	i := 0
 	for i < len(expr) {
 		ch := expr[i]
+		if inLineComment {
+			b.WriteByte(ch)
+			if ch == '\n' {
+				inLineComment = false
+			}
+			i++
+			continue
+		}
+		if inBlockComment {
+			b.WriteByte(ch)
+			if ch == '*' && i+1 < len(expr) && expr[i+1] == '/' {
+				b.WriteByte('/')
+				inBlockComment = false
+				i += 2
+				continue
+			}
+			i++
+			continue
+		}
 		if inSingle {
 			b.WriteByte(ch)
 			if ch == '\'' {
@@ -440,8 +466,39 @@ func stripPGQualifier(expr, qual string) (string, bool) {
 			i++
 			continue
 		}
+		if inDouble {
+			b.WriteByte(ch)
+			if ch == '"' {
+				if i+1 < len(expr) && expr[i+1] == '"' {
+					b.WriteByte('"')
+					i += 2
+					continue
+				}
+				inDouble = false
+			}
+			i++
+			continue
+		}
+		if ch == '-' && i+1 < len(expr) && expr[i+1] == '-' {
+			inLineComment = true
+			b.WriteString("--")
+			i += 2
+			continue
+		}
+		if ch == '/' && i+1 < len(expr) && expr[i+1] == '*' {
+			inBlockComment = true
+			b.WriteString("/*")
+			i += 2
+			continue
+		}
 		if ch == '\'' {
 			inSingle = true
+			b.WriteByte(ch)
+			i++
+			continue
+		}
+		if ch == '"' {
+			inDouble = true
 			b.WriteByte(ch)
 			i++
 			continue

@@ -3,6 +3,7 @@ package wire
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -145,12 +146,18 @@ func encodePgBinaryNumeric(val any) []byte {
 	case int64:
 		dec = storage.NewDecimalFromInt(v, 0)
 	case float64:
+		if math.IsNaN(v) {
+			return []byte{0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00} // PG NUMERIC_NAN
+		}
 		parsed, err := storage.ParseDecimal(strconv.FormatFloat(v, 'f', -1, 64))
 		if err != nil {
 			return encodeZeroNumeric(0)
 		}
 		dec = parsed
 	case float32:
+		if math.IsNaN(float64(v)) {
+			return []byte{0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00} // PG NUMERIC_NAN
+		}
 		parsed, err := storage.ParseDecimal(strconv.FormatFloat(float64(v), 'f', -1, 32))
 		if err != nil {
 			return encodeZeroNumeric(0)

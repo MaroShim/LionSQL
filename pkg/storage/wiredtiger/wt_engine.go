@@ -5915,7 +5915,10 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 		if _, gerr := tx.getRawBytesLocked(tableName, newPK); gerr == nil {
 			return storage.ErrKeyExists
 		}
-		origRec, _ := decodeRecord(tbl, oldData)
+		origRec, decErr := decodeRecord(tbl, oldData)
+		if decErr != nil {
+			return fmt.Errorf("failed to decode original record for PK move: %w", decErr)
+		}
 		// Single unified path for PK move: delete oldPK without firing ON DELETE CASCADE
 		// (so UNIQUE secondary indexes on unchanged columns do not self-collide),
 		// insert newPK, then propagate ON UPDATE CASCADE / RESTRICT to any child FKs.
@@ -5924,28 +5927,39 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 		}
 		if err := tx.insertLocked(tableName, tbl, existing); err != nil {
 			if origRec != nil {
-				_ = tx.insertLocked(tableName, tbl, origRec)
+				if rErr := tx.insertLocked(tableName, tbl, origRec); rErr != nil {
+					return fmt.Errorf("%w (restore oldPK failed: %v)", err, rErr)
+				}
 			}
 			return err
 		}
 		var childRefs []fkengine.ChildReference
 		if tx.sess.engine.hasChildFKRefs(tbl.Name) {
-			tx.sess.engine.mu.RLock()
-			for childName, td := range tx.sess.engine.tables {
-				for _, fk := range td.ForeignKeys {
-					if strings.EqualFold(fk.ParentTable, tbl.Name) {
-						childRefs = append(childRefs, fkengine.ChildReference{ChildTable: childName, FK: fk})
+			// Use lock-free tablesMapSnap to avoid AB-BA deadlock with DDL holding e.mu.Lock -> evictAllCursors -> sess.mu.Lock.
+			if tablesPtr := tx.sess.engine.tablesMapSnap.Load(); tablesPtr != nil {
+				for childName, td := range *tablesPtr {
+					if td == nil || len(td.ForeignKeys) == 0 {
+						continue
+					}
+					for _, fk := range td.ForeignKeys {
+						if strings.EqualFold(fk.ParentTable, tbl.Name) {
+							childRefs = append(childRefs, fkengine.ChildReference{ChildTable: childName, FK: fk})
+						}
 					}
 				}
 			}
-			tx.sess.engine.mu.RUnlock()
 		}
 		if len(childRefs) > 0 && origRec != nil {
 			adapter := &wtFkAdapter{tx: tx}
 			fke := fkengine.New(adapter)
 			if err := fke.HandleParentUpdate(tbl.Name, origRec, existing, childRefs, 0); err != nil {
-				_ = tx.deleteWithOptionsLocked(tableName, newPK, 0, true)
-				_ = tx.insertLocked(tableName, tbl, origRec)
+				// Best-effort revert of parent row; child cascades are reverted if caller rolls back tx.
+				if dErr := tx.deleteWithOptionsLocked(tableName, newPK, 0, true); dErr != nil {
+					return fmt.Errorf("%w (revert newPK failed: %v)", err, dErr)
+				}
+				if rErr := tx.insertLocked(tableName, tbl, origRec); rErr != nil {
+					return fmt.Errorf("%w (restore oldPK failed: %v)", err, rErr)
+				}
 				return err
 			}
 		}

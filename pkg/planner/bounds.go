@@ -382,7 +382,14 @@ func ParseWhereConditions(where string) (map[string]string, map[string]*IndexRan
 					continue
 				}
 				if ref, isRef := rightExpr.(*proc.ColumnRefExpr); isRef {
-					if !strings.Contains(part, `"`+ref.Name+`"`) {
+					// Only treat double-quoted RHS tokens as string literals; checking the full `part`
+					// substring falsely matches a quoted LHS operand such as `WHERE "b" = b`.
+					if eqIdx := sqlutil.FindTopLevelChar(part, '='); eqIdx != -1 {
+						rhsTrim := strings.TrimSpace(part[eqIdx+1:])
+						if rhsTrim != `"`+ref.Name+`"` {
+							continue
+						}
+					} else {
 						continue
 					}
 				} else if hasColRef(rightExpr) {
