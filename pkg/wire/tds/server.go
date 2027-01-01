@@ -3597,10 +3597,16 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 		colType := TypeNVarChar
 		colSize := 4000
 		scale := 0
+		precision := 0
 		nullable := true
 
 		lowerCol := strings.ToLower(colName)
-		if lowerCol == "create_date" || lowerCol == "modify_date" || lowerCol == "createdate" || lowerCol == "modifydate" {
+		isSchemaDecimal := i < len(res.ColumnTypes) && res.ColumnTypes[i] == storage.TypeDecimal
+		if isSchemaDecimal {
+			colType = TypeNumericN
+			colSize = 17
+			precision = 38
+		} else if lowerCol == "create_date" || lowerCol == "modify_date" || lowerCol == "createdate" || lowerCol == "modifydate" {
 			colType = TypeDateTimeN
 			colSize = 8
 		} else if strings.Contains(lowerCol, "datetimeoffset") || strings.Contains(lowerCol, "offset") {
@@ -3644,9 +3650,9 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 			colSize = 1
 		}
 
-		// Scan non-null sample values from rows
+		// Scan non-null sample values from rows (skip heuristic override when schema type is already DECIMAL)
 		numSampleRows := tdsResultRowCount(res.Rows, res.Values)
-		for rowIdx := 0; rowIdx < numSampleRows; rowIdx++ {
+		for rowIdx := 0; !isSchemaDecimal && rowIdx < numSampleRows; rowIdx++ {
 			if rawV := tdsSampleRowVal(res, rowIdx, i, colName); rawV != nil {
 				v := unwrapTdsOutputValue(rawV)
 				if v == nil {
@@ -3676,6 +3682,16 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 				case float64:
 					colType = TypeFltN
 					colSize = 8
+				case storage.Decimal:
+					colType = TypeNumericN
+					colSize = 17
+					precision = 38
+					scale = int(val.Scale())
+				case *storage.Decimal:
+					colType = TypeNumericN
+					colSize = 17
+					precision = 38
+					scale = int(val.Scale())
 				case bool:
 					colType = TypeBitN
 					colSize = 1
@@ -3822,6 +3838,55 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 			}
 		}
 
+		// Compute max scale across all rows for TypeNumericN/TypeDecimalN and demote on non-numeric values.
+		if colType == TypeNumericN || colType == TypeDecimalN {
+			for rowIdx := 0; rowIdx < numSampleRows; rowIdx++ {
+				rawV := tdsSampleRowVal(res, rowIdx, i, colName)
+				if rawV == nil {
+					continue
+				}
+				switch v := unwrapTdsOutputValue(rawV).(type) {
+				case storage.Decimal:
+					if int(v.Scale()) > scale {
+						scale = int(v.Scale())
+					}
+				case *storage.Decimal:
+					if v != nil && int(v.Scale()) > scale {
+						scale = int(v.Scale())
+					}
+				case int, int64, int32, int16, int8:
+					// Integers convert cleanly into DECIMAL/NUMERIC
+				case string:
+					if d, err := storage.ParseDecimal(strings.TrimSpace(v)); err == nil {
+						if int(d.Scale()) > scale {
+							scale = int(d.Scale())
+						}
+					} else {
+						colType = TypeNVarChar
+						colSize = 4000
+						precision = 0
+						scale = 0
+					}
+				default:
+					colType = TypeNVarChar
+					colSize = 4000
+					precision = 0
+					scale = 0
+				}
+				if colType == TypeNVarChar {
+					break
+				}
+			}
+			if colType == TypeNumericN || colType == TypeDecimalN {
+				if scale > 38 {
+					scale = 38
+				}
+				if precision < 1 || precision > 38 {
+					precision = 38
+				}
+			}
+		}
+
 		// Prevent TypeBitN / TypeIntN truncation when later rows promote to int, float, datetime, decimal, or string.
 		if colType == TypeIntN || colType == TypeBitN {
 			for rowIdx := 0; rowIdx < numSampleRows; rowIdx++ {
@@ -3846,8 +3911,17 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 					colType = TypeFltN
 					colSize = 8
 				case storage.Decimal:
-					colType = TypeNVarChar
-					colSize = 4000
+					colType = TypeNumericN
+					colSize = 17
+					precision = 38
+					scale = int(v.Scale())
+				case *storage.Decimal:
+					if v != nil {
+						colType = TypeNumericN
+						colSize = 17
+						precision = 38
+						scale = int(v.Scale())
+					}
 				case string:
 					s := strings.TrimSpace(v)
 					if s == "" {
@@ -3905,12 +3979,13 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 		}
 
 		cols[i] = ColumnInfo{
-			Name:     cleanCol,
-			Type:     colType,
-			Size:     colSize,
-			Scale:    scale,
-			Nullable: nullable,
-			IsPLP:    colSize == -1,
+			Name:      cleanCol,
+			Type:      colType,
+			Size:      colSize,
+			Scale:     scale,
+			Precision: precision,
+			Nullable:  nullable,
+			IsPLP:     colSize == -1,
 		}
 	}
 

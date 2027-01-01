@@ -409,7 +409,7 @@ func WriteRowDirectValues(destBuf *bytes.Buffer, cols []ColumnInfo, values []any
 // writeNullColumnValue writes the type-specific NULL marker for a column value.
 func writeNullColumnValue(destBuf *bytes.Buffer, col ColumnInfo) {
 	switch col.Type {
-	case TypeIntN, TypeFltN, TypeBitN, TypeDateTimeN, TypeDateN, TypeTimeN, TypeDateTime2N, TypeDateTimeOffsetN, TypeGuid:
+	case TypeIntN, TypeFltN, TypeBitN, TypeDateTimeN, TypeDateN, TypeTimeN, TypeDateTime2N, TypeDateTimeOffsetN, TypeGuid, TypeDecimalN, TypeNumericN:
 		destBuf.WriteByte(0)
 	default:
 		if col.IsPLP || col.Size == -1 {

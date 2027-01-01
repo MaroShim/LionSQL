@@ -650,10 +650,10 @@ func ParseCTEs(query string) ([]CTEInfo, string) {
 			}
 		}
 		cteName = strings.Trim(cteName, "\"`[]")
-		if asIdx < 0 || asIdx+2 > len(cur) {
+		if asIdx < 0 || asIdx+3 > len(cur) {
 			break
 		}
-		afterAs := strings.TrimSpace(cur[asIdx+2:])
+		afterAs := strings.TrimSpace(cur[asIdx+3:])
 		// Optional PostgreSQL [NOT] MATERIALIZED keyword before '('
 		if rem, ok := sqlutil.TrimAnyPrefixKeyword(afterAs, "NOT MATERIALIZED", "MATERIALIZED"); ok {
 			afterAs = rem

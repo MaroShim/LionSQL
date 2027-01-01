@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 	"sync"
@@ -572,6 +573,25 @@ func writeTypeInfo(buf *bytes.Buffer, col ColumnInfo) {
 	case TypeGuid:
 		// [MS-TDS] 2.2.5.5.1.1: GUIDTYPE is BYTELEN_TYPE with MaxLength 16 (0x10)
 		buf.WriteByte(16)
+	case TypeDecimalN, TypeNumericN:
+		// [MS-TDS] 2.2.5.4: MaxLength (1B: 5/9/13/17), Precision (1B: 1..38), Scale (1B: 0..Precision)
+		maxLen := byte(col.Size)
+		if maxLen != 5 && maxLen != 9 && maxLen != 13 && maxLen != 17 {
+			maxLen = 17
+		}
+		prec := col.Precision
+		if prec < 1 || prec > 38 {
+			prec = 38
+		}
+		scale := col.Scale
+		if scale < 0 {
+			scale = 0
+		} else if scale > prec {
+			scale = prec
+		}
+		buf.WriteByte(maxLen)
+		buf.WriteByte(byte(prec))
+		buf.WriteByte(byte(scale))
 	case TypeNVarChar:
 		if col.IsPLP || col.Size == -1 {
 			_ = binary.Write(buf, binary.LittleEndian, uint16(0xFFFF))
@@ -686,6 +706,9 @@ func writeColumnValue(buf *bytes.Buffer, col ColumnInfo, val any) {
 			binary.LittleEndian.PutUint64(b[:], math.Float64bits(fltVal))
 			buf.Write(b[:])
 		}
+
+	case TypeDecimalN, TypeNumericN:
+		writeTdsDecimalValue(buf, col, val)
 
 	case TypeBitN:
 		bitVal := toBool(val)
@@ -1263,6 +1286,81 @@ func encodeGUID(val any) []byte {
 }
 
 // decodeGUID decodes a 16-byte Windows GUID Mixed-Endian binary representation into canonical RFC 4122 UUID string.
+// writeTdsDecimalValue serializes a value as [MS-TDS] 2.2.5.4 DECIMALNTYPE/NUMERICNTYPE:
+// 1-byte length (17), 1-byte sign (0x00 negative, 0x01 non-negative), 16-byte little-endian magnitude.
+func writeTdsDecimalValue(buf *bytes.Buffer, col ColumnInfo, val any) {
+	var d storage.Decimal
+	switch v := val.(type) {
+	case storage.Decimal:
+		d = v
+	case *storage.Decimal:
+		if v == nil {
+			buf.WriteByte(0)
+			return
+		}
+		d = *v
+	case int, int64, int32, int16, int8:
+		d = storage.NewDecimalFromInt(toInt64(v), 0)
+	case float64:
+		if parsed, err := storage.ParseDecimal(strconv.FormatFloat(v, 'f', -1, 64)); err == nil {
+			d = parsed
+		} else {
+			buf.WriteByte(0)
+			return
+		}
+	case float32:
+		if parsed, err := storage.ParseDecimal(strconv.FormatFloat(float64(v), 'f', -1, 32)); err == nil {
+			d = parsed
+		} else {
+			buf.WriteByte(0)
+			return
+		}
+	case string:
+		if parsed, err := storage.ParseDecimal(strings.TrimSpace(v)); err == nil {
+			d = parsed
+		} else {
+			buf.WriteByte(0)
+			return
+		}
+	default:
+		if parsed, err := storage.ParseDecimal(strings.TrimSpace(fmt.Sprintf("%v", val))); err == nil {
+			d = parsed
+		} else {
+			buf.WriteByte(0)
+			return
+		}
+	}
+
+	targetScale := int32(col.Scale)
+	if targetScale < 0 {
+		targetScale = 0
+	} else if targetScale > 38 {
+		targetScale = 38
+	}
+	rescaled := d.Rescale(targetScale)
+	unscaled := rescaled.UnscaledValue()
+	if unscaled == nil {
+		unscaled = big.NewInt(0)
+	}
+
+	var out [18]byte
+	out[0] = 17 // 1 byte sign + 16 bytes little-endian 128-bit magnitude
+	if unscaled.Sign() < 0 {
+		out[1] = 0x00
+	} else {
+		out[1] = 0x01
+	}
+	be := new(big.Int).Abs(unscaled).Bytes()
+	if len(be) > 16 {
+		buf.WriteByte(0)
+		return
+	}
+	for i := 0; i < len(be); i++ {
+		out[2+i] = be[len(be)-1-i]
+	}
+	buf.Write(out[:])
+}
+
 func decodeGUID(wire []byte) string {
 	if len(wire) < 16 {
 		return ""
