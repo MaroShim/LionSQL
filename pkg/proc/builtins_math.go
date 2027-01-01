@@ -93,6 +93,13 @@ func evalMathBuiltin(upper string, args []storage.Value) storage.Value {
 			}
 			return storage.IntValue(args[0].IVal)
 		}
+		if args[0].Type == storage.TypeDecimal {
+			d := args[0].DVal
+			if d.UnscaledValue() != nil && d.UnscaledValue().Sign() < 0 {
+				return storage.DecimalValueFromDecimal(d.Neg())
+			}
+			return storage.DecimalValueFromDecimal(d)
+		}
 		if n, ok := toFloatNum(args[0]); ok {
 			absVal := math.Abs(n)
 			if args[0].Type != storage.TypeFloat && args[0].Type != storage.TypeReal {

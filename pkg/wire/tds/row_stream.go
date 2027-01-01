@@ -8,6 +8,7 @@ import (
 	"io"
 	"strconv"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"lionsql/pkg/storage"
@@ -331,7 +332,12 @@ func formatTdsValueAsBytes(dst []byte, val any) []byte {
 	case float32:
 		return strconv.AppendFloat(dst, float64(v), 'g', -1, 32)
 	case bool:
-		return strconv.AppendBool(dst, v)
+		if v {
+			return append(dst, '1')
+		}
+		return append(dst, '0')
+	case time.Time:
+		return v.UTC().AppendFormat(dst, "2006-01-02 15:04:05")
 	case storage.Value:
 		if v.IsNull {
 			return dst
@@ -342,7 +348,12 @@ func formatTdsValueAsBytes(dst []byte, val any) []byte {
 		case storage.TypeVarChar, storage.TypeJSON:
 			return append(dst, v.SVal...)
 		case storage.TypeBool:
-			return strconv.AppendBool(dst, v.BVal)
+			if v.BVal {
+				return append(dst, '1')
+			}
+			return append(dst, '0')
+		case storage.TypeDateTime:
+			return v.TVal.UTC().AppendFormat(dst, "2006-01-02 15:04:05")
 		default:
 			return append(dst, v.String()...)
 		}
