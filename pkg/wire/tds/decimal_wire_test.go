@@ -111,4 +111,19 @@ func TestTDS_DecimalBoxedNull_AndScaleClampParity(t *testing.T) {
 	if got := new(big.Int).SetBytes(be[:]).String(); got != "123456" {
 		t.Fatalf("expected magnitude 123456 at clamped scale 5, got %s", got)
 	}
+
+	// #8: >128-bit magnitude must fail safely (length byte 0) without panicking.
+	huge, err := storage.ParseDecimal("9999999999999999999999999999999999999999")
+	if err == nil {
+		var hugeBuf bytes.Buffer
+		writeTdsDecimalValue(&hugeBuf, ColumnInfo{Name: "h", Type: TypeNumericN, Size: 17, Precision: 38, Scale: 0}, huge)
+		if hugeBuf.Len() != 1 || hugeBuf.Bytes()[0] != 0 {
+			t.Fatalf("expected safe 0x00 marker for >128-bit decimal, got %x", hugeBuf.Bytes())
+		}
+	}
+
+	// #10: lookupDecimalColumnMeta must skip multi-table JOIN queries to avoid alias misbinding.
+	if _, _, ok := srv.lookupDecimalColumnMeta("SELECT b.amount FROM t1 a JOIN t2 b ON a.id = b.id;", 0, "amount", 1); ok {
+		t.Fatalf("expected lookupDecimalColumnMeta to skip JOIN query")
+	}
 }
