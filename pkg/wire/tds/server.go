@@ -3589,6 +3589,115 @@ func extractForceStringProjections(query string, numCols int) []bool {
 	return flags
 }
 
+// lookupDecimalColumnMeta resolves a result column back to its underlying table schema
+// DECIMAL/NUMERIC column when QueryResult.ColumnTypes does not carry the type (e.g.
+// subqueries, ABS(col), NULLIF(col, 0), COALESCE(col, ...), OUTPUT INSERTED.col).
+func (s *Server) lookupDecimalColumnMeta(query string, colIdx int, colName string, colCount int) (int, int, bool) {
+	if s == nil || s.engine == nil || query == "" {
+		return 0, 0, false
+	}
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		return 0, 0, false
+	}
+
+	var tblName string
+	lex := proc.NewLexer(trimmed)
+	var prev proc.Token
+	for {
+		tok := lex.NextToken()
+		if tok.Type == proc.TokenEOF {
+			break
+		}
+		if (prev.Type == proc.TokenFrom || prev.Type == proc.TokenInto || prev.Type == proc.TokenUpdate ||
+			strings.EqualFold(prev.Literal, "FROM") || strings.EqualFold(prev.Literal, "INTO") || strings.EqualFold(prev.Literal, "UPDATE")) &&
+			tok.Type == proc.TokenIdent && tok.Literal != "" {
+			tblName = strings.Trim(tok.Literal, "[]\"'`")
+			if _, bare, ok := proc.ParseQualifiedIdent(tblName); ok {
+				tblName = bare
+			}
+			break
+		}
+		prev = tok
+	}
+	if tblName == "" {
+		return 0, 0, false
+	}
+	schema, err := s.engine.GetTable(tblName)
+	if err != nil || schema == nil {
+		return 0, 0, false
+	}
+
+	cand := strings.Trim(strings.TrimSpace(colName), "[]\"'`")
+	if _, bare, ok := proc.ParseQualifiedIdent(cand); ok {
+		cand = bare
+	}
+	if col, _, found := schema.FindColumn(cand); found && col.Type == storage.TypeDecimal {
+		p := col.Precision
+		if p < 1 || p > 38 {
+			p = 38
+		}
+		return p, col.Scale, true
+	}
+
+	if !sqlutil.HasPrefixKeyword(trimmed, "SELECT") {
+		return 0, 0, false
+	}
+	fIdx := sqlutil.FindTopLevelKeyword(trimmed, "FROM")
+	if fIdx <= 6 {
+		return 0, 0, false
+	}
+	sPart := strings.TrimSpace(trimmed[6:fIdx])
+	if sqlutil.HasPrefixKeyword(sPart, "DISTINCT") {
+		sPart = strings.TrimSpace(sPart[8:])
+	}
+	projs := sqlutil.SplitTopLevel(sPart, ',')
+	if len(projs) != colCount || colIdx < 0 || colIdx >= len(projs) {
+		return 0, 0, false
+	}
+	expr := strings.TrimSpace(projs[colIdx])
+	if e, _, hasAs := sqlutil.SplitAsAlias(expr); hasAs {
+		expr = strings.TrimSpace(e)
+	}
+	expr = unwrapDecimalWrapperExpr(expr)
+	if _, bare, ok := proc.ParseQualifiedIdent(expr); ok {
+		expr = bare
+	}
+	if col, _, found := schema.FindColumn(strings.Trim(expr, "[]\"'`")); found && col.Type == storage.TypeDecimal {
+		p := col.Precision
+		if p < 1 || p > 38 {
+			p = 38
+		}
+		return p, col.Scale, true
+	}
+	return 0, 0, false
+}
+
+func unwrapDecimalWrapperExpr(expr string) string {
+	cur := strings.TrimSpace(expr)
+	for depth := 0; depth < 4; depth++ {
+		upper := strings.ToUpper(cur)
+		unwrapped := false
+		for _, fn := range []string{"ABS(", "NULLIF(", "COALESCE(", "ISNULL("} {
+			if strings.HasPrefix(upper, fn) {
+				openIdx := len(fn) - 1
+				if closeIdx := sqlutil.FindMatchingParen(cur, openIdx); closeIdx == len(cur)-1 {
+					args := sqlutil.SplitTopLevel(cur[openIdx+1:closeIdx], ',')
+					if len(args) > 0 {
+						cur = strings.TrimSpace(args[0])
+						unwrapped = true
+						break
+					}
+				}
+			}
+		}
+		if !unwrapped {
+			break
+		}
+	}
+	return cur
+}
+
 func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string) []ColumnInfo {
 	cols := make([]ColumnInfo, len(res.Columns))
 	forceString := extractForceStringProjections(query, len(res.Columns))
@@ -3606,6 +3715,12 @@ func (s *Server) inferColumnInfosWithQuery(res *engine.QueryResult, query string
 			colType = TypeNumericN
 			colSize = 17
 			precision = 38
+		} else if p, sc, ok := s.lookupDecimalColumnMeta(query, i, colName, len(res.Columns)); ok {
+			isSchemaDecimal = true
+			colType = TypeNumericN
+			colSize = 17
+			precision = p
+			scale = sc
 		} else if lowerCol == "create_date" || lowerCol == "modify_date" || lowerCol == "createdate" || lowerCol == "modifydate" {
 			colType = TypeDateTimeN
 			colSize = 8
