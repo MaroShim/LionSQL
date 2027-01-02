@@ -119,10 +119,11 @@ func (c *Coordinator) SetOnCloseSessionMidway(fn func(sessID string)) {
 	c.onCloseSessionMidway = fn
 }
 
-// SetDevMode enables or disables verbose query error logging on this coordinator.
+// SetDevMode enables or disables verbose query error logging and compat fallback tracing on this coordinator.
 func (c *Coordinator) SetDevMode(enabled bool) {
 	if c != nil {
 		c.devMode.Store(enabled)
+		sqlutil.SetCompatTraceEnabled(enabled)
 	}
 }
 

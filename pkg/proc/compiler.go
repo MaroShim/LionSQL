@@ -101,6 +101,7 @@ func Compile(sql string) (*Program, error) {
 			if fb := GetProcedureFallback(); fb != nil {
 				fbStmt, fbErr := fb(sql)
 				if fbErr == nil && fbStmt != nil {
+					sqlutil.RecordCompatTrace(sqlutil.TraceAntlrFallback, "tsql", sql)
 					return CompileProcedure(fbStmt)
 				}
 				if fbErr != nil {

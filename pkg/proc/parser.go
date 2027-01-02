@@ -249,6 +249,7 @@ func Parse(sql string) (*CreateProcStmt, error) {
 		if fb := GetProcedureFallback(); fb != nil {
 			fbStmt, fbErr := fb(sql)
 			if fbErr == nil && fbStmt != nil {
+				sqlutil.RecordCompatTrace(sqlutil.TraceAntlrFallback, "tsql", sql)
 				return fbStmt, nil
 			}
 		}

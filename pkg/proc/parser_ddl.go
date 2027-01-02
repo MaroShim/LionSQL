@@ -397,6 +397,7 @@ checkAs:
 			}
 		}
 		if body == nil {
+			sqlutil.RecordCompatTrace(sqlutil.TracePlpgsqlStub, "postgres", funcName)
 			body = &BlockStmt{Statements: []Statement{}}
 		}
 	} else if p.curTokenIs(TokenLParen) {

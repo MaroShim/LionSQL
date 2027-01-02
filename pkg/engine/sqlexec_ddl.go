@@ -1704,6 +1704,7 @@ func (s *Coordinator) execCreateTrigger(query string, start time.Time, cs *Clien
 						synth := fmt.Sprintf("CREATE TRIGGER %s ON %s AFTER %s AS %s",
 							trgStmt.Name, trgStmt.Table, strings.Join(trgStmt.Events, ", "), translated)
 						if parsed, pErr := proc.ParseTrigger(synth); pErr == nil && parsed != nil {
+							sqlutil.RecordCompatTrace(sqlutil.TracePGTriggerRewrite, "postgres", trgStmt.Name+"->"+fnName)
 							trgStmt.Body = parsed.Body
 						}
 					}

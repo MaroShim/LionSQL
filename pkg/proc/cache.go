@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+
+	"lionsql/pkg/sqlutil"
 )
 
 const maxPlanCacheEntries = 4096
@@ -47,6 +49,7 @@ func (c *PlanCache) GetOrCompile(script string) (*CreateProcStmt, error) {
 	if err != nil {
 		if fb := GetProcedureFallback(); fb != nil {
 			if fbPlan, fbErr := fb(script); fbErr == nil && fbPlan != nil {
+				sqlutil.RecordCompatTrace(sqlutil.TraceAntlrFallback, "tsql", script)
 				plan = fbPlan
 				err = nil
 			}

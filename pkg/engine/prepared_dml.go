@@ -75,6 +75,7 @@ func (s *Coordinator) PrepareDMLPlan(rawQuery string) (*PreparedDMLPlan, error) 
 		sqlutil.ContainsKeyword(trimmed, "JOIN", true) ||
 		sqlutil.ContainsKeyword(trimmed, "WITH", true) ||
 		sqlutil.ContainsKeyword(trimmed, "TOP", true) {
+		sqlutil.RecordCompatTrace(sqlutil.TraceDMLSlowFallback, "postgres", trimmed)
 		return nil, nil
 	}
 
