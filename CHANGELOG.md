@@ -7,6 +7,73 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.99.3] - 2027-01-02
+
+### Added
+- expand speckit_oracle coverage and fix PG fn/trigger and T-SQL cursor batches (5c2737d3)
+- encode DECIMAL as TypeNumericN and fix ParseCTEs UTF-8 offset (522cd17e)
+- add opt-in compat fallback trace counters and -dev logging (OBS-COMPAT-TRACE-1) (8394e9d1)
+
+### Fixed
+- widen INT4 OID to INT8 for int64 results and expand DDL/cast fuzzing (245d05f2)
+- use metadata-only DDL rollback and snapshot writtenTables per savepoint (5aa5a0f0)
+- apply INT8 OID widening on all result paths and add savepoint DDL reopen test (6aec219b)
+- satisfy nilerr in DDL rollback table lookups (8113fc6a)
+- fix RBAC norm/DENY ALL, binary int/numeric bounds, DONEINPROC count, and BCP UTF-16LE (320b4d5b)
+- fix RollbackTo early return, DDL evictAllCursors lock order, and wtTx.closed race (c1827606)
+- revert index cols on rename rollback, check DROP/CREATE sentinels, and propagate rollback row errors (c14a0760)
+- skip col-to-col/placeholder seeks, fix subFrame.logs race, window intSum, and MAX cast (759cbc12)
+- reset cursor state, propagate child ctx/flags, clean DB drop, unique migrate session, cloneWebhook, ScanPgParams (4358dca4)
+- fix PK-update key move, default-DB 3-tier names, OLD trigger rewrite (521148ac)
+- move PK key on WiredTiger UPDATE and fix PGWire SMALLINT/window rank OIDs (6f7a34dd)
+- unify PK-move via skipFK delete to preserve UNIQUE indexes and FK cascade (154c778c)
+- hydrate persisted UDFs on coordinator startup and add batch 4 subsystem tests (469b2a16)
+- hydrate persisted triggers on coordinator startup and add batch 5 tests (847daf64)
+- resolve logical DB tables inside triggers and add batch 6 restore tests (c5cd34c5)
+- support underscore logical DB names in triggers and resolve tables in execRelQuery (522134d6)
+- rebind triggers on RENAME TABLE and resolve 3-tier trigger tables (2921e9b8)
+- rebind triggers on RENAME TABLE rollback and persist catalog in reopen test (192874e5)
+- prevent AB-BA deadlock between AlterTableInTx and UpdateRow PK move (99d62de5)
+- guard int64 bounds in anyToLiteralExpr to stop clamping large floats to MaxInt64 (b319caf9)
+- preserve literal storage.DataType across constant folding via anyToLiteralExprWithType (60412317)
+- add Invariant 20 and guard float64-to-int64 narrowing casts (8f35fe56)
+- resolve 5 failing engine tests (DROP INDEX, cursor batch, BCP prefix, schema INSERT) (71d3912b)
+- prevent ParseFilter infinite loop on lone !/&/| and add 3 native fuzz targets (681a05f4)
+- fall back to empty stub for uncompilable PL/pgSQL dollar-quoted bodies (docmost Gate 7) (44cb8835)
+- preserve schema-qualified names when targetDB is empty and explicitDB is unset (slt_proc Gate 3) (d84f7733)
+- refine PGWire OIDs for CAST SMALLINT/BIGINT, SUM/COALESCE, and int arithmetic (1d32bf83)
+- unwrap WITH CTEs, derived subqueries, and views for exact PGWire strict-types OIDs (b12f0e69)
+- guard ParseCTEs against trailing AS without body and keep fuzz repro (251fe126)
+- resolve DECIMAL schema metadata for subqueries, ABS/NULLIF/COALESCE, and OUTPUT (cf92a0fc)
+- preserve DECIMAL in ABS() and format bool/time consistently in TDS text columns (5555f876)
+- resolve all 18 v0.99.2..HEAD adversarial audit findings across wt, engine, proc, planner, wire, and tds (df49b8e9)
+- return Msg 8152 for >8000-byte implicit string-to-int coercion (80cdd963)
+- avoid UTF-8 byte-offset panic in ParseCTEs (7f86f1de)
+
+### Documentation
+- update 14 core Korean docs to v0.99.2 and add English translations (39cadb0b)
+- index 11 bilingual docs in doc/README.md and doc/README.ko.md (a7df029b)
+- add bilingual 2026 year-in-review chronicle (Sep 15 to Dec 31) (8d022795)
+- link bilingual 2026 year-in-review in notes README (d9a34353)
+- register OBS-COMPAT-TRACE-1 pre-1.0 opt-in dialect/fallback trace task (1ad0a239)
+- document OBS-COMPAT-TRACE-1 in operations, compatibility guide, and changelog (353fef3b)
+- add chronological ADR-033 to ADR-052 and add pre-tag ADR sync checklist (01088a21)
+- mark OBS-COMPAT-TRACE-1 DONE via sprint CLI (93e7d144)
+
+### Changed
+- update lionsql to v0.99.2 (575e70e3)
+- add nested savepoint DDL rollback regression test (12f0a89f)
+- add batch 3 fuzz regression tests for multi-row PK, FK chains, logical DBs, and TRUNCATE (f61fb664)
+- add batch 8 logical DB proc/savepoint/reopen and multi-row PG trigger tests (08a30c83)
+- add batch 10 float 1e20 round-trip and WT AlterTable/PK-update deadlock tests (85acbe43)
+- add batch 11 regression suite and 4 native Go fuzz targets (157ad783)
+- add native Go fuzz targets for proc, json/decimal, like/clauses, and eval (6f8b54bf)
+- add native Go fuzz targets for TDS, PGWire numeric/copy, index codec, and planner (48532f8e)
+- add native Go fuzz targets for RLS EvaluateRule and ReplayWAL (f2111639)
+- add native Go fuzz targets for auth, cdc arrow coerce, and TDS rpc_output (5f754d9b)
+- add scripts/run_native_fuzz.sh for all 20 native Go fuzz targets (b6b3a632)
+- add regression tests for remaining v0.99.3 adversarial findings (6072f39b)
+
 ### Added
 - add opt-in compatibility/translation fallback tracing (`OBS-COMPAT-TRACE-1`) with atomic counters (`antlr_fallback`, `plpgsql_stub`, `pg_trigger_rewrite`, `dml_slow_fallback`) and bounded `-dev` `[COMPAT-TRACE]` logs (`pkg/sqlutil/compat_trace.go`, `Coordinator.SetDevMode`) (8394e9d1)
 
