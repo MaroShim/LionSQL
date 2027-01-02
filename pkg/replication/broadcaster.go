@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"lionsql/pkg/storage/memengine"
+	"lionsql/pkg/storage"
 )
 
 // ErrWALHistoryPurged is returned when the requested from_lsn is older than the earliest
@@ -23,7 +23,7 @@ var ErrInvalidLSN = errors.New("replication error: requested from_lsn cannot be 
 type WALBroadcaster struct {
 	mu           sync.RWMutex
 	subscribers  map[string]*subscriber
-	history      []memengine.WALRecord
+	history      []storage.WALRecord
 	historyTimes []time.Time
 	historyCap   int
 	historyHead  int
@@ -34,7 +34,7 @@ type WALBroadcaster struct {
 type subscriber struct {
 	id         string
 	remoteAddr string
-	ch         chan memengine.WALRecord
+	ch         chan storage.WALRecord
 	ackedLSN   int64
 	lastSeen   time.Time
 	connected  time.Time
@@ -55,14 +55,14 @@ func NewWALBroadcaster(historyCap int) *WALBroadcaster {
 	}
 	return &WALBroadcaster{
 		subscribers:  make(map[string]*subscriber),
-		history:      make([]memengine.WALRecord, historyCap),
+		history:      make([]storage.WALRecord, historyCap),
 		historyTimes: make([]time.Time, historyCap),
 		historyCap:   historyCap,
 	}
 }
 
 // Broadcast sends a committed WAL record to all active subscribers and caches it in the history buffer.
-func (b *WALBroadcaster) Broadcast(rec memengine.WALRecord) {
+func (b *WALBroadcaster) Broadcast(rec storage.WALRecord) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -106,7 +106,7 @@ func (b *WALBroadcaster) Broadcast(rec memengine.WALRecord) {
 // Subscribe registers a replica subscriber starting from the requested fromLSN.
 // It pre-populates the channel with buffered historical records if fromLSN is behind.
 // If fromLSN has already been purged from the history ring buffer, ErrWALHistoryPurged is returned.
-func (b *WALBroadcaster) Subscribe(replicaID, remoteAddr string, fromLSN int64, bufSize int) (<-chan memengine.WALRecord, func(), error) {
+func (b *WALBroadcaster) Subscribe(replicaID, remoteAddr string, fromLSN int64, bufSize int) (<-chan storage.WALRecord, func(), error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -138,7 +138,7 @@ func (b *WALBroadcaster) Subscribe(replicaID, remoteAddr string, fromLSN int64, 
 		bufSize = b.historyLen + 64
 	}
 
-	ch := make(chan memengine.WALRecord, bufSize)
+	ch := make(chan storage.WALRecord, bufSize)
 	sub := &subscriber{
 		id:         replicaID,
 		remoteAddr: remoteAddr,

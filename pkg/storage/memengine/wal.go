@@ -18,56 +18,37 @@ import (
 	"lionsql/pkg/storage"
 )
 
-// FsyncPolicy defines the disk synchronization frequency for AOF logs.
-type FsyncPolicy int
+// FsyncPolicy aliases the canonical storage.FsyncPolicy for backwards compatibility.
+type FsyncPolicy = storage.FsyncPolicy
 
 const (
-	// FsyncEverySec syncs the AOF file every second in the background (Redis default, recommended).
-	FsyncEverySec FsyncPolicy = iota
-	// FsyncAlways syncs the AOF file synchronously on every commit (Zero data loss).
-	FsyncAlways
-	// FsyncNone lets the operating system handle disk flushing (Maximum throughput).
-	FsyncNone
+	FsyncEverySec = storage.FsyncEverySec
+	FsyncAlways   = storage.FsyncAlways
+	FsyncNone     = storage.FsyncNone
 )
 
-// WALOpType represents the type of mutation stored in the WAL.
-type WALOpType string
+// WALOpType aliases the canonical storage.WALOpType for backwards compatibility.
+type WALOpType = storage.WALOpType
 
 const (
-	OpCreateTable   WALOpType = "CREATE_TABLE"
-	OpDropTable     WALOpType = "DROP_TABLE"
-	OpRenameTable   WALOpType = "RENAME_TABLE"
-	OpCreateIndex   WALOpType = "CREATE_INDEX"
-	OpDropIndex     WALOpType = "DROP_INDEX"
-	OpInsert        WALOpType = "INSERT"
-	OpUpdate        WALOpType = "UPDATE"
-	OpDelete        WALOpType = "DELETE"
-	OpTruncateTable WALOpType = "TRUNCATE_TABLE"
-	OpDropPartition WALOpType = "DROP_PARTITION"
-	OpAlterTable    WALOpType = "ALTER_TABLE"
+	OpCreateTable   = storage.WALOpCreateTable
+	OpDropTable     = storage.WALOpDropTable
+	OpRenameTable   = storage.WALOpRenameTable
+	OpCreateIndex   = storage.WALOpCreateIndex
+	OpDropIndex     = storage.WALOpDropIndex
+	OpInsert        = storage.WALOpInsert
+	OpUpdate        = storage.WALOpUpdate
+	OpDelete        = storage.WALOpDelete
+	OpTruncateTable = storage.WALOpTruncateTable
+	OpDropPartition = storage.WALOpDropPartition
+	OpAlterTable    = storage.WALOpAlterTable
 )
 
-// WALOp represents a single atomic row or DDL mutation.
-type WALOp struct {
-	Type        WALOpType            `json:"type" msgpack:"type"`
-	Table       string               `json:"table" msgpack:"table"`
-	Key         string               `json:"key,omitempty" msgpack:"key,omitempty"`
-	Data        []byte               `json:"data,omitempty" msgpack:"data,omitempty"`
-	Record      storage.Record       `json:"record,omitempty" msgpack:"record,omitempty"`
-	BaseVer     int64                `json:"base_ver,omitempty" msgpack:"base_ver,omitempty"`
-	Schema      *storage.TableSchema `json:"schema,omitempty" msgpack:"schema,omitempty"`
-	Column      *storage.Column      `json:"column,omitempty" msgpack:"column,omitempty"`
-	IndexSchema *storage.IndexSchema `json:"index_schema,omitempty" msgpack:"index_schema,omitempty"`
-	IndexName   string               `json:"index_name,omitempty" msgpack:"index_name,omitempty"`
-}
+// WALOp aliases the canonical storage.WALOp for backwards compatibility.
+type WALOp = storage.WALOp
 
-// WALRecord represents a committed transaction batch in the AOF log.
-type WALRecord struct {
-	LSN       int64   `json:"lsn" msgpack:"lsn"`
-	TxID      int64   `json:"tx_id" msgpack:"tx_id"`
-	Timestamp int64   `json:"ts" msgpack:"ts"`
-	Ops       []WALOp `json:"ops" msgpack:"ops"`
-}
+// WALRecord aliases the canonical storage.WALRecord for backwards compatibility.
+type WALRecord = storage.WALRecord
 
 // WALWriter handles thread-safe append-only logging with configurable fsync policies and MessagePack binary frames.
 type WALWriter struct {

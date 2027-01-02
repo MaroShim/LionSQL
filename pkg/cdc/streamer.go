@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"lionsql/pkg/storage"
-	"lionsql/pkg/storage/memengine"
 )
 
 // Streamer coordinates CDC event ingestion, ring-buffer caching, and real-time streaming.
@@ -56,7 +55,7 @@ func NewStreamer(historyCap int) *Streamer {
 // OnWALRecord is the engine hook callback invoked when an atomic transaction commits.
 // IMPORTANT ([RULE:LockHierarchy]): Never call back into storage.Engine from OnWALRecord,
 // as storage engines invoke this hook while holding walOrderMu (and e.mu on DDL).
-func (s *Streamer) OnWALRecord(rec memengine.WALRecord) {
+func (s *Streamer) OnWALRecord(rec storage.WALRecord) {
 	if s.closed.Load() {
 		return
 	}

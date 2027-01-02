@@ -577,7 +577,7 @@ type Engine struct {
 	parentDeleteSeq atomic.Uint64
 	childRefSeq     atomic.Uint64
 	lockShards  [numWTLockShards]wtLockShard
-	walHook     func(rec memengine.WALRecord)
+	walHook     func(rec storage.WALRecord)
 	hasHook     atomic.Bool
 	walOrderMu  sync.Mutex
 	lsnSaveMu   sync.Mutex
@@ -650,12 +650,12 @@ func New() *Engine {
 		sessions:  make(map[*WTSession]struct{}),
 		rowCounts: make(map[string]*atomic.Int64),
 	}
-	e.fsyncPolicy.Store(int32(memengine.FsyncEverySec))
+	e.fsyncPolicy.Store(int32(storage.FsyncEverySec))
 	return e
 }
 
 // SetFsyncPolicy configures the journal synchronization policy (FsyncNone, FsyncEverySec, FsyncAlways).
-func (e *Engine) SetFsyncPolicy(policy memengine.FsyncPolicy) {
+func (e *Engine) SetFsyncPolicy(policy storage.FsyncPolicy) {
 	e.fsyncPolicy.Store(int32(policy))
 }
 
@@ -670,8 +670,8 @@ func (e *Engine) MaxDataBytes() int64 {
 }
 
 // FsyncPolicy returns the current journal synchronization policy.
-func (e *Engine) FsyncPolicy() memengine.FsyncPolicy {
-	return memengine.FsyncPolicy(e.fsyncPolicy.Load())
+func (e *Engine) FsyncPolicy() storage.FsyncPolicy {
+	return storage.FsyncPolicy(e.fsyncPolicy.Load())
 }
 
 // SyncCount returns the number of journal log_flush(sync=on) calls issued by group commit or periodic sync.
@@ -769,7 +769,7 @@ func (e *Engine) startPeriodicSync(stopCh <-chan struct{}) {
 			if curLSN := e.nextLSN.Load(); curLSN > e.lastSavedLSN.Load() {
 				_ = e.saveLSN()
 			}
-			if e.FsyncPolicy() == memengine.FsyncEverySec {
+			if e.FsyncPolicy() == storage.FsyncEverySec {
 				seq := e.writeSeq.Load()
 				if seq > e.syncedSeq.Load() {
 					if err := e.syncUpTo(sess, seq); err != nil {
@@ -897,7 +897,7 @@ func atomicWriteFileSynced(target string, data []byte) error {
 }
 
 // SetWALHook registers a callback that is synchronously invoked whenever a transaction commits or DDL executes.
-func (e *Engine) SetWALHook(fn func(rec memengine.WALRecord)) {
+func (e *Engine) SetWALHook(fn func(rec storage.WALRecord)) {
 	e.walOrderMu.Lock()
 	defer e.walOrderMu.Unlock()
 	e.walHook = fn
@@ -905,14 +905,14 @@ func (e *Engine) SetWALHook(fn func(rec memengine.WALRecord)) {
 }
 
 // AddWALHook registers an additional callback invoked whenever a transaction commits or DDL executes.
-func (e *Engine) AddWALHook(fn func(rec memengine.WALRecord)) {
+func (e *Engine) AddWALHook(fn func(rec storage.WALRecord)) {
 	e.walOrderMu.Lock()
 	defer e.walOrderMu.Unlock()
 	prev := e.walHook
 	if prev == nil {
 		e.walHook = fn
 	} else {
-		e.walHook = func(rec memengine.WALRecord) {
+		e.walHook = func(rec storage.WALRecord) {
 			prev(rec)
 			fn(rec)
 		}
@@ -921,12 +921,12 @@ func (e *Engine) AddWALHook(fn func(rec memengine.WALRecord)) {
 }
 
 // recordWALLocked assigns a monotonically ordered LSN and invokes walHook under walOrderMu.
-func (e *Engine) recordWALLocked(ops []memengine.WALOp) memengine.WALRecord {
+func (e *Engine) recordWALLocked(ops []storage.WALOp) storage.WALRecord {
 	if len(ops) == 0 {
-		return memengine.WALRecord{}
+		return storage.WALRecord{}
 	}
 	e.walOrderMu.Lock()
-	rec := memengine.WALRecord{
+	rec := storage.WALRecord{
 		LSN:       e.nextLSN.Add(1),
 		Timestamp: time.Now().UnixNano(),
 		Ops:       ops,
@@ -1684,8 +1684,8 @@ func (e *Engine) CreateTableInTx(tx storage.Transaction, schema *storage.TableSc
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
-	e.recordWALLocked([]memengine.WALOp{{
-		Type:   memengine.OpCreateTable,
+	e.recordWALLocked([]storage.WALOp{{
+		Type:   storage.WALOpCreateTable,
 		Table:  schema.Name,
 		Schema: schema,
 	}})
@@ -1772,8 +1772,8 @@ func (e *Engine) DropTableInTx(tx storage.Transaction, tableName string) error {
 		e.clearPendingDrop(physBase)
 		return err
 	}
-	e.recordWALLocked([]memengine.WALOp{{
-		Type:  memengine.OpDropTable,
+	e.recordWALLocked([]storage.WALOp{{
+		Type:  storage.WALOpDropTable,
 		Table: tbl.Name,
 	}})
 	clearWTTxTableTracking(tx, tbl.Name)
@@ -2024,7 +2024,7 @@ func (e *Engine) truncatePermTables(tableNames []string, cascade bool) error {
 	}
 	defer C.go_wt_session_close(sess)
 
-	var walOps []memengine.WALOp
+	var walOps []storage.WALOp
 	for _, tbl := range targetSet {
 		e.evictAllCursors(tbl.Name)
 		if tbl.PhysicalName != "" && tbl.PhysicalName != tbl.Name {
@@ -2064,8 +2064,8 @@ func (e *Engine) truncatePermTables(tableNames []string, cascade bool) error {
 			if cnt := e.getRowCountAtomicLocked(tbl.Name); cnt != nil {
 				cnt.Store(0)
 			}
-			walOps = append(walOps, memengine.WALOp{
-				Type:  memengine.OpTruncateTable,
+			walOps = append(walOps, storage.WALOp{
+				Type:  storage.WALOpTruncateTable,
 				Table: tbl.Name,
 			})
 		}
@@ -2235,8 +2235,8 @@ func (e *Engine) DropPartition(tableName, partitionName string) error {
 				cnt.Store(0)
 			}
 		}
-		e.recordWALLocked([]memengine.WALOp{{
-			Type:  memengine.OpDropPartition,
+		e.recordWALLocked([]storage.WALOp{{
+			Type:  storage.WALOpDropPartition,
 			Table: tbl.Name,
 			Key:   partitionName,
 		}})
@@ -2440,8 +2440,8 @@ func (e *Engine) AddColumnInTx(tx storage.Transaction, tableName string, col *st
 	}
 
 	if !storage.IsTemporaryTable(tableName) {
-		e.recordWALLocked([]memengine.WALOp{{
-			Type:   memengine.OpAlterTable,
+		e.recordWALLocked([]storage.WALOp{{
+			Type:   storage.WALOpAlterTable,
 			Table:  tableName,
 			Column: col,
 		}})
@@ -2567,8 +2567,8 @@ func (e *Engine) RenameTableInTx(tx storage.Transaction, oldName, newName string
 
 	// [AUDIT-FULL-013] Record OpRenameTable WAL operation
 	if !oldTemp {
-		e.recordWALLocked([]memengine.WALOp{{
-			Type:  memengine.OpRenameTable,
+		e.recordWALLocked([]storage.WALOp{{
+			Type:  storage.WALOpRenameTable,
 			Table: targetNew,
 			Key:   targetOld,
 		}})
@@ -2706,8 +2706,8 @@ func (e *Engine) AlterTableInTx(tx storage.Transaction, tableName string, mutato
 
 		if !storage.IsTemporaryTable(tableName) {
 			walSchema := trialSchema.Clone()
-			e.recordWALLocked([]memengine.WALOp{{
-				Type:   memengine.OpAlterTable,
+			e.recordWALLocked([]storage.WALOp{{
+				Type:   storage.WALOpAlterTable,
 				Table:  tableName,
 				Schema: &walSchema,
 			}})
@@ -3619,8 +3619,8 @@ func (e *Engine) CreateIndexInTx(tx storage.Transaction, index *storage.IndexSch
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
-	e.recordWALLocked([]memengine.WALOp{{
-		Type:        memengine.OpCreateIndex,
+	e.recordWALLocked([]storage.WALOp{{
+		Type:        storage.WALOpCreateIndex,
 		Table:       t.Name,
 		IndexSchema: index,
 	}})
@@ -3681,8 +3681,8 @@ func (e *Engine) DropIndexInTx(tx storage.Transaction, tableName, indexName stri
 	if err := e.saveCatalog(); err != nil {
 		return err
 	}
-	e.recordWALLocked([]memengine.WALOp{{
-		Type:      memengine.OpDropIndex,
+	e.recordWALLocked([]storage.WALOp{{
+		Type:      storage.WALOpDropIndex,
 		Table:     tableName,
 		IndexName: indexName,
 	}})
@@ -4107,7 +4107,7 @@ type WTTx struct {
 	spRefLocks        map[string]int
 	spNames           []string
 	tempSpPreCreated  map[string]bool
-	walOps            []memengine.WALOp
+	walOps            []storage.WALOp
 	spWALIndices      map[string]int
 	spWrittenTables   map[string]map[string]uint64
 	tableCache        map[string]*storage.TableSchema
@@ -5229,8 +5229,8 @@ func (tx *WTTx) batchInsertRowsLocked(tableName string, tbl *storage.TableSchema
 		if hasHook {
 			recCopy := make([]byte, len(recBytes))
 			copy(recCopy, recBytes)
-			tx.walOps = append(tx.walOps, memengine.WALOp{
-				Type:  memengine.OpInsert,
+			tx.walOps = append(tx.walOps, storage.WALOp{
+				Type:  storage.WALOpInsert,
 				Table: tableName,
 				Key:   p.pkStr,
 				Data:  recCopy,
@@ -5488,8 +5488,8 @@ func (tx *WTTx) insertRowLocked(tableName string, tbl *storage.TableSchema, row 
 	if tx.sess.engine.hasHook.Load() && !storage.IsTemporaryTable(tableName) {
 		recCopy := make([]byte, len(recBytes))
 		copy(recCopy, recBytes)
-		tx.walOps = append(tx.walOps, memengine.WALOp{
-			Type:  memengine.OpInsert,
+		tx.walOps = append(tx.walOps, storage.WALOp{
+			Type:  storage.WALOpInsert,
 			Table: tableName,
 			Key:   pkStr,
 			Data:  recCopy,
@@ -5673,8 +5673,8 @@ func (tx *WTTx) insertLocked(tableName string, tbl *storage.TableSchema, record 
 	if tx.sess.engine.hasHook.Load() && !storage.IsTemporaryTable(tableName) {
 		recCopy := make([]byte, len(recBytes))
 		copy(recCopy, recBytes)
-		tx.walOps = append(tx.walOps, memengine.WALOp{
-			Type:  memengine.OpInsert,
+		tx.walOps = append(tx.walOps, storage.WALOp{
+			Type:  storage.WALOpInsert,
 			Table: tableName,
 			Key:   pkStr,
 			Data:  recCopy,
@@ -5844,8 +5844,8 @@ func (tx *WTTx) UpdateRow(tableName string, pk storage.Value, row storage.Row) e
 		if tx.sess.engine.hasHook.Load() && !storage.IsTemporaryTable(tableName) {
 			recCopy := make([]byte, len(recBytes))
 			copy(recCopy, recBytes)
-			tx.walOps = append(tx.walOps, memengine.WALOp{
-				Type:  memengine.OpUpdate,
+			tx.walOps = append(tx.walOps, storage.WALOp{
+				Type:  storage.WALOpUpdate,
 				Table: tableName,
 				Key:   pkStr,
 				Data:  recCopy,
@@ -6137,8 +6137,8 @@ func (tx *WTTx) updateLocked(tableName string, tbl *storage.TableSchema, pk stor
 	if tx.sess.engine.hasHook.Load() && !storage.IsTemporaryTable(tableName) {
 		recCopy := make([]byte, len(recBytes))
 		copy(recCopy, recBytes)
-		tx.walOps = append(tx.walOps, memengine.WALOp{
-			Type:  memengine.OpUpdate,
+		tx.walOps = append(tx.walOps, storage.WALOp{
+			Type:  storage.WALOpUpdate,
 			Table: tableName,
 			Key:   pk.String(),
 			Data:  recCopy,
@@ -6314,8 +6314,8 @@ func (tx *WTTx) deleteWithOptionsLocked(tableName string, pk storage.Value, dept
 		tx.undoLog = append(tx.undoLog, physRec)
 	}
 	if tx.sess.engine.hasHook.Load() && !storage.IsTemporaryTable(tableName) {
-		tx.walOps = append(tx.walOps, memengine.WALOp{
-			Type:  memengine.OpDelete,
+		tx.walOps = append(tx.walOps, storage.WALOp{
+			Type:  storage.WALOpDelete,
 			Table: tableName,
 			Key:   pk.String(),
 		})
@@ -7716,7 +7716,7 @@ func (tx *WTTx) Commit() error {
 	var commitCfg *C.char
 	if hasWrites && !tx.opts.ReadOnly {
 		switch tx.sess.engine.FsyncPolicy() {
-		case memengine.FsyncAlways, memengine.FsyncEverySec:
+		case storage.FsyncAlways, storage.FsyncEverySec:
 			// Commit to WiredTiger's log buffer without per-tx fsync; FsyncAlways
 			// batches durable disk flushes via leader/follower group commit (syncUpTo).
 			commitCfg = cSyncOff
@@ -7768,12 +7768,12 @@ func (tx *WTTx) Commit() error {
 		}
 	}
 	seq := eng.writeSeq.Add(1)
-	if eng.FsyncPolicy() == memengine.FsyncAlways || forceSync {
+	if eng.FsyncPolicy() == storage.FsyncAlways || forceSync {
 		if err := eng.syncUpTo(tx.sess.sess, seq); err != nil {
 			eng.markTainted(err)
 			return fmt.Errorf("%w: wiredtiger fsync failed: %v", storage.ErrEngineTainted, err)
 		}
-	} else if eng.FsyncPolicy() == memengine.FsyncEverySec {
+	} else if eng.FsyncPolicy() == storage.FsyncEverySec {
 		if err := eng.flushOSTo(tx.sess.sess, seq); err != nil {
 			eng.markTainted(err)
 			return fmt.Errorf("%w: wiredtiger log_flush(sync=off) failed: %v", storage.ErrEngineTainted, err)

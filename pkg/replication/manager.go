@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"lionsql/pkg/storage"
-	"lionsql/pkg/storage/memengine"
 )
 
 // Config configures the availability group replication manager.
@@ -111,10 +110,10 @@ func NewManager(cfg Config) (*Manager, error) {
 
 	// Wire engine WAL hook if supported by engine
 	type walHookable interface {
-		SetWALHook(fn func(rec memengine.WALRecord))
+		SetWALHook(fn func(rec storage.WALRecord))
 	}
 	if wh, ok := m.eng.(walHookable); ok {
-		wh.SetWALHook(func(rec memengine.WALRecord) {
+		wh.SetWALHook(func(rec storage.WALRecord) {
 			m.mu.RLock()
 			isPrimary := m.role == RolePrimary
 			m.mu.RUnlock()

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"lionsql/pkg/storage"
-	"lionsql/pkg/storage/memengine"
 )
 
 // WiredTigerOpenConfig defines the canonical, verified configuration passed to wiredtiger_open.
@@ -123,16 +122,16 @@ func (e *Engine) CurrentLSN() int64 {
 	return 0
 }
 
-func (e *Engine) SetWALHook(fn func(rec memengine.WALRecord)) {}
-func (e *Engine) AddWALHook(fn func(rec memengine.WALRecord)) {}
+func (e *Engine) SetWALHook(fn func(rec storage.WALRecord)) {}
+func (e *Engine) AddWALHook(fn func(rec storage.WALRecord)) {}
 
-func (e *Engine) SetFsyncPolicy(policy memengine.FsyncPolicy) {}
+func (e *Engine) SetFsyncPolicy(policy storage.FsyncPolicy) {}
 
 func (e *Engine) SetMaxDataBytes(bytes int64) {}
 
 func (e *Engine) MaxDataBytes() int64 { return 0 }
 
-func (e *Engine) FsyncPolicy() memengine.FsyncPolicy { return memengine.FsyncEverySec }
+func (e *Engine) FsyncPolicy() storage.FsyncPolicy { return storage.FsyncEverySec }
 
 func (e *Engine) SyncCount() int64 { return 0 }
 

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"lionsql/pkg/storage"
-	"lionsql/pkg/storage/memengine"
 )
 
 // OpType represents the mutation operation in the CDC stream.
@@ -70,7 +69,7 @@ func RecordToMap(rec storage.Record) map[string]any {
 }
 
 // WALRecordToChangeEvents extracts individual ChangeEvents from a committed WALRecord.
-func WALRecordToChangeEvents(rec memengine.WALRecord) []ChangeEvent {
+func WALRecordToChangeEvents(rec storage.WALRecord) []ChangeEvent {
 	if len(rec.Ops) == 0 {
 		return nil
 	}
@@ -78,13 +77,13 @@ func WALRecordToChangeEvents(rec memengine.WALRecord) []ChangeEvent {
 	for _, op := range rec.Ops {
 		var opType OpType
 		switch op.Type {
-		case memengine.OpInsert:
+		case storage.WALOpInsert:
 			opType = OpInsert
-		case memengine.OpUpdate:
+		case storage.WALOpUpdate:
 			opType = OpUpdate
-		case memengine.OpDelete:
+		case storage.WALOpDelete:
 			opType = OpDelete
-		case memengine.OpCreateTable, memengine.OpDropTable, memengine.OpCreateIndex, memengine.OpDropIndex, memengine.OpTruncateTable, memengine.OpDropPartition:
+		case storage.WALOpCreateTable, storage.WALOpDropTable, storage.WALOpCreateIndex, storage.WALOpDropIndex, storage.WALOpTruncateTable, storage.WALOpDropPartition:
 			opType = OpDDL
 		default:
 			opType = OpType(op.Type)

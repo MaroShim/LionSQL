@@ -16,7 +16,6 @@ import (
 
 	"lionsql/pkg/backup"
 	"lionsql/pkg/storage"
-	"lionsql/pkg/storage/memengine"
 )
 
 // ReplicationClient streams and replays WAL records from the primary node.
@@ -296,7 +295,7 @@ func (c *ReplicationClient) streamOnce(ctx context.Context) error {
 			continue
 		}
 
-		var rec memengine.WALRecord
+		var rec storage.WALRecord
 		if err := unmarshalWALRecordJSON(line, &rec); err != nil {
 			return fmt.Errorf("replication stream corruption: failed to unmarshal WAL record at line %q: %w", string(line), err)
 		}
