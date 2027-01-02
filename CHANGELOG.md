@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+- add offline SQL dump compatibility diagnostic CLI `lionsql check` (`OBS-COMPAT-CHECK-1`, `pkg/compatcheck`, `cmd/lionsql/cli_check.go`) classifying statements as `native`, `fallback`, `stub`, or `error` with `-dialect`, `-json`, `-strict`, and `-max-items` (35adee38)
+
+### Changed
+- delegate `planner.ParseCTEs` and `planner.SplitProjections` to the canonical `sqlutil` tokenizer, deleting 110 lines of ad-hoc scanning loops (Phase 2) (56b500e9)
+- add canonical `sqlutil.ScanOutsideQuotes` / `RewriteOutsideQuotes` (`pkg/sqlutil/scanner.go`) and replace hand-rolled quote/comment loops across 12 files (-843 LOC) (29a69a80, 0c2cd3f9)
+- assemble PostgreSQL `AFTER` trigger `*proc.BlockStmt` AST directly in `resolvePGAfterTriggerBody` / `buildPGAfterTriggerBlock` without `synth` DDL re-parsing (Phase 4) (9726811b)
+- promote `FsyncPolicy`, `WALOpType` (`WALOp*`), `WALOp`, and `WALRecord` to `pkg/storage/wal_types.go` with `memengine` type aliases and migrate `wiredtiger`, `cdc`, and `replication` contract references to `pkg/storage` (e92e6106)
+
+### Fixed
+- harden `rewriteViewsAsCTEForSession` with quote-safe word-boundary matching, deduplication, `maxExpandedViews=16`, and existing `WITH` clause merging (Phase 3) (aa148999)
+
 ## [0.99.3] - 2027-01-02
 
 ### Added

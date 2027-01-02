@@ -1,13 +1,32 @@
 # Microsoft SQL Server ➔ LionSQL 마이그레이션 실무 체크리스트 (`doc/MSSQL_MIGRATION_CHECKLIST.ko.md`)
 
 > - **최초 작성일**: 2026-11-12
-> - **최종 갱신일**: 2026-11-12
+> - **최종 갱신일**: 2027-01-02
 > - **대상 릴리즈**: LionSQL v1.0-GA
 > - **English**: [doc/MSSQL_MIGRATION_CHECKLIST.md](MSSQL_MIGRATION_CHECKLIST.md)
 
 ---
 
 이 문서는 기존 Microsoft SQL Server(2016, 2017, 2019, 2022)에서 운영 중인 데이터베이스 스키마, 저장 프로시저, 뷰, 인덱스 및 비즈니스 데이터를 LionSQL로 원활하게 마이그레이션하기 위한 실무 체크리스트와 가이드를 제공합니다.
+
+---
+
+## 0. 사전 호환성 진단 (`lionsql check`)
+
+서버를 기동하거나 데이터를 적재하기 전에 오프라인 진단 명령으로 `.sql` 덤프 파일이나 디렉터리를 점검할 수 있습니다(임시 in-memory 인스턴스 사용, 디스크·포트 무영향):
+
+```bash
+lionsql check -dialect tsql dump.sql
+lionsql check -dialect tsql -json -strict ./migrations/
+```
+
+각 문장은 아래 4가지로 분류됩니다:
+- `native`: 폴백·스텁 없이 네이티브 경로로 통과
+- `fallback`: 호환성 경로(`antlr_fallback`, `pg_trigger_rewrite`, `dml_slow_fallback`)로 통과
+- `stub`: 본문이 빈 스텁(`plpgsql_stub`)으로 수용됨
+- `error`: 실패 (`file:line` 및 오류 사유 출력, `-strict` 지정 시 비정상 종료 코드 반환)
+
+CLI 옵션과 런타임 `-dev` `[COMPAT-TRACE]` 로그는 [OPERATIONS.ko.md](OPERATIONS.ko.md) 8.1절을 참고하세요.
 
 ---
 

@@ -1,13 +1,32 @@
 # Microsoft SQL Server ➔ LionSQL Migration Checklist (`doc/MSSQL_MIGRATION_CHECKLIST.md`)
 
 > - **Created**: 2026-11-12
-> - **Last Updated**: 2026-11-12
+> - **Last Updated**: 2027-01-02
 > - **Target Release**: LionSQL v1.0-GA
 > - **한국어 문서**: [doc/MSSQL_MIGRATION_CHECKLIST.ko.md](MSSQL_MIGRATION_CHECKLIST.ko.md)
 
 ---
 
 This document provides a practical checklist and transition guide for migrating schemas, stored procedures, views, indexes, and business data from Microsoft SQL Server (2016, 2017, 2019, 2022) to LionSQL.
+
+---
+
+## 0. Pre-Migration Offline Check (`lionsql check`)
+
+Before starting a server or importing data, run the offline compatibility checker against your `.sql` dump or directory (ephemeral in-memory instance, zero disk or port impact):
+
+```bash
+lionsql check -dialect tsql dump.sql
+lionsql check -dialect tsql -json -strict ./migrations/
+```
+
+Each statement is classified as:
+- `native`: Parsed and executed natively with zero fallback or stubbing.
+- `fallback`: Succeeded via a compatibility path (`antlr_fallback`, `pg_trigger_rewrite`, or `dml_slow_fallback`).
+- `stub`: Accepted with an empty body stub (`plpgsql_stub`).
+- `error`: Failed with `file:line` and diagnostic message (exits non-zero when `-strict` is set).
+
+See [OPERATIONS.md](OPERATIONS.md) Section 8.1 for CLI flags and runtime `-dev` `[COMPAT-TRACE]` logging.
 
 ---
 

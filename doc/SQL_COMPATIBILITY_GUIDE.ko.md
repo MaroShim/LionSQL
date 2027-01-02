@@ -214,3 +214,12 @@ LionSQL은 엔터프라이즈 OLTP 무결성(`[RULE:RadicalKISS]`, `doc/SPEC_OUT
 ```
 
 전체 `kind` 목록, 길이 절단 규칙, `sqlutil.CompatTraceSnapshot()` 카운터 API는 [OPERATIONS.ko.md](OPERATIONS.ko.md) 8.1절을 참고하세요.
+
+서버를 기동하기 *전*에 `.sql` 스키마·저장 프로시저 덤프를 오프라인으로 점검하려면 아래 명령을 사용합니다:
+
+```bash
+lionsql check -dialect tsql dump.sql
+lionsql check -dialect postgres -json -strict ./migrations/
+```
+
+문장별 `native`, `fallback`, `stub`, `error` 비율과 `file:line` 기준 수정 대상 목록을 출력합니다.

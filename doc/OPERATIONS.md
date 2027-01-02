@@ -481,3 +481,11 @@ When diagnosing migrations between T-SQL and PostgreSQL, enable `-dev` (or call 
 - `sqlutil.ResetCompatTrace()` zeroes all counters.
 - `sqlutil.SetCompatTraceLogger(fn)` overrides the default `log.Printf` sink.
 
+**Offline Compatibility Check CLI (`lionsql check` / `OBS-COMPAT-CHECK-1`)**:
+- `lionsql check [-dialect tsql|postgres] [-json] [-strict] [-max-items N] <file.sql|dir> [...]`
+- Executes SQL dumps against an ephemeral in-memory instance with zero side effects on disk or ports.
+- `-dialect`: `tsql` (default) or `postgres`
+- `-json`: emits structured JSON report (`files`, `total`, `native`, `fallback`, `stub`, `errors`, `items`)
+- `-strict`: exits non-zero when `errors > 0` (for CI migration gates)
+- `-max-items`: maximum findings printed in text summary (default `50`)
+

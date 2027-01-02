@@ -397,3 +397,11 @@ T-SQL과 PostgreSQL 간 마이그레이션 중 엔진이 네이티브 고속 경
 - `sqlutil.CompatTraceSnapshot()`: 4개 원자적 카운터의 현재 스냅샷(`map[string]int64`)을 반환합니다.
 - `sqlutil.ResetCompatTrace()`: 모든 카운터를 0으로 초기화합니다.
 - `sqlutil.SetCompatTraceLogger(fn)`: 기본 `log.Printf` 싱크를 사용자 콜백으로 교체합니다.
+
+**오프라인 호환성 진단 CLI (`lionsql check` / `OBS-COMPAT-CHECK-1`)**:
+- `lionsql check [-dialect tsql|postgres] [-json] [-strict] [-max-items N] <file.sql|dir> [...]`
+- 임시 in-memory 인스턴스로 실행되어 기존 데이터 디렉터리와 포트에 영향을 주지 않습니다.
+- `-dialect`: `tsql`(기본) 또는 `postgres`
+- `-json`: 구조화된 JSON 리포트 출력 (`files`, `total`, `native`, `fallback`, `stub`, `errors`, `items`)
+- `-strict`: `errors > 0`일 때 비정상 종료 코드 반환 (CI 게이트 연동용)
+- `-max-items`: 텍스트 요약에 출력할 최대 항목 수 (기본 `50`)

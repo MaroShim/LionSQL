@@ -214,3 +214,12 @@ During migration verification, passing tests alone do not highlight which statem
 ```
 
 See [OPERATIONS.md](OPERATIONS.md) Section 8.1 for the full table of trace kinds, truncation rules, and programmatic `sqlutil.CompatTraceSnapshot()` counters.
+
+To audit a `.sql` schema or procedure dump offline *before* starting the server, run:
+
+```bash
+lionsql check -dialect tsql dump.sql
+lionsql check -dialect postgres -json -strict ./migrations/
+```
+
+It reports `native`, `fallback`, `stub`, and `error` counts with exact `file:line` findings.

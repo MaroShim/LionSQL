@@ -75,6 +75,7 @@ Commands (기본 명령체계):
   init-config [path]     Generate a default lionsql.json configuration file
   migrate <subcommand>   Manage declarative database schema migrations (status, up, down)
   sql "<statement>"      Execute offline SQL query or -f <file> against local data (daemon stopped)
+  check <file|dir>       Offline SQL dump compatibility report (-dialect, -json, -strict, -max-items)
   get [key]              Query runtime configuration parameter(s) from running instance
   set <key> <val>        Update runtime configuration parameter (sudo-like password prompt)
   backup <file>          Create a point-in-time database snapshot backup archive
