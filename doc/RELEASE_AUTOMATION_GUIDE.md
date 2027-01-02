@@ -63,6 +63,8 @@ Parses `git log ${PREV_TAG}..HEAD` in chronological order and categorizes commit
    * Atomically updates `const Version = "<version>"`.
 3. **`README.md` & `README.ko.md`**:
    * Updates the top version badge SVG URL (`https://img.shields.io/badge/version-v...-blue.svg`, escaping hyphens as `--` per Shields.io rules).
+4. **`doc/ADR.md` (Pre-Tag Manual Check)**:
+   * Sync any newly added `GEMINI.md` invariants and major architectural `CHANGELOG.md` entries into `doc/ADR.md` and bump `Last Updated` before tagging.
 
 ### [Step 5] One-Stop Git Commit, Tagging, Push & GitHub Release Publishing
 1. Stages modified files (`CHANGELOG.md`, `version.go`, `README.md`, `README.ko.md`).

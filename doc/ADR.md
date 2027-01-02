@@ -1,7 +1,7 @@
 # LionSQL Architecture Decision Records (ADR)
 
 > - **Created**: 2026-09-22
-> - **Last Updated**: 2026-11-11
+> - **Last Updated**: 2027-01-02
 
 
 This document records the critical architectural decisions made throughout the design and development of LionSQL, explaining the context, problem statements, evaluated alternatives, decisions taken, and their engineering consequences.
@@ -41,6 +41,26 @@ This document records the critical architectural decisions made throughout the d
 - [ADR-029: Arena-Scoped Cursor Row Decoding (`ArenaRowCursor`) vs. Single-Buffer Reuse and Lazy FlatTuple](#adr-029-arena-scoped-cursor-row-decoding-arenarowcursor-vs-single-buffer-reuse-and-lazy-flattuple)
 - [ADR-031: Single Canonical V2 Binary Tuple Codec (4-Byte Aligned Header, Flags, Instant Tail DDL)](#adr-031-single-canonical-v2-binary-tuple-codec-4-byte-aligned-header-flags-instant-tail-ddl)
 - [ADR-032: Complex Relational Physical Plan Cache Spec-Out & Parameter Sniffing Immunity](#adr-032-complex-relational-physical-plan-cache-spec-out--parameter-sniffing-immunity)
+- [ADR-033: Exclusive Data Directory Mutual Exclusion (`pkg/storage/dirlock`)](#adr-033-exclusive-data-directory-mutual-exclusion-pkgstoragedirlock)
+- [ADR-034: Zero-Regex SQL Parsing in Production Paths (Invariant 7)](#adr-034-zero-regex-sql-parsing-in-production-paths-invariant-7)
+- [ADR-035: Multiplexed Secondary Indexes per Table (`_idx_<Table>.wt`, Invariant 15)](#adr-035-multiplexed-secondary-indexes-per-table-_idx_tablewt-invariant-15)
+- [ADR-036: Two-Tier Row Size & Catalog Resource Guardrails (8,060B / 16MB / 1,024 Cols / 999 Indexes)](#adr-036-two-tier-row-size--catalog-resource-guardrails-8060b--16mb--1024-cols--999-indexes)
+- [ADR-037: Unified `pkg/tx` Manager, `ShadowCatalog` & Transactional DDL (`DeferredActionQueue`)](#adr-037-unified-pkgtx-manager-shadowcatalog--transactional-ddl-deferredactionqueue)
+- [ADR-038: Zero-Protocol-Branch Unified SQL Grammar (Invariant 17)](#adr-038-zero-protocol-branch-unified-sql-grammar-invariant-17)
+- [ADR-039: Windows Self-Extracting `wiredtiger.dll` & Unified Default Storage Engine](#adr-039-windows-self-extracting-wiredtigerdll--unified-default-storage-engine)
+- [ADR-040: Web Studio Hybrid Mode (`-no-studio` & `studio` Proxy Subcommand)](#adr-040-web-studio-hybrid-mode--no-studio--studio-proxy-subcommand)
+- [ADR-041: Bounded Session Pooling for 10K+ Client Multiplexing (`ARCH-TRUE-SESSION-POOLING-10K-1`)](#adr-041-bounded-session-pooling-for-10k-client-multiplexing-arch-true-session-pooling-10k-1)
+- [ADR-042: Zero-Sleep Spin/Yield Conflict Retry & Explicit WiredTiger Snapshot/Truncate Safety](#adr-042-zero-sleep-spinyield-conflict-retry--explicit-wiredtiger-snapshottruncate-safety)
+- [ADR-043: Compile-Time `go/ast` Architectural Guardrails in Gate 1](#adr-043-compile-time-goast-architectural-guardrails-in-gate-1)
+- [ADR-044: Declarative Partitioning Mapping & `MaxPartitionsPerTable = 1024` Guardrail](#adr-044-declarative-partitioning-mapping--maxpartitionspertable--1024-guardrail)
+- [ADR-045: Single-Node Scale-Up Tuning & Online `WT_SESSION.compact` Integration](#adr-045-single-node-scale-up-tuning--online-wt_sessioncompact-integration)
+- [ADR-046: Logical 3-Tier Composite Key Namespace (`Database.Schema.Table`)](#adr-046-logical-3-tier-composite-key-namespace-databaseschematable)
+- [ADR-047: External DuckDB Analytics Worker via `os/exec` & Arrow IPC (Zero Embedded DuckDB)](#adr-047-external-duckdb-analytics-worker-via-osexec--arrow-ipc-zero-embedded-duckdb)
+- [ADR-048: Direct VDBE Parameter Slot Binding & `SkipRowMaps` Wire Response Fast Path](#adr-048-direct-vdbe-parameter-slot-binding--skiprowmaps-wire-response-fast-path)
+- [ADR-049: Password Hashing Standardization on Go Stdlib `crypto/pbkdf2`](#adr-049-password-hashing-standardization-on-go-stdlib-cryptopbkdf2)
+- [ADR-050: Schema-Driven Wire Type Propagation & Exact `DECIMAL`/`NUMERIC` Encoding](#adr-050-schema-driven-wire-type-propagation--exact-decimalnumeric-encoding)
+- [ADR-051: Opt-In Compatibility & Translation Fallback Tracing (`OBS-COMPAT-TRACE-1`)](#adr-051-opt-in-compatibility--translation-fallback-tracing-obs-compat-trace-1)
+- [ADR-052: Multi-Layer Verification (Native Fuzzing, Differential Oracles, 17-App Gate 7)](#adr-052-multi-layer-verification-native-fuzzing-differential-oracles-17-app-gate-7)
 
 ---
 
@@ -888,6 +908,381 @@ Permanently **Spec-Out** physical execution plan caching for complex relational 
 - **Positive**: 100% immunity against Parameter Sniffing and catastrophic plan degradation. Zero cache invalidation storms or lock contention. Radical engine simplicity (`[RULE:RadicalKISS]`).
 - **Negative**: Relational queries incur standard sub-microsecond Pratt CBO re-planning on each execution.
 - **Compliance**: Adheres to `[RULE:RadicalKISS]`, `[Invariant 1: Dual-Parser]`, `[Invariant 18: ZeroParameterSniffing]`, and `notes/ENGINEERING_CONTEXT.ko.md`.
+
+---
+
+## ADR-033: Exclusive Data Directory Mutual Exclusion (`pkg/storage/dirlock`)
+
+- **Status**: Accepted (2026-11-16)
+
+### Context
+Starting two LionSQL processes against the same data directory risks silent catalog overwrites, torn WAL writes, and WiredTiger corruption.
+
+### Decision
+Introduce a cross-platform exclusive file lock (`pkg/storage/dirlock`) acquired before opening either `memengine` or `wiredtiger` data directories and released idempotently on shutdown.
+
+### Consequences
+- **Positive**: Second process fails fast with an explicit error instead of corrupting live storage.
+- **Negative**: Multi-process access to a single data directory is strictly disallowed (consistent with ADR-001 and ADR-023).
+- **Compliance**: Adheres to `[RULE:ExplicitError]`, `[RULE:DoubleCloseSafety]`, and `[RULE:HermeticParity]`.
+
+---
+
+## ADR-034: Zero-Regex SQL Parsing in Production Paths (Invariant 7)
+
+- **Status**: Accepted (2026-11-16)
+
+### Context
+Regular expressions cannot parse nested context-free SQL constructs (balanced parentheses, subqueries, quoted strings, comments) and caused greedy truncation and literal-contamination bugs in legacy planner paths.
+
+### Decision
+Eliminate legacy regex planner parsing (`pkg/planner`, `cmd/lionsql`, `pkg/config`) and restrict regex strictly to flat format validation (migration filenames, SQL `REGEXP_LIKE`/`~`, linear `$1` placeholders). Require deterministic tokenizers (`pkg/sqlutil`, `proc.Lexer`) and 2-tier AST parsers (Pratt / ANTLR4) for all SQL routing, clause splitting, and compilation.
+
+### Consequences
+- **Positive**: Eliminates nested-paren truncation and quote/comment contamination bugs while improving parsing speed.
+- **Negative**: New SQL syntactic forms must be added to `pkg/sqlutil` or `pkg/proc` rather than quick regexes.
+- **Compliance**: Adheres to `[Invariant 7]`, `[Invariant 12]`, and `[RULE:LexicalSafety]`.
+
+---
+
+## ADR-035: Multiplexed Secondary Indexes per Table (`_idx_<Table>.wt`, Invariant 15)
+
+- **Status**: Accepted (2026-11-23)
+
+### Context
+Creating a separate WiredTiger B-Tree file per secondary index (`_idx_<Table>_<Index>.wt`) multiplied file descriptors and triggered `EBUSY` failures during concurrent `CREATE INDEX` / `DROP INDEX`.
+
+### Decision
+1. Multiplex all secondary indexes of a table into a single WiredTiger B-Tree file (`_idx_<Table>.wt`, `key_format=u, value_format=u`), namespaced by `<lower(IndexName)>\x00` (`d74abad1`).
+2. Create `_idx_<Table>.wt` lazily on the first index and remove it only on `DROP TABLE`. Subsequent `CREATE INDEX` / `DROP INDEX` operate strictly as key/range mutations inside one transaction.
+3. Migrate legacy per-index files idempotently on `Engine.Open` (copy-then-drop).
+
+### Consequences
+- **Positive**: Fewer file descriptors, eliminates per-index `EBUSY`, and guarantees single-transaction index parity.
+- **Negative**: Index cursors must strictly enforce prefix range bounds to avoid reading sibling indexes.
+- **Compliance**: Adheres to `[RULE:HandleHygiene]` and `[Invariant 15]`.
+
+---
+
+## ADR-036: Two-Tier Row Size & Catalog Resource Guardrails (8,060B / 16MB / 1,024 Cols / 999 Indexes)
+
+- **Status**: Accepted (2026-11-23)
+
+### Context
+Unbounded columns, indexes, identifier lengths, or oversized tuples could degrade WiredTiger B-Tree leaf fan-out or trigger OOM spikes across concurrent worker pools.
+
+### Decision
+Enforce explicit fail-closed catalog and storage limits (`dc566239`, `d95a13f7`, `6d32c4bd`):
+- `storage.MaxInlineRowSize = 8060` bytes (SQL Server parity for fixed inline columns)
+- `storage.MaxRowSize = 16 * 1024 * 1024` bytes (16 MB logical row cap including LOBs)
+- `storage.MaxColumnsPerTable = 1024`, 999 indexes per table, and 128-character catalog identifier validation
+
+### Consequences
+- **Positive**: Predictable B-Tree packing efficiency, bounded memory per worker, and SQL Server schema compatibility.
+- **Negative**: Tables or rows exceeding these bounds fail immediately with explicit errors rather than degrading silently.
+- **Compliance**: Adheres to `[RULE:BoundedBuffers]`, `[RULE:ExplicitError]`, and `[Invariant 13]`.
+
+---
+
+## ADR-037: Unified `pkg/tx` Manager, `ShadowCatalog` & Transactional DDL (`DeferredActionQueue`)
+
+- **Status**: Accepted (2026-11-23)
+
+### Context
+Scattering transaction lifecycle and DDL catalog mutations across individual handlers allowed dirty catalog reads during uncommitted DDL and inconsistent session-to-transaction binding.
+
+### Decision
+1. Centralize transaction lifecycle in `pkg/tx` and enforce a strict 1-session 1-transaction invariant on `ClientSession` (`68f3f9a8`).
+2. Introduce `ShadowCatalog` and `DeferredActionQueue` so uncommitted DDL changes stay isolated from concurrent readers until commit (`8d9b6b42`).
+
+### Consequences
+- **Positive**: Clean transactional DDL rollback semantics and zero dirty catalog reads.
+- **Negative**: DDL operations involving physical cleanup must enqueue deferred actions rather than executing eagerly before commit.
+- **Compliance**: Adheres to `[RULE:AtomicSaves]`, `[RULE:ConcurrencySafety]`, and `[Invariant 3]`.
+
+---
+
+## ADR-038: Zero-Protocol-Branch Unified SQL Grammar (Invariant 17)
+
+- **Status**: Accepted (2026-11-23)
+
+### Context
+Forking parser or planner behavior per wire protocol (`if isPG ... else ...`) would double maintenance cost and create divergent bugs between PGWire (`:5433`) and TDS (`:1433`).
+
+### Decision
+Standardize on a single unified T-SQL/PostgreSQL superset parser and planner (**Invariant 17**, `46c02e51`), confining protocol differences strictly to wire framing, OID/type encoding, session defaults, and error-number mapping.
+
+### Consequences
+- **Positive**: One parser/planner/executor codebase serves both wire protocols with symmetric testability (`GATE-PROTOCOL-SYMMETRY-1`).
+- **Negative**: Genuine dialect semantics that conflict (e.g., `SUM(INT)` overflow, `current_schema()`) must be parameterized via explicit session vars rather than duplicating parsers.
+- **Compliance**: Adheres to `[RULE:RadicalKISS]`, `[RULE:ModularInterface]`, and `[Invariant 17]`.
+
+---
+
+## ADR-039: Windows Self-Extracting `wiredtiger.dll` & Unified Default Storage Engine
+
+- **Status**: Accepted (2026-11-23)
+
+### Context
+Windows users previously faced external DLL setup friction or fell back to a different default storage engine than macOS/Linux, breaking cross-platform parity.
+
+### Decision
+Embed the MSVC-built `wiredtiger.dll` with self-extracting dynamic loading on Windows (`e3a68059`, `ec311b26`, `2b2f4582`) and unify the default storage engine to **WiredTiger** across macOS, Linux, and Windows (`fb9a9c27`).
+
+### Consequences
+- **Positive**: Single standalone executable UX and identical storage semantics on all three desktop/server platforms.
+- **Negative**: Windows release builds require the MSVC DLL packaging step documented in `doc/WIREDTIGER_WINDOWS_MSVC_DLL_CGO_GUIDE.md`.
+- **Compliance**: Adheres to `[RULE:StaticBinary]`, `[RULE:HermeticParity]`, and `[Invariant 4]`.
+
+---
+
+## ADR-040: Web Studio Hybrid Mode (`-no-studio` & `studio` Proxy Subcommand)
+
+- **Status**: Accepted (2026-11-23)
+
+### Context
+Security-hardened production deployments may prefer disabling the embedded Web Studio UI on the database process while still allowing operators to inspect the instance locally.
+
+### Decision
+Add `-no-studio` to disable the embedded Web Studio listener on server nodes and provide a `lionsql studio` proxy subcommand (`0c377105`) for on-demand local UI access.
+
+### Consequences
+- **Positive**: Smaller exposed HTTP surface in production without sacrificing operator ergonomics.
+- **Negative**: Operators running with `-no-studio` use the CLI proxy subcommand to open Web Studio.
+- **Compliance**: Adheres to `[RULE:RadicalKISS]` and `[RULE:HeadlessParity]`.
+
+---
+
+## ADR-041: Bounded Session Pooling for 10K+ Client Multiplexing (`ARCH-TRUE-SESSION-POOLING-10K-1`)
+
+- **Status**: Accepted (2026-12-07)
+
+### Context
+Mapping 1:1 from idle TCP connections to storage engine sessions (`WT_SESSION`) exhausts WiredTiger session handles and memory under high connection counts (10,000+ clients).
+
+### Decision
+Implement true bounded session pooling (`91517e2f`) that multiplexes thousands of logical client connections over a bounded pool of backend storage sessions, paired with comprehensive session-state reset on return (`e5fcc630`) across TDS, PGWire, and HTTP.
+
+### Consequences
+- **Positive**: Supports 10,000+ concurrent clients with bounded handle and memory usage.
+- **Negative**: Session-scoped state must be cleanly reset upon checkout/return to prevent cross-client leaks.
+- **Compliance**: Adheres to `[RULE:BoundedBuffers]`, `[RULE:HandleHygiene]`, and `[Invariant 4]`.
+
+---
+
+## ADR-042: Zero-Sleep Spin/Yield Conflict Retry & Explicit WiredTiger Snapshot/Truncate Safety
+
+- **Status**: Accepted (2026-12-07)
+
+### Context
+Legacy sleep-based retry loops added tail latency under OCC/MVCC write conflicts, while implicit isolation defaults and `session->truncate` triggered WiredTiger 3.x/11.x parity issues and `txn->mod_count` assertion crashes under WiredTiger 11.3.1.
+
+### Decision
+1. Replace sleep retry loops with a single-layer, zero-sleep spin/yield conflict retry (`TX-SPIN-YIELD-RETRY-1`, `6f01a1f5`) assisted by a 200ms hot-TTL stripe contention heatmap in `RowLockQueue`.
+2. Explicitly specify `isolation=snapshot` on `open_session` and `begin_transaction` (`0e631cef`) for WiredTiger 3.x/11.x parity.
+3. Replace `session->truncate` with `O(1)` drop+create and `EBUSY` cursor fallback (`7b93f430`) to prevent WiredTiger 11.3.1 assertion crashes.
+
+### Consequences
+- **Positive**: Lower conflict-retry latency, deterministic snapshot semantics across WiredTiger versions, and immunity to the WT 11.3.1 truncate crash.
+- **Negative**: Hot-row contention relies on `RowLockQueue` serialization rather than blind exponential backoff sleeps.
+- **Compliance**: Adheres to `[RULE:LatencyBudget]`, `[RULE:DeterministicTesting]`, and `[Invariant 3]`.
+
+---
+
+## ADR-043: Compile-Time `go/ast` Architectural Guardrails in Gate 1
+
+- **Status**: Accepted (2026-12-14)
+
+### Context
+Code review alone cannot reliably prevent regressions of architectural invariants such as banning context-blind `strings.ContainsAny` / `strings.LastIndex(..., ".")` SQL parsing (**Invariant 12**) or silently discarding evaluation errors with `_` in parallel workers.
+
+### Decision
+Embed automated `go/ast`-based architecture guard tests directly into Gate 1 (`go test`):
+1. `TestArchGuard_Invariant12_NoNewContainsAnyOrLastIndexDot` (`pkg/engine/invariant12_arch_guard_test.go`) fails immediately if unallowlisted `strings.ContainsAny` or `strings.LastIndex(..., ".")` calls appear in `pkg/engine`, `pkg/planner`, `pkg/execution`, or `pkg/wire`.
+2. `TestArchGuard_NoBlankIgnoredEvalErrors` fails if `*WithContextErr` evaluation errors are discarded with blank identifiers (`_`).
+
+### Consequences
+- **Positive**: Invariants stay enforced continuously across human and AI edits with zero runtime cost.
+- **Negative**: Legitimate non-SQL uses of those functions require explicit allowlist entries with justification.
+- **Compliance**: Adheres to `[RULE:ExplicitError]`, `[Invariant 12]`, and `[RULE:PipelineVerification]`.
+
+---
+
+## ADR-044: Declarative Partitioning Mapping & `MaxPartitionsPerTable = 1024` Guardrail
+
+- **Status**: Accepted (2026-12-14)
+
+### Context
+PostgreSQL applications emit `PARTITION BY LIST (col)`, `PARTITION BY RANGE (col)`, and `CREATE TABLE ... PARTITION OF ...` DDL during migrations. Without explicit cardinality limits, high-cardinality partition keys could explode file descriptors and memory usage in both MemEngine and WiredTiger.
+
+### Decision
+1. Map PostgreSQL `PARTITION BY LIST (col)` and `PARTITION BY RANGE (col)` (`DATE`/`TIMESTAMP` -> `TOYYYYMM`) onto LionSQL's auto-rolling partition metadata, and accept `CREATE TABLE ... PARTITION OF ...` as a tolerant virtual no-op.
+2. Enforce a strict `storage.MaxPartitionsPerTable = 1024` fail-closed limit across both MemEngine and WiredTiger on `INSERT`, `UPDATE`, and `ALTER TABLE ... PARTITION BY`.
+
+### Consequences
+- **Positive**: Seamless DDL compatibility for partitioned PostgreSQL migrations while protecting file handles and catalog memory from unbounded fan-out.
+- **Negative**: Workloads requiring more than 1,024 active partitions on a single table are explicitly rejected.
+- **Compliance**: Adheres to `[RULE:BoundedBuffers]`, `[RULE:HandleHygiene]`, and `[RULE:ExplicitError]`.
+
+---
+
+## ADR-045: Single-Node Scale-Up Tuning & Online `WT_SESSION.compact` Integration
+
+- **Status**: Accepted (2026-12-21)
+
+### Context
+Default static cache/thread settings under-utilize large single-node servers and allow heavy parallel OLAP scans to starve concurrent OLTP transactions. Likewise, deleted rows and TTL sweeps accumulate free space inside WiredTiger B-Tree files without online compaction.
+
+### Decision
+1. Auto-size WiredTiger cache to ~35% of available system RAM (`ResolveAutoWTCacheSize`) and scale background eviction threads dynamically (`ResolveAutoEvictionThreads`).
+2. Cap concurrent parallel OLAP workers in `SessionPool` at 60% of capacity (`SetMaxParallelOLAPWorkers`, `AcquireParallelOLAPWorkers`) so OLTP traffic always retains headroom.
+3. Wire non-WAL `AutoAnalyzer` mutation hooks (`RecordNonWALMutation`) to keep planner statistics fresh.
+4. Integrate online `WT_SESSION.compact` via `storage.TableCompactor` / `CompactTable`, invoked by `VACUUM` and TTL background sweeps.
+
+### Consequences
+- **Positive**: Higher out-of-the-box throughput on multi-core hosts without manual tuning flags, predictable OLTP latency under mixed workloads, and bounded disk growth.
+- **Negative**: Default auto-sized cache should be explicitly overridden in tightly memory-constrained containers.
+- **Compliance**: Adheres to `[RULE:BoundedBuffers]`, `[RULE:LatencyBudget]`, and `[Invariant 5: Scale-Up First]`.
+
+---
+
+## ADR-046: Logical 3-Tier Composite Key Namespace (`Database.Schema.Table`)
+
+- **Status**: Accepted (2026-12-27)
+- **Refines**: [ADR-023](#adr-023-instance-based-database-isolation--multi-database-catalog-multiplexing-spec-out)
+
+### Context
+Client tools and migrations (SSMS, DBeaver, multi-schema apps) routinely reference identical table names across logical databases and schemas (e.g. `SalesDB.dbo.Users` vs `AuthDB.dbo.Users`) and issue cross-database queries. Running separate physical storage engines per database would introduce 2PC coordination, lock contention, and cache fragmentation.
+
+### Decision
+Adopt **Model B (Logical 3-Tier Composite Key Hierarchy)** on top of the single unified storage kernel per process:
+1. Map 3-tier identifiers (`db.schema.table`) onto a canonical composite catalog key (`__db_<db>_<schema>_<table>`) across DDL, DML, views, triggers, and system catalog views (`sys.views`, `sys.objects`, `sp_tables`).
+2. Reject malformed omitted-segment identifiers (`..t`, `master..t`) deterministically via `pkg/sqlutil`.
+3. Guard cross-database foreign keys explicitly with SQL Server `Msg 1763` rather than pretending to enforce distributed constraints.
+4. Keep local cross-database `SELECT ... JOIN` inside the single Volcano CBO engine with zero network or 2PC overhead.
+
+### Consequences
+- **Positive**: Identical table names coexist cleanly across logical databases/schemas with sub-microsecond local cross-DB joins and zero physical partitioning complexity.
+- **Negative**: Separate disk-level isolation still requires separate LionSQL processes (as established in ADR-023).
+- **Compliance**: Adheres to `[RULE:RadicalKISS]`, `[RULE:ExplicitError]`, and `[Invariant 2]`.
+
+---
+
+## ADR-047: External DuckDB Analytics Worker via `os/exec` & Arrow IPC (Zero Embedded DuckDB)
+
+- **Status**: Accepted (2026-12-27)
+- **Refines**: [ADR-024](#adr-024-decoupled-cdc-event-streaming-vs-posix-shared-memory-arrow-ipc-exclusion-for-olap-analytics)
+
+### Context
+Users running analytical queries over LionSQL data benefit from DuckDB's vectorized columnar engine, but embedding DuckDB's C++ library inside the `lionsql` binary via CGo would bloat binary size, increase build/toolchain fragility, and couple OLAP memory spikes directly to the OLTP server process.
+
+### Decision
+1. Keep DuckDB **strictly external** to the `lionsql` binary; never embed DuckDB C++ via CGo.
+2. Spawn external analytics workers via `exec.Command` (direct argv, never shell strings) and stream datasets via **Apache Arrow IPC** (`pkg/cdc`).
+3. Provide a standalone helper script (`scripts/`) for DuckDB PGWire exposure to BI tools and DBeaver without modifying the core OLTP binary.
+
+### Consequences
+- **Positive**: Preserves the lean single-binary OLTP footprint (`[RULE:StaticBinary]`), isolates OLAP memory/CPU crashes from the primary database process, and adheres to `[RULE:ExecveSafety]`.
+- **Negative**: HTAP deployments using DuckDB require the external worker binary in the environment.
+- **Compliance**: Adheres to `[RULE:StaticBinary]`, `[RULE:ExecveSafety]`, `[RULE:CleanTeardown]`, and `[Invariant 4: Standalone Self-Contained Binary]`.
+
+---
+
+## ADR-048: Direct VDBE Parameter Slot Binding & `SkipRowMaps` Wire Response Fast Path
+
+- **Status**: Accepted (2026-12-27)
+
+### Context
+High-frequency PGWire and TDS workloads previously incurred avoidable CPU and GC pressure from text-level parameter interpolation and allocating a `map[string]any` per returned row when wire encoders only need ordered positional values.
+
+### Decision
+1. Bind PGWire and TDS prepared-statement parameters directly into VDBE parameter slots (`d70f4f6b`).
+2. Add `SkipRowMaps` on query execution so PGWire and TDS response encoders read positional `res.Values` directly instead of materializing per-row maps (`a73dc0ab`).
+3. Guard `SkipRowMaps` and session database fields under `stateMu` for race safety.
+
+### Consequences
+- **Positive**: Lower allocation rate, reduced GC pause pressure, and faster wire-protocol TPC-C / OLTP throughput.
+- **Negative**: Callers that explicitly require `map[string]any` row access must leave `SkipRowMaps` disabled.
+- **Compliance**: Adheres to `[RULE:ZeroAllocation]`, `[RULE:BoundedLookup]`, and `[RULE:ConcurrencySafety]`.
+
+---
+
+## ADR-049: Password Hashing Standardization on Go Stdlib `crypto/pbkdf2`
+
+- **Status**: Accepted (2026-12-30)
+
+### Context
+Legacy `salt:sha256` hashing lacked key stretching, while third-party KDF dependencies risked expanding the build surface and holding `AuthService.mu.RLock()` during password checks created lock contention under concurrent logins.
+
+### Decision
+1. Standardize password hashing on Go standard library `crypto/pbkdf2` (`PBKDF2-HMAC-SHA-256`, 4,096 iterations, stored as `$pbkdf2-sha256$i=4096$<salt>$<key>`).
+2. Transparently auto-upgrade legacy `salt:sha256` hashes on successful login for both SQL users and built-in admin accounts (`sa`, `postgres`, `admin`).
+3. Perform password verification outside `AuthService.mu.RLock()` to eliminate read-lock contention during authentication bursts.
+
+### Consequences
+- **Positive**: Zero external crypto dependencies (`[RULE:PlatformPrimitives]`, `[RULE:StaticBinary]`), stronger resistance to offline brute-force attacks, and improved concurrent login throughput.
+- **Negative**: Slightly higher per-login CPU cost compared to unsalted/unstretched SHA-256 (deliberate).
+- **Compliance**: Adheres to `[RULE:PlatformPrimitives]`, `[RULE:StaticBinary]`, and `[RULE:ConcurrencySafety]`.
+
+---
+
+## ADR-050: Schema-Driven Wire Type Propagation & Exact `DECIMAL`/`NUMERIC` Encoding
+
+- **Status**: Accepted (2027-01-01)
+
+### Context
+Runtime value guessing in PGWire and TDS encoders (e.g., inferring integer vs decimal or narrowing `float64` via `math.Trunc` / `int64`) caused silent precision loss, wrong OIDs, and strict-type mismatches against PostgreSQL 16 and SQL Server 2022 differential oracles.
+
+### Decision
+1. Propagate declared schema metadata (`QueryResult.ColumnTypes` and column lookup across subqueries, CTEs, views, and `ABS`/`NULLIF`/`COALESCE`/`OUTPUT`) from execution to both wire encoders.
+2. Encode TDS `DECIMAL`/`NUMERIC` columns using native 128-bit `TypeDecimalN`/`TypeNumericN` wire types instead of floating-point or text approximations.
+3. Guard `float64`-to-`int64` narrowing casts explicitly across arithmetic/execution paths (**Invariant 20**).
+4. Match SQL Server 2022 implicit `VARCHAR(MAX)`-to-`INT` error semantics in `proc.CheckTsqlNumericCoercion`: `Msg 8152` (truncation) for strings > 8,000 bytes, `Msg 245` otherwise.
+
+### Consequences
+- **Positive**: Strict-type differential oracle parity reached `99.98%–99.99%` on PG16 and `99.75%–99.98%` on MSSQL with zero value mismatches.
+- **Negative**: New wire/projection paths must preserve `ColumnTypes` metadata rather than falling back to runtime value sniffing.
+- **Compliance**: Adheres to `[RULE:ExplicitError]`, `[RULE:DefensiveIndexing]`, and `[Invariant 20]`.
+
+---
+
+## ADR-051: Opt-In Compatibility & Translation Fallback Tracing (`OBS-COMPAT-TRACE-1`)
+
+- **Status**: Accepted (2027-01-02)
+
+### Context
+In a dual-dialect engine (T-SQL and PostgreSQL), passing test suites do not show which statements succeeded natively versus through translation, stubbing, or fallback paths. Migration teams and engine maintainers need visibility into those quiet fallbacks without adding hot-path overhead or log noise in production.
+
+### Decision
+1. Provide a minimal, zero-dependency tracing facility in `pkg/sqlutil/compat_trace.go` gated by an `atomic.Bool` (disabled by default: single atomic load no-op, zero heap allocations).
+2. Track four canonical fallback kinds via `atomic.Int64` counters: `antlr_fallback`, `plpgsql_stub`, `pg_trigger_rewrite`, and `dml_slow_fallback`.
+3. Enable tracing automatically under `-dev` (`Coordinator.SetDevMode(true)`), emitting whitespace-normalized `[COMPAT-TRACE]` lines truncated to 160 bytes (`[RULE:BoundedBuffers]`).
+4. Expose `CompatTraceSnapshot()`, `ResetCompatTrace()`, and `SetCompatTraceLogger()` for diagnostics and tests.
+
+### Consequences
+- **Positive**: Zero overhead in production while giving migration teams and developers immediate visibility into translated/stubbed SQL statements.
+- **Negative**: Only the four instrumented fallback boundaries are tracked today; additional boundaries can be added using the same `RecordCompatTrace` helper as needed.
+- **Compliance**: Adheres to `[RULE:RadicalKISS]`, `[RULE:AtomicFlags]`, `[RULE:BoundedBuffers]`, and `[RULE:ZeroAllocation]`.
+
+---
+
+## ADR-052: Multi-Layer Verification (Native Fuzzing, Differential Oracles, 17-App Gate 7)
+
+- **Status**: Accepted (2027-01-02)
+
+### Context
+Unit tests and SQLLogicTest alone miss malformed-input panics (invalid UTF-8, truncated wire frames), subtle dialect/error-code drift against real PostgreSQL/SQL Server servers, and ORM/driver quirks in production applications.
+
+### Decision
+Maintain three complementary automated verification layers alongside existing Gates 1–5:
+1. **Native Go Fuzzing (`scripts/run_native_fuzz.sh`)**: 20 `func Fuzz*` targets covering API filters/RLS, auth, virtual catalog lexer, CDC Arrow coercion, execution eval, planner (`ParseSelect`/`ParseCTEs`), Pratt & ANTLR parsers, `sqlutil`, tuple/JSON/decimal/index codecs, WAL replay, PGWire COPY/numeric, and TDS framing/RPC output. Minimized crash inputs are retained in `testdata/fuzz/`.
+2. **Live Differential Oracles (`cmd/speckit_oracle`, Gate 6)**: Automated CI comparison against live PostgreSQL 16 and SQL Server 2022 containers using both deterministic release seeds and random exploration seeds (`pass >= 98.0%`, `err_mismatch <= 0.50%`, `val_mismatch == 0`).
+3. **Parallel Real-World App Suite (`scripts/verify_apps_gate7.py`, Gate 7)**: Two-lane parallel Docker integration verification across 17 applications (Grafana, Metabase, Redmine, Gitea, Plane, Directus, GoCD, Woodpecker, Vaultwarden, Casdoor, n8n, Outline, Wiki.js, Umami, Vikunja, Docmost, DuckDB).
+
+### Consequences
+- **Positive**: Already caught real production defects before release (e.g. `ParseCTEs` invalid UTF-8 byte-offset panic, `records_filter` infinite loop, `docmost` PL/pgSQL stub regression, `Msg 8152` >8,000B parity gap).
+- **Negative**: Full Gate 6 and Gate 7 suites require Docker and take ~3–5 minutes, so they run on nightly CI and pre-release checks rather than every micro-commit.
+- **Compliance**: Adheres to `[RULE:PipelineVerification]`, `[RULE:DeterministicTesting]`, and `[Invariant 16: ZeroOracleTampering]`.
 
 
 

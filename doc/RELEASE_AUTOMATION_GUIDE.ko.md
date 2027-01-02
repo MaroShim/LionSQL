@@ -63,6 +63,8 @@ flowchart TD
    * `const Version = "<version>"` 문자열을 원자적으로 교체합니다.
 3. **`README.md` & `README.ko.md`**:
    * 최상단 버전 배지 SVG URL(`https://img.shields.io/badge/version-v...-blue.svg`)을 갱신합니다. (하이픈은 Shields.io 규약에 맞춰 `--`로 이스케이프)
+4. **`doc/ADR.md` (태그 직전 수동 점검)**:
+   * `GEMINI.md` 신규 불변식(Invariant) 및 주요 `CHANGELOG.md` 아키텍처 변경 항목을 `doc/ADR.md`에 반영하고 `Last Updated` 날짜를 갱신합니다.
 
 ### [Step 5] 원스톱 Git Commit, Tagging, Push & GitHub Release 발행
 1. 변경된 파일(`CHANGELOG.md`, `version.go`, `README.md`, `README.ko.md`)을 스테이징.
