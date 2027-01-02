@@ -594,6 +594,7 @@
 | `DONE` | **`M2`** |  | Ecosystem | P3 | v0.90.0 액티브 스프린트 완료 과제 (18개 전량 완료 아카이브) |  | - [x] **`PERF-PGWIRE-PREP-TX`**: PGWi... |
 | `DONE` | **`M3`** |  | Ecosystem | P3 | 내구성 및 신뢰성 1차 검증 완료 이력 |  |  |
 | `DONE` | **`MEM-ENCODE-SILENT-DROP-1`** |  | Storage | P1 | memengine EncodeRowToFlat 에러 전파 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
+| `PENDING` | **`OBS-COMPAT-CHECK-1`** | `Pre-1.0` | OBS | P2 | Offline SQL Server/PG dump compatibility diagnostic CLI (lionsql check: native/fallback/stub/error report + --json) |  |  |
 | `DONE` | **`OBS-COMPAT-TRACE-1`** |  | OBS | P2 | Pre-1.0 opt-in dialect/translation fallback trace counters and -dev log (antlr_fallback, plpgsql_stub, pg_trigger_rewrite, dml_slow_fallback) |  |  |
 | `DONE` | **`OCC-HYPER-2`** |  | STORAGE | P2 | In-Memory OCC Pointer-Free Flat Record A/B Benchmark & Implementation | [`notes/plans/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md`](notes/plans/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md) |  |
 | `PENDING` | **`OLAP-CBO-EXTENDED-STATS-1`** | `Post-1.0` | Planner | P2 | 다중 컬럼 확장 통계 (CREATE STATISTICS) 및 함수 종속성 상관계수 | [`notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md`](notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md) |  |
@@ -5725,6 +5726,12 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 ### [DONE] memengine EncodeRowToFlat 에러 전파 (P0) `MEM-ENCODE-SILENT-DROP-1`
 - **Domain**: Storage | **Priority**: P1 | **Updated**: 2026-12-18 03:34:17
 - **Plan Doc**: [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md)
+
+---
+
+### [PENDING] Offline SQL Server/PG dump compatibility diagnostic CLI (lionsql check: native/fallback/stub/error report + --json) `OBS-COMPAT-CHECK-1`
+- **Domain**: OBS | **Priority**: P2 | **Updated**: 2027-01-02 04:29:55
+- **Milestone**: `Pre-1.0`
 
 ---
 
