@@ -75,7 +75,7 @@ func hasNonParamSessionVars(sql string) bool {
 			for j < n && sql[j] >= '0' && sql[j] <= '9' {
 				j++
 			}
-			if j >= n || !((sql[j] >= 'a' && sql[j] <= 'z') || (sql[j] >= 'A' && sql[j] <= 'Z') || sql[j] == '_') {
+			if j >= n || ((sql[j] < 'a' || sql[j] > 'z') && (sql[j] < 'A' || sql[j] > 'Z') && sql[j] != '_') {
 				return j - i, false
 			}
 		}
