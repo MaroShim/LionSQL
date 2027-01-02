@@ -265,21 +265,7 @@ func (s *Coordinator) rebindTriggersOnRename(oldTable, newTable string) {
 		if s.executor != nil {
 			s.executor.UnregisterTrigger(updated.Name)
 			if trgStmt, err := proc.ParseTrigger(updated.Body); err == nil && trgStmt != nil {
-				if strings.EqualFold(trgStmt.Timing, "AFTER") {
-					if blk, ok := trgStmt.Body.(*proc.BlockStmt); ok && len(blk.Statements) == 0 {
-						if fnName := extractExecuteFunctionName(updated.Body); fnName != "" {
-							if fnMeta, fnErr := s.catalog.GetFunction(fnName); fnErr == nil && fnMeta != nil {
-								if translated := buildPGAfterTriggerBody(fnMeta.Body); translated != "" {
-									synth := fmt.Sprintf("CREATE TRIGGER %s ON %s AFTER %s AS %s",
-										trgStmt.Name, newTable, strings.Join(trgStmt.Events, ", "), translated)
-									if parsed, pErr := proc.ParseTrigger(synth); pErr == nil && parsed != nil {
-										trgStmt.Body = parsed.Body
-									}
-								}
-							}
-						}
-					}
-				}
+				s.resolvePGAfterTriggerBody(trgStmt, updated.Body)
 				if prog, err := proc.CompileTrigger(trgStmt); err == nil && prog != nil {
 					for _, ev := range trgStmt.Events {
 						s.executor.RegisterTrigger(updated.Name, newTable, ev, prog)
@@ -1694,24 +1680,9 @@ func (s *Coordinator) execCreateTrigger(query string, start time.Time, cs *Clien
 		return nil, storage.ClassErrorf(storage.ErrTriggerError, "parse trigger error: %w", err)
 	}
 
-	// For PostgreSQL AFTER triggers invoking EXECUTE FUNCTION fn(), translate the
-	// referenced PL/pgSQL trigger function body into a T-SQL block over `inserted`.
-	if strings.EqualFold(trgStmt.Timing, "AFTER") && s.catalog != nil {
-		if blk, ok := trgStmt.Body.(*proc.BlockStmt); ok && len(blk.Statements) == 0 {
-			if fnName := extractExecuteFunctionName(query); fnName != "" {
-				if fnMeta, fnErr := s.catalog.GetFunction(fnName); fnErr == nil && fnMeta != nil {
-					if translated := buildPGAfterTriggerBody(fnMeta.Body); translated != "" {
-						synth := fmt.Sprintf("CREATE TRIGGER %s ON %s AFTER %s AS %s",
-							trgStmt.Name, trgStmt.Table, strings.Join(trgStmt.Events, ", "), translated)
-						if parsed, pErr := proc.ParseTrigger(synth); pErr == nil && parsed != nil {
-							sqlutil.RecordCompatTrace(sqlutil.TracePGTriggerRewrite, "postgres", trgStmt.Name+"->"+fnName)
-							trgStmt.Body = parsed.Body
-						}
-					}
-				}
-			}
-		}
-	}
+	// For PostgreSQL AFTER triggers invoking EXECUTE FUNCTION fn(), assemble the
+	// referenced PL/pgSQL trigger function body directly as a *proc.BlockStmt AST.
+	s.resolvePGAfterTriggerBody(trgStmt, query)
 
 	prog, err := proc.CompileTrigger(trgStmt)
 	if err != nil {

@@ -187,21 +187,7 @@ func (s *Coordinator) hydratePersistedTriggers() {
 		if err != nil || trgStmt == nil {
 			continue
 		}
-		if strings.EqualFold(trgStmt.Timing, "AFTER") {
-			if blk, ok := trgStmt.Body.(*proc.BlockStmt); ok && len(blk.Statements) == 0 {
-				if fnName := extractExecuteFunctionName(trg.Body); fnName != "" {
-					if fnMeta, fnErr := s.catalog.GetFunction(fnName); fnErr == nil && fnMeta != nil {
-						if translated := buildPGAfterTriggerBody(fnMeta.Body); translated != "" {
-							synth := fmt.Sprintf("CREATE TRIGGER %s ON %s AFTER %s AS %s",
-								trgStmt.Name, trgStmt.Table, strings.Join(trgStmt.Events, ", "), translated)
-							if parsed, pErr := proc.ParseTrigger(synth); pErr == nil && parsed != nil {
-								trgStmt.Body = parsed.Body
-							}
-						}
-					}
-				}
-			}
-		}
+		s.resolvePGAfterTriggerBody(trgStmt, trg.Body)
 		prog, err := proc.CompileTrigger(trgStmt)
 		if err != nil || prog == nil {
 			continue

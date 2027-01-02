@@ -305,40 +305,78 @@ func (s *Coordinator) applyBeforePGTriggers(tableName, event string, schema *sto
 	}
 }
 
-// buildPGAfterTriggerBody translates a PostgreSQL AFTER trigger function body
+// resolvePGAfterTriggerBody populates trgStmt.Body directly as a parsed *proc.BlockStmt AST
+// for PostgreSQL AFTER triggers invoking EXECUTE FUNCTION fn(), without synthesizing or
+// re-parsing a fake CREATE TRIGGER DDL string (Phase 4).
+func (s *Coordinator) resolvePGAfterTriggerBody(trgStmt *proc.CreateTriggerStmt, rawTriggerSQL string) bool {
+	if s == nil || s.catalog == nil || trgStmt == nil {
+		return false
+	}
+	if !strings.EqualFold(trgStmt.Timing, "AFTER") {
+		return false
+	}
+	blk, ok := trgStmt.Body.(*proc.BlockStmt)
+	if !ok || len(blk.Statements) > 0 {
+		return false
+	}
+	fnName := extractExecuteFunctionName(rawTriggerSQL)
+	if fnName == "" {
+		return false
+	}
+	fnMeta, fnErr := s.catalog.GetFunction(fnName)
+	if fnErr != nil || fnMeta == nil {
+		return false
+	}
+	translatedBlock := buildPGAfterTriggerBlock(fnMeta.Body)
+	if translatedBlock == nil {
+		return false
+	}
+	trgStmt.Body = translatedBlock
+	sqlutil.RecordCompatTrace(sqlutil.TracePGTriggerRewrite, "postgres", trgStmt.Name+"->"+fnName)
+	return true
+}
+
+// buildPGAfterTriggerBlock translates a PostgreSQL AFTER trigger function body
 // (e.g. `BEGIN INSERT INTO audit VALUES (NEW.id, NEW.v); RETURN NEW; END;`)
-// into an equivalent T-SQL block operating over the `inserted` transient table.
-// Uses deterministic lexical tokenization with zero regular expressions.
-func buildPGAfterTriggerBody(fnSQL string) string {
+// directly into a *proc.BlockStmt AST operating over the `inserted`/`deleted`
+// transient tables, eliminating fake `CREATE TRIGGER ...` string synthesis and re-parsing.
+func buildPGAfterTriggerBlock(fnSQL string) *proc.BlockStmt {
 	body := extractPGTriggerBody(fnSQL)
 	if strings.TrimSpace(body) == "" {
-		return ""
+		return nil
 	}
 	if excIdx := sqlutil.FindTopLevelKeyword(body, "EXCEPTION"); excIdx != -1 {
 		body = body[:excIdx]
 	}
 
-	var out []string
+	var stmts []proc.Statement
 	for _, raw := range sqlutil.SplitTopLevel(body, ';') {
-		stmt := strings.TrimSpace(raw)
-		for sqlutil.HasPrefixKeyword(stmt, "BEGIN") {
-			stmt = strings.TrimSpace(stmt[len("BEGIN"):])
+		stmtStr := strings.TrimSpace(raw)
+		for sqlutil.HasPrefixKeyword(stmtStr, "BEGIN") {
+			stmtStr = strings.TrimSpace(stmtStr[len("BEGIN"):])
 		}
-		if stmt == "" || sqlutil.HasPrefixKeyword(stmt, "RETURN") || sqlutil.HasPrefixKeyword(stmt, "END") {
+		if stmtStr == "" || sqlutil.HasPrefixKeyword(stmtStr, "RETURN") || sqlutil.HasPrefixKeyword(stmtStr, "END") {
 			continue
 		}
-		if sqlutil.HasPrefixKeyword(stmt, "INSERT") {
-			if rewritten, ok := rewritePGTriggerInsertValues(stmt); ok {
-				out = append(out, rewritten+";")
-				continue
+		if sqlutil.HasPrefixKeyword(stmtStr, "INSERT") {
+			if rewritten, ok := rewritePGTriggerInsertValues(stmtStr); ok {
+				stmtStr = rewritten
 			}
 		}
-		out = append(out, stmt+";")
+		l := proc.AcquireLexer(stmtStr + ";")
+		p := proc.AcquireParser(l)
+		parsed, err := p.ParseStatement()
+		proc.ReleaseParser(p)
+		proc.ReleaseLexer(l)
+		if err != nil || parsed == nil {
+			return nil
+		}
+		stmts = append(stmts, parsed)
 	}
-	if len(out) == 0 {
-		return ""
+	if len(stmts) == 0 {
+		return nil
 	}
-	return "BEGIN " + strings.Join(out, " ") + " END"
+	return &proc.BlockStmt{Statements: stmts}
 }
 
 // rewritePGTriggerInsertValues rewrites `INSERT INTO tbl [(cols)] VALUES (exprs...)`
