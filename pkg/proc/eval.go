@@ -2088,7 +2088,7 @@ func IsAggregateFunctionName(name string) bool {
 }
 
 // CheckTsqlNumericCoercion validates implicit string-to-int coercion in T-SQL COALESCE/CASE expressions,
-// emitting SQL Server Msg 245 (conversion failed) for any non-numeric string regardless of length.
+// matching SQL Server 2022 behavior: Msg 8152 (truncation) for strings > 8000 bytes and Msg 245 otherwise.
 func CheckTsqlNumericCoercion(val any) error {
 	var s string
 	if sv, ok := val.(storage.Value); ok && sv.Type == storage.TypeVarChar {
@@ -2099,6 +2099,9 @@ func CheckTsqlNumericCoercion(val any) error {
 		return nil
 	}
 	if _, pErr := strconv.ParseFloat(strings.TrimSpace(s), 64); pErr != nil {
+		if len(s) > 8000 {
+			return fmt.Errorf("Msg 8152, Level 16, State 14: String or binary data would be truncated.") //nolint:staticcheck // SQL Server Msg format
+		}
 		preview := s
 		if len(preview) > 256 {
 			preview = preview[:256] + "..."

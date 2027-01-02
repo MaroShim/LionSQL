@@ -22,6 +22,18 @@ func TestCheckTsqlNumericCoercion(t *testing.T) {
 	if err := CheckTsqlNumericCoercion(longStr); err == nil || !strings.Contains(err.Error(), "Msg 245") {
 		t.Fatalf("expected Msg 245 for >256 byte string, got %v", err)
 	}
+	str8000 := strings.Repeat("A", 8000)
+	if err := CheckTsqlNumericCoercion(str8000); err == nil || !strings.Contains(err.Error(), "Msg 245") {
+		t.Fatalf("expected Msg 245 for 8000 byte string, got %v", err)
+	}
+	str8001 := strings.Repeat("A", 8001)
+	if err := CheckTsqlNumericCoercion(str8001); err == nil || !strings.Contains(err.Error(), "Msg 8152") {
+		t.Fatalf("expected Msg 8152 for 8001 byte string, got %v", err)
+	}
+	str8200 := storage.StringValue(strings.Repeat("A", 8200))
+	if err := CheckTsqlNumericCoercion(str8200); err == nil || !strings.Contains(err.Error(), "Msg 8152") {
+		t.Fatalf("expected Msg 8152 for 8200 byte storage.Value string, got %v", err)
+	}
 }
 
 func TestParseSQLInterval_And_LiteralDefault(t *testing.T) {
