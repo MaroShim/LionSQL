@@ -199,3 +199,18 @@ To uphold enterprise OLTP reliability (`[RULE:RadicalKISS]`), the following MySQ
 | **Truncation** | `TRUNC(x, d)` | `ROUND(x, d, 1)` | `TRUNC(x, d)` | `TRUNCATE(x, d)` |
 | **Substring Search** | `CHARINDEX()` / `INSTR()` | `CHARINDEX(sub, str)` | `STRPOS(str, sub)` | `INSTR(str, sub)` |
 | **Row Iteration** | `DECLARE cur CURSOR` | `DECLARE cur CURSOR` | `DECLARE cur CURSOR` | `CURSOR cur IS` |
+
+---
+
+## 7. Tracing Translated & Fallback Statements (`-dev`)
+
+During migration verification, passing tests alone do not highlight which statements relied on compatibility translations, stubs, or fallback paths. Start LionSQL with `-dev` (opt-in; zero overhead when disabled) to emit `[COMPAT-TRACE]` lines whenever those paths execute:
+
+```text
+[COMPAT-TRACE] kind=antlr_fallback dialect=tsql detail="CREATE PROCEDURE [dbo].[usp_foo] WITH RECOMPILE AS BEGIN SELECT 1 END"
+[COMPAT-TRACE] kind=plpgsql_stub dialect=postgres detail="update_updated_at_column"
+[COMPAT-TRACE] kind=pg_trigger_rewrite dialect=postgres detail="trg_audit->fn_audit"
+[COMPAT-TRACE] kind=dml_slow_fallback dialect=postgres detail="UPDATE orders SET status = 'paid' FROM payments WHERE orders.id = payments.order_id"
+```
+
+See [OPERATIONS.md](OPERATIONS.md) Section 8.1 for the full table of trace kinds, truncation rules, and programmatic `sqlutil.CompatTraceSnapshot()` counters.

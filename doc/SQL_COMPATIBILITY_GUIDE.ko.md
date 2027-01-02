@@ -199,3 +199,18 @@ LionSQL은 엔터프라이즈 OLTP 무결성(`[RULE:RadicalKISS]`, `doc/SPEC_OUT
 | **소수점 버림** | `TRUNC(x, d)` | `ROUND(x, d, 1)` | `TRUNC(x, d)` | `TRUNCATE(x, d)` |
 | **문자열 위치** | `CHARINDEX()` / `INSTR()` | `CHARINDEX(sub, str)` | `STRPOS(str, sub)` | `INSTR(str, sub)` |
 | **행 순회 커서**| `DECLARE cur CURSOR` | `DECLARE cur CURSOR` | `DECLARE cur CURSOR` | `CURSOR cur IS` |
+
+---
+
+## 7. 변환·폴백 실행 문장 추적 (`-dev`)
+
+마이그레이션 검증 시 테스트 통과 여부만으로는 엔진이 어떤 문장을 네이티브 경로 대신 변환·스텁·폴백으로 처리했는지 파악하기 어렵습니다. `-dev` 옵션(기본 비활성, 비활성 시 무오버헤드)으로 기동하면 해당 경로 실행 시 `[COMPAT-TRACE]` 로그가 출력됩니다.
+
+```text
+[COMPAT-TRACE] kind=antlr_fallback dialect=tsql detail="CREATE PROCEDURE [dbo].[usp_foo] WITH RECOMPILE AS BEGIN SELECT 1 END"
+[COMPAT-TRACE] kind=plpgsql_stub dialect=postgres detail="update_updated_at_column"
+[COMPAT-TRACE] kind=pg_trigger_rewrite dialect=postgres detail="trg_audit->fn_audit"
+[COMPAT-TRACE] kind=dml_slow_fallback dialect=postgres detail="UPDATE orders SET status = 'paid' FROM payments WHERE orders.id = payments.order_id"
+```
+
+전체 `kind` 목록, 길이 절단 규칙, `sqlutil.CompatTraceSnapshot()` 카운터 API는 [OPERATIONS.ko.md](OPERATIONS.ko.md) 8.1절을 참고하세요.

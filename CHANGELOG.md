@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+- add opt-in compatibility/translation fallback tracing (`OBS-COMPAT-TRACE-1`) with atomic counters (`antlr_fallback`, `plpgsql_stub`, `pg_trigger_rewrite`, `dml_slow_fallback`) and bounded `-dev` `[COMPAT-TRACE]` logs (`pkg/sqlutil/compat_trace.go`, `Coordinator.SetDevMode`) (8394e9d1)
+
+### Fixed
+- return SQL Server `Msg 8152` (truncation) instead of `Msg 245` for >8,000-byte implicit string-to-int coercion in `CheckTsqlNumericCoercion` to match SQL Server 2022 parity (80cdd963)
+- eliminate UTF-8 byte-offset slice-bounds panic in `planner.ParseCTEs` / `findTopLevelCTEAs` by removing `strings.ToUpper` allocation and validating `asIdx` before slicing (7f86f1de)
+
 ## [0.99.2] - 2026-12-30
 
 ### Security

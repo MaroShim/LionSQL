@@ -458,3 +458,26 @@ To prevent unbounded disk growth while preserving long-term diagnostics, LionSQL
 - **Config File**: `logging.max_size_mb`, `logging.max_backups`, `logging.no_compress`
 - **Production Noise Isolation**: Client SQL failures (`[QUERY-ERROR]`) and verbose wire traces are gated behind `-dev` (`logging.dev_mode: true`) so production server logs remain clean and compact.
 
+### 8.1. Compatibility Fallback Tracing (`-dev` / `OBS-COMPAT-TRACE-1`)
+
+When diagnosing migrations between T-SQL and PostgreSQL, enable `-dev` (or call `sqlutil.SetCompatTraceEnabled(true)` in embedded mode) to record statements that took a translation, stub, or fallback execution path instead of the native fast path. When disabled (the default), tracing is a single `atomic.Bool` load no-op with zero allocations and zero log output.
+
+**Log Format**:
+```text
+[COMPAT-TRACE] kind=<kind> dialect=<dialect> detail="<whitespace-normalized, truncated to 160 bytes>"
+```
+
+**Trace Kinds**:
+
+| `kind` | `dialect` | `detail` | Trigger |
+| :--- | :--- | :--- | :--- |
+| `antlr_fallback` | `tsql` | Source procedure SQL (160B max) | Primary Pratt parser failed and ANTLR4 fallback parsed the procedure (`pkg/proc/cache.go`, `compiler.go`, `parser.go`) |
+| `plpgsql_stub` | `postgres` | Function name | Dollar-quoted PL/pgSQL body could not compile to VDBE and was retained as an empty stub (`pkg/proc/parser_ddl.go`) |
+| `pg_trigger_rewrite` | `postgres` | `<trigger>-><function>` | PostgreSQL `AFTER` trigger invoking `EXECUTE FUNCTION` was translated into a T-SQL block over `inserted` (`pkg/engine/sqlexec_ddl.go`) |
+| `dml_slow_fallback` | `postgres` | Source `UPDATE` SQL (160B max) | Prepared single-table `UPDATE` bypassed fast plan caching for dynamic fallback (`pkg/engine/prepared_dml.go`) |
+
+**Programmatic Counters**:
+- `sqlutil.CompatTraceSnapshot()` returns a point-in-time `map[string]int64` of all four atomic counters.
+- `sqlutil.ResetCompatTrace()` zeroes all counters.
+- `sqlutil.SetCompatTraceLogger(fn)` overrides the default `log.Printf` sink.
+
