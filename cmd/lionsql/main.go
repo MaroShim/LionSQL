@@ -42,7 +42,7 @@ Common Options:
   -http <addr>              HTTP service & Web Studio address (default: 127.0.0.1:8090)
   -pg <addr>                PostgreSQL v3 wire port (default: 127.0.0.1:5433)
   -tds <addr>               MS SQL Server TDS wire port (default: 127.0.0.1:1433)
-  -dev                      Developer mode (real-time query & parameter tracing)
+  -dev                      Developer mode (query, parameter & [COMPAT-TRACE] fallback tracing)
   -seed                     Seed demo sample database on startup
   -config <path>            Path to JSON configuration file (auto-detects ./lionsql.json)
 
@@ -122,7 +122,7 @@ Options by Category (옵션 상세):
     -admin-pass <pass>         Default superuser password (default: 1234567890)
 
   [Logging & Diagnostics]
-    -dev                       Enable developer mode (real-time query & parameter tracing on console)
+    -dev                       Enable developer mode (query, parameter & [COMPAT-TRACE] fallback tracing)
     -slow-log <path>           Path to slow query log file (e.g. data/slow_query.log, pass 'true' for default)
     -slow-threshold-ms <N>     Threshold in ms to record slow queries (default: 100.0)
     -general-log <path>        Enable general query logging (e.g. data/general.log, pass 'true' for default)

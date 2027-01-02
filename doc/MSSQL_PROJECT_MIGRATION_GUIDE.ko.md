@@ -2,7 +2,7 @@
 
 > - **문서 버전**: v0.99.2
 > - **최초 작성일**: 2026-12-01
-> - **최종 갱신일**: 2026-12-31
+> - **최종 갱신일**: 2027-01-02
 > - **English Version**: [`MSSQL_PROJECT_MIGRATION_GUIDE.md`](MSSQL_PROJECT_MIGRATION_GUIDE.md)
 > - **대상 환경**: Microsoft SQL Server 2016 ~ 2022 ➔ LionSQL (WiredTiger MVCC / In-Memory OCC)
 > - **관련 문서**:
@@ -26,6 +26,16 @@ LionSQL은 **Microsoft SQL Server TDS 7.x/8.0 프로토콜 (`:1433`)** 과 **T-S
 | **로컬 크로스 DB 조인** | 인스턴스 내 크로스 DB 쿼리 | 2PC 없이 단일 엔진 내 서브마이크로초 로컬 조인 지원 |
 
 > **참고**: `USE [SalesDB]` 구문은 오류 없이 세션 컨텍스트를 전환하므로 기존 SSMS 스크립트나 마이그레이션 도구의 `USE` 문을 제거할 필요가 없습니다. 단, 물리적 파일그룹(`ON [PRIMARY]`, `TEXTIMAGE_ON`) 지정은 무시되거나 정리가 필요합니다.
+
+### 1.2. 2단계 호환성 진단 (`lionsql check` + `-dev`)
+1. **오프라인 사전 진단 (서버 기동 전)**:
+   ```bash
+   lionsql check -dialect tsql dump.sql
+   lionsql check -dialect tsql -json -strict ./migrations/
+   ```
+   임시 in-memory 인스턴스로 `native`, `fallback`, `stub`, `error` 비율과 `file:line` 기준 수정 대상을 출력합니다([`OPERATIONS.ko.md`](OPERATIONS.ko.md) 9절).
+2. **런타임 폴백 추적 (실제 앱 연동 테스트 중)**:
+   `-dev` 옵션으로 기동해 `antlr_fallback`, `plpgsql_stub`, `pg_trigger_rewrite`, `dml_slow_fallback` 경로가 실행된 문장을 `[COMPAT-TRACE]` 로그로 확인합니다([`OPERATIONS.ko.md`](OPERATIONS.ko.md) 8.1절).
 
 ---
 

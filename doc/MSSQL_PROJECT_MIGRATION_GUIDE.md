@@ -2,7 +2,7 @@
 
 > - **Document Version**: v0.99.2
 > - **Initial Date**: 2026-12-01
-> - **Last Updated**: 2026-12-31
+> - **Last Updated**: 2027-01-02
 > - **Korean Version**: [`MSSQL_PROJECT_MIGRATION_GUIDE.ko.md`](MSSQL_PROJECT_MIGRATION_GUIDE.ko.md)
 > - **Target Stack**: Microsoft SQL Server 2016 - 2022 -> LionSQL (WiredTiger MVCC / In-Memory OCC)
 > - **Related Docs**:
@@ -26,6 +26,16 @@ LionSQL embeds **Microsoft SQL Server TDS 7.x/8.0 (`:1433`)** and a **T-SQL VDBE
 | **Cross-DB Joins** | Cross-DB instance queries | Sub-microsecond local joins inside one engine (no 2PC) |
 
 > `USE [SalesDB]` switches session context cleanly without errors. Strip physical filegroup clauses (`ON [PRIMARY]`, `TEXTIMAGE_ON`) during DDL cleanup.
+
+### 1.2. Two-Step Compatibility Verification (`lionsql check` + `-dev`)
+1. **Offline Pre-Migration Check (before starting the server)**:
+   ```bash
+   lionsql check -dialect tsql dump.sql
+   lionsql check -dialect tsql -json -strict ./migrations/
+   ```
+   Reports `native`, `fallback`, `stub`, and `error` counts with exact `file:line` findings using an ephemeral in-memory instance ([`OPERATIONS.md`](OPERATIONS.md) Section 9).
+2. **Runtime Fallback Tracing (during live app testing)**:
+   Start LionSQL with `-dev` to emit `[COMPAT-TRACE]` lines whenever a statement relies on `antlr_fallback`, `plpgsql_stub`, `pg_trigger_rewrite`, or `dml_slow_fallback` ([`OPERATIONS.md`](OPERATIONS.md) Section 8.1).
 
 ---
 

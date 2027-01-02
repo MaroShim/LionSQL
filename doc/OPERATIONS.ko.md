@@ -390,7 +390,7 @@ T-SQL과 PostgreSQL 간 마이그레이션 중 엔진이 네이티브 고속 경
 | :--- | :--- | :--- | :--- |
 | `antlr_fallback` | `tsql` | 원본 프로시저 SQL (최대 160B) | 기본 Pratt 파서 실패 후 ANTLR4 폴백 파서로 처리 (`pkg/proc/cache.go`, `compiler.go`, `parser.go`) |
 | `plpgsql_stub` | `postgres` | 함수명 | PL/pgSQL dollar-quoted 본문이 VDBE로 컴파일되지 않아 빈 스텁으로 유지 (`pkg/proc/parser_ddl.go`) |
-| `pg_trigger_rewrite` | `postgres` | `<트리거명>-><함수명>` | PostgreSQL `AFTER` 트리거(`EXECUTE FUNCTION`)를 `inserted` 기반 T-SQL 블록으로 변환 (`pkg/engine/sqlexec_ddl.go`) |
+| `pg_trigger_rewrite` | `postgres` | `<트리거명>-><함수명>` | PostgreSQL `AFTER` 트리거(`EXECUTE FUNCTION`)를 `inserted`/`deleted` 기반 T-SQL 블록 AST로 조립 (`pkg/engine/pg_trigger.go`) |
 | `dml_slow_fallback` | `postgres` | 원본 `UPDATE` SQL (최대 160B) | Prepared 단일 테이블 `UPDATE`가 빠른 플랜 캐시를 우회해 동적 폴백 경로로 진입 (`pkg/engine/prepared_dml.go`) |
 
 **코드 내 카운터 API**:

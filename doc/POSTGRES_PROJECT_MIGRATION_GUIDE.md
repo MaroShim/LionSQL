@@ -2,7 +2,7 @@
 
 > - **Document Version**: v0.99.2
 > - **Initial Date**: 2026-12-01
-> - **Last Updated**: 2026-12-31
+> - **Last Updated**: 2027-01-02
 > - **Korean Version**: [`POSTGRES_PROJECT_MIGRATION_GUIDE.ko.md`](POSTGRES_PROJECT_MIGRATION_GUIDE.ko.md)
 > - **Target Stack**: PostgreSQL 12 - 17 -> LionSQL (WiredTiger MVCC / In-Memory OCC)
 > - **Related Docs**:
@@ -24,6 +24,16 @@ LionSQL natively implements **PostgreSQL Wire Protocol v3 (`:5433`)**, so existi
 | **Connection Pooler** | PgBouncer / pgpool-II | **Not required** (built-in session pool and multiplexing) |
 | **Admin UI / API** | pgAdmin + PostgREST | **Built-in** (HTTP `:8090` Web Studio `/_/` and REST API) |
 | **Multi-DB Layout** | Physically separate databases | Unified storage kernel + logical 3-tier keys (`db.schema.table`, tolerant `USE <dbname>`) |
+
+### 1.2. Two-Step Compatibility Verification (`lionsql check` + `-dev`)
+1. **Offline Pre-Migration Check (before starting the server)**:
+   ```bash
+   lionsql check -dialect postgres dump.sql
+   lionsql check -dialect postgres -json -strict ./migrations/
+   ```
+   Reports `native`, `fallback`, `stub`, and `error` counts with exact `file:line` findings using an ephemeral in-memory instance ([`OPERATIONS.md`](OPERATIONS.md) Section 9).
+2. **Runtime Fallback Tracing (during live app testing)**:
+   Start LionSQL with `-dev` to emit `[COMPAT-TRACE]` lines whenever a statement relies on `antlr_fallback`, `plpgsql_stub`, `pg_trigger_rewrite`, or `dml_slow_fallback` ([`OPERATIONS.md`](OPERATIONS.md) Section 8.1).
 
 ---
 

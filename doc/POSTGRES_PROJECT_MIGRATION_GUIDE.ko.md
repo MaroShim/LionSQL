@@ -2,7 +2,7 @@
 
 > - **문서 버전**: v0.99.2
 > - **최초 작성일**: 2026-12-01
-> - **최종 갱신일**: 2026-12-31
+> - **최종 갱신일**: 2027-01-02
 > - **English Version**: [`POSTGRES_PROJECT_MIGRATION_GUIDE.md`](POSTGRES_PROJECT_MIGRATION_GUIDE.md)
 > - **대상 환경**: PostgreSQL 12 ~ 17 ➔ LionSQL (WiredTiger MVCC / In-Memory OCC)
 > - **관련 문서**:
@@ -24,6 +24,16 @@ LionSQL은 **PostgreSQL Wire Protocol v3 (`:5433`)** 을 네이티브로 지원�
 | **커넥션 풀러** | PgBouncer / pgpool-II | **불필요** (내장 SessionPool 및 다중 클라이언트 멀티플렉싱) |
 | **관리 UI / API** | pgAdmin + PostgREST | **내장** (HTTP `:8090` Web Studio `/_/` 및 REST API) |
 | **다중 DB 구조** | 물리적으로 분리된 Database 인스턴스 | 단일 스토리지 커널 + 논리 3계층 (`db.schema.table`, `USE <dbname>` 허용) |
+
+### 1.2. 2단계 호환성 진단 (`lionsql check` + `-dev`)
+1. **오프라인 사전 진단 (서버 기동 전)**:
+   ```bash
+   lionsql check -dialect postgres dump.sql
+   lionsql check -dialect postgres -json -strict ./migrations/
+   ```
+   임시 in-memory 인스턴스로 `native`, `fallback`, `stub`, `error` 비율과 `file:line` 기준 수정 대상을 출력합니다([`OPERATIONS.ko.md`](OPERATIONS.ko.md) 9절).
+2. **런타임 폴백 추적 (실제 앱 연동 테스트 중)**:
+   `-dev` 옵션으로 기동해 `antlr_fallback`, `plpgsql_stub`, `pg_trigger_rewrite`, `dml_slow_fallback` 경로가 실행된 문장을 `[COMPAT-TRACE]` 로그로 확인합니다([`OPERATIONS.ko.md`](OPERATIONS.ko.md) 8.1절).
 
 ---
 

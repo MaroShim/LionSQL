@@ -473,7 +473,7 @@ When diagnosing migrations between T-SQL and PostgreSQL, enable `-dev` (or call 
 | :--- | :--- | :--- | :--- |
 | `antlr_fallback` | `tsql` | Source procedure SQL (160B max) | Primary Pratt parser failed and ANTLR4 fallback parsed the procedure (`pkg/proc/cache.go`, `compiler.go`, `parser.go`) |
 | `plpgsql_stub` | `postgres` | Function name | Dollar-quoted PL/pgSQL body could not compile to VDBE and was retained as an empty stub (`pkg/proc/parser_ddl.go`) |
-| `pg_trigger_rewrite` | `postgres` | `<trigger>-><function>` | PostgreSQL `AFTER` trigger invoking `EXECUTE FUNCTION` was translated into a T-SQL block over `inserted` (`pkg/engine/sqlexec_ddl.go`) |
+| `pg_trigger_rewrite` | `postgres` | `<trigger>-><function>` | PostgreSQL `AFTER` trigger invoking `EXECUTE FUNCTION` was assembled into a T-SQL block over `inserted`/`deleted` (`pkg/engine/pg_trigger.go`) |
 | `dml_slow_fallback` | `postgres` | Source `UPDATE` SQL (160B max) | Prepared single-table `UPDATE` bypassed fast plan caching for dynamic fallback (`pkg/engine/prepared_dml.go`) |
 
 **Programmatic Counters**:
