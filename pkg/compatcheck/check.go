@@ -1,6 +1,7 @@
 package compatcheck
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -70,7 +71,7 @@ func (r Report) CompatiblePct() float64 {
 }
 
 // CheckPaths evaluates all .sql files under paths against an ephemeral in-memory LionSQL instance.
-func CheckPaths(paths []string, dialect string) (Report, error) {
+func CheckPaths(paths []string, dialect string) (rep Report, retErr error) {
 	files, err := collectSQLFiles(paths)
 	if err != nil {
 		return Report{}, err
@@ -80,10 +81,18 @@ func CheckPaths(paths []string, dialect string) (Report, error) {
 	}
 
 	eng := memengine.New()
-	defer eng.Close()
+	defer func() {
+		if cErr := eng.Close(); cErr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close memengine: %w", cErr))
+		}
+	}()
 	cat := catalog.New(eng)
 	coord := engine.NewCoordinator(cat, eng, engine.DefaultConfig())
-	defer coord.Close()
+	defer func() {
+		if cErr := coord.Close(); cErr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close coordinator: %w", cErr))
+		}
+	}()
 
 	normDialect := strings.ToLower(strings.TrimSpace(dialect))
 	if normDialect == "" {
@@ -109,7 +118,7 @@ func CheckPaths(paths []string, dialect string) (Report, error) {
 		sqlutil.SetCompatTraceLogger(nil)
 	}()
 
-	rep := Report{
+	rep = Report{
 		Dialect: normDialect,
 		Files:   len(files),
 	}
