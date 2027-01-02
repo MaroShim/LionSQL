@@ -1248,6 +1248,8 @@ func (s *Coordinator) rewriteViewsAsCTE(query string) (string, bool) {
 	return s.rewriteViewsAsCTEForSession(query, nil)
 }
 
+const maxExpandedViews = 16
+
 func (s *Coordinator) rewriteViewsAsCTEForSession(query string, cs *ClientSession) (string, bool) {
 	views := s.catalog.ListViews()
 	if len(views) == 0 {
@@ -1259,12 +1261,22 @@ func (s *Coordinator) rewriteViewsAsCTEForSession(query string, cs *ClientSessio
 		activeDB = s.activeLogicalDB(cs)
 	}
 
-	// Collect all views referenced in this query (word-boundary match against view names).
+	// Collect all views referenced in this query using context-aware scanning
+	// (skipping string literals, quoted/bracketed identifiers, and comments).
 	var cteParts []string
+	seen := make(map[string]struct{}, len(views))
 	rewrittenQuery := query
 	for _, v := range views {
+		if len(cteParts) >= maxExpandedViews {
+			break
+		}
+		vKey := strings.ToLower(v.Name)
+		if _, dup := seen[vKey]; dup {
+			continue
+		}
 		if sqlutil.ContainsKeyword(rewrittenQuery, v.Name, false) {
 			cteParts = append(cteParts, fmt.Sprintf("%s AS (%s)", v.Name, v.Query))
+			seen[vKey] = struct{}{}
 			continue
 		}
 		dbName := v.Database
@@ -1275,14 +1287,25 @@ func (s *Coordinator) rewriteViewsAsCTEForSession(query string, cs *ClientSessio
 		}
 		if dbName != "" && dispName != "" {
 			fq := dbName + "." + schName + "." + dispName
-			if idx := findCaseInsensitiveSubstring(rewrittenQuery, fq); idx >= 0 {
+			fqLen := len(fq)
+			if replaced, ok := sqlutil.RewriteOutsideQuotes(rewrittenQuery, func(i int) (string, int, bool) {
+				if i+fqLen <= len(rewrittenQuery) &&
+					strings.EqualFold(rewrittenQuery[i:i+fqLen], fq) &&
+					(i == 0 || !isIdentChar(rewrittenQuery[i-1])) &&
+					(i+fqLen == len(rewrittenQuery) || !isIdentChar(rewrittenQuery[i+fqLen])) {
+					return v.Name, fqLen, true
+				}
+				return "", 0, false
+			}); ok {
 				cteParts = append(cteParts, fmt.Sprintf("%s AS (%s)", v.Name, v.Query))
-				rewrittenQuery = rewrittenQuery[:idx] + v.Name + rewrittenQuery[idx+len(fq):]
+				seen[vKey] = struct{}{}
+				rewrittenQuery = replaced
 				continue
 			}
 			if activeDB != "" && strings.EqualFold(activeDB, dbName) {
 				if sqlutil.ContainsKeyword(rewrittenQuery, dispName, false) {
 					cteParts = append(cteParts, fmt.Sprintf("%s AS (%s)", v.Name, v.Query))
+					seen[vKey] = struct{}{}
 					rewrittenQuery = sqlutil.SubstituteIdentsSinglePass(rewrittenQuery, map[string]string{
 						dispName: v.Name,
 					})
@@ -1296,12 +1319,15 @@ func (s *Coordinator) rewriteViewsAsCTEForSession(query string, cs *ClientSessio
 		return query, false
 	}
 
-	rewritten := "WITH " + strings.Join(cteParts, ", ") + " " + rewrittenQuery
-	return rewritten, true
-}
+	trimmed := strings.TrimSpace(rewrittenQuery)
+	if afterWith, hasWith := sqlutil.TrimPrefixKeyword(trimmed, "WITH"); hasWith {
+		if afterRec, hasRec := sqlutil.TrimPrefixKeyword(afterWith, "RECURSIVE"); hasRec {
+			return "WITH RECURSIVE " + strings.Join(cteParts, ", ") + ", " + strings.TrimSpace(afterRec), true
+		}
+		return "WITH " + strings.Join(cteParts, ", ") + ", " + strings.TrimSpace(afterWith), true
+	}
 
-func findCaseInsensitiveSubstring(haystack, needle string) int {
-	return strings.Index(strings.ToLower(haystack), strings.ToLower(needle))
+	return "WITH " + strings.Join(cteParts, ", ") + " " + rewrittenQuery, true
 }
 
 // parseEqualityConditions parses AND-separated equality conditions (col = val) from a WHERE clause.
