@@ -1,0 +1,2 @@
+go test fuzz v1
+string("WITH \xd3\xd3 AS")
