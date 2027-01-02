@@ -778,63 +778,11 @@ func isSpaceOrParenRune(r rune) bool {
 }
 
 func removeEmptyParensOutsideQuotes(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	inSingle := false
-	inDouble := false
-	inBracket := false
-	for i := 0; i < len(s); i++ {
-		ch := s[i]
-		if inSingle {
-			b.WriteByte(ch)
-			if ch == '\'' {
-				if i+1 < len(s) && s[i+1] == '\'' {
-					b.WriteByte(s[i+1])
-					i++
-				} else {
-					inSingle = false
-				}
-			}
-			continue
+	out, _ := sqlutil.RewriteOutsideQuotes(s, func(i int) (string, int, bool) {
+		if s[i] == '(' && i+1 < len(s) && s[i+1] == ')' {
+			return "", 2, true
 		}
-		if inDouble {
-			b.WriteByte(ch)
-			if ch == '"' {
-				if i+1 < len(s) && s[i+1] == '"' {
-					b.WriteByte(s[i+1])
-					i++
-				} else {
-					inDouble = false
-				}
-			}
-			continue
-		}
-		if inBracket {
-			b.WriteByte(ch)
-			if ch == ']' {
-				inBracket = false
-			}
-			continue
-		}
-		switch ch {
-		case '\'':
-			inSingle = true
-			b.WriteByte(ch)
-		case '"':
-			inDouble = true
-			b.WriteByte(ch)
-		case '[':
-			inBracket = true
-			b.WriteByte(ch)
-		case '(':
-			if i+1 < len(s) && s[i+1] == ')' {
-				i++ // skip empty ()
-				continue
-			}
-			b.WriteByte(ch)
-		default:
-			b.WriteByte(ch)
-		}
-	}
-	return b.String()
+		return "", 0, false
+	})
+	return out
 }

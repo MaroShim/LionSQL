@@ -59,53 +59,30 @@ func positionalParamNames(idx int) (pName, atName, dollarName string) {
 }
 
 func hasNonParamSessionVars(sql string) bool {
-	inSingle := false
-	inDouble := false
-	for i := 0; i < len(sql); i++ {
-		c := sql[i]
-		if inSingle {
-			if c == '\'' {
-				inSingle = false
-			}
-			continue
-		}
-		if inDouble {
-			if c == '"' {
-				inDouble = false
-			}
-			continue
-		}
-		if c == '\'' {
-			inSingle = true
-			continue
-		}
-		if c == '"' {
-			inDouble = true
-			continue
-		}
-		if c != '@' {
-			continue
-		}
-		if i+1 >= len(sql) {
-			continue
+	found := false
+	n := len(sql)
+	sqlutil.ScanOutsideQuotes(sql, func(i int) (int, bool) {
+		if sql[i] != '@' || i+1 >= n {
+			return 0, false
 		}
 		if sql[i+1] == '@' {
-			return true
+			found = true
+			return 2, true
 		}
 		// Allow @p1, @p2, ... positional markers without triggering full EvalContextMap copy
-		if (sql[i+1] == 'p' || sql[i+1] == 'P') && i+2 < len(sql) && sql[i+2] >= '0' && sql[i+2] <= '9' {
+		if (sql[i+1] == 'p' || sql[i+1] == 'P') && i+2 < n && sql[i+2] >= '0' && sql[i+2] <= '9' {
 			j := i + 2
-			for j < len(sql) && sql[j] >= '0' && sql[j] <= '9' {
+			for j < n && sql[j] >= '0' && sql[j] <= '9' {
 				j++
 			}
-			if j >= len(sql) || !((sql[j] >= 'a' && sql[j] <= 'z') || (sql[j] >= 'A' && sql[j] <= 'Z') || sql[j] == '_') {
-				i = j - 1
-				continue
+			if j >= n || !((sql[j] >= 'a' && sql[j] <= 'z') || (sql[j] >= 'A' && sql[j] <= 'Z') || sql[j] == '_') {
+				return j - i, false
 			}
 		}
-		return true
-	}
-	return false
+		found = true
+		return 1, true
+	})
+	return found
 }
 
 // PrepareSelectPlan analyzes and plans a read-only SELECT query once for reuse across

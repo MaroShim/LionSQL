@@ -47,9 +47,8 @@ func TestCoverageBoost_Planner_HelpersAndExplain(t *testing.T) {
 	if len(ctesEdge) != 1 || ctesEdge[0].Name != "my cte" || len(ctesEdge[0].Columns) != 2 || bodyEdge != "SELECT * FROM [my cte]" {
 		t.Fatalf("ParseCTEs edge cases: ctes=%+v body=%q", ctesEdge, bodyEdge)
 	}
-	if _, _ = ParseCTEs("WITH \xd3\xd3 AS"); true {
-		// must never panic on invalid UTF-8
-	}
+	// Must never panic on invalid UTF-8.
+	_, _ = ParseCTEs("WITH \xd3\xd3 AS")
 	p := NewPlanner()
 	qi, err := p.ParseSelect("SELECT id, ROW_NUMBER() OVER (ORDER BY id) FROM t ORDER BY id DESC")
 	if err != nil {

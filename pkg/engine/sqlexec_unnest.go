@@ -423,56 +423,25 @@ func validateUnnestExprCols(exprStr, alias string, validCols map[string]struct{}
 func splitUnnestArgs(s string) []string {
 	var parts []string
 	parenDepth := 0
-	bracketDepth := 0
-	inSingle := false
-	inDouble := false
 	start := 0
-	for i := 0; i < len(s); i++ {
-		ch := s[i]
-		if inSingle {
-			if ch == '\'' {
-				if i+1 < len(s) && s[i+1] == '\'' {
-					i++
-				} else {
-					inSingle = false
-				}
-			}
-			continue
-		}
-		if inDouble {
-			if ch == '\\' && i+1 < len(s) {
-				i++
-				continue
-			}
-			if ch == '"' {
-				inDouble = false
-			}
-			continue
-		}
-		switch ch {
-		case '\'':
-			inSingle = true
-		case '"':
-			inDouble = true
+	sqlutil.ScanOutsideQuotes(s, func(i int) (int, bool) {
+		switch s[i] {
 		case '(':
 			parenDepth++
 		case ')':
 			if parenDepth > 0 {
 				parenDepth--
 			}
-		case '[':
-			bracketDepth++
-		case ']':
-			if bracketDepth > 0 {
-				bracketDepth--
-			}
 		case ',':
-			if parenDepth == 0 && bracketDepth == 0 {
-				parts = append(parts, strings.TrimSpace(s[start:i]))
+			if parenDepth == 0 {
+				if p := strings.TrimSpace(s[start:i]); p != "" {
+					parts = append(parts, p)
+				}
 				start = i + 1
 			}
 		}
-	}
+		return 0, false
+	})
 	if tail := strings.TrimSpace(s[start:]); tail != "" {
 		parts = append(parts, tail)
 	}

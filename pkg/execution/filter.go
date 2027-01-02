@@ -511,75 +511,39 @@ func evalSinglePredicate(t Tuple, cond string, sessionVars map[string]any) bool 
 // findTopLevelComparisonOp finds the first top-level comparison operator outside
 // string literals, quoted/bracketed identifiers, comments, and parentheses.
 func findTopLevelComparisonOp(cond string) (string, int) {
-	inSingle, inDouble, inBracket := false, false, false
 	parenDepth := 0
-	for i := 0; i < len(cond); i++ {
-		c := cond[i]
-		if inSingle {
-			if c == '\'' {
-				if i+1 < len(cond) && cond[i+1] == '\'' {
-					i++
-				} else {
-					inSingle = false
-				}
-			}
-			continue
-		}
-		if inDouble {
-			if c == '"' {
-				if i+1 < len(cond) && cond[i+1] == '"' {
-					i++
-				} else {
-					inDouble = false
-				}
-			}
-			continue
-		}
-		if inBracket {
-			if c == ']' {
-				inBracket = false
-			}
-			continue
-		}
-		switch c {
-		case '\'':
-			inSingle = true
-		case '"':
-			inDouble = true
-		case '[':
-			inBracket = true
+	foundOp := ""
+	foundIdx := -1
+	sqlutil.ScanOutsideQuotes(cond, func(i int) (int, bool) {
+		switch cond[i] {
 		case '(':
 			parenDepth++
 		case ')':
 			if parenDepth > 0 {
 				parenDepth--
 			}
-		case '-', '/':
-			if c == '-' && i+1 < len(cond) && cond[i+1] == '-' {
-				for i < len(cond) && cond[i] != '\n' {
-					i++
-				}
-			} else if c == '/' && i+1 < len(cond) && cond[i+1] == '*' {
-				i += 2
-				for i+1 < len(cond) && !(cond[i] == '*' && cond[i+1] == '/') {
-					i++
-				}
-				i++
-			}
 		default:
 			if parenDepth != 0 {
-				continue
+				return 0, false
 			}
 			if i+1 < len(cond) {
 				two := cond[i : i+2]
 				if two == "!=" || two == "<>" || two == "<=" || two == ">=" {
-					return two, i
+					foundOp = two
+					foundIdx = i
+					return 2, true
 				}
 			}
-			if c == '=' || c == '<' || c == '>' {
-				return cond[i : i+1], i
+			if cond[i] == '=' || cond[i] == '<' || cond[i] == '>' {
+				foundOp = cond[i : i+1]
+				foundIdx = i
+				return 1, true
 			}
 		}
+		return 0, false
+	})
+	if foundIdx != -1 {
+		return foundOp, foundIdx
 	}
 	if idx := sqlutil.FindTopLevelKeyword(cond, "LIKE"); idx != -1 {
 		return "LIKE", idx

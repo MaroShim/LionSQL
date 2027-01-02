@@ -19,59 +19,27 @@ import (
 func findKeywordFollowedByParen(s string, kw string) int {
 	n := len(s)
 	kwLen := len(kw)
-	inSingle := false
-	inDouble := false
-	inBracket := false
-	for i := 0; i <= n-kwLen; i++ {
-		ch := s[i]
-		if inSingle {
-			if ch == '\'' {
-				if i+1 < n && s[i+1] == '\'' {
-					i++
-					continue
-				}
-				inSingle = false
-			}
-			continue
-		}
-		if inDouble {
-			if ch == '"' {
-				inDouble = false
-			}
-			continue
-		}
-		if inBracket {
-			if ch == ']' {
-				inBracket = false
-			}
-			continue
-		}
-		if ch == '\'' {
-			inSingle = true
-			continue
-		}
-		if ch == '"' {
-			inDouble = true
-			continue
-		}
-		if ch == '[' {
-			inBracket = true
-			continue
-		}
-		if (i == 0 || !isIdentChar(s[i-1])) && strings.EqualFold(s[i:i+kwLen], kw) {
+	if kwLen == 0 || n < kwLen {
+		return -1
+	}
+	pos := -1
+	sqlutil.ScanOutsideQuotes(s, func(i int) (int, bool) {
+		if i+kwLen <= n && (i == 0 || !isIdentChar(s[i-1])) && strings.EqualFold(s[i:i+kwLen], kw) {
 			j := i + kwLen
 			if j < n && isIdentChar(s[j]) {
-				continue
+				return 0, false
 			}
 			for j < n && unicode.IsSpace(rune(s[j])) {
 				j++
 			}
 			if j < n && s[j] == '(' {
-				return i
+				pos = i
+				return kwLen, true
 			}
 		}
-	}
-	return -1
+		return 0, false
+	})
+	return pos
 }
 
 func parsePivotInnerBody(pivotBody string) (aggFunc, aggCol, pivotCol, rawPivotVals string, ok bool) {

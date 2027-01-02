@@ -348,228 +348,67 @@ func (s *Coordinator) execPreparedStatement(prep *PreparedStatement, rawArgs []s
 
 // normalizePreparedStatementQuery rewrites $1, $2 and ? placeholders into @p1, @p2, preserving string literals and comments.
 func normalizePreparedStatementQuery(raw string) (string, []string, error) {
-	var b strings.Builder
 	var paramNames []string
 	seenParams := make(map[string]bool)
-
-	inSingleQuote := false
-	inDoubleQuote := false
-	inLineComment := false
-	inBlockComment := false
-
-	runes := []rune(raw)
-	n := len(runes)
 	pCount := 0
+	n := len(raw)
 
-	for i := 0; i < n; {
-		r := runes[i]
-
-		// 1. Line comment: --
-		if inLineComment {
-			b.WriteRune(r)
-			if r == '\n' {
-				inLineComment = false
-			}
-			i++
-			continue
-		}
-
-		// 2. Block comment: /* ... */
-		if inBlockComment {
-			b.WriteRune(r)
-			if r == '*' && i+1 < n && runes[i+1] == '/' {
-				b.WriteRune('/')
-				inBlockComment = false
-				i += 2
-				continue
-			}
-			i++
-			continue
-		}
-
-		// Check starting comments if outside quotes
-		if !inSingleQuote && !inDoubleQuote {
-			if r == '-' && i+1 < n && runes[i+1] == '-' {
-				inLineComment = true
-				b.WriteString("--")
-				i += 2
-				continue
-			}
-			if r == '/' && i+1 < n && runes[i+1] == '*' {
-				inBlockComment = true
-				b.WriteString("/*")
-				i += 2
-				continue
-			}
-		}
-
-		// 3. String literals: '...'
-		if inSingleQuote {
-			b.WriteRune(r)
-			if r == '\'' {
-				// Escape ''
-				if i+1 < n && runes[i+1] == '\'' {
-					b.WriteRune('\'')
-					i += 2
-					continue
-				}
-				inSingleQuote = false
-			}
-			i++
-			continue
-		}
-
-		// 4. Double-quoted identifiers: "..."
-		if inDoubleQuote {
-			b.WriteRune(r)
-			if r == '"' {
-				if i+1 < n && runes[i+1] == '"' {
-					b.WriteRune('"')
-					i += 2
-					continue
-				}
-				inDoubleQuote = false
-			}
-			i++
-			continue
-		}
-
-		// Check starting quotes
-		if r == '\'' {
-			inSingleQuote = true
-			b.WriteRune(r)
-			i++
-			continue
-		}
-		if r == '"' {
-			inDoubleQuote = true
-			b.WriteRune(r)
-			i++
-			continue
-		}
-
-		// 5. Placeholders outside quotes & comments:
+	rewritten, _ := sqlutil.RewriteOutsideQuotes(raw, func(i int) (string, int, bool) {
+		ch := raw[i]
 		// A. Positional '?'
-		if r == '?' {
+		if ch == '?' {
 			pCount++
 			pName := fmt.Sprintf("@p%d", pCount)
-			b.WriteString(pName)
 			if !seenParams[pName] {
 				seenParams[pName] = true
 				paramNames = append(paramNames, pName)
 			}
-			i++
-			continue
+			return pName, 1, true
 		}
 
 		// B. Positional '$' followed by digits (PostgreSQL style: $1, $2, ...)
-		if r == '$' && i+1 < n && runes[i+1] >= '0' && runes[i+1] <= '9' {
+		if ch == '$' && i+1 < n && raw[i+1] >= '0' && raw[i+1] <= '9' {
 			j := i + 1
-			for j < n && runes[j] >= '0' && runes[j] <= '9' {
+			for j < n && raw[j] >= '0' && raw[j] <= '9' {
 				j++
 			}
-			numStr := string(runes[i+1 : j])
-			pName := fmt.Sprintf("@p%s", numStr)
-			b.WriteString(pName)
+			pName := "@p" + raw[i+1:j]
 			if !seenParams[pName] {
 				seenParams[pName] = true
 				paramNames = append(paramNames, pName)
 			}
-			i = j
-			continue
+			return pName, j - i, true
 		}
 
 		// C. Named '@' parameter (T-SQL style: @param)
-		if r == '@' && i+1 < n && isIdentStart(runes[i+1]) {
+		if ch == '@' && i+1 < n {
 			// Don't treat @@ROWCOUNT etc. as parameter placeholders
-			if runes[i+1] == '@' {
-				b.WriteString("@@")
-				i += 2
-				continue
+			if raw[i+1] == '@' {
+				return "@@", 2, true
 			}
-			j := i + 1
-			for j < n && isIdentPart(runes[j]) {
-				j++
+			if isIdentStart(rune(raw[i+1])) {
+				j := i + 1
+				for j < n && isIdentPart(rune(raw[j])) {
+					j++
+				}
+				pName := raw[i:j]
+				lowerP := strings.ToLower(pName)
+				if !seenParams[lowerP] {
+					seenParams[lowerP] = true
+					paramNames = append(paramNames, pName)
+				}
+				return pName, j - i, true
 			}
-			pName := string(runes[i:j])
-			b.WriteString(pName)
-			lowerP := strings.ToLower(pName)
-			if !seenParams[lowerP] {
-				seenParams[lowerP] = true
-				paramNames = append(paramNames, pName)
-			}
-			i = j
-			continue
 		}
 
-		b.WriteRune(r)
-		i++
-	}
+		return "", 0, false
+	})
 
-	return b.String(), paramNames, nil
+	return rewritten, paramNames, nil
 }
 
 func findKeywordOutsideQuotes(s string, kw string) int {
-	kwUpper := strings.ToUpper(kw)
-	inSingleQuote := false
-	inDoubleQuote := false
-	parenDepth := 0
-	runes := []rune(s)
-	n := len(runes)
-	kwLen := len(kw)
-
-	for i := 0; i < n; i++ {
-		r := runes[i]
-		if inSingleQuote {
-			if r == '\'' {
-				if i+1 < n && runes[i+1] == '\'' {
-					i++
-					continue
-				}
-				inSingleQuote = false
-			}
-			continue
-		}
-		if inDoubleQuote {
-			if r == '"' {
-				if i+1 < n && runes[i+1] == '"' {
-					i++
-					continue
-				}
-				inDoubleQuote = false
-			}
-			continue
-		}
-		if r == '\'' {
-			inSingleQuote = true
-			continue
-		}
-		if r == '"' {
-			inDoubleQuote = true
-			continue
-		}
-		if r == '(' {
-			parenDepth++
-			continue
-		}
-		if r == ')' {
-			if parenDepth > 0 {
-				parenDepth--
-			}
-			continue
-		}
-		if parenDepth == 0 && i+kwLen <= n {
-			sub := strings.ToUpper(string(runes[i : i+kwLen]))
-			if sub == kwUpper {
-				beforeOk := (i == 0) || runes[i-1] == ' ' || runes[i-1] == '\t' || runes[i-1] == '\n' || runes[i-1] == ')'
-				afterOk := (i+kwLen == n) || runes[i+kwLen] == ' ' || runes[i+kwLen] == '\t' || runes[i+kwLen] == '\n' || runes[i+kwLen] == '(' || runes[i+kwLen] == '\'' || runes[i+kwLen] == '@' || runes[i+kwLen] == '"'
-				if beforeOk && afterOk {
-					return i
-				}
-			}
-		}
-	}
-	return -1
+	return sqlutil.FindTopLevelKeyword(s, kw)
 }
 
 func parseArgValue(arg string, cs *ClientSession) any {

@@ -608,83 +608,15 @@ func findSubqueryFromKind(s string, kind subqueryKind, startOffset int) (matchSt
 	case subqueryKindScalar:
 		subqueryDepth := 0
 		var isSubqueryParen []bool
-		inSingleQuote := false
-		inDoubleQuote := false
-		inBracket := false
-		inLineComment := false
-		inBlockComment := false
 		n := len(s)
-
-		for i := startOffset; i < n; i++ {
+		if startOffset < 0 || startOffset >= n {
+			return -1, -1, "", "", false
+		}
+		foundStart, foundEnd := -1, -1
+		var foundInner string
+		sqlutil.ScanOutsideQuotes(s[startOffset:], func(rel int) (int, bool) {
+			i := startOffset + rel
 			ch := s[i]
-
-			if inLineComment {
-				if ch == '\n' {
-					inLineComment = false
-				}
-				continue
-			}
-			if inBlockComment {
-				if ch == '*' && i+1 < n && s[i+1] == '/' {
-					inBlockComment = false
-					i++
-				}
-				continue
-			}
-			if inSingleQuote {
-				if ch == '\'' {
-					if i+1 < n && s[i+1] == '\'' {
-						i++
-						continue
-					}
-					inSingleQuote = false
-				}
-				continue
-			}
-			if inDoubleQuote {
-				if ch == '"' {
-					if i+1 < n && s[i+1] == '"' {
-						i++
-						continue
-					}
-					inDoubleQuote = false
-				}
-				continue
-			}
-			if inBracket {
-				if ch == ']' {
-					if i+1 < n && s[i+1] == ']' {
-						i++
-						continue
-					}
-					inBracket = false
-				}
-				continue
-			}
-
-			if ch == '-' && i+1 < n && s[i+1] == '-' {
-				inLineComment = true
-				i++
-				continue
-			}
-			if ch == '/' && i+1 < n && s[i+1] == '*' {
-				inBlockComment = true
-				i++
-				continue
-			}
-			if ch == '\'' {
-				inSingleQuote = true
-				continue
-			}
-			if ch == '"' {
-				inDoubleQuote = true
-				continue
-			}
-			if ch == '[' {
-				inBracket = true
-				continue
-			}
-
 			if ch == '(' {
 				nextNonSpace := sqlutil.SkipWhitespaceAndComments(s, i+1)
 				isSub := false
@@ -693,7 +625,6 @@ func findSubqueryFromKind(s string, kind subqueryKind, startOffset int) (matchSt
 						isSub = true
 					}
 				}
-
 				if isSub && subqueryDepth == 0 {
 					before := strings.TrimRight(s[:i], " \t\r\n")
 					if !sqlutil.HasAnySuffixKeyword(before, "EXISTS", "IN", "ALL", "ANY", "SOME", "FROM", "JOIN", "TABLE") {
@@ -701,19 +632,18 @@ func findSubqueryFromKind(s string, kind subqueryKind, startOffset int) (matchSt
 						if closeParenIdx != -1 {
 							inner := strings.TrimSpace(s[i+1 : closeParenIdx])
 							if sqlutil.HasPrefixKeyword(inner, "SELECT") {
-								return i, closeParenIdx + 1, "", inner, true
+								foundStart, foundEnd, foundInner = i, closeParenIdx+1, inner
+								return 1, true
 							}
 						}
 					}
 				}
-
 				isSubqueryParen = append(isSubqueryParen, isSub)
 				if isSub {
 					subqueryDepth++
 				}
-				continue
+				return 1, false
 			}
-
 			if ch == ')' {
 				if len(isSubqueryParen) > 0 {
 					last := isSubqueryParen[len(isSubqueryParen)-1]
@@ -722,8 +652,12 @@ func findSubqueryFromKind(s string, kind subqueryKind, startOffset int) (matchSt
 						subqueryDepth--
 					}
 				}
-				continue
+				return 1, false
 			}
+			return 0, false
+		})
+		if foundStart != -1 {
+			return foundStart, foundEnd, "", foundInner, true
 		}
 	}
 

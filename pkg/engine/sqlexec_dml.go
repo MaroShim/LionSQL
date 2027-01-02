@@ -221,54 +221,10 @@ func parseOnConflict(s string) (*onConflictClause, error) {
 
 func splitAssignments(s string) []string {
 	var parts []string
-	var cur strings.Builder
-	inString := false
-	var quoteChar byte
-	depth := 0
-
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if inString {
-			cur.WriteByte(c)
-			if c == quoteChar {
-				if i+1 < len(s) && s[i+1] == quoteChar {
-					i++
-					cur.WriteByte(s[i])
-					continue
-				}
-				inString = false
-			}
-			continue
+	for _, p := range sqlutil.SplitTopLevel(s, ',') {
+		if str := strings.TrimSpace(p); str != "" {
+			parts = append(parts, str)
 		}
-		if c == '\'' || c == '"' {
-			inString = true
-			quoteChar = c
-			cur.WriteByte(c)
-			continue
-		}
-		if c == '(' {
-			depth++
-			cur.WriteByte(c)
-			continue
-		}
-		if c == ')' {
-			if depth > 0 {
-				depth--
-			}
-			cur.WriteByte(c)
-			continue
-		}
-		if c == ',' && depth == 0 {
-			if str := strings.TrimSpace(cur.String()); str != "" {
-				parts = append(parts, str)
-			}
-			cur.Reset()
-			continue
-		}
-		cur.WriteByte(c)
-	}
-	if str := strings.TrimSpace(cur.String()); str != "" {
-		parts = append(parts, str)
 	}
 	return parts
 }

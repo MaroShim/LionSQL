@@ -2467,38 +2467,16 @@ func replaceQuestionPlaceholders(query string) string {
 	if !strings.Contains(query, "?") {
 		return query
 	}
-	var b strings.Builder
 	paramIdx := 1
-	inString := false
-	var quoteChar rune
-
-	runes := []rune(query)
-	for i := 0; i < len(runes); i++ {
-		ch := runes[i]
-		if inString {
-			b.WriteRune(ch)
-			if ch == quoteChar {
-				if i+1 < len(runes) && runes[i+1] == quoteChar {
-					b.WriteRune(runes[i+1])
-					i++
-				} else {
-					inString = false
-				}
-			}
-		} else {
-			if ch == '\'' || ch == '"' {
-				inString = true
-				quoteChar = ch
-				b.WriteRune(ch)
-			} else if ch == '?' {
-				b.WriteString(fmt.Sprintf("@P%d", paramIdx))
-				paramIdx++
-			} else {
-				b.WriteRune(ch)
-			}
+	out, _ := sqlutil.RewriteOutsideQuotes(query, func(i int) (string, int, bool) {
+		if query[i] == '?' {
+			repl := fmt.Sprintf("@P%d", paramIdx)
+			paramIdx++
+			return repl, 1, true
 		}
-	}
-	return b.String()
+		return "", 0, false
+	})
+	return out
 }
 
 func toInt32(v any) int32 {

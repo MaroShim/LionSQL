@@ -164,56 +164,44 @@ func SplitOnAnd(where string) []string {
 	var parts []string
 	depth := 0
 	start := 0
-	inString := false
-	var quoteChar byte
 	inBetween := false
+	n := len(where)
 
-	upper := strings.ToUpper(where)
-	for i := 0; i < len(upper); i++ {
-		c := where[i]
-		if inString {
-			if c == quoteChar {
-				inString = false
-			}
-			continue
-		}
-		if c == '\'' || c == '"' {
-			inString = true
-			quoteChar = c
-			continue
-		}
-
-		switch c {
+	sqlutil.ScanOutsideQuotes(where, func(i int) (int, bool) {
+		switch where[i] {
 		case '(':
 			depth++
+			return 1, false
 		case ')':
 			if depth > 0 {
 				depth--
 			}
+			return 1, false
 		}
-
-		if depth == 0 {
-			// Check for BETWEEN keyword
-			if i+7 <= len(upper) && (i == 0 || sqlutil.IsWordBoundary(upper[i-1])) && upper[i:i+7] == "BETWEEN" && (i+7 == len(upper) || sqlutil.IsWordBoundary(upper[i+7])) {
-				inBetween = true
-				i += 6
-				continue
-			}
-
-			// Check for AND keyword
-			if i+3 <= len(upper) && (i == 0 || sqlutil.IsWordBoundary(upper[i-1])) && (upper[i:i+3] == "AND" && (i+3 == len(upper) || sqlutil.IsWordBoundary(upper[i+3]))) {
-				if inBetween {
-					// This AND belongs to BETWEEN ... AND ...
-					inBetween = false
-					i += 2
-					continue
-				}
-				parts = append(parts, strings.TrimSpace(where[start:i]))
-				i += 3
-				start = i
-			}
+		if depth != 0 {
+			return 0, false
 		}
-	}
+		// Check for BETWEEN keyword (ASCII case-insensitive, byte-length preserving)
+		if i+7 <= n && (i == 0 || sqlutil.IsWordBoundary(where[i-1])) &&
+			strings.EqualFold(where[i:i+7], "BETWEEN") &&
+			(i+7 == n || sqlutil.IsWordBoundary(where[i+7])) {
+			inBetween = true
+			return 7, false
+		}
+		// Check for AND keyword
+		if i+3 <= n && (i == 0 || sqlutil.IsWordBoundary(where[i-1])) &&
+			strings.EqualFold(where[i:i+3], "AND") &&
+			(i+3 == n || sqlutil.IsWordBoundary(where[i+3])) {
+			if inBetween {
+				inBetween = false
+				return 3, false
+			}
+			parts = append(parts, strings.TrimSpace(where[start:i]))
+			start = i + 3
+			return 3, false
+		}
+		return 0, false
+	})
 	if start < len(where) {
 		trimmed := strings.TrimSpace(where[start:])
 		if trimmed != "" {

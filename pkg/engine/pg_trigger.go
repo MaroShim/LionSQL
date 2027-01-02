@@ -153,43 +153,15 @@ func extractPGNewAssignments(fnSQL string) []pgNewAssignment {
 }
 
 func findAssignOp(s string) int {
-	inSingle := false
-	inDouble := false
-	for i := 0; i < len(s)-1; i++ {
-		ch := s[i]
-		if inSingle {
-			if ch == '\'' {
-				if i+1 < len(s) && s[i+1] == '\'' {
-					i++
-					continue
-				}
-				inSingle = false
-			}
-			continue
+	pos := -1
+	sqlutil.ScanOutsideQuotes(s, func(i int) (int, bool) {
+		if i+1 < len(s) && s[i] == ':' && s[i+1] == '=' {
+			pos = i
+			return 2, true
 		}
-		if inDouble {
-			if ch == '"' {
-				if i+1 < len(s) && s[i+1] == '"' {
-					i++
-					continue
-				}
-				inDouble = false
-			}
-			continue
-		}
-		if ch == '\'' {
-			inSingle = true
-			continue
-		}
-		if ch == '"' {
-			inDouble = true
-			continue
-		}
-		if ch == ':' && s[i+1] == '=' {
-			return i
-		}
-	}
-	return -1
+		return 0, false
+	})
+	return pos
 }
 
 // HasBeforePGTrigger reports whether tableName has any PostgreSQL BEFORE trigger for event.
@@ -423,97 +395,17 @@ func rewritePGTriggerInsertValues(stmt string) (string, bool) {
 }
 
 func stripPGQualifier(expr, qual string) (string, bool) {
-	var b strings.Builder
-	b.Grow(len(expr))
-	found := false
-	inSingle := false
-	inDouble := false
-	inLineComment := false
-	inBlockComment := false
 	qlen := len(qual)
-	i := 0
-	for i < len(expr) {
-		ch := expr[i]
-		if inLineComment {
-			b.WriteByte(ch)
-			if ch == '\n' {
-				inLineComment = false
-			}
-			i++
-			continue
-		}
-		if inBlockComment {
-			b.WriteByte(ch)
-			if ch == '*' && i+1 < len(expr) && expr[i+1] == '/' {
-				b.WriteByte('/')
-				inBlockComment = false
-				i += 2
-				continue
-			}
-			i++
-			continue
-		}
-		if inSingle {
-			b.WriteByte(ch)
-			if ch == '\'' {
-				if i+1 < len(expr) && expr[i+1] == '\'' {
-					b.WriteByte('\'')
-					i += 2
-					continue
-				}
-				inSingle = false
-			}
-			i++
-			continue
-		}
-		if inDouble {
-			b.WriteByte(ch)
-			if ch == '"' {
-				if i+1 < len(expr) && expr[i+1] == '"' {
-					b.WriteByte('"')
-					i += 2
-					continue
-				}
-				inDouble = false
-			}
-			i++
-			continue
-		}
-		if ch == '-' && i+1 < len(expr) && expr[i+1] == '-' {
-			inLineComment = true
-			b.WriteString("--")
-			i += 2
-			continue
-		}
-		if ch == '/' && i+1 < len(expr) && expr[i+1] == '*' {
-			inBlockComment = true
-			b.WriteString("/*")
-			i += 2
-			continue
-		}
-		if ch == '\'' {
-			inSingle = true
-			b.WriteByte(ch)
-			i++
-			continue
-		}
-		if ch == '"' {
-			inDouble = true
-			b.WriteByte(ch)
-			i++
-			continue
-		}
-		if i+qlen <= len(expr) && strings.EqualFold(expr[i:i+qlen], qual) {
-			prevOK := i == 0 || !isIdentChar(expr[i-1])
-			if prevOK {
-				found = true
-				i += qlen
-				continue
-			}
-		}
-		b.WriteByte(ch)
-		i++
+	if qlen == 0 {
+		return expr, false
 	}
-	return b.String(), found
+	return sqlutil.RewriteOutsideQuotes(expr, func(i int) (string, int, bool) {
+		if i+qlen <= len(expr) && strings.EqualFold(expr[i:i+qlen], qual) {
+			if i == 0 || !isIdentChar(expr[i-1]) {
+				return "", qlen, true
+			}
+		}
+		return "", 0, false
+	})
 }
 

@@ -661,109 +661,34 @@ func RewriteSessionTempTables(query string, cs *ClientSession) string {
 	if cs == nil || !strings.Contains(query, "#") {
 		return query
 	}
-
-	var b strings.Builder
-	b.Grow(len(query) + 32)
-	inString := false
-	var quoteChar byte
 	n := len(query)
-
-	for i := 0; i < n; i++ {
-		ch := query[i]
-
-		// Track string literals '...' or "..."
-		if inString {
-			b.WriteByte(ch)
-			if ch == quoteChar {
-				// Escaped quotes '' or ""
-				if i+1 < n && query[i+1] == quoteChar {
-					i++
-					b.WriteByte(query[i])
-					continue
-				}
-				inString = false
-			}
-			continue
+	out, _ := sqlutil.RewriteOutsideQuotes(query, func(i int) (string, int, bool) {
+		if query[i] != '#' {
+			return "", 0, false
 		}
-
-		if ch == '\'' || ch == '"' {
-			inString = true
-			quoteChar = ch
-			b.WriteByte(ch)
-			continue
+		// Skip ## global temp tables, internal #__dt_/#__cte_ names, or trailing abc#
+		if i > 0 && query[i-1] == '#' {
+			return "", 0, false
 		}
-
-		// Line comments --
-		if ch == '-' && i+1 < n && query[i+1] == '-' {
-			for i < n && query[i] != '\n' {
-				b.WriteByte(query[i])
-				i++
-			}
-			if i < n {
-				b.WriteByte(query[i])
-			}
-			continue
+		if i+1 < n && query[i+1] == '#' {
+			return "", 0, false
 		}
-
-		// Block comments /* ... */
-		if ch == '/' && i+1 < n && query[i+1] == '*' {
-			b.WriteByte(ch)
-			b.WriteByte(query[i+1])
-			i += 2
-			for i < n {
-				if query[i] == '*' && i+1 < n && query[i+1] == '/' {
-					b.WriteByte('*')
-					b.WriteByte('/')
-					i++
-					break
-				}
-				b.WriteByte(query[i])
-				i++
-			}
-			continue
+		if i+2 < n && query[i+1] == '_' && query[i+2] == '_' {
+			return "", 0, false
 		}
-
-		// Check for #
-		if ch == '#' {
-			// If preceded by # (part of ##): leave as-is
-			if i > 0 && query[i-1] == '#' {
-				b.WriteByte(ch)
-				continue
-			}
-			// If followed by # (start of ##): leave as-is
-			if i+1 < n && query[i+1] == '#' {
-				b.WriteByte(ch)
-				continue
-			}
-			// If followed by __ (start of internal #__dt_ or #__cte_): leave as-is
-			if i+2 < n && query[i+1] == '_' && query[i+2] == '_' {
-				b.WriteByte(ch)
-				continue
-			}
-			// If preceded by an identifier char (e.g. abc#): leave as-is
-			if i > 0 && IsIdentChar(query[i-1]) {
-				b.WriteByte(ch)
-				continue
-			}
-
-			// Read identifier after #
-			j := i + 1
-			for j < n && (IsIdentChar(query[j]) && query[j] != '#') {
-				j++
-			}
-			if j > i+1 {
-				tblName := query[i:j]
-				phys := cs.ResolveTempTableName(tblName)
-				b.WriteString(phys)
-				i = j - 1
-				continue
-			}
+		if i > 0 && IsIdentChar(query[i-1]) {
+			return "", 0, false
 		}
-
-		b.WriteByte(ch)
-	}
-
-	return b.String()
+		j := i + 1
+		for j < n && (IsIdentChar(query[j]) && query[j] != '#') {
+			j++
+		}
+		if j > i+1 {
+			return cs.ResolveTempTableName(query[i:j]), j - i, true
+		}
+		return "", 0, false
+	})
+	return out
 }
 
 // SplitDeclarations splits a comma-separated list of variable declarations while preserving commas inside quotes and parentheses.
