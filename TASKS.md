@@ -6,7 +6,7 @@
 > 모든 태스크 추가, 상태 변경, 마일스톤 수정은 반드시 `./bin/sprint` CLI를 통해서만 수행해야 합니다.
 > 수정 후 `./bin/sprint backup TASKS.md` 명령으로 이 문서를 동기화하십시오.
 
-> - **Last Synced**: 2027-01-01
+> - **Last Synced**: 2027-01-02
 > - **Primary Source of Truth (SSOT)**: SQLite `sprint_tasks` Table
 > - **Backup File**: Auto-synced on task update & Git commit
 
@@ -594,7 +594,7 @@
 | `DONE` | **`M2`** |  | Ecosystem | P3 | v0.90.0 액티브 스프린트 완료 과제 (18개 전량 완료 아카이브) |  | - [x] **`PERF-PGWIRE-PREP-TX`**: PGWi... |
 | `DONE` | **`M3`** |  | Ecosystem | P3 | 내구성 및 신뢰성 1차 검증 완료 이력 |  |  |
 | `DONE` | **`MEM-ENCODE-SILENT-DROP-1`** |  | Storage | P1 | memengine EncodeRowToFlat 에러 전파 (P0) | [`notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md`](notes/FULL_CODEBASE_REVIEW_2026_12_18.ko.md) |  |
-| `PENDING` | **`OBS-COMPAT-TRACE-1`** |  | OBS | P2 | Pre-1.0 opt-in dialect/translation fallback trace counters and -dev log (antlr_fallback, plpgsql_stub, pg_trigger_rewrite, dml_slow_fallback) |  |  |
+| `DONE` | **`OBS-COMPAT-TRACE-1`** |  | OBS | P2 | Pre-1.0 opt-in dialect/translation fallback trace counters and -dev log (antlr_fallback, plpgsql_stub, pg_trigger_rewrite, dml_slow_fallback) |  |  |
 | `DONE` | **`OCC-HYPER-2`** |  | STORAGE | P2 | In-Memory OCC Pointer-Free Flat Record A/B Benchmark & Implementation | [`notes/plans/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md`](notes/plans/IN_MEMORY_OCC_OPTIMIZATION_PLAN.ko.md) |  |
 | `PENDING` | **`OLAP-CBO-EXTENDED-STATS-1`** | `Post-1.0` | Planner | P2 | 다중 컬럼 확장 통계 (CREATE STATISTICS) 및 함수 종속성 상관계수 | [`notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md`](notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md) |  |
 | `DONE` | **`OLAP-CBO-HISTOGRAM-MCV-1`** | `Post-1.0` | Planner | P2 | Equi-depth 히스토그램 및 MCV 최빈값 통계 수집기 구현 | [`notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md`](notes/plans/OLAP_ENGINE_ENHANCEMENT_PLAN.ko.md) |  |
@@ -5728,8 +5728,8 @@ To preserve sub-microsecond latency and single-binary simplicity, the following 
 
 ---
 
-### [PENDING] Pre-1.0 opt-in dialect/translation fallback trace counters and -dev log (antlr_fallback, plpgsql_stub, pg_trigger_rewrite, dml_slow_fallback) `OBS-COMPAT-TRACE-1`
-- **Domain**: OBS | **Priority**: P2 | **Updated**: 2027-01-01 13:09:01
+### [DONE] Pre-1.0 opt-in dialect/translation fallback trace counters and -dev log (antlr_fallback, plpgsql_stub, pg_trigger_rewrite, dml_slow_fallback) `OBS-COMPAT-TRACE-1`
+- **Domain**: OBS | **Priority**: P2 | **Updated**: 2027-01-02 02:01:45
 
 ---
 
