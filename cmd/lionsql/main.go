@@ -28,6 +28,7 @@ Commands:
   restart | status          Restart daemon or check running status
   serve                     Run database server in foreground (default)
   sql "<statement>"         Execute offline SQL query or -f <file> (daemon stopped)
+  check <file|dir>          Offline SQL dump compatibility report (-dialect, -json)
   doctor                    Run system and storage diagnostic checks
   backup | restore <file>   Point-in-time database backup and restore
   schema [file]             Export full database schema as SQL DDL
@@ -241,6 +242,14 @@ func main() {
 		}
 	case "doctor":
 		if err := runServer(append(subargs, "-doctor")); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+	case "check":
+		if err := runCheckCommand(subargs); err != nil {
+			if err == flag.ErrHelp {
+				return
+			}
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
