@@ -633,11 +633,11 @@ func ParseCTEs(query string) ([]CTEInfo, string) {
 
 	for {
 		cur = strings.TrimSpace(cur)
-		asIdx := findTopLevelCTEAs(cur)
-		if asIdx < 0 || asIdx+3 > len(cur) {
+		asIdx := sqlutil.FindTopLevelKeyword(cur, "AS")
+		if asIdx < 0 || asIdx+2 > len(cur) {
 			break
 		}
-		cteHeader := strings.TrimSpace(cur[:asIdx])
+		cteHeader := strings.TrimSpace(sqlutil.StripLeadingComments(cur[:asIdx]))
 		cteName := cteHeader
 		var cteCols []string
 		if pIdx := sqlutil.FindTopLevelChar(cteHeader, '('); pIdx != -1 {
@@ -650,7 +650,7 @@ func ParseCTEs(query string) ([]CTEInfo, string) {
 			}
 		}
 		cteName = strings.Trim(cteName, "\"`[]")
-		afterAs := strings.TrimSpace(cur[asIdx+3:])
+		afterAs := strings.TrimSpace(cur[asIdx+2:])
 		// Optional PostgreSQL [NOT] MATERIALIZED keyword before '('
 		if rem, ok := sqlutil.TrimAnyPrefixKeyword(afterAs, "NOT MATERIALIZED", "MATERIALIZED"); ok {
 			afterAs = rem
@@ -659,38 +659,7 @@ func ParseCTEs(query string) ([]CTEInfo, string) {
 			break
 		}
 
-		depth := 0
-		closeIdx := -1
-		inSingle := false
-		inDouble := false
-		for i := 0; i < len(afterAs); i++ {
-			ch := afterAs[i]
-			if ch == '\'' && !inDouble {
-				if inSingle && i+1 < len(afterAs) && afterAs[i+1] == '\'' {
-					i++
-					continue
-				}
-				inSingle = !inSingle
-				continue
-			}
-			if ch == '"' && !inSingle {
-				inDouble = !inDouble
-				continue
-			}
-			if inSingle || inDouble {
-				continue
-			}
-			if ch == '(' {
-				depth++
-			} else if ch == ')' {
-				depth--
-				if depth == 0 {
-					closeIdx = i
-					break
-				}
-			}
-		}
-
+		closeIdx := sqlutil.FindMatchingParen(afterAs, 0)
 		if closeIdx == -1 {
 			break
 		}
@@ -715,81 +684,10 @@ func ParseCTEs(query string) ([]CTEInfo, string) {
 	return nil, trimmed
 }
 
-func findTopLevelCTEAs(s string) int {
-	depth := 0
-	inSingle := false
-	inDouble := false
-	for i := 0; i < len(s); i++ {
-		ch := s[i]
-		if ch == '\'' && !inDouble {
-			if inSingle && i+1 < len(s) && s[i+1] == '\'' {
-				i++
-				continue
-			}
-			inSingle = !inSingle
-			continue
-		}
-		if ch == '"' && !inSingle {
-			inDouble = !inDouble
-			continue
-		}
-		if inSingle || inDouble {
-			continue
-		}
-		if ch == '(' {
-			depth++
-			continue
-		}
-		if ch == ')' {
-			if depth > 0 {
-				depth--
-			}
-			continue
-		}
-		if depth == 0 && i+3 <= len(s) && (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') &&
-			(s[i+1] == 'A' || s[i+1] == 'a') && (s[i+2] == 'S' || s[i+2] == 's') {
-			after := i + 3
-			if after == len(s) || s[after] == ' ' || s[after] == '\t' || s[after] == '\n' || s[after] == '\r' || s[after] == '(' {
-				return i
-			}
-		}
-	}
-	return -1
-}
-
-// SplitProjections splits projection list while respecting nested parentheses and string literals.
+// SplitProjections splits a projection list at top-level commas using the canonical
+// context-aware tokenizer (handling quotes, escapes, brackets, comments, and nested parens).
 func SplitProjections(s string) []string {
-	var result []string
-	var cur strings.Builder
-	depth := 0
-	inString := false
-	for i := 0; i < len(s); i++ {
-		ch := s[i]
-		if ch == '\'' {
-			inString = !inString
-			cur.WriteByte(ch)
-			continue
-		}
-
-		if !inString {
-			if ch == '(' {
-				depth++
-			} else if ch == ')' && depth > 0 {
-				depth--
-			}
-		}
-
-		if ch == ',' && depth == 0 && !inString {
-			result = append(result, strings.TrimSpace(cur.String()))
-			cur.Reset()
-		} else {
-			cur.WriteByte(ch)
-		}
-	}
-	if cur.Len() > 0 {
-		result = append(result, strings.TrimSpace(cur.String()))
-	}
-	return result
+	return sqlutil.SplitTopLevel(s, ',')
 }
 
 // parseFromAndJoins parses the FROM clause and extracts the base table and any number of chained JOINs.
