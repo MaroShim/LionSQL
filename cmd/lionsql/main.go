@@ -51,6 +51,7 @@ Examples:
   lionsql status            # Check background daemon status
   lionsql stop              # Stop background daemon
   lionsql sql "SELECT 1;"   # Execute offline SQL statement (daemon stopped)
+  lionsql check dump.sql    # Check SQL dump compatibility offline
 
 For full options and comprehensive manual (Replication, Outbox, Memory, TLS), run:
   lionsql --help

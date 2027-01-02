@@ -11,6 +11,21 @@ import (
 
 func runCheckCommand(args []string) error {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	fs.Usage = func() {
+		fmt.Fprintf(os.Stderr, `Check SQL dump compatibility offline against an ephemeral in-memory instance.
+
+Usage:
+  lionsql check [options] <file.sql|dir> [...]
+
+Options:
+`)
+		fs.PrintDefaults()
+		fmt.Fprintf(os.Stderr, `
+Examples:
+  lionsql check -dialect tsql dump.sql
+  lionsql check -dialect postgres -json -strict ./migrations/
+`)
+	}
 	dialect := fs.String("dialect", "tsql", "SQL dialect mode: tsql or postgres")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	strict := fs.Bool("strict", false, "Exit non-zero if any statement fails")

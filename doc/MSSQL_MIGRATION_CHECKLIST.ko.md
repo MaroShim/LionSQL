@@ -26,7 +26,7 @@ lionsql check -dialect tsql -json -strict ./migrations/
 - `stub`: 본문이 빈 스텁(`plpgsql_stub`)으로 수용됨
 - `error`: 실패 (`file:line` 및 오류 사유 출력, `-strict` 지정 시 비정상 종료 코드 반환)
 
-CLI 옵션과 런타임 `-dev` `[COMPAT-TRACE]` 로그는 [OPERATIONS.ko.md](OPERATIONS.ko.md) 8.1절을 참고하세요.
+CLI 옵션은 [OPERATIONS.ko.md](OPERATIONS.ko.md) 9절, 런타임 `-dev` `[COMPAT-TRACE]` 로그는 8.1절을 참고하세요.
 
 ---
 

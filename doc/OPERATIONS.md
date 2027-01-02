@@ -481,11 +481,23 @@ When diagnosing migrations between T-SQL and PostgreSQL, enable `-dev` (or call 
 - `sqlutil.ResetCompatTrace()` zeroes all counters.
 - `sqlutil.SetCompatTraceLogger(fn)` overrides the default `log.Printf` sink.
 
-**Offline Compatibility Check CLI (`lionsql check` / `OBS-COMPAT-CHECK-1`)**:
-- `lionsql check [-dialect tsql|postgres] [-json] [-strict] [-max-items N] <file.sql|dir> [...]`
-- Executes SQL dumps against an ephemeral in-memory instance with zero side effects on disk or ports.
-- `-dialect`: `tsql` (default) or `postgres`
-- `-json`: emits structured JSON report (`files`, `total`, `native`, `fallback`, `stub`, `errors`, `items`)
-- `-strict`: exits non-zero when `errors > 0` (for CI migration gates)
-- `-max-items`: maximum findings printed in text summary (default `50`)
+---
+
+## 9. Offline Migration Compatibility Check (`lionsql check`)
+
+Before launching a server or importing a production dump, run `lionsql check` to evaluate `.sql` files or directories against an ephemeral in-memory instance (zero disk or port side effects):
+
+```bash
+lionsql check -dialect tsql dump.sql
+lionsql check -dialect postgres -json -strict ./migrations/
+```
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `-dialect` | `tsql` | SQL dialect mode (`tsql` or `postgres`) |
+| `-json` | `false` | Emit structured JSON report (`files`, `total`, `native`, `fallback`, `stub`, `errors`, `items`) |
+| `-strict` | `false` | Exit non-zero when `errors > 0` (for CI migration gates) |
+| `-max-items` | `50` | Maximum findings printed in text summary |
+
+Each statement is classified as `native`, `fallback`, `stub`, or `error` (with `file:line`). See [MSSQL_MIGRATION_CHECKLIST.md](MSSQL_MIGRATION_CHECKLIST.md) for the migration workflow and Section 8.1 above for runtime `-dev` `[COMPAT-TRACE]` logging.
 

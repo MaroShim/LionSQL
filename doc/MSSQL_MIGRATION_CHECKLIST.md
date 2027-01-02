@@ -26,7 +26,7 @@ Each statement is classified as:
 - `stub`: Accepted with an empty body stub (`plpgsql_stub`).
 - `error`: Failed with `file:line` and diagnostic message (exits non-zero when `-strict` is set).
 
-See [OPERATIONS.md](OPERATIONS.md) Section 8.1 for CLI flags and runtime `-dev` `[COMPAT-TRACE]` logging.
+See [OPERATIONS.md](OPERATIONS.md) Section 9 for CLI flags and Section 8.1 for runtime `-dev` `[COMPAT-TRACE]` logging.
 
 ---
 

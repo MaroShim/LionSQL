@@ -202,9 +202,22 @@ LionSQL은 엔터프라이즈 OLTP 무결성(`[RULE:RadicalKISS]`, `doc/SPEC_OUT
 
 ---
 
-## 7. 변환·폴백 실행 문장 추적 (`-dev`)
+## 7. 마이그레이션 호환성 진단
 
-마이그레이션 검증 시 테스트 통과 여부만으로는 엔진이 어떤 문장을 네이티브 경로 대신 변환·스텁·폴백으로 처리했는지 파악하기 어렵습니다. `-dev` 옵션(기본 비활성, 비활성 시 무오버헤드)으로 기동하면 해당 경로 실행 시 `[COMPAT-TRACE]` 로그가 출력됩니다.
+### 7.1. 오프라인 사전 검사 (`lionsql check`)
+
+서버를 기동하기 전에 임시 in-memory 인스턴스로 `.sql` 스키마·저장 프로시저 덤프를 점검할 수 있습니다:
+
+```bash
+lionsql check -dialect tsql dump.sql
+lionsql check -dialect postgres -json -strict ./migrations/
+```
+
+문장별 `native`, `fallback`, `stub`, `error` 비율과 `file:line` 기준 수정 대상 목록을 출력합니다. 전체 플래그는 [OPERATIONS.ko.md](OPERATIONS.ko.md) 9절을 참고하세요.
+
+### 7.2. 런타임 폴백 추적 (`-dev`)
+
+실제 연동 테스트 중에는 `-dev` 옵션(기본 비활성, 비활성 시 무오버헤드)으로 기동해 변환·스텁·폴백 경로로 실행된 문장을 `[COMPAT-TRACE]` 로그로 확인할 수 있습니다:
 
 ```text
 [COMPAT-TRACE] kind=antlr_fallback dialect=tsql detail="CREATE PROCEDURE [dbo].[usp_foo] WITH RECOMPILE AS BEGIN SELECT 1 END"
@@ -214,12 +227,3 @@ LionSQL은 엔터프라이즈 OLTP 무결성(`[RULE:RadicalKISS]`, `doc/SPEC_OUT
 ```
 
 전체 `kind` 목록, 길이 절단 규칙, `sqlutil.CompatTraceSnapshot()` 카운터 API는 [OPERATIONS.ko.md](OPERATIONS.ko.md) 8.1절을 참고하세요.
-
-서버를 기동하기 *전*에 `.sql` 스키마·저장 프로시저 덤프를 오프라인으로 점검하려면 아래 명령을 사용합니다:
-
-```bash
-lionsql check -dialect tsql dump.sql
-lionsql check -dialect postgres -json -strict ./migrations/
-```
-
-문장별 `native`, `fallback`, `stub`, `error` 비율과 `file:line` 기준 수정 대상 목록을 출력합니다.

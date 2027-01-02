@@ -202,9 +202,22 @@ To uphold enterprise OLTP reliability (`[RULE:RadicalKISS]`), the following MySQ
 
 ---
 
-## 7. Tracing Translated & Fallback Statements (`-dev`)
+## 7. Migration Compatibility Diagnostics
 
-During migration verification, passing tests alone do not highlight which statements relied on compatibility translations, stubs, or fallback paths. Start LionSQL with `-dev` (opt-in; zero overhead when disabled) to emit `[COMPAT-TRACE]` lines whenever those paths execute:
+### 7.1. Offline Pre-Migration Check (`lionsql check`)
+
+Before starting a server, audit a `.sql` schema or procedure dump against an ephemeral in-memory instance:
+
+```bash
+lionsql check -dialect tsql dump.sql
+lionsql check -dialect postgres -json -strict ./migrations/
+```
+
+Statements are classified as `native`, `fallback`, `stub`, or `error` with `file:line` findings. See [OPERATIONS.md](OPERATIONS.md) Section 9 for all flags.
+
+### 7.2. Runtime Fallback Tracing (`-dev`)
+
+During live migration testing, start LionSQL with `-dev` (opt-in; zero overhead when disabled) to emit `[COMPAT-TRACE]` lines whenever a statement relies on a translation, stub, or fallback path:
 
 ```text
 [COMPAT-TRACE] kind=antlr_fallback dialect=tsql detail="CREATE PROCEDURE [dbo].[usp_foo] WITH RECOMPILE AS BEGIN SELECT 1 END"
@@ -214,12 +227,3 @@ During migration verification, passing tests alone do not highlight which statem
 ```
 
 See [OPERATIONS.md](OPERATIONS.md) Section 8.1 for the full table of trace kinds, truncation rules, and programmatic `sqlutil.CompatTraceSnapshot()` counters.
-
-To audit a `.sql` schema or procedure dump offline *before* starting the server, run:
-
-```bash
-lionsql check -dialect tsql dump.sql
-lionsql check -dialect postgres -json -strict ./migrations/
-```
-
-It reports `native`, `fallback`, `stub`, and `error` counts with exact `file:line` findings.

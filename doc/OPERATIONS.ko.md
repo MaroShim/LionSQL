@@ -398,10 +398,22 @@ T-SQL과 PostgreSQL 간 마이그레이션 중 엔진이 네이티브 고속 경
 - `sqlutil.ResetCompatTrace()`: 모든 카운터를 0으로 초기화합니다.
 - `sqlutil.SetCompatTraceLogger(fn)`: 기본 `log.Printf` 싱크를 사용자 콜백으로 교체합니다.
 
-**오프라인 호환성 진단 CLI (`lionsql check` / `OBS-COMPAT-CHECK-1`)**:
-- `lionsql check [-dialect tsql|postgres] [-json] [-strict] [-max-items N] <file.sql|dir> [...]`
-- 임시 in-memory 인스턴스로 실행되어 기존 데이터 디렉터리와 포트에 영향을 주지 않습니다.
-- `-dialect`: `tsql`(기본) 또는 `postgres`
-- `-json`: 구조화된 JSON 리포트 출력 (`files`, `total`, `native`, `fallback`, `stub`, `errors`, `items`)
-- `-strict`: `errors > 0`일 때 비정상 종료 코드 반환 (CI 게이트 연동용)
-- `-max-items`: 텍스트 요약에 출력할 최대 항목 수 (기본 `50`)
+---
+
+## 9. 오프라인 마이그레이션 호환성 진단 (`lionsql check`)
+
+서버를 기동하거나 실제 데이터를 적재하기 전에 `lionsql check`로 `.sql` 파일이나 디렉터리를 임시 in-memory 인스턴스에서 사전 검증할 수 있습니다(디스크·포트 무영향):
+
+```bash
+lionsql check -dialect tsql dump.sql
+lionsql check -dialect postgres -json -strict ./migrations/
+```
+
+| 플래그 | 기본값 | 설명 |
+| :--- | :--- | :--- |
+| `-dialect` | `tsql` | SQL 방언 모드 (`tsql` 또는 `postgres`) |
+| `-json` | `false` | 구조화된 JSON 리포트 출력 (`files`, `total`, `native`, `fallback`, `stub`, `errors`, `items`) |
+| `-strict` | `false` | `errors > 0`일 때 비정상 종료 코드 반환 (CI 게이트 연동용) |
+| `-max-items` | `50` | 텍스트 요약에 출력할 최대 항목 수 |
+
+각 문장은 `native`, `fallback`, `stub`, `error` (`file:line` 포함)로 분류됩니다. 마이그레이션 절차는 [MSSQL_MIGRATION_CHECKLIST.ko.md](MSSQL_MIGRATION_CHECKLIST.ko.md), 런타임 `-dev` `[COMPAT-TRACE]` 로그는 위 8.1절을 참고하세요.
